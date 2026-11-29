@@ -93,6 +93,14 @@
 #   (val_compare.py --truth); EVAL_MODEL gives it for an older network.
 #   UNFREEZE=1 (with FROM_REF=1)     nothing frozen: every weight learns (factorised: the
 #                                      shared set too), suffix u → …_ref<tag>u_az20
+# Auxiliary policy head during the training only (nnue_persp_distill.py PolicyAux): a
+# from-to head on the clamped accumulators learns the move played (CACHE_DIR/policies.i16;
+# for cache_az256, a hard link to the one of the base cache, same positions, made here),
+# loss += POLICY_AUX × its cross-entropy; the saved network is the plain NetPersp (C++,
+# exporter unchanged). POLICY_DIM (32), POLICY_HIDDEN (256) as in the .py. Suffix _pol<λ>:
+#   P7=1 YOLAH_PERSP_THEM=1 YOLAH_SPACE_GROUPS=0x46 YOLAH_QAT=1 SCRATCH=1 POLICY_AUX=0.3
+#                                                      → k8_them_g046_qat_scratch_pol0p3_z22_az20
+#   (control: the same without POLICY_AUX → k8_them_g046_qat_scratch_z22_az20)
 # Evaluation only (no training): the float AND quantized validation mse of an
 # already trained network, on the validation positions of every run, with the
 # space columns of its training (YOLAH_SPACE_MASK / YOLAH_SPACE_GROUPS):
@@ -140,6 +148,10 @@ YOLAH_L2_SIZE="${YOLAH_L2_SIZE:-64}"
 YOLAH_L2_SQUARE="${YOLAH_L2_SQUARE:-0}"
 YOLAH_INPUT_BUCKETS="${YOLAH_INPUT_BUCKETS:-1}"
 YOLAH_FC1_FACTOR="${YOLAH_FC1_FACTOR:-0}"
+POLICY_AUX="${POLICY_AUX:-0}"
+POLICY_DIM="${POLICY_DIM:-32}"
+POLICY_HIDDEN="${POLICY_HIDDEN:-256}"
+BASE_CACHE_DIR="/home/pgarcia/NNUE/DistillationNNUE/cache"    # where policies.i16 was made (transformer_value_policy.sh)
 if [[ "${P7}" == "1" ]]; then CACHE_DIR="${P7_CACHE_DIR:-/home/pgarcia/NNUE/DistillationNNUE/cache_az256}"; fi
 EVAL_MODEL="${EVAL_MODEL:-}"
 FROM_REF="${FROM_REF:-0}"
@@ -206,6 +218,11 @@ fi
 if [[ "${SCRATCH}" == "1" ]]; then WIDTH_SUFFIX="${WIDTH_SUFFIX}_scratch"; fi
 if [[ "${UNFREEZE}" == "1" && "${FROM_REF}" != "1" ]]; then echo "UNFREEZE=1 needs FROM_REF=1" >&2; exit 1; fi
 if [[ "${FROM_REF}" == "1" ]]; then WIDTH_SUFFIX="${WIDTH_SUFFIX}_ref${REF_TAG:-}$([[ "${UNFREEZE}" == "1" ]] && echo u || true)"; fi
+if [[ "${POLICY_AUX}" != "0" ]]; then
+    [[ -z "${EVAL_MODEL:-}" ]] || { echo "POLICY_AUX: training only" >&2; exit 1; }
+    WIDTH_SUFFIX="${WIDTH_SUFFIX}_pol${POLICY_AUX//./p}"
+    if [[ "${POLICY_DIM}" != "32" || "${POLICY_HIDDEN}" != "256" ]]; then WIDTH_SUFFIX="${WIDTH_SUFFIX}d${POLICY_DIM}h${POLICY_HIDDEN}"; fi
+fi
 # The outcome alone as the target at Z_FREE free squares or fewer (exact there: the games
 # of the cache are played perfectly in the endgame; the teacher errs in 5-14 % of the
 # positions at 18-22 free squares). Default 22 since 2026-11-12, suffix _z<N>;
@@ -255,6 +272,15 @@ if [[ -n "${YOLAH_SPACE_GROUPS}" && "$(( YOLAH_SPACE_GROUPS ))" != "0" ]]; then
         [[ -e "$f" ]] || { echo "missing: $f (run COMMAND=compute-all nnue/space_features.sh first)" >&2; exit 1; }
     done
 fi
+if [[ "${POLICY_AUX}" != "0" && ! -e "${CACHE_DIR}/policies.i16" ]]; then
+    # the move played: a hard link to the base cache's policies.i16 when the positions are the same
+    if [[ -e "${BASE_CACHE_DIR}/policies.i16" ]] && cmp -s "${BASE_CACHE_DIR}/meta.json" "${CACHE_DIR}/meta.json"; then
+        ln "${BASE_CACHE_DIR}/policies.i16" "${CACHE_DIR}/policies.i16"
+        echo "  linked ${BASE_CACHE_DIR}/policies.i16 into ${CACHE_DIR}"
+    else
+        echo "missing: ${CACHE_DIR}/policies.i16 (policies_from_nnue_cache.py ${CACHE_DIR}: STAGE=policies of transformer_value_policy.sh)" >&2; exit 1
+    fi
+fi
 # The starting weights, copied into the variant's directory (/mnt in the container).
 INIT_NAME="$([[ "${STEP2}" == "1" ]] && echo init_persp.pt || echo init_193_distill.pt)"
 if [[ "${FROM_REF}" == "1" ]]; then INIT_NAME="init_ref.pt"; fi
@@ -277,6 +303,7 @@ echo "  Layer 1  : ${YOLAH_L1_SIZE}  scratch=${SCRATCH}  input buckets=${YOLAH_I
 echo "  Layer 2  : ${YOLAH_L2_SIZE}  square=${YOLAH_L2_SQUARE}"
 echo "  Frozen   : from the reference=${FROM_REF}${REF_TAG:+ (tag ${REF_TAG})}  freeze (fc1 only)=${YOLAH_FREEZE}  unfreeze=${UNFREEZE}"
 echo "  Eval only: ${EVAL_MODEL:-no}"
+echo "  Policy   : auxiliary head λ=${POLICY_AUX}  d=${POLICY_DIM}  hidden=${POLICY_HIDDEN}"
 echo "════════════════════════════════════════════════════════════════"
 
 singularity exec --nv \
@@ -297,6 +324,9 @@ singularity exec --nv \
     --env "YOLAH_SEED=${YOLAH_SEED}" \
     --env "YOLAH_DIRECT=${YOLAH_DIRECT}" \
     --env "YOLAH_QAT=${YOLAH_QAT}" \
+    --env "YOLAH_POLICY_AUX=${POLICY_AUX}" \
+    --env "YOLAH_POLICY_DIM=${POLICY_DIM}" \
+    --env "YOLAH_POLICY_HIDDEN=${POLICY_HIDDEN}" \
     --env "YOLAH_EVAL_ONLY=$([[ -n "${EVAL_MODEL}" ]] && echo 1 || echo 0)" \
     --env "YOLAH_NAME_SUFFIX=${YOLAH_NAME_SUFFIX}" \
     --env "YOLAH_PERSP_K=${YOLAH_PERSP_K}" \

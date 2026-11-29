@@ -58,6 +58,20 @@ Env (in addition to those of nnue193x1024x64x32x1_distill.py):
                           measure the noise between two otherwise identical runs
     YOLAH_NAME_SUFFIX     appended to the model name (default "_space" with a mask,
                           "_g<groups in hex>" with groups)
+    YOLAH_POLICY_AUX      λ > 0: an auxiliary policy head grafted onto the clamped
+                          accumulators DURING TRAINING ONLY (PolicyAux): L += λ · the
+                          cross-entropy of the move played (CACHE/policies.i16, from
+                          policies_from_nnue_cache.py). A from-to head as resnet_ft's:
+                          h = ReLU(Linear(accumulators → YOLAH_POLICY_HIDDEN)), q = Linear(h →
+                          64 × d), k likewise, logit(from, to) = q_from · k_to / √d, squares
+                          of the side to move's view (White's
+                          mirrored a↔h, as its inputs). The saved network is the NetPersp
+                          alone (the C++ and the exporter are unchanged); the head is kept
+                          beside it (<model>.policy_head.pt, read again on a resume).
+                          Default 0: no head.
+    YOLAH_POLICY_DIM      d of that head (default 32)
+    YOLAH_POLICY_HIDDEN   its bottleneck (default 256: about the NNUE's own cost per position;
+                          straight from the 2048 accumulators it would be ~5 times that)
     YOLAH_EVAL_ONLY       1: no training — one pass over the validation set with
                           YOLAH_INIT_MODEL as it is (load_persp: its own K, them, mask,
                           direct path), logged as epoch 0 to /mnt/<that file's
@@ -81,6 +95,7 @@ from torch.distributed import init_process_group, destroy_process_group
 import os
 import gc
 import json
+import math
 import numpy as np
 
 from distill_common import (DistillLoader, Metrics, labelled_ranges, open_teacher_labels,
@@ -113,6 +128,11 @@ SEED = int(os.environ.get("YOLAH_SEED", "0"))
 DIRECT = os.environ.get("YOLAH_DIRECT", "0") == "1"
 QAT = os.environ.get("YOLAH_QAT", "0") == "1"
 EVAL_ONLY = os.environ.get("YOLAH_EVAL_ONLY", "0") == "1"
+POLICY_AUX = float(os.environ.get("YOLAH_POLICY_AUX", "0"))
+POLICY_DIM = int(os.environ.get("YOLAH_POLICY_DIM", "32"))
+POLICY_HIDDEN = int(os.environ.get("YOLAH_POLICY_HIDDEN", "256"))
+if POLICY_AUX and EVAL_ONLY:
+    raise SystemExit("YOLAH_POLICY_AUX: training only (the evaluation reads the value)")
 if SPACE_MASK and SPACE_GROUPS:
     raise SystemExit("YOLAH_SPACE_MASK and YOLAH_SPACE_GROUPS are exclusive")
 NAME_SUFFIX = os.environ.get("YOLAH_NAME_SUFFIX", ("_space" if SPACE_MASK else
@@ -123,6 +143,40 @@ LAST_MODEL = f"{MODEL_PATH}{MODEL_NAME}.pt"
 INIT_MODEL = os.environ.get("YOLAH_INIT_MODEL", f"{MODEL_PATH}nnue_193x1024x64x32x1_distill.pt")
 CACHE_DIR  = os.environ.get("YOLAH_CACHE_DIR", "/cache")
 PHASES     = ["opening 40-56", "middle 20-39", "endgame 10-19", "endgame 0-9"]   # free squares
+
+
+class PolicyAux(nn.Module):
+    """The NetPersp + a from-to policy head on its clamped accumulators, for the
+    training only: forward → (value, 4096 logits). The value is the NetPersp's own."""
+
+    def __init__(self, net, dim, hidden):
+        super().__init__()
+        self.net, self.dim = net, dim
+        width = net.l1_size * (2 if net.them else 1)
+        self.pol_in = nn.Linear(width, hidden)          # the bottleneck
+        self.pol_from = nn.Linear(hidden, 64 * dim)     # q: "leave this square"
+        self.pol_to = nn.Linear(hidden, 64 * dim)       # k: "arrive on this square"
+
+    def forward(self, x):
+        v, acc = self.net(x, features=True)
+        h = torch.relu(self.pol_in(acc.float()))
+        q = self.pol_from(h).view(-1, 64, self.dim)
+        k = self.pol_to(h).view(-1, 64, self.dim)
+        return v, (q @ k.transpose(1, 2)).reshape(-1, 64 * 64) / math.sqrt(self.dim)
+
+    def head_state(self):
+        return {k: v for k, v in self.state_dict().items() if k.startswith("pol_")}
+
+
+def policy_target(X, move):
+    """The move played in the view of the side to move: from · 64 + to, White's squares
+    mirrored a↔h (square ^ 7, as its inputs: NetPersp.perspective); −1 (ignored) for a
+    pass (0) or no next move (−1)."""
+    white = X[:, 192] > 0.5
+    fr, to = move // 64, move % 64
+    fr = torch.where(white, fr ^ 7, fr)
+    to = torch.where(white, to ^ 7, to)
+    return torch.where(move > 0, fr * 64 + to, torch.full_like(move, -1))
 
 
 def ddp_setup(rank, world_size):
@@ -164,6 +218,12 @@ class TrainerDDP:
 
     def __init__(self, gpu_id, model, train_loader, val_loader, save_every=1):
         self.gpu_id = gpu_id
+        self.net = model                                  # the NetPersp (what is saved)
+        if POLICY_AUX:
+            model = PolicyAux(model, POLICY_DIM, POLICY_HIDDEN)
+            head = f"{MODEL_PATH}{MODEL_NAME}.policy_head.pt"
+            if os.path.isfile(LAST_MODEL) and os.path.isfile(head):    # a resume: the head as it was
+                model.load_state_dict(torch.load(head, map_location='cpu'), strict=False)
         self.model = model.to(gpu_id)
         self.train_loader, self.val_loader = train_loader, val_loader
         self.save_every = save_every
@@ -172,7 +232,7 @@ class TrainerDDP:
                                                                     eta_min=LR / 30)
         major, _ = torch.cuda.get_device_capability(gpu_id)
         self.amp_dtype = torch.bfloat16 if major >= 8 else torch.float16
-        self.amp = not (QAT or model.qat)   # QAT: float32 (bf16 / fp16 cannot hold the C++ grid exactly)
+        self.amp = not (QAT or self.net.qat)   # QAT: float32 (bf16 / fp16 cannot hold the C++ grid exactly)
         self.scaler = torch.amp.GradScaler('cuda', enabled=(self.amp and self.amp_dtype == torch.float16))
         torch.cuda.set_device(gpu_id)
         torch.cuda.empty_cache()
@@ -181,7 +241,9 @@ class TrainerDDP:
         self.stream = torch.cuda.Stream(device=gpu_id)
 
     def _save_checkpoint(self, epoch):
-        torch.save(self.model.module.state_dict(), f"{MODEL_PATH}{MODEL_NAME}.{epoch}.pt")
+        torch.save(self.net.state_dict(), f"{MODEL_PATH}{MODEL_NAME}.{epoch}.pt")
+        if POLICY_AUX:
+            torch.save(self.model.module.head_state(), f"{MODEL_PATH}{MODEL_NAME}.policy_head.pt")
 
     def _log_val(self, epoch, m):
         """Validation numbers of the epoch → /mnt/<model>.val.jsonl (and the per-phase mse on stdout)."""
@@ -193,12 +255,17 @@ class TrainerDDP:
         n = max(m.n, 1)
         mse_q = m.sse_q.item() / n
         print(f'epoch {epoch + 1} val   [vs teacher] mse of the quantized network (as in C++): {mse_q:.4f}', flush=True)
-        rec = dict(epoch=epoch + 1, model=os.path.basename(INIT_MODEL)[:-3] if EVAL_ONLY else MODEL_NAME, groups=SPACE_GROUPS, seed=SEED, mask=hex(self.model.module.space_mask),
-                   direct=self.model.module.direct is not None, qat=bool(self.model.module.qat),
+        rec = dict(epoch=epoch + 1, model=os.path.basename(INIT_MODEL)[:-3] if EVAL_ONLY else MODEL_NAME, groups=SPACE_GROUPS, seed=SEED, mask=hex(self.net.space_mask),
+                   direct=self.net.direct is not None, qat=bool(self.net.qat),
                    n=m.n, loss=m.loss / n, mse_teacher=m.mse_t / n, mse_outcome=m.mse_z / n,
                    mse_teacher_quantized=mse_q, mse_truth_quantized=m.sse_q_truth.item() / n,
                    phases_truth=phases_truth, z_free=Z_FREE,
                    sign_teacher=m.sign_t / n, phases=phases, phase_n=dict(zip(PHASES, cnt)))
+        if POLICY_AUX:          # the auxiliary head: cross-entropy and top-1 on the moves played
+            ce, ok, cnt_p = (t.item() for t in m.policy)
+            rec.update(policy_aux=POLICY_AUX, policy_dim=POLICY_DIM, policy_hidden=POLICY_HIDDEN,
+                       policy_ce=ce / max(cnt_p, 1), policy_acc=ok / max(cnt_p, 1))
+            print(f'epoch {epoch + 1} val   policy head: ce {ce / max(cnt_p, 1):.4f}  top-1 {100 * ok / max(cnt_p, 1):.2f} %', flush=True)
         out = (f"{MODEL_PATH}{os.path.basename(INIT_MODEL)[:-3]}.eval.jsonl" if EVAL_ONLY
                else f"{MODEL_PATH}{MODEL_NAME}.val.jsonl")
         with open(out, "a") as f:
@@ -231,6 +298,7 @@ class TrainerDDP:
         metrics.phases_truth = phase_truth
         metrics.sse_q = torch.zeros((), device=self.gpu_id)   # validation: the quantized network vs the teacher
         metrics.sse_q_truth = torch.zeros((), device=self.gpu_id)   # … vs the outcome at ≤ 22 free squares, the teacher above
+        metrics.policy = torch.zeros(3, device=self.gpu_id)          # auxiliary head: sum of ce, top-1 hits, moves
         it = 0
         loader_iter = iter(loader)
         cpu_cur = next(loader_iter, None)
@@ -241,7 +309,8 @@ class TrainerDDP:
         with torch.set_grad_enabled(train):
             while True:
                 torch.cuda.current_stream(self.gpu_id).wait_stream(self.stream)
-                X, z, v_t = gpu_cur
+                X, z, v_t = gpu_cur[:3]
+                move = gpu_cur[3] if len(gpu_cur) > 3 else None
                 cpu_next = next(loader_iter, None)
                 if cpu_next is not None:
                     gpu_next = self._h2d_async(cpu_next)
@@ -250,19 +319,29 @@ class TrainerDDP:
                     self.optimizer.zero_grad()
                 free = 56 - X[:, 128:192].sum(dim=1)    # free squares (the holes are inputs 128-191)
                 with torch.autocast('cuda', dtype=self.amp_dtype, enabled=self.amp):
-                    v_s = self.model(X)
-                    loss = self._loss(v_s, z, v_t, free)
+                    if POLICY_AUX:
+                        v_s, logits = self.model(X)
+                        target = policy_target(X, move)
+                        ce = nn.functional.cross_entropy(logits.float(), target, ignore_index=-1, reduction='sum')
+                        n_moves = (target >= 0).sum()
+                        loss = self._loss(v_s, z, v_t, free) + POLICY_AUX * ce / n_moves.clamp(min=1)
+                    else:
+                        v_s = self.model(X)
+                        loss = self._loss(v_s, z, v_t, free)
                 if train:
                     self.scaler.scale(loss).backward()
                     self.scaler.step(self.optimizer)
                     self.scaler.update()
-                    self.model.module.clip()            # int8 trunk weight clamp
+                    self.net.clip()                     # int8 trunk weight clamp
                 metrics.update(v_s.float(), z, v_t, loss.item())
+                if not train and POLICY_AUX:
+                    hit = (logits.argmax(1) == target) & (target >= 0)
+                    metrics.policy += torch.stack([ce.detach(), hit.sum().float(), n_moves.float()])
                 if not train:                           # the network as the C++ computes it
-                    if self.model.module.qat:
+                    if self.net.qat:
                         v_q = v_s.float()
                     else:
-                        net = self.model.module          # the NetPersp itself, not compiled
+                        net = self.net                   # the NetPersp itself, not compiled
                         net.qat = True
                         with torch.autocast('cuda', enabled=False):
                             v_q = net(X).float()
@@ -315,11 +394,18 @@ def main(rank, world_size, batch_size, cache_dir):
     ddp_setup(rank, world_size)
     inputs, values, teacher, ranges, n_total, space, space_mask = open_cache(cache_dir)
     n_train = int(0.95 * n_total)
+    policy = None
+    if POLICY_AUX:
+        pol = os.path.join(cache_dir, "policies.i16")
+        if not os.path.isfile(pol):
+            raise SystemExit(f"{pol}: missing (policies_from_nnue_cache.py {cache_dir}, or a hard link to "
+                             "the policies.i16 of a cache with the same positions)")
+        policy = np.memmap(pol, dtype=np.int16, mode='r', shape=(n_total,))
     train_loader = DistillLoader(cache_dir, inputs, values, teacher, ranges, 0, n_train, batch_size,
                                  rank, world_size, chunk_size=CHUNK_SIZE, shuffle=True, extra=space,
-                                 seed=SEED)
+                                 seed=SEED, policy=policy)
     val_loader = DistillLoader(cache_dir, inputs, values, teacher, ranges, n_train, n_total, batch_size,
-                               rank, world_size, chunk_size=CHUNK_SIZE, shuffle=False, extra=space)
+                               rank, world_size, chunk_size=CHUNK_SIZE, shuffle=False, extra=space, policy=policy)
     if rank == 0:
         labelled = sum(hi - lo for lo, hi in ranges)
         print(f'Dataset: {n_total:,} positions, {labelled:,} labelled by the teacher '
@@ -363,7 +449,7 @@ def main(rank, world_size, batch_size, cache_dir):
         print(f'Student initialised from: {src} (K={PERSP_K}, them={PERSP_THEM}, l1={L1_SIZE}, l2={L2_SIZE}, square={L2_SQUARE}, '
               f'input buckets={INPUT_BUCKETS}{" factorised" if FC1_FACTOR else ""}, '
               f'space mask={space_mask:#x}, groups={SPACE_GROUPS:#x}, {net.n_space} space features, '
-              f'direct path={DIRECT}, quantization-aware={QAT})', flush=True)
+              f'direct path={DIRECT}, quantization-aware={QAT}, policy head λ={POLICY_AUX} d={POLICY_DIM} hidden={POLICY_HIDDEN})', flush=True)
         print(net, flush=True)
         print(f'Parameters: {sum(p.numel() for p in net.parameters()):,}, trained: '
               f'{sum(p.numel() for p in net.parameters() if p.requires_grad):,}'

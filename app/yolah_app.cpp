@@ -50,7 +50,8 @@
 //                   next), the level editor, the introduction card, the goal
 //   @@SCENE_EDITOR  puzzle editor: paint the board, who starts, the player's
 //                   side, the AI, the goal, the bonuses, theme, holes, sprites,
-//                   background, "Vérifier" (its verdict under the board)
+//                   background, "Vérifier" (its verdict under the board);
+//                   shift + click in the list selects puzzles to delete together
 //   @@SCENE_STUDIO  the workshop: pixel editor (tools, colours, frames, undo,
 //                   import) and board editor (theme colours and drawings)
 //   @@MAIN          the SDL callbacks: SDL_AppInit, SDL_AppEvent,
@@ -5220,6 +5221,7 @@ struct App {
         V2 drag_start{};                  // where the press was
         bool dragging = false;            // the mouse has moved: the puzzle follows it
         bool confirm_delete = false;
+        std::set<std::string> marked;     // the puzzles selected by shift + click in the list: "Supprimer" deletes them all
         std::string confirm_level;        // the level whose deletion waits for a second click
         // The "new puzzle" dialog: start from the starting position or from any puzzle.
         bool choose_new = false;
@@ -9224,6 +9226,11 @@ void scene_editor(App& a) {
         a.choose_puzzle_file(false);
     a.text.draw_shadowed(Font::Title, 34 * s, "\xC3\x89" "diteur de puzzles", {40 * s, 24 * s}, pal::text, Align::Left, hex(0x000000, 120), 3 * s);
     a.ui.blocked = modal;
+    if (!modal && !ed.marked.empty() && a.in.key(SDLK_ESCAPE)) {   // Escape first clears the selection
+        a.in.eat(SDLK_ESCAPE);
+        ed.marked.clear();
+        ed.confirm_delete = false;
+    }
     if (!modal && a.ui.focus.empty() && back_button(a)) {
         if (editor_dirty(a)) editor_save(a);
         a.go(Scene::Menu);
@@ -9243,6 +9250,9 @@ void scene_editor(App& a) {
     if (ed.dragging) a.ui.blocked = true;   // while a puzzle is dragged, the rows' buttons and headers do not react
     a.ui.panel(tree);
     a.text.draw(Font::Black, 18 * s, "Niveaux et puzzles", {tree.x + 16 * s, tree.y + 14 * s}, pal::text);
+    if (!ed.marked.empty())
+        a.text.draw(Font::Bold, 12 * s, strf("%zu s\xC3\xA9lectionn\xC3\xA9%s \xC2\xB7 \xC3\x89" "chap", ed.marked.size(), ed.marked.size() > 1 ? "s" : ""), {tree.right() - 14 * s, tree.y + 19 * s}, pal::bad, Align::Right);
+    const bool shift = SDL_GetModState() & SDL_KMOD_SHIFT;   // shift + click: (un)select a puzzle, to delete several at once
     Box list{tree.x + 8 * s, tree.y + 48 * s, tree.w - 16 * s, tree.h - 168 * s};
     if (a.ui.hover(list)) ed.scroll = std::max(0.0f, ed.scroll - a.in.wheel * 40 * s);
     float y = list.y - ed.scroll;
@@ -9262,8 +9272,13 @@ void scene_editor(App& a) {
         bool h = a.ui.hover(r) && list.contains(a.in.mouse);
         if (h) a.ui.hovering = true;
         slots.push_back({r, lid, idx});
+        const bool on_buttons = cur && !lid.empty() && a.in.mouse.x > r.right() - 96 * s;
+        if (h && a.in.pressed && shift && !on_buttons) {   // (un)selected for deletion; the puzzle is not opened
+            if (!ed.marked.erase(pid)) ed.marked.insert(pid);
+            ed.confirm_delete = false;
+        }
         // A press on the row (not on its buttons) may start a drag.
-        if (h && a.in.pressed && pz && !(cur && !lid.empty() && a.in.mouse.x > r.right() - 96 * s)) {
+        else if (h && a.in.pressed && pz && !on_buttons) {
             ed.drag_pid = pid;
             ed.drag_level = lid;
             ed.drag_start = a.in.mouse;
@@ -9272,13 +9287,17 @@ void scene_editor(App& a) {
         const bool dragged = ed.dragging && ed.drag_pid == pid && ed.drag_level == lid;
         if (dragged) draw::round_box(r, 7 * s, hex(0xffffff, 18));
         draw::round_box(r, 7 * s, with_alpha(cur ? a.theme().accent : hex(0xffffff), cur ? 0.3f : (h ? 0.08f : 0.0f)));
+        if (ed.marked.count(pid)) {   // selected for deletion
+            draw::round_box(r, 7 * s, with_alpha(pal::bad, 0.22f));
+            draw::round_frame(r, 7 * s, 1.5f * s, pal::bad);
+        }
         a.text.draw(cur ? Font::Bold : Font::Regular, 14 * s, pz ? pz->name : pid + tr(" (introuvable)"), {r.x + 10 * s, r.y + 8 * s}, pz ? (dragged ? pal::faint : pal::text) : pal::bad);
         if (cur && !lid.empty()) {
             // × : out of this level (the puzzle itself stays, in "Hors niveau" if no level has it).
             if (a.ui.button("mx" + pid, {r.right() - 92 * s, r.y + 2 * s, 28 * s, r.h - 4 * s}, "\xC3\x97", Style::Ghost, true, 15)) { action = "unlink"; action_level = lid; action_puzzle = pid; }
             if (idx > 0 && a.ui.button("mu" + pid, {r.right() - 62 * s, r.y + 2 * s, 28 * s, r.h - 4 * s}, "\xE2\x86\x91", Style::Ghost, true, 14)) { action = "move"; action_level = lid; action_puzzle = pid; move_dir = -1; }
             if (idx + 1 < count && a.ui.button("md" + pid, {r.right() - 32 * s, r.y + 2 * s, 28 * s, r.h - 4 * s}, "\xE2\x86\x93", Style::Ghost, true, 14)) { action = "move"; action_level = lid; action_puzzle = pid; move_dir = 1; }
-        } else if (h && a.in.released && pz && !ed.dragging) { action = "open"; action_level = lid; action_puzzle = pid; }
+        } else if (h && a.in.released && pz && !ed.dragging && !shift) { action = "open"; action_level = lid; action_puzzle = pid; }
         y += rh;
     };
     std::set<std::string> in_level;
@@ -9895,7 +9914,9 @@ void scene_editor(App& a) {
         std::string name = a.import_image(path, "backgrounds");
         if (!name.empty()) { p.background = name; a.notify(tr("Image de fond : ") + name + tr(" (copi\xC3\xA9" "e dans assets/backgrounds)")); }
     }
-    if (a.ui.button("ed_del", {fb.x + 3 * (fw + 8 * s), fb.y, fw, fb.h}, ed.confirm_delete ? "Confirmer ?" : "Supprimer", Style::Danger, !p.id.empty(), 13)) {
+    // "Supprimer": the puzzles selected by shift + click if any, else the open one.
+    const std::string del_label = ed.confirm_delete ? "Confirmer ?" : ed.marked.empty() ? "Supprimer" : strf("Supprimer (%zu)", ed.marked.size());
+    if (a.ui.button("ed_del", {fb.x + 3 * (fw + 8 * s), fb.y, fw, fb.h}, del_label, Style::Danger, !p.id.empty() || !ed.marked.empty(), 13)) {
         if (ed.confirm_delete) action = "delete";
         else ed.confirm_delete = true;
     }
@@ -9987,19 +10008,26 @@ void scene_editor(App& a) {
         ed.p = copy;
         editor_save(a);
         a.notify(tr("Copie cr\xC3\xA9\xC3\xA9" "e : ") + ed.p.name);
-    } else if (action == "delete") {
+    } else if (action == "delete") {   // the selected puzzles, or the open one: their files, and out of every level
+        std::set<std::string> ids = ed.marked;
+        if (ids.empty()) ids.insert(p.id);
+        const bool open_gone = ids.count(p.id) > 0;
         std::error_code ec;
-        fs::remove(g_paths.assets / "puzzles" / (p.id + ".json"), ec);
+        for (auto& id : ids) fs::remove(g_paths.assets / "puzzles" / (id + ".json"), ec);
         for (auto& l : a.levels) {
-            auto it = std::remove(l.puzzles.begin(), l.puzzles.end(), p.id);
+            auto it = std::remove_if(l.puzzles.begin(), l.puzzles.end(), [&](const std::string& id) { return ids.count(id) > 0; });
             if (it != l.puzzles.end()) { l.puzzles.erase(it, l.puzzles.end()); save_level(l); }
         }
-        a.notify(tr("Puzzle supprim\xC3\xA9 : ") + p.name);
+        if (ids.size() == 1) a.notify(tr("Puzzle supprim\xC3\xA9 : ") + (open_gone ? p.name : a.find_puzzle(*ids.begin()) ? a.find_puzzle(*ids.begin())->name : *ids.begin()));
+        else a.notify(strf("%zu puzzles supprim\xC3\xA9s", ids.size()));
         a.reload_puzzles();
-        ed.saved.clear();
-        ed.p = Puzzle{};
-        ed.p.id.clear();
-        if (!a.puzzles.empty()) editor_open(a, a.puzzles.front(), "");
+        ed.marked.clear();
+        if (open_gone) {
+            ed.saved.clear();
+            ed.p = Puzzle{};
+            ed.p.id.clear();
+            if (!a.puzzles.empty()) editor_open(a, a.puzzles.front(), "");
+        }
         ed.confirm_delete = false;
     }
 }

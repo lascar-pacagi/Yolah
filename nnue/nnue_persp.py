@@ -203,7 +203,9 @@ class NetPersp(nn.Module):
         bucket = bucket_of(holes.sum(dim=1).round().long(), self.k)
         return us, them, bucket
 
-    def forward(self, x):
+    def forward(self, x, features=False):
+        """The value; features=True: (the value, the clamped accumulators [us, them]),
+        what an auxiliary head reads during training (nnue_persp_distill.py)."""
         us, them, bucket = self.perspective(x[:, :CACHE_INPUT_SIZE])
         if self.qat:     # what the C++ computes (see the module docstring)
             w1, b1 = self.merged_fc1()
@@ -225,6 +227,7 @@ class NetPersp(nn.Module):
         h1 = torch.clamp(h1, 0.0, 1.0)
         if self.them:
             h1 = torch.cat([h1, torch.clamp(h1t, 0.0, 1.0)], dim=1)
+        acc = h1
         if self.n_space:
             space = (x[:, self.space_idx] / SPACE_SCALE).to(h1.dtype)
             h1 = torch.cat([h1, space], dim=1)
@@ -237,7 +240,7 @@ class NetPersp(nn.Module):
             # elementwise (14 features): float32, outside autocast's matmul casts
             v = v + (space.float().unsqueeze(1) * self.direct).sum(dim=2)                            # (bs, K)
         v = v.gather(1, bucket.unsqueeze(1)).squeeze(1)
-        return torch.tanh(v)
+        return (torch.tanh(v), acc) if features else torch.tanh(v)
 
     def clip(self):
         # The int8 trunk (fc1, fc2, w3) stays quantizable; the value heads are free (float in C++).

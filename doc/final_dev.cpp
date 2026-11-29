@@ -1,9 +1,9 @@
 // =============================================================================
-//  FINAL_DEV (dev_u9_spsa) — Implémentation épurée et commentée du joueur Minimax NNUE
+//  FINAL_DEV (dev_u29) — Implémentation épurée et commentée du joueur Minimax NNUE
 // =============================================================================
 //
 //  Ce fichier rassemble uniquement le code effectivement exécuté par la
-//  configuration `dev_u9_spsa` (utilisée dans l'application Yolah pour « Minimax
+//  configuration `dev_u29` (utilisée dans l'application Yolah pour « Minimax
 //  NNUE dev » et pour la barre d'analyse). Lire d'abord le grand commentaire de
 //  doc/final_dev.h : règles du jeu, glossaire (fenêtre, fail-soft, nœud PV…),
 //  échelle des valeurs, vue d'ensemble et constantes.
@@ -14,10 +14,11 @@
 //    3. Recherche à la racine (`root_search`) & tri par taille de sous-arbre
 //    4. Recherche d'un coup (`search_move` : LMR + PVS) & formule LMR
 //    5. Fonctions géométriques auxiliaires (poches scellées,
-//       récolte exacte `harvest_exact`, clé de correction `corr_key`)
+//       récolte exacte `harvest`, clé de correction `corr_key`)
 //    6. Nœuds internes (`negamax`) :
 //         a) Fin de partie
 //         b) Table de transposition (`SearchTable`)
+//         b') Plateau partagé : valeur exacte (`split solve`, U29)
 //         c) Feuilles
 //         d) Évaluation statique corrigée, RFP, MPC
 //         e) Génération par étapes (étape 1 : `tt_move` avant génération)
@@ -59,7 +60,6 @@
 #include <limits>
 #include <mutex>
 #include <thread>
-#include <unordered_map>
 
 using std::cout;
 
@@ -83,6 +83,7 @@ FinalDevPlayer::FinalDevPlayer(uint64_t microseconds,
     //    sert aux coups suivants de la partie.
     for (size_t i = 0; i < this->nb_threads; i++) {
         workers.push_back(std::make_unique<Worker>());
+        solos.push_back(std::make_unique<solo::Solver>());   // son solveur de groupes privés (sections 5 et 6)
     }
 
     // 2. Chargement du réseau NNUE vu du camp au trait (perspective + 8 têtes de phase)
@@ -217,6 +218,7 @@ FinalDevPlayer::Result FinalDevPlayer::search(const Yolah& yolah, uint8_t max_de
         auto s = std::make_unique<Search>();   // sur le tas : la structure est grosse (accumulateurs)
         s->id = int(i);
         s->w  = workers[i].get();
+        s->solo = solos[i].get();
 
         // Seul l'accumulateur NNUE de la racine est calculé de zéro ; tous les
         // accumulateurs des nœuds descendants seront calculés paresseusement
@@ -327,7 +329,7 @@ void FinalDevPlayer::clear_table(bool keep_ordering) {
 //
 //    Or, avec une demi-largeur fixe δ = 300, la moitié des itérations échouaient
 //    (la variation médiane de la valeur d'une profondeur à la suivante vaut
-//    ~630, le 90e centile ~4600). Dans `dev_u9_spsa`, δ s'adapte à la volatilité
+//    ~630, le 90e centile ~4600). Dans `dev_u29`, δ s'adapte à la volatilité
 //    réelle de la partie :
 //
 //        δ = max(345, 0.9187 × moyenne_glissante(|v_d − v_{d−1}|))
@@ -893,109 +895,51 @@ namespace {
         return r;
     }
 
-    // ── Récolte exacte d'une poche privée (`harvest_exact`, U4/U5) ───────────
-    // Calcule par recherche exhaustive mémorisée (parcours en profondeur + table
-    // de hachage des états déjà vus) le nombre MAXIMUM de coups que les pièces
-    // `pieces` peuvent jouer à l'intérieur de la région de cases libres
-    // `region` (sans jamais en sortir), si on les laisse jouer seules.
-    // Chaque coup consomme une case de la région (la destination devient
-    // occupée ; le départ devient un trou, il n'était déjà pas dans la région).
-    // Renvoie −1 si le budget de nœuds `budget` est dépassé (poche trop compliquée :
-    // l'appelant l'ignore alors simplement, ce qui est toujours sûr).
+    // ── Récolte exacte d'une poche privée (`harvest`, U5/U29) ────────────────
+    // Le nombre MAXIMUM de coups que les pièces `pieces` peuvent jouer à
+    // l'intérieur de la région de cases libres `region` (sans jamais en
+    // sortir), si on les laisse jouer seules. Chaque coup consomme une case de
+    // la région (la destination devient occupée ; le départ devient un trou,
+    // il n'était déjà pas dans la région). Renvoie −1 si le calcul dépasse son
+    // budget (poche trop compliquée : l'appelant l'ignore alors simplement, ce
+    // qui est toujours sûr).
     //
-    // Coût mesuré (2026-11-22, dev_u9_spsa, 1 thread, 209 positions de
-    // test/bench_positions.txt à 0,2 s, compteurs temporaires) :
-    //   • `compute_reserves` (section 6) est appelé à ~25 % des nœuds :
-    //     9,9 M appels pour 40 M nœuds. Il coûte en tout ~10 % du temps de
-    //     recherche (3,3 s sur 28,4 s), dont ~6 % pour `harvest_exact`
-    //     (1,9 s, 15 M appels) et le reste pour le repérage des poches
-    //     (deux `region_reach` et le découpage en régions).
-    //   • `harvest_exact` visite au total 69 M états, plus que la recherche
-    //     elle-même (40 M nœuds), mais ~4,5 états par appel en moyenne : les
-    //     poches sont presque toujours minuscules. Le budget n'a été dépassé
-    //     que 3 fois.
-    //   • Une bonne part de ce temps est l'allocation de la table `memo` (un
-    //     `unordered_map` neuf à chaque appel), et les mêmes poches reviennent
-    //     de nœud en nœud. Les chronomètres eux-mêmes gonflent un peu ces
-    //     chiffres (deux lectures d'horloge par appel).
-    //   Le +10,3 Elo mesuré pour les poches (U5) est NET : ce coût y est déjà
-    //   inclus. Le rendre moins cher (cache des poches déjà calculées, pas
-    //   d'allocation) rendrait au mieux ~5-8 % de vitesse.
+    // Le calcul est fait par le solveur de groupes `solo::Solver`
+    // (player/solo_region.h, projet d'analyse rétrograde des régions). Ses
+    // trois idées, qui le rendent bien plus rapide qu'une recherche simple :
+    //   • Il découpe en GROUPES indépendants : des régions reliées par les
+    //     pièces qui en touchent plusieurs (une pièce peut aller dans l'une ou
+    //     dans l'autre, pas dans les deux). Les groupes ne se gênent pas : leurs
+    //     récoltes s'additionnent. Après un coup, un groupe se casse souvent en
+    //     morceaux plus petits, résolus à part.
+    //   • Il retient la valeur de chaque groupe sous sa FORME CANONIQUE : les
+    //     lignes de dame ne dépendent ni de l'endroit où la forme est posée ni
+    //     des 8 symétries du plateau (rotations, miroirs). La clé est donc la
+    //     plus petite des 8 formes transformées, ramenée dans le coin. Une poche
+    //     en L de 3 cases avec une pièce au bout est la même en a1 ou en g8.
+    //     Cette mémoire dure toute la vie du joueur (un solveur par thread,
+    //     membre `solos`) : les mêmes formes reviennent sans cesse, d'un nœud,
+    //     d'un coup et d'une partie à l'autre.
+    //   • Il s'arrête dès qu'il trouve une suite qui remplit TOUT le groupe :
+    //     on ne peut pas faire plus de coups qu'il n'y a de cases (chaque coup
+    //     en remplit une). C'est le cas de la grande majorité des poches, et la
+    //     première suite essayée y arrive en général.
+    // `value_budget(region, pieces, budget)` : `budget` = nombre maximal de
+    // groupes NOUVEAUX (absents de la mémoire) à résoudre ; au-delà, −1 (rien
+    // de faux n'est gardé : les groupes inachevés ne sont pas mémorisés).
     //
-    // Version rapide ESSAYÉE puis abandonnée (2026-11-22) :
-    //   • aucune allocation : une table par thread de 2^15 entrées, clé complète
-    //     (pièces, région), gardée d'un appel à l'autre ;
-    //   • décomposition : les pièces et les régions qui n'interagissent pas
-    //     sont résolues à part, et les récoltes s'additionnent (une pièce qui
-    //     choisit entre deux zones disjointes reste dans un seul groupe ; deux
-    //     groupes indépendants ne multiplient plus leurs combinaisons) ;
-    //   • les pièces qui ne touchent pas la région sont retirées de la clé.
-    //   Résultat sur le banc à profondeur fixe (13 et 15) : arbres identiques
-    //   (mêmes nœuds, 209/209 mêmes valeurs et coups), mais seulement 1 à 4 %
-    //   plus rapide. Les combinaisons ne sont pas le problème : 4,5 états par
-    //   appel en moyenne. Le coût restant vient du nombre d'appels et du
-    //   repérage des poches. Une version itérative n'aurait rien changé : la
-    //   récursion fait au plus 20 niveaux (une case remplie par niveau).
-    //   Gain trop faible pour un code moins lisible : la version simple est gardée.
-    int harvest_exact_rec(uint64_t pieces, uint64_t region,
-                          std::unordered_map<uint64_t, int>& memo, int64_t& budget) {
-        if (--budget < 0) return -1;
-        // Clé de mémorisation : mélange des deux bitboards (des collisions sont
-        // possibles mais astronomiquement rares sur quelques milliers d'états).
-        const uint64_t key = (pieces * 0x9E3779B97F4A7C15ULL)
-                           ^ (region + 0x632BE59BD9B4E019ULL)
-                           ^ (region >> 17);
-        if (auto it = memo.find(key); it != memo.end()) return it->second;
-
-        int best = 0;
-        const int max_possible = std::popcount(region);   // on ne peut pas faire plus de coups qu'il n'y a de cases
-        for (uint64_t pb = pieces; pb;) {
-            const Square from = pop_lsb(pb);
-            // Destinations : les cases de la région atteintes en ligne droite,
-            // tout ce qui n'est pas dans la région bloquant les rayons.
-            //
-            // `attacks_bb(s, occupied)` (game/magic.h) : les cases qu'une dame
-            // posée en `s` « voit » : les 8 rayons (tour + fou, par magic
-            // bitboards), chacun s'arrêtant SUR la première case de `occupied`
-            // qu'il rencontre (cette case bloquante est incluse dans le résultat,
-            // comme une prise aux échecs).
-            // • On passe `~region` comme `occupied` : tout ce qui n'est pas une
-            //   case libre de la poche bloque. Ça couvre les trous, les pièces
-            //   adverses, les autres pièces de `pieces` (occupées, donc hors de
-            //   `region`), et aussi les cases libres hors de la poche (on calcule
-            //   la récolte de la poche seule).
-            // • `& region` retire les cases bloquantes incluses par
-            //   `attacks_bb` : il ne reste que les cases libres de la poche
-            //   atteignables d'un coup depuis `from`, c'est-à-dire les coups légaux
-            //   de cette pièce dans la poche.
-            // Exemple (une rangée) : from en a1, region = {b1, c1, e1},
-            // d1 hors région. Le rayon vers l'est voit b1, c1, puis s'arrête sur
-            // d1 (incluse). Après `& region` : {b1, c1}. e1 est derrière d1 :
-            // inaccessible en ligne droite.
-            //
-            // La boucle `for (t = …; t;)` sans incrément parcourt les bits à 1
-            // de `t` : `pop_lsb(t)` (ligne suivante) renvoie la case du bit le plus
-            // bas et l'efface de `t`. La boucle s'arrête quand `t` vaut 0.
-            for (uint64_t t = attacks_bb(from, ~region) & region; t;) {
-                const Square to = pop_lsb(t);
-                if (best >= max_possible) break;   // impossible de faire mieux que de tout remplir
-                const int v = harvest_exact_rec(
-                    pieces ^ square_bb(from) ^ square_bb(to),   // la pièce passe de `from` à `to`
-                    region & ~square_bb(to),                    // `to` n'est plus libre
-                    memo, budget
-                );
-                if (v < 0) return -1;
-                best = std::max(best, 1 + v);
-            }
-        }
-        memo.emplace(key, best);
-        return best;
-    }
-
-    int harvest_exact(uint64_t pieces, uint64_t region, int budget) {
-        std::unordered_map<uint64_t, int> memo;
-        int64_t b = budget;
-        return harvest_exact_rec(pieces, region, memo, b);
+    // Historique : jusqu'à dev_u9_spsa, la récolte était une recherche en
+    // profondeur avec une table neuve à chaque appel (`harvest_exact`). Mêmes
+    // valeurs, mais beaucoup plus lente : sur le banc à profondeur 11 (209
+    // positions), le solveur de groupes donne exactement la même recherche
+    // (mêmes nœuds, mêmes valeurs et coups 209/209) en 0,96 fois le temps.
+    // Surtout, il a rendu rentable le plateau partagé (section 6.b'), qui
+    // appelle la récolte à beaucoup plus de nœuds : avec l'ancien calcul, le
+    // temps de recherche était multiplié par 1,39 (pourquoi l'idée avait perdu
+    // en U4 et U5) ; avec le solveur, par 0,98.
+    // (`budget` : HARVEST_BUDGET = 200 000 groupes, jamais atteint en pratique.)
+    int harvest(solo::Solver& solver, uint64_t pieces, uint64_t region, int budget) {
+        return solver.value_budget(region, pieces, budget);
     }
 
     // ── Clé de l'historique de correction (`corr_key`, U4/U6) ────────────────
@@ -1088,6 +1032,55 @@ int FinalDevPlayer::negamax(Yolah& yolah, Search& s, uint64_t hash, int alpha, i
             if (tt.lower >= beta)  return tt.lower;
             if (tt.upper <= alpha) return tt.upper;
             if (tt.lower == tt.upper) return tt.lower;
+        }
+    }
+
+    // ── 6.b') Plateau partagé : la valeur exacte (`split solve`, U29) ────────
+    // Quand plus AUCUNE région de cases libres n'est atteinte par les deux
+    // camps, les deux camps ne peuvent plus se gêner : chacun jouera dans ses
+    // propres régions, l'autre ne pourra jamais y entrer ni y boucher une
+    // case (une dame ne quitte pas sa région 8-connexe, section 5). La fin de
+    // la partie est donc connue d'avance : chaque camp joue exactement sa
+    // récolte maximale (`harvest`), puis passe. L'ordre des coups n'y change
+    // rien : un camp qui n'a plus de coup passe, l'autre continue.
+    //   valeur finale = (écart actuel pour le camp au trait) + lu − lt
+    // avec lu, lt les récoltes maximales du camp au trait et de l'adversaire.
+    //
+    // Exemple : Noir au trait mène 12 à 10 (écart +2). Ses régions lui
+    // laissent au mieux lu = 5 coups, celles de Blanc lt = 6. Résultat final :
+    // 12 + 5 = 17 contre 10 + 6 = 16, écart +1 = 2 + 5 − 6 → valeur WIN + 1,
+    // une victoire prouvée d'un point, sans aucune recherche.
+    //
+    // Pourquoi c'est un gain (+7,2 Elo à 0,2 s, +6,8 à 1 s, 4 000 parties
+    // contre dev_u9_spsa, campagne U29b) : à ces nœuds, le réseau ne fait
+    // qu'estimer ce qu'un petit calcul exact donne ; et la recherche sous ces
+    // nœuds devient inutile. Le résultat est rangé dans la table à la
+    // profondeur 63 (le maximum) : il ne sera jamais recherché à nouveau.
+    //
+    // ≤ SPLIT_MAX_FREE = 36 cases libres seulement : avant, les deux camps
+    // partagent presque toujours une région (test inutile). Les deux
+    // `region_reach` coûtent quelques dizaines d'opérations ; la récolte n'est
+    // calculée que si les régions sont séparées, et elle est presque toujours
+    // déjà en mémoire du solveur (section 5). Si l'une des deux récoltes
+    // dépasse son budget (−1), on ne conclut rien et la recherche continue.
+    //
+    // Ce test est fait AVANT les feuilles (6.c) : une feuille séparée reçoit
+    // aussi la valeur exacte plutôt que celle du réseau.
+    if (std::popcount(yolah.free_squares()) <= SPLIT_MAX_FREE) {
+        const uint8_t  us = yolah.current_player(), them = Yolah::other_player(us);
+        const uint64_t free = yolah.free_squares();
+        const uint64_t ru = region_reach(yolah.bitboard(us), free);     // les cases où nous pourrons encore aller
+        const uint64_t rt = region_reach(yolah.bitboard(them), free);   // celles de l'adversaire
+        if ((ru & rt) == 0) {                                           // aucune case commune : plateau partagé
+            const int lu = harvest(*s.solo, yolah.bitboard(us), ru, HARVEST_BUDGET);
+            const int lt = lu < 0 ? -1 : harvest(*s.solo, yolah.bitboard(them), rt, HARVEST_BUDGET);
+            if (lu >= 0 && lt >= 0) {
+                // yolah.score(us) = nos points − les siens (l'écart actuel, comme en 6.a)
+                const int d = yolah.score(us) + lu - lt;
+                const int v = d > 0 ? WIN + d : d < 0 ? d - WIN : 0;    // la même échelle qu'en 6.a
+                tt_store(hash, yolah, 63, -INFINITE, INFINITE, v, Move::none());   // valeur exacte, pas de coup
+                return v;
+            }
         }
     }
 
@@ -1391,7 +1384,7 @@ int FinalDevPlayer::negamax(Yolah& yolah, Search& s, uint64_t hash, int alpha, i
     //   le reste du plateau : la seule chose qui compte est le nombre de coups
     //   qu'on pourra encore y jouer, une réserve de tempos (on joue ces coups
     //   quand on veut, par exemple pour ne pas avoir à abîmer son espace ailleurs).
-    //   Le maximum est `h = harvest_exact(pieces, comp)`. Un coup de ces pièces
+    //   Le maximum est `h = harvest(*s.solo, pieces, comp, HARVEST_BUDGET)`. Un coup de ces pièces
     //   laisse au mieux `h − 1` coups dans la poche ; tous ceux qui en laissent
     //   exactement `h − 1` sont équivalents (même reste du plateau, même
     //   réserve), et ceux qui en laissent moins sont moins bons. Il suffit donc
@@ -1440,7 +1433,7 @@ int FinalDevPlayer::negamax(Yolah& yolah, Search& s, uint64_t hash, int alpha, i
             }
             if (!sealed || !pieces) continue;
 
-            const int h = harvest_exact(pieces, comp, HARVEST_BUDGET);
+            const int h = harvest(*s.solo, pieces, comp, HARVEST_BUDGET);
             if (h <= 0) continue;   // budget dépassé (−1), ou poche où l'on ne peut rien jouer
 
             // Trouve le premier coup dans la poche qui conserve une récolte optimale (h - 1)
@@ -1449,8 +1442,8 @@ int FinalDevPlayer::negamax(Yolah& yolah, Search& s, uint64_t hash, int alpha, i
                 const Square from = pop_lsb(b);
                 for (uint64_t t = attacks_bb(from, occupied) & comp; t;) {
                     const Square to = pop_lsb(t);
-                    if (harvest_exact(pieces ^ square_bb(from) ^ square_bb(to),
-                                      comp & ~square_bb(to), HARVEST_BUDGET) == h - 1) {
+                    if (harvest(*s.solo, pieces ^ square_bb(from) ^ square_bb(to),
+                                comp & ~square_bb(to), HARVEST_BUDGET) == h - 1) {
                         keep = Move(from, to);
                         break;
                     }
@@ -1582,7 +1575,7 @@ int FinalDevPlayer::negamax(Yolah& yolah, Search& s, uint64_t hash, int alpha, i
         // l'adversaire (`opp lmr`), la table apprise d'ajustements
         // (`lmr table`), le décalage de la réponse forte (`fly lmr`) et la
         // réduction de la queue après le proxy (`proxy tail`). Aucune n'est
-        // active dans dev_u9_spsa.)
+        // active dans dev_u29.)
         const int v = search_move(yolah, s, hash, m, i, r, alpha, beta, depth);
 
         if (stopped()) return 0;
@@ -2248,13 +2241,13 @@ std::vector<Move> FinalDevPlayer::principal_variation(Yolah yolah, int max_len) 
 }
 
 std::string FinalDevPlayer::info() {
-    return "final dev player (dev_u9_spsa, " + std::to_string(nb_threads) + " threads)";
+    return "final dev player (dev_u29, " + std::to_string(nb_threads) + " threads)";
 }
 
 // Configuration minimale (les constantes de recherche sont figées dans final_dev.h).
 json FinalDevPlayer::config() {
     json j;
-    j["name"]         = "FinalDevPlayer (dev_u9_spsa)";
+    j["name"]         = "FinalDevPlayer (dev_u29)";
     j["microseconds"] = thinking_time;
     j["tt size"]      = tt_size_mb;
     j["nb threads"]   = nb_threads;

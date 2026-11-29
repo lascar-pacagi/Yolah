@@ -2,13 +2,13 @@
 #define FINAL_DEV_H
 
 // =============================================================================
-//  FINAL_DEV (dev_u9_spsa) — Version épurée et commentée de MinMaxNNUE_DevPlayer
+//  FINAL_DEV (dev_u29) — Version épurée et commentée de MinMaxNNUE_DevPlayer
 // =============================================================================
 //
 //  À QUOI SERT CE FICHIER
 //  ----------------------
 //  Ce fichier (et son compagnon doc/final_dev.cpp) contient le code exact du
-//  moteur « Minimax NNUE dev » dans sa configuration `dev_u9_spsa`, celle de
+//  moteur « Minimax NNUE dev » dans sa configuration `dev_u29`, celle de
 //  l'application Yolah (adversaire « Minimax NNUE dev » et moteur de la barre
 //  d'analyse). Le vrai joueur, player/minmax_nnue_dev_player.{h,cpp}, contient
 //  en plus une centaine d'options expérimentales testées puis écartées au fil
@@ -16,10 +16,10 @@
 //  parties sur le cluster) ; elles sont toutes retirées ici.
 //
 //  « Code exact » veut dire : compilé à côté du vrai joueur réglé par
-//  config/search_study/dev_u9_spsa.cfg (un seul thread, tables vidées avant
+//  config/search_study/dev_u29.cfg (un seul thread, tables vidées avant
 //  chaque position), ce code donne la même valeur, le même coup et le même
 //  nombre de nœuds sur les 209 positions de test/bench_positions.txt à la
-//  profondeur 11 (4 037 052 nœuds de part et d'autre). Toute modification du
+//  profondeur 11 (4 009 789 nœuds de part et d'autre). Toute modification du
 //  code doit être revérifiée de cette façon (voir la fin de ce commentaire).
 //
 //  Le document doc/minmax_nnue_dev_player.html explique les mêmes mécanismes
@@ -233,8 +233,14 @@
 //       libres que l'adversaire ne peut pas atteindre, l'ordre dans lequel on
 //       remplit cette poche n'a aucun effet sur le reste du plateau ; seul
 //       compte le nombre de coups qu'elle contient encore. On calcule ce nombre
-//       maximal `h` exactement (`harvest_exact`) et on ne garde dans la boucle
-//       qu'UN SEUL coup de ces pièces, qui préserve `h − 1` coups futurs.
+//       maximal `h` exactement (`harvest`, par le solveur de groupes de
+//       player/solo_region.h) et on ne garde dans la boucle qu'UN SEUL coup de
+//       ces pièces, qui préserve `h − 1` coups futurs.
+//     • Plateau partagé (`split solve`, U29, +7 Elo à 0,2 s et à 1 s, EXACT) :
+//       quand plus aucune région de cases libres n'est atteinte par les deux
+//       camps, la partie est jouée d'avance : chaque camp fera exactement sa
+//       récolte maximale. Le nœud vaut alors la valeur exacte de la fin de
+//       partie, sans recherche ni réseau (section 6.b').
 //     • Late Move Reductions (LMR, E + U7) pour `depth ≥ 3` et `i ≥ 1` (i = rang
 //       du coup dans l'ordre, à partir de 0) : un coup tardif est d'abord
 //       cherché moins profond, et re-cherché à pleine profondeur seulement s'il
@@ -323,7 +329,7 @@
 //  ---------------------------------------------------------------------------
 //  Un petit programme temporaire (non versionné) compile doc/final_dev.cpp avec
 //  le projet, crée `MinMaxNNUE_DevPlayer` depuis
-//  config/search_study/dev_u9_spsa.cfg (avec "nb threads" 1 et "tt size" 64)
+//  config/search_study/dev_u29.cfg (avec "nb threads" 1 et "tt size" 64)
 //  et `FinalDevPlayer(0, 64, poids, false, 1)`, puis pour chaque position de
 //  test/bench_positions.txt : `clear_table()` des deux côtés, `search(position,
 //  11, 0)` des deux côtés, et compare `value`, `move` et `nb_nodes`. Les 209
@@ -335,6 +341,7 @@
 #include "heuristic.h"
 #include "search_table.h"
 #include "nnue_persp.h"
+#include "solo_region.h"
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -395,7 +402,7 @@ private:
     static constexpr int WIN      = heuristic::MAX_VALUE;   // 30 000
     static constexpr int EVAL_NONE = -32768;                // « pas d'évaluation statique à ce pli »
 
-    // ── Constantes des heuristiques de `dev_u9_spsa` ─────────────────────────
+    // ── Constantes des heuristiques de `dev_u29` ─────────────────────────
     // Les valeurs viennent du SPSA de dev_u9 (U23 : 29 paramètres, 100 008 parties
     // à 0,2 s ; +14,4 Elo à 0,2 s, +18,3 à 1 s contre dev_u9). Entre crochets :
     // la valeur réglée à la main avant le SPSA. Les constantes sans crochets
@@ -435,7 +442,8 @@ private:
 
     // 7. Poches scellées comme réserves de tempos (U5) — cpp, sections 5 et 6
     static constexpr int RESERVE_MAX_SQUARES = 20;   // taille max d'une poche (au-delà, calcul trop cher)
-    static constexpr int HARVEST_BUDGET      = 200000; // nœuds max du calcul exact d'une poche (sinon abandon)
+    static constexpr int HARVEST_BUDGET      = 200000; // groupes nouveaux max résolus par un calcul de récolte (sinon abandon)
+    static constexpr int SPLIT_MAX_FREE      = 36;     // plateau partagé (U29) : testé seulement à ≤ 36 cases libres
 
     // 8. Ordonnancement des coups et tables d'historique (C, J, U4, U7) — cpp, section 7
     static constexpr int HISTORY_MAX      = 16384;   // les historiques restent dans [−16384, +16384]
@@ -658,6 +666,15 @@ private:
     };
     std::vector<std::unique_ptr<Worker>> workers;   // un par thread, workers[i] pour le thread i
 
+    // Un solveur de groupes privés (player/solo_region.h) par thread, pour les
+    // récoltes exactes (poches scellées, plateau partagé). Il garde en mémoire
+    // la valeur de chaque forme de groupe déjà résolue, pour toute la vie du
+    // joueur : cette valeur ne dépend que de la forme (pas de la position ni
+    // de la partie), elle reste donc vraie d'un coup et d'une partie à l'autre.
+    // Un par thread parce que sa mémoire n'est pas protégée contre les accès
+    // simultanés. `clear_table` ne le vide pas (rien n'y devient faux).
+    std::vector<std::unique_ptr<solo::Solver>> solos;
+
     // ── État d'un coup à la racine ───────────────────────────────────────────
     struct RootMove {
         Move     move;
@@ -672,6 +689,7 @@ private:
     struct Search {
         int      id       = 0;         // 0 = thread principal, 1..k = threads assistants (Lazy SMP)
         Worker*  w        = nullptr;   // la mémoire persistante de ce thread
+        solo::Solver* solo = nullptr;  // le solveur de groupes privés de ce thread
         uint8_t  depth    = 0;         // résultat : dernière profondeur terminée
         int16_t  value    = 0;         //            sa valeur
         Move     move     = Move::none(); //         son coup

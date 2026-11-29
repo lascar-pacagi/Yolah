@@ -178,6 +178,9 @@ class DistillLoader:
     applied to them (1.0 for the NNUE bits, 1/255 for the feature bytes).
     `extra` (optional): a second uint8 memmap with one row per position (the
     space features, space.u8), appended to the columns of X unscaled.
+    `policy` (optional): the int16 memmap of the move played (policies.i16 of
+    policies_from_nnue_cache.py); the batches are then (X, z, v_t, move), move
+    an int64 tensor (from · 64 + to, 0 = a pass, −1 = no next move).
     Only chunks whose teacher labels are complete are used (`ranges`), so a
     partially labelled cache trains on the labelled part.
     A cache with zmask.u1 (loop_prepare.py: 0 where the game's result is not
@@ -188,9 +191,9 @@ class DistillLoader:
 
     def __init__(self, cache_dir, inputs, values, teacher, ranges, lo, hi, batch_size,
                  rank, world_size, scale=1.0, chunk_size=CHUNK_SIZE, shuffle=True,
-                 pin_memory=True, queue_depth=BATCH_QUEUE_DEPTH, extra=None, seed=0):
+                 pin_memory=True, queue_depth=BATCH_QUEUE_DEPTH, extra=None, seed=0, policy=None):
         self.inputs, self.values, self.teacher = inputs, values, teacher
-        self.extra = extra
+        self.extra, self.policy = extra, policy
         zpath = os.path.join(cache_dir, "zmask.u1")
         self.zmask = np.memmap(zpath, dtype=np.uint8, mode='r', shape=(len(values),)) if os.path.exists(zpath) else None
         self.seed = seed        # another order of the chunks and positions (0: the historical one)
@@ -226,6 +229,7 @@ class DistillLoader:
                 val = np.array(self.values[start:end])
                 tea = np.array(self.teacher[start:end])
                 ext = np.array(self.extra[start:end]) if self.extra is not None else None
+                pol = np.array(self.policy[start:end]) if self.policy is not None else None
                 if self.zmask is not None:
                     val = np.where(np.array(self.zmask[start:end]) == 1, val.astype(np.float32), tea.astype(np.float32))
                 if self.shuffle:
@@ -242,9 +246,12 @@ class DistillLoader:
                         X = torch.cat([X, torch.from_numpy(ext[idx].astype(np.float32))], dim=1)
                     z = torch.from_numpy(val[idx].astype(np.float32))
                     vt = torch.from_numpy(tea[idx].astype(np.float32))
+                    batch = (X, z, vt)
+                    if pol is not None:
+                        batch += (torch.from_numpy(pol[idx].astype(np.int64)),)
                     if self.pin_memory:
-                        X, z, vt = X.pin_memory(), z.pin_memory(), vt.pin_memory()
-                    q.put((X, z, vt))
+                        batch = tuple(t.pin_memory() for t in batch)
+                    q.put(batch)
         except Exception as e:                              # pragma: no cover
             print(f"[DistillLoader] producer error: {e}", flush=True)
         finally:
