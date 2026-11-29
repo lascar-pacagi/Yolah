@@ -46,6 +46,9 @@
 //   @@PUZZLE        puzzles and levels: data, JSON files, validity, hole styles,
 //                   the starting bonus, the verification ("Vérifier": the exact
 //                   endgame solver in a thread, PuzzleCheck; doc/final_solver)
+//   @@SCENE_CAMPAIGN the campaign: beat every AI in order at 2 s per move, the opponent
+//                   first with 3 pieces shut in, then 2, 1, none; the player's armour
+//                   (figurine fig_human_a1..4) and stars; the victory celebrations
 //   @@SCENE_PUZZLES levels and puzzles to play (each solved puzzle unlocks the
 //                   next), the level editor, the introduction card, the goal
 //   @@SCENE_EDITOR  puzzle editor: paint the board, who starts, the player's
@@ -477,6 +480,32 @@ public:
         return false;
     }
 };
+
+// A handicap (new-game screen, campaign): n pieces (0..3) of a side shut in its
+// corner, a1 for Black and a8 for White, the free squares around them made holes
+// (holes score nothing): those pieces never move. The side keeps its other pieces
+// on their starting squares (Black a1 d5 e4 h8, White a8 e5 d4 h1), the central
+// one (e4, d4) to the last. Black still moves first, the scores start at 0.
+//   n = 3 for Black:   3  # # . .      pieces a1 a2 b1 (d5 and h8 moved there),
+//                      2  B # # .      holes a3 b2 b3 c1 c2, e4 the only free piece
+//                      1  B B # .
+//                         a b c d
+Yolah handicap_position(int black_n, int white_n) {
+    static const char* const PIECES[2][4] = {{"a1 d5 e4 h8", "a1 d5 e4 h8", "a1 a2 e4 h8", "a1 a2 b1 e4"},
+                                             {"a8 e5 d4 h1", "a8 e5 d4 h1", "a8 a7 d4 h1", "a8 a7 b8 d4"}};
+    static const char* const HOLES[2][4] = {{"", "a2 b1 b2", "a3 b1 b2 b3", "a3 b2 b3 c1 c2"},
+                                            {"", "a7 b8 b7", "a6 b8 b7 b6", "a6 b7 b6 c8 c7"}};
+    auto bits = [](const char* list) {
+        uint64_t b = 0;
+        for (const char* c = list; c[0] && c[1]; c += c[2] ? 3 : 2) b |= uint64_t(1) << ((c[1] - '1') * 8 + (c[0] - 'a'));
+        return b;
+    };
+    const int n[2] = {std::clamp(black_n, 0, 3), std::clamp(white_n, 0, 3)};
+    Yolah y;
+    if (n[0] == 0 && n[1] == 0) return y;
+    y.set_state(bits(PIECES[0][n[0]]), bits(PIECES[1][n[1]]), bits(HOLES[0][n[0]]) | bits(HOLES[1][n[1]]), 0, 0, 0);
+    return y;
+}
 
 // ─── @@AI ───────────────────────────────────────────────────────────────────
 // assets/ai_roster.json lists the AIs, weakest first: an id, a name, an
@@ -2580,6 +2609,33 @@ void draw_plain_stone(const std::string& style, int side, V2 c, float r, float a
 // state, state_t: a drawing of the workshop plays its animation `state`
 // ("idle", "move", "blocked", "win"), started `state_t` seconds ago (the
 // other sprites ignore them).
+// The campaign's stars (App::campaign_look): one per AI beaten without handicap, in a
+// small gold row along the front of the base of the player's figurine.
+int g_human_stars = 0;
+// A five-pointed gold star with a dark edge (the fonts have no star glyph).
+void draw_star(V2 c, float r, float alpha = 1) {
+    std::vector<V2> pts, in;
+    for (int k = 0; k < 10; k++) {
+        float a = -float(M_PI) / 2 + k * float(M_PI) / 5, rr = (k % 2 ? 0.45f : 1.0f);
+        pts.push_back(c + V2{std::cos(a), std::sin(a)} * (r * 1.3f * rr));
+        in.push_back(c + V2{std::cos(a), std::sin(a)} * (r * rr));
+    }
+    draw::poly_around(c, pts, hex(0x2a1e14, uint8_t(220 * alpha)));
+    draw::poly_around(c, in, with_alpha(hex(0xffd45a), alpha));
+}
+// A tick (the fonts have no check-mark glyph either).
+void draw_tick(V2 c, float r, Rgba col) {
+    draw::line(c + V2{-r * 0.55f, 0}, c + V2{-r * 0.12f, r * 0.45f}, r * 0.32f, col);
+    draw::line(c + V2{-r * 0.12f, r * 0.45f}, c + V2{r * 0.6f, -r * 0.5f}, r * 0.32f, col);
+}
+void draw_base_stars(V2 c, float size, int n, float alpha) {
+    for (int i = 0; i < n; i++) {
+        // along the front half of the base's rim (the base's top is at c: build.py anchor)
+        float th = float(M_PI) * (n == 1 ? 0.5f : 0.14f + 0.72f * i / (n - 1));
+        draw_star(c + V2{std::cos(th) * size * 0.255f, std::sin(th) * size * 0.128f + size * 0.04f}, size * 0.019f, alpha);
+    }
+}
+
 void draw_piece(const SpriteDef& sp, int side, V2 c, float r, float lift = 0, double time = 0, float alpha = 1, bool halo = false,
                 const char* state = "idle", double state_t = -1, bool flip = false) {
     using namespace draw;
@@ -2602,6 +2658,8 @@ void draw_piece(const SpriteDef& sp, int side, V2 c, float r, float lift = 0, do
         }
         Box b{c.x - size * (flip ? 1 - art->ax : art->ax), c.y - size * ay, size, size};
         draw_art(*drawn, state, state_t >= 0 ? state_t : time, b, alpha, flip);
+        if (g_human_stars > 0 && (art->id == "fig_human" || art->id.rfind("fig_human_a", 0) == 0))
+            draw_base_stars({b.x + size * (flip ? 1 - art->ax : art->ax), b.y + size * ay}, size, g_human_stars, alpha);
         return;
     }
     // Shadow.
@@ -3299,16 +3357,20 @@ struct Ripple : Effect {
 };
 
 // Confetti over the window (a won game).
+// count pieces falling for dur seconds; gold: gold and silver foil instead of the colours.
 struct Confetti : Effect {
     struct P { V2 p, v; float a, va, size; Rgba c; };
     std::vector<P> ps; float t = 0, dur = 4.0f, floor_y;
-    Confetti(Box area, std::mt19937& rng) : floor_y(area.bottom()) {
+    Confetti(Box area, std::mt19937& rng, int count = 160, float duration = 4.0f, bool gold = false) : dur(duration), floor_y(area.bottom()) {
         std::uniform_real_distribution<float> U(0, 1);
         const Rgba cols[] = {hex(0xf2b45a), hex(0x5ee7ff), hex(0xff6b8b), hex(0x7cf29a), hex(0xb28dff), hex(0xffffff)};
-        for (int i = 0; i < 160; i++)
-            ps.push_back({{area.x + U(rng) * area.w, area.y - U(rng) * area.h * 0.5f},
+        const Rgba foil[] = {hex(0xffd75a), hex(0xf0c040), hex(0xfff2b0), hex(0xd8dde6), hex(0xffffff), hex(0xe0a830)};
+        // spread over the duration: the last ones start higher, so the rain lasts
+        const float spread = 0.5f + 0.35f * std::max(0.0f, duration - 4.0f);
+        for (int i = 0; i < count; i++)
+            ps.push_back({{area.x + U(rng) * area.w, area.y - U(rng) * area.h * spread},
                           {(U(rng) - 0.5f) * 120, 120 + U(rng) * 220}, U(rng) * 6.28f, (U(rng) - 0.5f) * 10,
-                          area.h * (0.006f + 0.006f * U(rng)), cols[i % 6]});
+                          area.h * (0.006f + 0.006f * U(rng)) * (gold ? 1.25f : 1.0f), gold ? foil[i % 6] : cols[i % 6]});
     }
     bool update(float dt) override {
         t += dt;
@@ -3326,6 +3388,89 @@ struct Confetti : Effect {
             V2 n = perp(normalized(d)) * (p.size * 0.6f);
             draw::poly({p.p + d + n, p.p - d + n, p.p - d - n, p.p + d - n}, with_alpha(p.c, fade), 0.8f);
         }
+    }
+};
+
+// Fireworks over the window: n rockets launched over the first part of dur seconds,
+// each rising on a trail then bursting into sparks that fall and fade.
+struct Fireworks : Effect {
+    struct Rocket { V2 p, v; float start, fuse; Rgba c; bool burst = false; };
+    struct Spark { V2 p, v; float life, max; Rgba c; };
+    std::vector<Rocket> rockets;
+    std::vector<Spark> sparks;
+    float t = 0, dur, unit;
+    std::mt19937 rng;
+    Fireworks(Box area, std::mt19937& r, int n, float duration) : dur(duration), unit(area.h / 900.0f), rng(r()) {
+        std::uniform_real_distribution<float> U(0, 1);
+        const Rgba cols[] = {hex(0xffd75a), hex(0x5ee7ff), hex(0xff6b8b), hex(0x7cf29a), hex(0xc8a0ff), hex(0xffffff), hex(0xff9a3a)};
+        for (int i = 0; i < n; i++) {
+            float x = area.x + area.w * (0.12f + 0.76f * U(rng));
+            rockets.push_back({{x, area.bottom()}, {(U(rng) - 0.5f) * 80 * unit, -(620 + 260 * U(rng)) * unit},
+                               (duration - 2.2f) * float(i) / std::max(1, n), 0.9f + 0.5f * U(rng), cols[i % 7]});
+        }
+    }
+    bool update(float dt) override {
+        t += dt;
+        std::uniform_real_distribution<float> U(0, 1);
+        for (auto& r : rockets) {
+            if (r.burst || t < r.start) continue;
+            r.p = r.p + r.v * dt;
+            r.v.y += 260 * unit * dt;
+            if (t > r.start + r.fuse) {          // the burst: a sphere of sparks, a few white ones
+                r.burst = true;
+                const int n = 70 + int(60 * U(rng));
+                for (int k = 0; k < n; k++) {
+                    float a = U(rng) * 6.2832f, sp = (120 + 220 * std::sqrt(U(rng))) * unit;
+                    float life = 1.1f + 0.8f * U(rng);
+                    sparks.push_back({r.p, {std::cos(a) * sp, std::sin(a) * sp}, life, life, k % 9 == 0 ? hex(0xffffff) : r.c});
+                }
+            }
+        }
+        for (auto& sk : sparks) {
+            sk.p = sk.p + sk.v * dt;
+            sk.v = sk.v * (1 - 1.6f * dt);
+            sk.v.y += 140 * unit * dt;
+            sk.life -= dt;
+        }
+        sparks.erase(std::remove_if(sparks.begin(), sparks.end(), [](const Spark& s) { return s.life <= 0; }), sparks.end());
+        return t < dur || !sparks.empty();
+    }
+    void draw(TextEngine&) override {
+        for (auto& r : rockets) {
+            if (r.burst || t < r.start) continue;
+            draw::line(r.p, r.p - r.v * 0.06f, 2.5f * unit, with_alpha(r.c, 0.5f));
+            draw::circle(r.p, 3.5f * unit, hex(0xffffff), with_alpha(r.c, 0), 3 * unit);
+        }
+        for (auto& sk : sparks) {
+            float k = sk.life / sk.max;
+            draw::line(sk.p, sk.p - sk.v * 0.05f, 2.2f * unit, with_alpha(sk.c, 0.8f * k));
+            draw::circle(sk.p, 2.6f * unit, with_alpha(sk.c, k), with_alpha(sk.c, 0), 2 * unit);
+        }
+    }
+};
+
+// A white flash over the window, fading in a moment (the grandest victories).
+struct Flash : Effect {
+    Box area; float t = 0, dur = 0.6f;
+    explicit Flash(Box b) : area(b) {}
+    bool update(float dt) override { t += dt; return t < dur; }
+    void draw(TextEngine&) override { draw::rect(area, hex(0xfff6dc, uint8_t(200 * (1 - t / dur) * (1 - t / dur)))); }
+};
+
+// A title over the window ("Niveau terminé !"): it grows in, glows, then fades.
+struct Banner : Effect {
+    std::string text_, sub_; V2 c; float size, max_w; Rgba col; float t = 0, dur = 4.5f;
+    Banner(std::string text, std::string sub, V2 centre, float sz, float max_width, Rgba colour)
+        : text_(std::move(text)), sub_(std::move(sub)), c(centre), size(sz), max_w(max_width), col(colour) {}
+    bool update(float dt) override { t += dt; return t < dur; }
+    void draw(TextEngine& text) override {
+        float in = ease_out_back(clamp01(t / 0.5f)), out = clamp01((dur - t) / 0.7f);
+        float fit = std::min(1.0f, max_w / std::max(1.0f, text.width(Font::Title, size, text_)));   // within the window
+        float fs = size * fit * (0.6f + 0.4f * in);
+        draw::circle(c, size * 3.2f, with_alpha(col, 0.22f * out), with_alpha(col, 0), 0);
+        text.draw_shadowed(Font::Title, fs, text_, {c.x, c.y - fs * 0.6f}, with_alpha(hex(0xfff4d6), out), Align::Center, hex(0x000000, uint8_t(170 * out)), size * 0.06f);
+        if (!sub_.empty())
+            text.draw_shadowed(Font::Bold, size * 0.32f, sub_, {c.x, c.y + fs * 0.62f}, with_alpha(col, out), Align::Center, hex(0x000000, uint8_t(170 * out)), size * 0.03f);
     }
 };
 
@@ -4103,6 +4248,15 @@ private:
 // Time per move offered to the AIs.
 const std::vector<double> TIMES = {0.5, 1.0, 2.0, 5.0};
 const std::vector<std::string> TIME_LABELS = {"0,5 s", "1 s", "2 s", "5 s"};
+// The new-game screen also offers a time of one's choice (Settings::custom_time),
+// within these values (the − / + buttons step through them).
+const std::vector<double> CUSTOM_TIMES = {0.1, 0.2, 0.3, 0.5, 0.75, 1, 1.5, 2, 3, 4, 5, 7, 10, 15, 20, 30, 45, 60, 90, 120};
+std::string seconds_text(double v) {
+    std::string t = strf("%g s", v);
+    if (i18n::lang != "en") std::replace(t.begin(), t.end(), '.', ',');
+    return t;
+}
+constexpr double CAMPAIGN_SECONDS = 2.0;    // the campaign's time per move (@@SCENE_CAMPAIGN)
 
 // ─── @@PUZZLE ───────────────────────────────────────────────────────────────
 // A puzzle (assets/puzzles/<id>.json): a position (any placement of the 4
@@ -5024,7 +5178,7 @@ struct CourseLibrary {
 };
 
 // ─── @@APP ──────────────────────────────────────────────────────────────────
-enum class Scene { Menu, Setup, Game, Themes, Tutorial, Puzzles, Editor, Studio };
+enum class Scene { Menu, Setup, Game, Themes, Tutorial, Puzzles, Editor, Studio, Campaign };
 
 // Saved in the preferences folder (settings.json).
 struct Settings {
@@ -5033,8 +5187,17 @@ struct Settings {
     // Analyse tab for the current game; a "show pv" left in an old settings.json is ignored
     // — it kept switching the variation on at every new game.)
     bool show_eval = true, show_hint = false, show_coords = true;
-    int time_index = 1;                       // index in TIMES
+    int time_index = 1;                       // index in TIMES; TIMES.size(): "Autre", custom_time
+    double custom_time = 3.0;                 // seconds per move of the AIs when time_index == TIMES.size()
+    int handicap[2] = {0, 0};                 // pieces of each side shut in its corner at the start (0..3, handicap_position)
     std::string black = "human", white = "dev";
+    // The campaign (@@SCENE_CAMPAIGN): the level (0: the opponent has 3 pieces shut in,
+    // 1: 2, 2: 1, 3: none; 4: finished), the AIs beaten in the level being played,
+    // the stars (AIs beaten without handicap). The level is also the armour's.
+    int camp_level = 0;
+    std::vector<std::string> camp_beaten;
+    int camp_stars = 0;
+    double ai_seconds() const { return time_index >= 0 && time_index < int(TIMES.size()) ? TIMES[time_index] : custom_time; }
     std::vector<int> tutorial_done;           // lessons completed in this session (not saved: the tutorial starts over at each launch)
     std::vector<std::string> puzzles_done;    // puzzles solved
     json ai_options = json::object();         // AI id → {setting: value} (AiParam), games only
@@ -5042,7 +5205,9 @@ struct Settings {
     std::string lang = "fr";                  // language of the interface (@@I18N): "fr", "en"
     json to_json() const {
         return {{"theme", theme}, {"show eval", show_eval}, {"show hint", show_hint}, {"show coordinates", show_coords},
-                {"time index", time_index}, {"black", black}, {"white", white},
+                {"time index", time_index}, {"custom time", custom_time}, {"black", black}, {"white", white},
+                {"handicap black", handicap[0]}, {"handicap white", handicap[1]},
+                {"campaign", {{"level", camp_level}, {"beaten", camp_beaten}, {"stars", camp_stars}}},
                 {"puzzles done", puzzles_done}, {"ai options", ai_options},
                 {"piece set", piece_set}, {"language", lang}};
     }
@@ -5052,7 +5217,18 @@ struct Settings {
         show_eval = j.value("show eval", show_eval);
         show_hint = j.value("show hint", show_hint);
         show_coords = j.value("show coordinates", show_coords);
-        time_index = j.value("time index", time_index);
+        time_index = std::clamp(j.value("time index", time_index), 0, int(TIMES.size()));
+        custom_time = std::clamp(j.value("custom time", custom_time), CUSTOM_TIMES.front(), CUSTOM_TIMES.back());
+        handicap[0] = std::clamp(j.value("handicap black", 0), 0, 3);
+        handicap[1] = std::clamp(j.value("handicap white", 0), 0, 3);
+        if (j.contains("campaign") && j["campaign"].is_object()) {
+            const json& c = j["campaign"];
+            camp_level = std::clamp(c.value("level", 0), 0, 4);
+            camp_stars = std::max(0, c.value("stars", 0));
+            if (c.contains("beaten") && c["beaten"].is_array())
+                for (auto& b : c["beaten"])
+                    if (b.is_string()) camp_beaten.push_back(b.get<std::string>());
+        }
         black = j.value("black", black);
         white = j.value("white", white);
         if (j.contains("puzzles done") && j["puzzles done"].is_array()) puzzles_done = j["puzzles done"].get<std::vector<std::string>>();
@@ -5086,6 +5262,7 @@ struct App {
     Ui ui{text, in};
     BoardTextures board_textures;
     FxLayer fx;
+    FxLayer celebration;                  // the victory celebrations (App::celebrate), over everything, any scene
     std::vector<Theme> themes;
     std::vector<SpriteDef> sprites;
     std::vector<PieceSet> piece_sets;     // assets/sprites/sets.json
@@ -5099,6 +5276,7 @@ struct App {
     // nor the next launches (user, 2026-11-23).
     struct View { bool eval = true, hint = false, pv = false; } view;
     std::string setup_params;             // the AI whose settings box is open (new-game screen)
+    bool camp_reset_open = false;         // the campaign's "start over?" box (@@SCENE_CAMPAIGN)
 
     Scene scene = Scene::Menu;
     double scene_t0 = 0;                  // for the fade-in
@@ -5130,6 +5308,10 @@ struct App {
         float move_scroll = 0;
         float eval_shown = 0.5f;          // the bar's animated share
         double think_t0 = 0;
+        // A game of the campaign (@@SCENE_CAMPAIGN): no analysis, no undo, the result recorded;
+        // camp_event after a win: 1 the level is finished, 2 the whole campaign.
+        bool campaign = false;
+        int camp_event = 0;
         // A puzzle being played (@@SCENE_PUZZLES): no analysis, its own look.
         bool puzzle_mode = false;
         Puzzle puzzle;
@@ -5390,7 +5572,15 @@ struct App {
             if (t.id == id) return t;
         return themes.front();
     }
+    // The player's figurine wears the campaign's armour (armor_level, fig_human_a1..4)
+    // wherever it appears, as long as the campaign is not started over.
+    int armor_level = 0;
     const SpriteDef& sprite(const std::string& id) const {
+        if (armor_level > 0 && id == "fig_human") {
+            const std::string armored = "fig_human_a" + std::to_string(armor_level);
+            for (auto& sp : sprites)
+                if (sp.id == armored) return sp;
+        }
         for (auto& sp : sprites)
             if (sp.id == id) return sp;
         return sprites.front();
@@ -5547,7 +5737,82 @@ struct App {
     // ── game management (@@SCENE_GAME uses these) ──
     void start_game(const Yolah& start = Yolah(), bool keep_view = false) {
         game.puzzle_mode = false;
-        launch(start, settings.black, settings.white, TIMES[settings.time_index], keep_view);
+        game.campaign = false;
+        launch(start, settings.black, settings.white, settings.ai_seconds(), keep_view);
+    }
+
+    // ── the campaign (@@SCENE_CAMPAIGN) ──
+    // The AIs to beat, weakest first (the roster's order): those that can play here
+    // (an AI that needs a missing library is left out), not the puzzles' solver.
+    std::vector<const AiSpec*> campaign_ais() const {
+        std::vector<const AiSpec*> v;
+        for (auto& ai : roster)
+            if (!ai.puzzles_only && ai.available) v.push_back(&ai);
+        return v;
+    }
+    bool camp_beaten(const std::string& id) const {
+        return std::find(settings.camp_beaten.begin(), settings.camp_beaten.end(), id) != settings.camp_beaten.end();
+    }
+    const AiSpec* campaign_next() const {
+        if (settings.camp_level >= 4) return nullptr;
+        for (const AiSpec* ai : campaign_ais())
+            if (!camp_beaten(ai->id)) return ai;
+        return nullptr;
+    }
+    // The look that follows the campaign: the armour, the stars under the figurine.
+    void campaign_look();
+    void start_campaign_game() {
+        const AiSpec* ai_ = campaign_next();
+        if (!ai_) { go(Scene::Campaign); return; }
+        game.puzzle_mode = false;
+        game.campaign = true;
+        game.camp_event = 0;
+        launch(handicap_position(0, 3 - settings.camp_level), "human", ai_->id, CAMPAIGN_SECONDS);
+    }
+    // A won game of the campaign: the AI is beaten in this level; all of them: the next level.
+    void campaign_won(const std::string& id) {
+        auto& st = settings;
+        if (st.camp_level >= 4) return;
+        if (!camp_beaten(id)) st.camp_beaten.push_back(id);
+        if (st.camp_level == 3) st.camp_stars = int(st.camp_beaten.size());
+        bool all = true;
+        for (const AiSpec* ai_ : campaign_ais()) all = all && camp_beaten(ai_->id);
+        if (all) {
+            st.camp_level++;
+            st.camp_beaten.clear();
+            game.camp_event = st.camp_level >= 4 ? 2 : 1;
+        }
+        save_settings();
+        campaign_look();
+    }
+    void reset_campaign() {
+        settings.camp_level = 0;
+        settings.camp_beaten.clear();
+        settings.camp_stars = 0;
+        save_settings();
+        campaign_look();
+    }
+    // The end of a won game: confetti, then fireworks, gold, a flash, a title, grander
+    // with the strength of the beaten AI and, in the campaign, with the level.
+    void celebrate(const AiSpec* beaten) {
+        const Box W{0, 0, float(w), float(h)};
+        float power = beaten ? std::clamp((beaten->elo - 400) / 3200.0f, 0.0f, 1.0f) : 0.3f;
+        std::string title, sub;
+        if (game.campaign) {
+            power += 0.15f * std::min(settings.camp_level, 3);
+            if (game.camp_event == 1) { power += 0.5f; title = "Niveau termin\xC3\xA9 !"; sub = "Votre armure s'enrichit"; }
+            if (game.camp_event == 2) { power = 2.0f; title = "Campagne termin\xC3\xA9" "e !"; sub = "Toutes les IA sont battues"; }
+        }
+        if (title.empty() && power > 0.75f) title = "Victoire !";
+        const float k = std::clamp(power / 1.5f, 0.0f, 1.0f);
+        celebration.add(std::make_unique<Confetti>(W, rng, int(110 + 420 * k), 4.0f + 3.5f * k, power > 0.55f));
+        if (power > 0.4f) celebration.add(std::make_unique<Fireworks>(W, rng, 2 + int(12 * std::clamp((power - 0.4f) / 1.2f, 0.0f, 1.0f)), 4.0f + 2.5f * k));
+        if (power > 1.0f) {
+            celebration.add(std::make_unique<Flash>(W));
+            celebration.add(std::make_unique<Confetti>(W, rng, 260, 8.0f, true));
+        }
+        if (power > 1.6f) celebration.add(std::make_unique<Fireworks>(W, rng, 10, 7.0f));
+        if (!title.empty()) celebration.add(std::make_unique<Banner>(tr(title), tr(sub), V2{w * 0.5f, h * 0.22f}, (power > 1.0f ? 96 : 72) * s, w * 0.8f, hex(0xffd75a)));
     }
     // A game from `start` between two players ("human" or AI ids).
     void launch(const Yolah& start, const std::string& black, const std::string& white, double seconds, bool keep_view = false) {
@@ -5576,7 +5841,7 @@ struct App {
             if (sl.spec && sl.spec->available) {
                 // The player's settings in a game; a puzzle keeps the roster's AI.
                 const json none = json::object();
-                const json& opts = !g.puzzle_mode && settings.ai_options.contains(sl.who) ? settings.ai_options[sl.who] : none;
+                const json& opts = !g.puzzle_mode && !g.campaign && settings.ai_options.contains(sl.who) ? settings.ai_options[sl.who] : none;
                 AiSpec eff = with_options(*sl.spec, opts);
                 json cfg = game_config(eff, seconds);
                 if (g.puzzle_mode && g.puzzle.goal != Puzzle::Points) {   // the solver plays for the puzzle's goal
@@ -7202,6 +7467,7 @@ void scene_menu(App& a) {
     struct Item { const char* label; std::function<void()> act; Style st; };
     std::vector<Item> items = {
         {"Jouer", [&] { a.go(Scene::Setup); }, Style::Primary},
+        {"Campagne", [&] { a.go(Scene::Campaign); }, Style::Normal},
         {"Apprendre \xC3\xA0 jouer", [&] { start_lesson(a, first_lesson_to_do(a)); }, Style::Normal},
         {"Puzzles", [&] { a.go(Scene::Puzzles); }, Style::Normal},
         {"\xC3\x89" "diteur de puzzles", [&] { a.go(Scene::Editor); }, Style::Normal},
@@ -7268,6 +7534,14 @@ void scene_setup(App& a) {
         a.ui.panel(col);
         a.text.draw(Font::Black, 22 * s, side == BLACK ? "Noirs" : "Blancs", {col.x + 22 * s, col.y + 16 * s}, pal::text);
         a.text.draw(Font::Regular, 15 * s, side == BLACK ? "jouent en premier" : "jouent en second", {col.x + 110 * s, col.y + 22 * s}, pal::dim);
+        {   // the handicap: pieces of this side shut in its corner at the start (handicap_position)
+            Box hb{col.right() - 18 * s - 156 * s, col.y + 14 * s, 156 * s, 32 * s};
+            a.text.draw(Font::Regular, 14 * s, "Handicap", {hb.x - 10 * s, col.y + 21 * s}, pal::dim, Align::Right);
+            a.settings.handicap[side] = a.ui.segmented("hcap" + std::to_string(side), hb, {"0", "1", "2", "3"}, a.settings.handicap[side], 14);
+            if (a.ui.hover({hb.x - 90 * s, hb.y, hb.w + 90 * s, hb.h}))
+                hovered_desc = side == BLACK ? "Handicap des Noirs : ce nombre de leurs pi\xC3\xA8" "ces est enferm\xC3\xA9 dans le coin a1, entour\xC3\xA9 de trous ; elles ne bougeront pas de la partie."
+                                             : "Handicap des Blancs : ce nombre de leurs pi\xC3\xA8" "ces est enferm\xC3\xA9 dans le coin a8, entour\xC3\xA9 de trous ; elles ne bougeront pas de la partie.";
+        }
         for (size_t i = 0; i < entries.size(); i++) {
             const Entry& e = entries[i];
             Box r{col.x + 10 * s, col.y + 56 * s + i * row_h, col.w - 20 * s, row_h - 4 * s};
@@ -7335,16 +7609,39 @@ void scene_setup(App& a) {
     Box bar{x0, a.h - bottom_bar + 10 * s, 2 * col_w + gap, bottom_bar - 40 * s};
     a.ui.panel(bar);
     a.text.draw(Font::Bold, 16 * s, "Temps de r\xC3\xA9" "flexion des IA", {bar.x + 24 * s, bar.y + 14 * s}, pal::dim);
-    a.settings.time_index = a.ui.segmented("time", {bar.x + 24 * s, bar.y + 42 * s, 320 * s, 40 * s}, TIME_LABELS, a.settings.time_index);
-    a.ui.toggle("t_eval", {bar.x + 380 * s, bar.y + 18 * s, 270 * s, 30 * s}, "Barre d'\xC3\xA9valuation", a.settings.show_eval);
-    a.ui.toggle("t_hint", {bar.x + 380 * s, bar.y + 56 * s, 270 * s, 30 * s}, "Indices (meilleur coup)", a.settings.show_hint);
-    if (a.ui.button("swap", {bar.right() - 400 * s, bar.y + 26 * s, 160 * s, 50 * s}, "\xC3\x89" "changer"))
+    std::vector<std::string> time_labels = TIME_LABELS;
+    time_labels.push_back("Autre");
+    a.settings.time_index = a.ui.segmented("time", {bar.x + 24 * s, bar.y + 42 * s, 400 * s, 40 * s}, time_labels, a.settings.time_index);
+    // The wheel over the time controls: one step of CUSTOM_TIMES per notch (up: longer),
+    // from the time in use, which becomes the time of one's choice ("Autre").
+    if (!a.ui.blocked && a.in.wheel != 0 && a.ui.hover({bar.x + 16 * s, bar.y + 4 * s, 416 * s, bar.h - 8 * s})) {
+        const double cur = a.settings.ai_seconds();
+        int ci = int(std::min_element(CUSTOM_TIMES.begin(), CUSTOM_TIMES.end(), [&](double x, double y) { return std::abs(x - cur) < std::abs(y - cur); }) - CUSTOM_TIMES.begin());
+        ci = std::clamp(ci + (a.in.wheel > 0 ? 1 : -1), 0, int(CUSTOM_TIMES.size()) - 1);
+        a.settings.custom_time = CUSTOM_TIMES[ci];
+        a.settings.time_index = int(TIMES.size());
+        a.in.wheel = 0;
+    }
+    if (a.settings.time_index == int(TIMES.size())) {   // a time of one's choice: − / + through CUSTOM_TIMES
+        auto it = std::lower_bound(CUSTOM_TIMES.begin(), CUSTOM_TIMES.end(), a.settings.custom_time - 1e-9);
+        int ci = int(std::min<size_t>(it - CUSTOM_TIMES.begin(), CUSTOM_TIMES.size() - 1));
+        Box cb{bar.x + 270 * s, bar.y + 8 * s, 154 * s, 28 * s};
+        if (a.ui.button("ctime-", {cb.x, cb.y, 34 * s, cb.h}, "\xE2\x80\x93", Style::Normal, ci > 0, 16)) ci--;
+        if (a.ui.button("ctime+", {cb.right() - 34 * s, cb.y, 34 * s, cb.h}, "+", Style::Normal, ci + 1 < int(CUSTOM_TIMES.size()), 16)) ci++;
+        a.settings.custom_time = CUSTOM_TIMES[ci];
+        a.text.draw(Font::Bold, 16 * s, seconds_text(a.settings.custom_time), {cb.center().x, cb.y + 3 * s}, pal::accent, Align::Center);
+    }
+    a.ui.toggle("t_eval", {bar.x + 444 * s, bar.y + 18 * s, 270 * s, 30 * s}, "Barre d'\xC3\xA9valuation", a.settings.show_eval);
+    a.ui.toggle("t_hint", {bar.x + 444 * s, bar.y + 56 * s, 270 * s, 30 * s}, "Indices (meilleur coup)", a.settings.show_hint);
+    if (a.ui.button("swap", {bar.right() - 400 * s, bar.y + 26 * s, 160 * s, 50 * s}, "\xC3\x89" "changer")) {
         std::swap(a.settings.black, a.settings.white);
+        std::swap(a.settings.handicap[BLACK], a.settings.handicap[WHITE]);
+    }
     if (a.ui.button("start", {bar.right() - 224 * s, bar.y + 26 * s, 200 * s, 50 * s}, "Commencer", Style::Primary) || (!params_open && a.in.key(SDLK_RETURN))) {
         a.ui.blocked = false;
         a.setup_params.clear();
         a.save_settings();
-        a.start_game();
+        a.start_game(handicap_position(a.settings.handicap[BLACK], a.settings.handicap[WHITE]));
         return;
     }
     a.ui.blocked = false;
@@ -7512,8 +7809,9 @@ void game_logic(App& a) {
             }
             int win = g.match.winner();
             bool human_won = win >= 0 && g.slot[win].human() && !g.slot[1 - win].human();
-            if (human_won || (win >= 0 && g.slot[0].human() && g.slot[1].human()))
-                a.fx.add(std::make_unique<Confetti>(Box{0, 0, float(a.w), float(a.h)}, a.rng));
+            if (g.campaign && human_won) a.campaign_won(g.slot[1 - win].who);
+            if (human_won) a.celebrate(g.slot[1 - win].spec);
+            else if (win >= 0 && g.slot[0].human() && g.slot[1].human()) a.celebrate(nullptr);
         }
         return;
     }
@@ -7815,6 +8113,16 @@ void draw_puzzle_over(App& a, Box area, float k) {
     if (a.ui.button("pz_leave", {card.right() - 24 * s - bw, by, bw, 50 * s}, g.from_editor ? "\xC3\x89" "diteur" : "Puzzles", Style::Ghost, true, 17)) leave_puzzle(a);
 }
 
+// What a finished level adds to the armour (level = the level just reached, 1..4).
+const char* campaign_reward(int level) {
+    switch (level) {
+    case 1: return "une armure : plastron et \xC3\xA9pauli\xC3\xA8res";
+    case 2: return "un casque";
+    case 3: return "un bouclier";
+    default: return "deux \xC3\xA9p\xC3\xA9" "es";
+    }
+}
+
 void draw_game_over(App& a, Box area) {
     auto& g = a.game;
     const float s = a.s;
@@ -7832,6 +8140,20 @@ void draw_game_over(App& a, Box area) {
     a.text.draw(Font::Black, 54 * s, strf("%d \xE2\x80\x93 %d", g.match.score(BLACK), g.match.score(WHITE)), {card.center().x, card.y + 88 * s}, with_alpha(a.theme().accent, k), Align::Center);
     a.text.draw(Font::Regular, 16 * s, strf("Noirs \xE2\x80\x94 Blancs \xE2\x80\xA2 %zu coups", g.match.history.size()), {card.center().x, card.y + 158 * s}, with_alpha(pal::dim, k), Align::Center);
     float bw = 130 * s, by = card.bottom() - 74 * s;
+    if (g.campaign) {   // the campaign: where it stands, then the next opponent or another try
+        const bool won = win >= 0 && g.slot[win].human();
+        std::string line;
+        if (g.camp_event == 2) line = "Campagne termin\xC3\xA9" "e : votre armure est compl\xC3\xA8te !";
+        else if (g.camp_event == 1) line = trf("Niveau termin\xC3\xA9 ! Votre armure gagne {}.", tr(campaign_reward(a.settings.camp_level)));
+        else if (won) line = trf("Niveau {} : {} / {} IA battues", a.settings.camp_level + 1, a.settings.camp_beaten.size(), a.campaign_ais().size());
+        else line = "Il faut gagner pour passer \xC3\xA0 l'IA suivante.";
+        a.text.draw(Font::Bold, 15 * s, line, {card.center().x, card.y + 186 * s}, with_alpha(won ? a.theme().accent : pal::dim, k), Align::Center);
+        const bool more = a.campaign_next() != nullptr;
+        if (a.ui.button("go_camp_next", {card.x + 24 * s, by, bw, 50 * s}, won ? "Suivant" : "R\xC3\xA9" "essayer", Style::Primary, more)) { a.start_campaign_game(); return; }
+        if (a.ui.button("go_camp", {card.center().x - bw / 2, by, bw, 50 * s}, "Campagne")) { a.go(Scene::Campaign); return; }
+        if (a.ui.button("go_menu", {card.right() - 24 * s - bw, by, bw, 50 * s}, "Menu", Style::Ghost)) a.go(Scene::Menu);
+        return;
+    }
     if (a.ui.button("go_again", {card.x + 24 * s, by, bw, 50 * s}, "Rejouer", Style::Primary)) a.start_game(g.match.start, true);   // the analysis displays of this game are kept
     if (a.ui.button("go_setup", {card.center().x - bw / 2, by, bw, 50 * s}, "Joueurs")) a.go(Scene::Setup);
     if (a.ui.button("go_menu", {card.right() - 24 * s - bw, by, bw, 50 * s}, "Menu", Style::Ghost)) a.go(Scene::Menu);
@@ -7872,16 +8194,16 @@ void scene_game(App& a) {
     // Keyboard shortcuts.
     if (a.in.key(SDLK_ESCAPE)) {
         if (g.puzzle_mode) leave_puzzle(a);
-        else a.go(Scene::Menu);
+        else a.go(g.campaign ? Scene::Campaign : Scene::Menu);
         return;
     }
     // The analysis is a help: none in a puzzle played from a level (it would
-    // give the solution), but there when the editor tests a puzzle.
-    const bool help = !g.puzzle_mode || g.from_editor;
+    // give the solution), but there when the editor tests a puzzle; none in the campaign.
+    const bool help = (!g.puzzle_mode || g.from_editor) && !g.campaign;
     if (a.in.key(SDLK_H) && help) a.view.hint = !a.view.hint;
     if (a.in.key(SDLK_E) && help) a.view.eval = !a.view.eval;
     if (a.in.key(SDLK_F)) g.board.flipped = !g.board.flipped;
-    if (a.in.key(SDLK_U) || a.in.key(SDLK_BACKSPACE)) a.undo_move();
+    if ((a.in.key(SDLK_U) || a.in.key(SDLK_BACKSPACE)) && !g.campaign) a.undo_move();
     if (a.in.key(SDLK_SPACE) && !g.slot[0].human() && !g.slot[1].human()) g.paused = !g.paused;
 
     game_logic(a);
@@ -8025,10 +8347,10 @@ void scene_game(App& a) {
     } else if (a.ui.button("g_hintb", bbox(0), "Indice", a.view.hint && help ? Style::Primary : Style::Normal, help, 16)) {
         a.view.hint = !a.view.hint;
     }
-    if (a.ui.button("g_undo", bbox(1), "Annuler", Style::Normal, !g.match.history.empty(), 16)) a.undo_move();
+    if (a.ui.button("g_undo", bbox(1), "Annuler", Style::Normal, !g.match.history.empty() && !g.campaign, 16)) a.undo_move();
     if (a.ui.button("g_flip", bbox(2), "Retourner", Style::Normal, true, 16)) g.board.flipped = !g.board.flipped;
-    if (!g.puzzle_mode && a.ui.button("g_players", bbox(3), "Joueurs", Style::Normal, true, 16)) {   // back to the choice of the players
-        a.go(Scene::Setup);
+    if (!g.puzzle_mode && a.ui.button("g_players", bbox(3), g.campaign ? "Campagne" : "Joueurs", Style::Normal, true, 16)) {   // back to the choice of the players
+        a.go(g.campaign ? Scene::Campaign : Scene::Setup);
         return;
     }
     if (g.puzzle_mode && a.ui.button("g_restart", bbox(3), "Recommencer", Style::Normal, !g.match.history.empty(), 15)) {
@@ -8245,6 +8567,7 @@ void sprite_picker(App& a) {
     const int cols = std::max(1, int(grid.w / cell));
     std::vector<std::string> cats;   // the drawings of the workshop first, then in the order of the file
     for (auto& sp : a.sprites) {
+        if (sp.category == "Campagne") continue;   // the armour is earned in the campaign, not picked
         std::string c = sp.category.empty() ? "Divers" : sp.category;
         if (std::find(cats.begin(), cats.end(), c) == cats.end()) cats.push_back(c);
     }
@@ -8747,6 +9070,121 @@ void scene_tutorial(App& a) {
 }
 
 
+// ─── @@SCENE_CAMPAIGN ───────────────────────────────────────────────────────
+// Four levels: the opponent starts with 3 of its pieces shut in its corner
+// (handicap_position), then 2, 1, none. In each level the player, always Black,
+// beats every AI of the roster in order (App::campaign_ais), 2 s per move, no
+// analysis, no undo; a lost or drawn game is played again. Each finished level
+// adds a piece to the armour of the player's figurine (fig_human_a1..4: breastplate
+// and pauldrons, helmet, shield, swords; App::sprite), and each AI beaten without
+// handicap a gold star under it (draw_base_stars). The progress is saved in
+// settings.json ("campaign"); "Recommencer la campagne" takes all of it back.
+void App::campaign_look() {
+    armor_level = std::min(settings.camp_level, 4);
+    g_human_stars = settings.camp_stars;
+}
+
+void scene_campaign(App& a) {
+    const float s = a.s;
+    auto& st = a.settings;
+    draw_background(a);
+    draw_title(a, "Campagne", "Battez toutes les IA, de la plus faible \xC3\xA0 la plus forte. D'abord avec trois pi\xC3\xA8" "ces adverses enferm\xC3\xA9" "es, puis deux, une, aucune.");
+    if (a.camp_reset_open && a.in.key(SDLK_ESCAPE)) { a.in.eat(SDLK_ESCAPE); a.camp_reset_open = false; }
+    a.ui.blocked = a.camp_reset_open;
+    if (back_button(a)) { a.ui.blocked = false; a.go(Scene::Menu); return; }
+    const auto ais = a.campaign_ais();
+    const AiSpec* next = a.campaign_next();
+    const float top = 136 * s, bottom = a.h - 132 * s;
+
+    // The player's figurine with its armour and stars, large: its close-up portrait
+    // (build.py --hd: fig_human[_aN]_hd, 512 px) when there is one, else the board's figurine.
+    Box L{60 * s, top, 420 * s, bottom - top};
+    a.ui.panel(L);
+    draw::circle(L.center(), 200 * s, with_alpha(a.theme().accent, 0.14f + 0.05f * float(std::sin(a.time * 1.5))), with_alpha(a.theme().accent, 0), 0);
+    const std::string hd = a.armor_level > 0 ? "fig_human_a" + std::to_string(a.armor_level) + "_hd" : "fig_human_hd";
+    if (Art* art = find_art(hd)) {
+        const float size = std::min(L.w * 1.12f, L.h * 1.0f);
+        Box b{L.center().x - size / 2, L.center().y - size * 0.5f, size, size};
+        draw::clip(&L);
+        draw_art(*art, "idle", a.time, b, 1, false);
+        if (g_human_stars > 0) draw_base_stars({b.x + size * art->ax, b.y + size * art->ay}, size, g_human_stars, 1);
+        draw::clip(nullptr);
+    } else {
+        draw_piece(a.sprite("fig_human"), BLACK, {L.center().x, L.center().y + 40 * s}, 150 * s, 0, a.time, 1, false, "idle", -1);
+    }
+
+    // The four levels, the AIs of each one: beaten, the next one, still to come.
+    Box R{L.right() + 28 * s, top, a.w - L.right() - 88 * s, bottom - top};
+    const float gap = 14 * s, ch = (R.h - 3 * gap) / 4;
+    std::string hovered;
+    for (int lv = 0; lv < 4; lv++) {
+        Box c{R.x, R.y + lv * (ch + gap), R.w, ch};
+        const bool done = lv < st.camp_level, cur = lv == st.camp_level, locked = lv > st.camp_level;
+        a.ui.panel(c, 16, cur ? with_alpha(mix(pal::panel, a.theme().accent, 0.12f), 0.95f) : pal::panel);
+        if (cur) draw::round_frame(c, 16 * s, 2 * s, with_alpha(a.theme().accent, 0.8f));
+        a.text.draw(Font::Black, 20 * s, trf("Niveau {}", lv + 1), {c.x + 22 * s, c.y + 12 * s}, locked ? pal::faint : pal::text);
+        const std::string sub = lv < 3 ? trf(lv == 2 ? "l'adversaire commence avec {} pi\xC3\xA8" "ce enferm\xC3\xA9" "e" : "l'adversaire commence avec {} pi\xC3\xA8" "ces enferm\xC3\xA9" "es", 3 - lv)
+                                       : std::string(tr("sans handicap : une \xC3\xA9toile par IA battue"));
+        a.text.draw(Font::Regular, 15 * s, sub, {c.x + 130 * s, c.y + 17 * s}, locked ? pal::faint : pal::dim);
+        a.text.draw(Font::Bold, 15 * s, done ? "Termin\xC3\xA9" : cur ? trf("{} / {}", st.camp_beaten.size(), ais.size()) : "\xC3\x80 venir",
+                    {c.right() - 22 * s, c.y + 15 * s}, done ? pal::good : cur ? a.theme().accent : pal::faint, Align::Right);
+        // the AIs in a row
+        const int n = std::max<int>(1, int(ais.size()));
+        const float cell = std::min(84 * s, (c.w - 40 * s) / n), ry = c.y + 46 * s, rh = c.bottom() - ry - 10 * s;
+        const float r = std::min(cell * 0.42f, rh * 0.36f);
+        for (int i = 0; i < int(ais.size()); i++) {
+            const AiSpec* ai_ = ais[i];
+            V2 pc{c.x + 20 * s + cell * (i + 0.5f), ry + rh * 0.55f};
+            const bool beaten = done || (cur && a.camp_beaten(ai_->id)), target = cur && ai_ == next;
+            Box hb{pc.x - cell / 2, ry, cell, rh};
+            if (!a.ui.blocked && a.ui.hover(hb)) hovered = trf("{} \xE2\x80\xA2 Elo \xE2\x89\x88 {}", tr(ai_->name), ai_->elo) + (beaten ? tr(" \xE2\x80\xA2 battue") : "");
+            if (target) {
+                float p = 0.5f + 0.5f * float(std::sin(a.time * 4));
+                draw::ring(pc, r * (1.25f + 0.08f * p), 3 * s, with_alpha(a.theme().accent, 0.5f + 0.5f * p));
+            }
+            draw_piece(a.sprite(ai_->sprite), WHITE, pc, r, 0, a.time + i * 0.37, locked ? 0.3f : beaten ? 1.0f : 0.75f, false, "idle", -1);
+            if (beaten) {   // a green tick at the bottom right; a star too without handicap
+                V2 tc = pc + V2{r * 0.75f, r * 0.7f};
+                draw::circle(tc, 9 * s, pal::good);
+                draw_tick(tc, 6 * s, hex(0x0b1a10));
+                if (lv == 3) draw_star({pc.x, ry + 4 * s}, 7 * s);
+            }
+        }
+    }
+
+    // The bottom bar: the next game, the reminder of the rules, start over.
+    Box bar{60 * s, a.h - 112 * s, a.w - 120 * s, 84 * s};
+    a.ui.panel(bar);
+    if (!hovered.empty()) a.text.draw(Font::Bold, 16 * s, hovered, {bar.x + 24 * s, bar.y + 16 * s}, pal::text);
+    else a.text.draw(Font::Regular, 15 * s, "Vous jouez les Noirs, 2 s par coup pour l'IA, sans indice ni retour en arri\xC3\xA8re. Une partie perdue se rejoue.",
+                     {bar.x + 24 * s, bar.y + 18 * s}, pal::dim);
+    a.text.draw(Font::Regular, 14 * s, ais.empty() ? "Aucune IA disponible." : trf("{} IA \xC3\xA0 battre par niveau", ais.size()), {bar.x + 24 * s, bar.y + 46 * s}, pal::faint);
+    const std::string play = next ? trf("Jouer contre {}", tr(next->name)) : std::string(tr(st.camp_level >= 4 ? "Campagne termin\xC3\xA9" "e !" : "Aucune IA disponible"));
+    const float pw = std::max(260 * s, a.text.width(Font::Bold, 18 * s, play) + 60 * s);
+    if (a.ui.button("camp_play", {bar.right() - 24 * s - pw, bar.y + 16 * s, pw, 52 * s}, play, Style::Primary, next != nullptr, 18) || (next && !a.camp_reset_open && a.in.key(SDLK_RETURN))) {
+        a.ui.blocked = false;
+        a.start_campaign_game();
+        return;
+    }
+    const bool any = st.camp_level > 0 || !st.camp_beaten.empty() || st.camp_stars > 0;
+    if (a.ui.button("camp_reset", {bar.right() - 48 * s - pw - 260 * s, bar.y + 16 * s, 260 * s, 52 * s}, "Recommencer la campagne", Style::Ghost, any, 16))
+        a.camp_reset_open = true;
+    a.ui.blocked = false;
+    if (a.camp_reset_open) {   // the confirmation: everything is lost, the figurine takes back its plain look
+        draw::rect({0, 0, float(a.w), float(a.h)}, hex(0x000000, 160));
+        Box m{a.w * 0.5f - 300 * s, a.h * 0.5f - 120 * s, 600 * s, 240 * s};
+        a.ui.panel(m, 20, hex(0x1a202b));
+        a.text.draw(Font::Black, 24 * s, "Recommencer la campagne ?", {m.center().x, m.y + 28 * s}, pal::text, Align::Center);
+        a.text.paragraph(Font::Regular, 16 * s, "Toute la progression sera effac\xC3\xA9" "e : votre figurine perd son armure et ses \xC3\xA9toiles, et la campagne reprend au niveau 1.",
+                         {m.x + 36 * s, m.y + 76 * s, m.w - 72 * s, 80 * s}, pal::dim, 1.25f, Align::Center);
+        if (a.ui.button("camp_no", {m.x + 36 * s, m.bottom() - 74 * s, 230 * s, 50 * s}, "Annuler", Style::Ghost, true, 17)) a.camp_reset_open = false;
+        if (a.ui.button("camp_yes", {m.right() - 36 * s - 230 * s, m.bottom() - 74 * s, 230 * s, 50 * s}, "Recommencer", Style::Primary, true, 17)) {
+            a.reset_campaign();
+            a.camp_reset_open = false;
+        }
+    }
+}
+
 // ─── @@SCENE_PUZZLES ────────────────────────────────────────────────────────
 // Plays a puzzle: a game from its position, the player against its AI, with
 // its look; the introduction card first (scene_game shows it while
@@ -8760,6 +9198,7 @@ void start_puzzle(App& a, const Puzzle& p, const std::string& level, int pos, bo
     who[p.human] = player_ai.empty() ? "human" : (p.goal == Puzzle::Points ? player_ai : "solver");
     who[1 - p.human] = p.goal == Puzzle::Points && !opponent_ai.empty() ? opponent_ai : puzzle_opponent(p);
     a.game.puzzle_mode = true;   // before launch: the look of the first frames
+    a.game.campaign = false;
     a.game.puzzle = p;
     a.launch(puzzle_position(p), who[BLACK], who[WHITE], TIMES[p.time_index]);
     auto& g = a.game;
@@ -11052,6 +11491,16 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[]) {
         if (std::getenv("YOLAH_FPS")) std::fprintf(stderr, "drawings loaded in %.2f s\n", now_seconds() - t0);
     }
     register_art_sprites(a->sprites);
+    for (int k = 1; k <= 4; k++) {   // the campaign's armour (App::sprite maps fig_human onto it)
+        const std::string id = "fig_human_a" + std::to_string(k);
+        if (!find_art(id)) continue;
+        SpriteDef sp;
+        sp.id = sp.art = id;
+        sp.name = "Humain";
+        sp.category = "Campagne";
+        a->sprites.push_back(sp);
+    }
+    link_sprites(a->sprites);
     a->roster = load_roster(g_paths.assets / "ai_roster.json");
     a->set_growth();
     a->courses.load(g_paths.assets / "courses" / "ai_courses.json");
@@ -11074,6 +11523,7 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[]) {
         }
     }
     a->settings.from_json(load_json(g_paths.prefs / "settings.json"));
+    a->campaign_look();
     if (!arg_value(argc, argv, "--lang").empty()) a->settings.lang = arg_value(argc, argv, "--lang");
     i18n::lang = a->settings.lang;
     i18n_load(g_paths.assets / "i18n" / "en.json");
@@ -11134,7 +11584,9 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[]) {
     }
     if (scene == "game") {
         int plies = std::stoi(arg_value(argc, argv, "--plies", "0"));
-        Yolah y;
+        int hb = 0, hw = 0;   // --handicap B,W: pieces shut in at the start
+        if (std::string h = arg_value(argc, argv, "--handicap"); !h.empty()) std::sscanf(h.c_str(), "%d,%d", &hb, &hw);
+        Yolah y = handicap_position(hb, hw);
         std::mt19937 rng(7);
         for (int i = 0; i < plies && !y.game_over(); i++) {
             auto mv = legal_moves(y);
@@ -11145,6 +11597,16 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[]) {
         // The holes of the random moves are not animated.
         a->game.board.hole_since.fill(-100);
         a->game.tab = std::stoi(arg_value(argc, argv, "--tab", "0"));
+        // --celebrate AI[,EVENT[,LEVEL]]: the celebration of a win over that AI (EVENT 1: a level, 2: the campaign)
+        if (std::string c = arg_value(argc, argv, "--celebrate"); !c.empty()) {
+            std::string id = c.substr(0, c.find(','));
+            int ev = 0, lv = 0;
+            if (c.find(',') != std::string::npos) std::sscanf(c.c_str() + c.find(',') + 1, "%d,%d", &ev, &lv);
+            a->game.campaign = ev > 0 || lv > 0;
+            a->game.camp_event = ev;
+            a->settings.camp_level = lv;
+            a->celebrate(a->ai(id));
+        }
     } else if (scene == "setup") {
         a->go(Scene::Setup);
         a->setup_params = arg_value(argc, argv, "--params");   // its settings box open
@@ -11168,6 +11630,19 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[]) {
         }
     }
     else if (scene == "editor") a->go(Scene::Editor);
+    else if (scene == "campaign") {   // --camp LEVEL,BEATEN,STARS: a state to show (tests; not saved)
+        if (std::string c = arg_value(argc, argv, "--camp"); !c.empty()) {
+            int lv = 0, nb = 0, st = 0;
+            std::sscanf(c.c_str(), "%d,%d,%d", &lv, &nb, &st);
+            a->settings.camp_level = std::clamp(lv, 0, 4);
+            a->settings.camp_beaten.clear();
+            auto ais = a->campaign_ais();
+            for (int i = 0; i < nb && i < int(ais.size()); i++) a->settings.camp_beaten.push_back(ais[i]->id);
+            a->settings.camp_stars = st;
+            a->campaign_look();
+        }
+        a->go(Scene::Campaign);
+    }
     else if (scene == "studio") {
         a->go(Scene::Studio);
         a->studio.tab = std::stoi(arg_value(argc, argv, "--tab", "0"));
@@ -11269,6 +11744,7 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
     case Scene::Puzzles: scene_puzzles(*a); break;
     case Scene::Editor: scene_editor(*a); break;
     case Scene::Studio: scene_studio(*a); break;
+    case Scene::Campaign: scene_campaign(*a); break;
     }
     if (browser_open) {
         a->in = saved_browser;
@@ -11280,6 +11756,8 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
         a->fx.update(float(a->dt));
         a->fx.draw(a->text);
     }
+    a->celebration.update(float(a->dt));   // over the panels too
+    a->celebration.draw(a->text);
     if (course_open) {
         a->in = saved_in;
         a->ui.hovering = false;

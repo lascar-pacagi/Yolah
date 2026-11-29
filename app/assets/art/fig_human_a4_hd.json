@@ -1,0 +1,20 @@
+{
+  "name": "human_a4 (gros plan)",
+  "kind": "piece",
+  "size": 512,
+  "smooth": true,
+  "on stone": false,
+  "box": 1.4286,
+  "anchor": [
+    0.5,
+    0.7163
+  ],
+  "animations": [
+    {
+      "name": "idle",
+      "fps": 10,
+      "loop": true,
+      "frames": 16
+    }
+  ]
+}

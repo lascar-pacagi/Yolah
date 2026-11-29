@@ -8,6 +8,7 @@ Without arguments: every model of models.MODELS.
 
     cd app/tools/sprites && python3 build.py sentinel human
     python3 build.py ice_mcts:blanc      (one side only: noir or blanc)
+    python3 build.py --hd human_a1       (a 512 px close-up, black side, idle loop: fig_human_a1_hd)
 """
 import json
 import math
@@ -134,10 +135,36 @@ def build(model, sides=(0, 1)):
             j["variant of"] = f"fig_{model}"
         with open(os.path.join(ART, aid + ".json"), "w") as f:
             json.dump(j, f, indent=2, ensure_ascii=False)
-    print(f"{model}: {time.time() - t0:.0f} s")
+    print(f"{model}: {time.time() - t0:.0f} s", flush=True)
+
+
+HD_SIZE = 512
+
+
+def build_hd(model):
+    """A large portrait for the app's close-ups (the campaign's figurine): the black side,
+    its idle loop only, HD_SIZE pixels, into assets/art/fig_<model>_hd."""
+    t0 = time.time()
+    anim, n, fps, loop = ANIMS_FOR.get(model, ANIMS)[0]
+    sheet = np.zeros((HD_SIZE, HD_SIZE * n, 4), np.uint8)
+    for k in range(n):
+        sheet[:, k * HD_SIZE:(k + 1) * HD_SIZE] = draw(MODELS[model](anim, k / n, 0), size=HD_SIZE, view=VIEW, center=CENTER)
+    aid = f"fig_{model}_hd"
+    Image.fromarray(sheet).save(os.path.join(ART, aid + ".png"), optimize=True)
+    ax, ay = anchor()
+    j = {"name": NAMES.get(model, model) + " (gros plan)", "kind": "piece", "size": HD_SIZE, "smooth": True, "on stone": False,
+         "box": round(BASE_ON_SQUARE * VIEW / BASE_DIAMETER, 4), "anchor": [round(ax, 4), round(ay, 4)],
+         "animations": [{"name": anim, "fps": fps, "loop": loop, "frames": n}]}
+    with open(os.path.join(ART, aid + ".json"), "w") as f:
+        json.dump(j, f, indent=2, ensure_ascii=False)
+    print(f"{model} hd: {time.time() - t0:.0f} s", flush=True)
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["--hd"]:                   # build.py --hd human human_a1 …: the close-up portraits
+        for m in sys.argv[2:]:
+            build_hd(m)
+        sys.exit(0)
     for m in sys.argv[1:] or list(MODELS):          # "model:blanc" / "model:noir" = one side only
         m, _, only = m.partition(":")
         build(m, {"": (0, 1), "noir": (0,), "blanc": (1,)}[only])
