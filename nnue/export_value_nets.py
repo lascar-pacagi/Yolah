@@ -126,6 +126,8 @@ def export_persp(path, out_dir):
     net = load_persp(path)
     if net.square:
         raise SystemExit(f"{path}: squared outputs: no C++ for them yet")
+    if net.pairwise or net.threats:
+        raise SystemExit(f"{path}: pairwise product / threat inputs: no C++ for them yet")
     from nnue_persp import space_columns
     cols = space_columns(net.space_mask)
     w8 = lambda what: quantizer(SCALE, -127, 127, f"{name} {what}")                    # int8 weights

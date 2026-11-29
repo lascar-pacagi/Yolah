@@ -44,6 +44,11 @@ Env (in addition to those of nnue193x1024x64x32x1_distill.py):
                           NNUE_Persp reads 1024 or 512)
     YOLAH_L2_SIZE         outputs of fc2 per head (default 64)
     YOLAH_L2_SQUARE       1: w3 reads [h2, h2²] (nnue_persp.py; random start, no C++ yet)
+    YOLAH_PAIRWISE        1: fc2 reads the product of the two halves of each clamped
+                          accumulator (Stockfish's pairwise multiplication; random start, no C++ yet)
+    YOLAH_THREATS         1: 128 more fc1 inputs per view, the exits under threat (free
+                          squares next to a piece that an enemy piece reaches in one
+                          move), mine then his (nnue_persp.py; random start, no C++ yet)
     YOLAH_INPUT_BUCKETS   N > 1: N sets of fc1 weights by phase (nnue_persp.py; read by
                           nnue_persp.cpp, merged by the exporter)
     YOLAH_FC1_FACTOR      1 (with YOLAH_INPUT_BUCKETS > 1): the sets are a shared set plus
@@ -119,6 +124,8 @@ PERSP_THEM = os.environ.get("YOLAH_PERSP_THEM", "0") == "1"
 L1_SIZE    = int(os.environ.get("YOLAH_L1_SIZE", "1024"))
 L2_SIZE    = int(os.environ.get("YOLAH_L2_SIZE", "64"))
 L2_SQUARE  = os.environ.get("YOLAH_L2_SQUARE", "0") == "1"
+PAIRWISE   = os.environ.get("YOLAH_PAIRWISE", "0") == "1"
+THREATS    = os.environ.get("YOLAH_THREATS", "0") == "1"
 INPUT_BUCKETS = int(os.environ.get("YOLAH_INPUT_BUCKETS", "1"))
 FC1_FACTOR = os.environ.get("YOLAH_FC1_FACTOR", "0") == "1"
 FREEZE = os.environ.get("YOLAH_FREEZE", "0") == "1"
@@ -419,7 +426,8 @@ def main(rank, world_size, batch_size, cache_dir):
 
     torch.manual_seed(SEED)         # the random initialisation (YOLAH_INIT_MODEL=none)
     net = NetPersp(PERSP_K, PERSP_THEM, l1_size=L1_SIZE, l2_size=L2_SIZE, space_mask=space_mask, direct=DIRECT, qat=QAT,
-                   fc1_buckets=INPUT_BUCKETS, square=L2_SQUARE, fc1_factor=FC1_FACTOR)
+                   fc1_buckets=INPUT_BUCKETS, square=L2_SQUARE, fc1_factor=FC1_FACTOR,
+                   pairwise=PAIRWISE, threats=THREATS)
     if EVAL_ONLY:
         net = load_persp(INIT_MODEL)
         if net.space_mask != space_mask:
@@ -446,7 +454,7 @@ def main(rank, world_size, batch_size, cache_dir):
         for name, p in net.named_parameters():
             p.requires_grad_(name in ("fc1.weight", "fc1.bias"))
     if rank == 0:
-        print(f'Student initialised from: {src} (K={PERSP_K}, them={PERSP_THEM}, l1={L1_SIZE}, l2={L2_SIZE}, square={L2_SQUARE}, '
+        print(f'Student initialised from: {src} (K={PERSP_K}, them={PERSP_THEM}, l1={L1_SIZE}, l2={L2_SIZE}, square={L2_SQUARE}, pairwise={PAIRWISE}, threats={THREATS}, '
               f'input buckets={INPUT_BUCKETS}{" factorised" if FC1_FACTOR else ""}, '
               f'space mask={space_mask:#x}, groups={SPACE_GROUPS:#x}, {net.n_space} space features, '
               f'direct path={DIRECT}, quantization-aware={QAT}, policy head λ={POLICY_AUX} d={POLICY_DIM} hidden={POLICY_HIDDEN})', flush=True)

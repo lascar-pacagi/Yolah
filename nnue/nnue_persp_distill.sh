@@ -70,6 +70,11 @@
 #   YOLAH_L2_SQUARE=1                  w3 reads [h2, h2²]                        → …_sq…
 #   YOLAH_INPUT_BUCKETS=4              4 sets of fc1 weights by phase            → …_ib4…
 #   YOLAH_FC1_FACTOR=1 (with the above) shared set + a correction per phase       → …_ib4f…
+#   YOLAH_PAIRWISE=1                   fc2 reads a · b, the two halves of each
+#                                      clamped accumulator (Stockfish; no C++ yet) → …_pw…
+#   YOLAH_THREATS=1                    + 128 fc1 inputs per view: the exits under
+#                                      threat, mine then his (no C++ yet)         → …_thr…
+#   YOLAH_L1_SIZE=2048                 wider first layer (no C++ for 2048 yet)    → …_l2048…
 # From the frozen reference (FROM_REF=1: P7, them, groups 0x46, QAT set here; 10 epochs,
 # lr 1e-4): the reference k8_them_g046_qat_scratch_az20 (REF_MODEL, default the repo's
 # models/ copy) with every weight frozen, only fc1 learns (YOLAH_FREEZE=1). Epoch 0 is
@@ -146,6 +151,8 @@ YOLAH_L1_SIZE="${YOLAH_L1_SIZE:-1024}"
 SCRATCH="${SCRATCH:-0}"
 YOLAH_L2_SIZE="${YOLAH_L2_SIZE:-64}"
 YOLAH_L2_SQUARE="${YOLAH_L2_SQUARE:-0}"
+YOLAH_PAIRWISE="${YOLAH_PAIRWISE:-0}"
+YOLAH_THREATS="${YOLAH_THREATS:-0}"
 YOLAH_INPUT_BUCKETS="${YOLAH_INPUT_BUCKETS:-1}"
 YOLAH_FC1_FACTOR="${YOLAH_FC1_FACTOR:-0}"
 POLICY_AUX="${POLICY_AUX:-0}"
@@ -202,14 +209,16 @@ if [[ "${YOLAH_L1_SIZE}" != "1024" ]]; then
     if [[ "${SCRATCH}" != "1" ]]; then echo "YOLAH_L1_SIZE=${YOLAH_L1_SIZE} needs SCRATCH=1 (the starting networks have 1024)" >&2; exit 1; fi
     WIDTH_SUFFIX="_l${YOLAH_L1_SIZE}"
 fi
-if [[ "${YOLAH_L2_SIZE}" != "64" || "${YOLAH_L2_SQUARE}" == "1" ]] && [[ "${SCRATCH}" != "1" ]]; then
-    echo "YOLAH_L2_SIZE, YOLAH_L2_SQUARE need SCRATCH=1" >&2; exit 1
+if [[ "${YOLAH_L2_SIZE}" != "64" || "${YOLAH_L2_SQUARE}" == "1" || "${YOLAH_PAIRWISE}" == "1" || "${YOLAH_THREATS}" == "1" ]] && [[ "${SCRATCH}" != "1" ]]; then
+    echo "YOLAH_L2_SIZE, YOLAH_L2_SQUARE, YOLAH_PAIRWISE, YOLAH_THREATS need SCRATCH=1" >&2; exit 1
 fi
 if [[ "${YOLAH_INPUT_BUCKETS}" != "1" && "${SCRATCH}" != "1" ]] && ! [[ "${FROM_REF}" == "1" && "${YOLAH_FC1_FACTOR}" == "1" ]]; then
     echo "YOLAH_INPUT_BUCKETS needs SCRATCH=1, or FROM_REF=1 with YOLAH_FC1_FACTOR=1" >&2; exit 1
 fi
 if [[ "${YOLAH_L2_SIZE}" != "64" ]]; then WIDTH_SUFFIX="${WIDTH_SUFFIX}_l2${YOLAH_L2_SIZE}"; fi
 if [[ "${YOLAH_L2_SQUARE}" == "1" ]]; then WIDTH_SUFFIX="${WIDTH_SUFFIX}_sq"; fi
+if [[ "${YOLAH_PAIRWISE}" == "1" ]]; then WIDTH_SUFFIX="${WIDTH_SUFFIX}_pw"; fi
+if [[ "${YOLAH_THREATS}" == "1" ]]; then WIDTH_SUFFIX="${WIDTH_SUFFIX}_thr"; fi
 if [[ "${YOLAH_INPUT_BUCKETS}" != "1" ]]; then WIDTH_SUFFIX="${WIDTH_SUFFIX}_ib${YOLAH_INPUT_BUCKETS}"; fi
 if [[ "${YOLAH_FC1_FACTOR}" == "1" ]]; then
     [[ "${YOLAH_INPUT_BUCKETS}" != "1" ]] || { echo "YOLAH_FC1_FACTOR needs YOLAH_INPUT_BUCKETS > 1" >&2; exit 1; }
@@ -300,7 +309,7 @@ echo "  Epochs   : ${YOLAH_NB_EPOCHS}  alpha=${YOLAH_DISTILL_ALPHA}  lr=${YOLAH_
 echo "  Space    : mask ${YOLAH_SPACE_MASK}  groups=${YOLAH_SPACE_GROUPS:-none}  seed=${YOLAH_SEED}  continue=${CONTINUE}"
 echo "  Step 3   : P7=${P7}  from spacelite=${FROM_SPACELITE}  direct=${YOLAH_DIRECT}  qat=${YOLAH_QAT}"
 echo "  Layer 1  : ${YOLAH_L1_SIZE}  scratch=${SCRATCH}  input buckets=${YOLAH_INPUT_BUCKETS}  factorised=${YOLAH_FC1_FACTOR}"
-echo "  Layer 2  : ${YOLAH_L2_SIZE}  square=${YOLAH_L2_SQUARE}"
+echo "  Layer 2  : ${YOLAH_L2_SIZE}  square=${YOLAH_L2_SQUARE}  pairwise=${YOLAH_PAIRWISE}  threats=${YOLAH_THREATS}"
 echo "  Frozen   : from the reference=${FROM_REF}${REF_TAG:+ (tag ${REF_TAG})}  freeze (fc1 only)=${YOLAH_FREEZE}  unfreeze=${UNFREEZE}"
 echo "  Eval only: ${EVAL_MODEL:-no}"
 echo "  Policy   : auxiliary head λ=${POLICY_AUX}  d=${POLICY_DIM}  hidden=${POLICY_HIDDEN}"
@@ -316,6 +325,8 @@ singularity exec --nv \
     --env "YOLAH_L1_SIZE=${YOLAH_L1_SIZE}" \
     --env "YOLAH_L2_SIZE=${YOLAH_L2_SIZE}" \
     --env "YOLAH_L2_SQUARE=${YOLAH_L2_SQUARE}" \
+    --env "YOLAH_PAIRWISE=${YOLAH_PAIRWISE}" \
+    --env "YOLAH_THREATS=${YOLAH_THREATS}" \
     --env "YOLAH_INPUT_BUCKETS=${YOLAH_INPUT_BUCKETS}" \
     --env "YOLAH_FC1_FACTOR=${YOLAH_FC1_FACTOR}" \
     --env "YOLAH_FREEZE=${YOLAH_FREEZE}" \

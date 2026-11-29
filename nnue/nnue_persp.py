@@ -72,6 +72,24 @@ l2 = 32 with square has the w3 of l2 = 64, with half of fc2. Random start only.
 The sets by phase: C++ in nnue_persp.cpp (export_value_nets.py merges the factorised
 sets); the squared outputs: no C++ yet (export_value_nets.py refuses them).
 
+Pairwise product (pairwise=True, Stockfish's "pairwise multiplication"): each view's
+clamped accumulator h1 (l1 values in [0, 1]) is cut in two halves a, b, and fc2 reads
+a · b (l1 / 2 values per view) instead of h1. A nonlinearity almost for free (the
+product of two clipped ReLUs), and fc2 reads half as many inputs. In QAT a · b is
+floor(a · b · 64) / 64, the (a · b) >> 6 of the integers 0..64. Random start only, no
+C++ yet (export_value_nets.py refuses it).
+
+Threat inputs (threats=True, the user's idea, 2026-11-30): 128 more inputs per view,
+read by fc1 like the others (so they live in the accumulator):
+    192–255  MY exits under threat: the free squares next to one of my pieces (8
+             neighbours) that one of HIS pieces reaches in one move (it can fill them)
+    256–319  HIS exits under threat: the same with the roles swapped
+in the view's squares (white view mirrored a <-> h, as the other inputs). Computed
+on the GPU from the batch (threat_planes): no new cache. Random start only, no C++
+yet. In C++ the update after a move stays cheap: a move only makes its landing
+square blocking (the departure square becomes a hole, which blocks as the piece
+did), so only the moved piece's rays and the rays through the landing square change.
+
 Quantization-aware training (qat=True): the forward pass computes what the
 C++ computes (nnue_persp.cpp), not the float network:
     weights   round(w · 64) / 64, clamped to ±127/64          (int8 at scale 64)
@@ -123,10 +141,53 @@ def q_floor(x):
     return ste(x, torch.floor(x * Q) / Q)
 
 
-def mirror_index():
-    """Index permutation of the 192 inputs for the a <-> h mirror (i ^ 7 in each block)."""
+THREAT_SIZE = 128               # threats=True: my exits under threat, his
+
+
+def mirror_index(blocks=3):
+    """Index permutation of the inputs for the a <-> h mirror (i ^ 7 in each block of 64)."""
     sq = torch.arange(64) ^ 7
-    return torch.cat([sq, sq + 64, sq + 128])
+    return torch.cat([sq + 64 * b for b in range(blocks)])
+
+
+def _shift(g, dr, dc):
+    """(bs, 8, 8) planes moved by (dr, dc) cells, zeros coming in."""
+    p = nn.functional.pad(g, (1, 1, 1, 1))
+    return p[:, 1 - dr:9 - dr, 1 - dc:9 - dc]
+
+
+DIRECTIONS = [(-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1)]
+
+
+def threat_planes(black, white, holes):
+    """(threats on black, threats on white), each (bs, 64) in the cache's layout: the free
+    squares next to a piece of that side that a piece of the other side reaches in one
+    queen move. The cache's index i is square 63 − i: as an 8 × 8 grid (row i // 8,
+    column i % 8) the board is turned by 180°, which keeps neighbours and lines."""
+    bs = black.shape[0]
+    b, w = black.view(bs, 8, 8), white.view(bs, 8, 8)
+    free = 1.0 - torch.clamp(b + w + holes.view(bs, 8, 8), max=1.0)
+
+    def reach(p):         # free squares on a queen ray of a piece of p (rays stop at a non-free square)
+        out = torch.zeros_like(p)
+        for dr, dc in DIRECTIONS:
+            r = _shift(p, dr, dc) * free
+            ray = r
+            for _ in range(6):
+                r = _shift(r, dr, dc) * free
+                ray = torch.maximum(ray, r)
+            out = torch.maximum(out, ray)
+        return out
+
+    def exits(p):         # free squares next to a piece of p
+        out = torch.zeros_like(p)
+        for dr, dc in DIRECTIONS:
+            out = torch.maximum(out, _shift(p, dr, dc))
+        return out * free
+
+    on_black = exits(b) * reach(w)
+    on_white = exits(w) * reach(b)
+    return on_black.reshape(bs, 64), on_white.reshape(bs, 64)
 
 
 def bucket_of(holes, k):
@@ -141,23 +202,29 @@ def space_columns(mask):
 
 class NetPersp(nn.Module):
     def __init__(self, k=8, them=False, l1_size=1024, l2_size=64, l3_size=32, space_mask=0,
-                 direct=False, qat=False, fc1_buckets=1, square=False, fc1_factor=False):
+                 direct=False, qat=False, fc1_buckets=1, square=False, fc1_factor=False,
+                 pairwise=False, threats=False):
         super().__init__()
         self.k, self.them = k, them
         self.l1_size, self.l2_size, self.l3_size = l1_size, l2_size, l3_size
         self.space_mask = int(space_mask)
         self.n_space = len(space_columns(self.space_mask))
         self.fc1_buckets, self.square = int(fc1_buckets), bool(square)
-        self.fc1 = nn.Linear(INPUT_SIZE, l1_size * self.fc1_buckets)
+        self.pairwise, self.threats = bool(pairwise), bool(threats)
+        if self.pairwise and l1_size % 2:
+            raise ValueError("pairwise: l1 must be even")
+        self.n_inputs = INPUT_SIZE + (THREAT_SIZE if self.threats else 0)
+        self.fc1 = nn.Linear(self.n_inputs, l1_size * self.fc1_buckets)
         self.fc1_factor = bool(fc1_factor)
         if self.fc1_factor:
             if self.fc1_buckets < 2:
                 raise ValueError("fc1_factor needs fc1_buckets > 1")
-            self.fc1_shared = nn.Linear(INPUT_SIZE, l1_size)
+            self.fc1_shared = nn.Linear(self.n_inputs, l1_size)
             with torch.no_grad():                # the corrections start at 0: N copies of one layer
                 self.fc1.weight.zero_()
                 self.fc1.bias.zero_()
-        self.fc2 = nn.Linear(l1_size * (2 if them else 1) + self.n_space, l2_size * k)
+        self.fc2_trunk = (l1_size // 2 if self.pairwise else l1_size) * (2 if them else 1)   # fc2's inputs from fc1
+        self.fc2 = nn.Linear(self.fc2_trunk + self.n_space, l2_size * k)
         # One (l3 × l2) matrix and one (l3) value head per phase, initialised like nn.Linear.
         fc3 = [nn.Linear(l2_size * (2 if self.square else 1), l3_size) for _ in range(k)]
         fc4 = [nn.Linear(l3_size, 1) for _ in range(k)]
@@ -165,7 +232,7 @@ class NetPersp(nn.Module):
         self.b3 = nn.Parameter(torch.stack([m.bias.data for m in fc3]))             # (K, l3)
         self.w4 = nn.Parameter(torch.stack([m.weight.data[0] for m in fc4]))        # (K, l3)
         self.b4 = nn.Parameter(torch.stack([m.bias.data[0] for m in fc4]))          # (K,)
-        self.register_buffer("mirror", mirror_index(), persistent=False)
+        self.register_buffer("mirror", mirror_index(5 if self.threats else 3), persistent=False)
         cols = space_columns(self.space_mask)
         self.register_buffer("space_idx", torch.tensor(cols, dtype=torch.long) + CACHE_INPUT_SIZE,
                              persistent=False)
@@ -184,6 +251,8 @@ class NetPersp(nn.Module):
         self.register_buffer("fc1_buckets_t", torch.tensor(self.fc1_buckets, dtype=torch.long))
         self.register_buffer("square_t", torch.tensor(int(self.square), dtype=torch.long))
         self.register_buffer("fc1_factor_t", torch.tensor(int(self.fc1_factor), dtype=torch.long))
+        self.register_buffer("pairwise_t", torch.tensor(int(self.pairwise), dtype=torch.long))
+        self.register_buffer("threats_t", torch.tensor(int(self.threats), dtype=torch.long))
 
     def merged_fc1(self):
         """(weight, bias) of fc1 with the N sets: the shared set added to each correction."""
@@ -196,8 +265,13 @@ class NetPersp(nn.Module):
         """Cache batch (bs, 193) → (us, them, bucket)."""
         black, white, holes = x[:, 0:64], x[:, 64:128], x[:, 128:192]
         white_to_move = x[:, 192:193] > 0.5
-        black_view = torch.cat([black, white, holes], dim=1)
-        white_view = torch.cat([white, black, holes], dim=1)[:, self.mirror]
+        if self.threats:
+            on_black, on_white = threat_planes(black, white, holes)
+            black_view = torch.cat([black, white, holes, on_black, on_white], dim=1)
+            white_view = torch.cat([white, black, holes, on_white, on_black], dim=1)[:, self.mirror]
+        else:
+            black_view = torch.cat([black, white, holes], dim=1)
+            white_view = torch.cat([white, black, holes], dim=1)[:, self.mirror]
         us = torch.where(white_to_move, white_view, black_view)
         them = torch.where(white_to_move, black_view, white_view)
         bucket = bucket_of(holes.sum(dim=1).round().long(), self.k)
@@ -226,8 +300,15 @@ class NetPersp(nn.Module):
                 h1t = h1t.view(-1, self.fc1_buckets, self.l1_size).gather(1, ib).squeeze(1)
         h1 = torch.clamp(h1, 0.0, 1.0)
         if self.them:
-            h1 = torch.cat([h1, torch.clamp(h1t, 0.0, 1.0)], dim=1)
-        acc = h1
+            h1t = torch.clamp(h1t, 0.0, 1.0)
+        acc = torch.cat([h1, h1t], dim=1) if self.them else h1
+        if self.pairwise:     # each view: first half × second half
+            half = self.l1_size // 2
+            h1 = act(h1[:, :half] * h1[:, half:])
+            if self.them:
+                h1t = act(h1t[:, :half] * h1t[:, half:])
+        if self.them:
+            h1 = torch.cat([h1, h1t], dim=1)
         if self.n_space:
             space = (x[:, self.space_idx] / SPACE_SCALE).to(h1.dtype)
             h1 = torch.cat([h1, space], dim=1)
@@ -261,8 +342,8 @@ class NetPersp(nn.Module):
         turn row; every head gets a copy of fc2–fc4, and the "them" half of fc2
         starts at 0. The new network then gives exactly the old one's values on
         the positions with black to move."""
-        if self.fc1_buckets > 1 or self.square or self.fc1_factor:
-            raise ValueError("first layer per phase, squared outputs: random start only")
+        if self.fc1_buckets > 1 or self.square or self.fc1_factor or self.pairwise or self.threats:
+            raise ValueError("first layer per phase, squared outputs, pairwise, threats: random start only")
         sd = {(k[7:] if k.startswith("module.") else k): v.float() for k, v in sd.items()}
         if sd["fc1.weight"].shape != (self.l1_size, CACHE_INPUT_SIZE):
             raise ValueError(f"fc1 {tuple(sd['fc1.weight'].shape)}: not a 193 → {self.l1_size} network")
@@ -287,6 +368,8 @@ class NetPersp(nn.Module):
         source (one fc1 set) into a factorised network: its fc1 is the shared set,
         the corrections per phase start at 0."""
         sd = {(k[7:] if k.startswith("module.") else k): v.float() for k, v in sd.items()}
+        if self.pairwise or self.threats or int(sd.get("pairwise_t", 0)) or int(sd.get("threats_t", 0)):
+            raise ValueError("pairwise, threats: random start only")
         k, them, l1, l2, l3, mask = config_of(sd)
         # A plain network into a factorised one: its fc1 becomes the shared set, the
         # corrections stay at 0 — the same values as the source.
@@ -331,7 +414,8 @@ def config_of(sd):
     else:
         mask = int(sd["space_mask_t"]) if "space_mask_t" in sd else 0
     n_space = len(space_columns(mask))
-    them = sd["fc2.weight"].shape[1] - n_space == 2 * l1
+    per_view = l1 // 2 if "pairwise_t" in sd and int(sd["pairwise_t"]) else l1
+    them = sd["fc2.weight"].shape[1] - n_space == 2 * per_view
     return k, them, l1, l2, l3, mask
 
 
@@ -346,7 +430,9 @@ def load_persp(path, map_location="cpu"):
                    qat=bool(sd["qat_t"]) if "qat_t" in sd else False,
                    fc1_buckets=int(sd["fc1_buckets_t"]) if "fc1_buckets_t" in sd else 1,
                    square=bool(sd["square_t"]) if "square_t" in sd else False,
-                   fc1_factor=bool(sd["fc1_factor_t"]) if "fc1_factor_t" in sd else False)
+                   fc1_factor=bool(sd["fc1_factor_t"]) if "fc1_factor_t" in sd else False,
+                   pairwise=bool(sd["pairwise_t"]) if "pairwise_t" in sd else False,
+                   threats=bool(sd["threats_t"]) if "threats_t" in sd else False)
     # networks saved before step 2 / before the ablation / before step 3 lack these buffers: take the new network's
     sd.setdefault("space_mask_t", net.space_mask_t)
     sd.setdefault("space_cols_t", net.space_cols_t)
@@ -354,5 +440,7 @@ def load_persp(path, map_location="cpu"):
     sd.setdefault("fc1_buckets_t", net.fc1_buckets_t)
     sd.setdefault("square_t", net.square_t)
     sd.setdefault("fc1_factor_t", net.fc1_factor_t)
+    sd.setdefault("pairwise_t", net.pairwise_t)
+    sd.setdefault("threats_t", net.threats_t)
     net.load_state_dict(sd)
     return net
