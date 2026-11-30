@@ -46,9 +46,9 @@
 //   @@PUZZLE        puzzles and levels: data, JSON files, validity, hole styles,
 //                   the starting bonus, the verification ("Vérifier": the exact
 //                   endgame solver in a thread, PuzzleCheck; doc/final_solver)
-//   @@SCENE_CAMPAIGN the campaign: beat every AI in order at 2 s per move, the opponent
-//                   first with 3 pieces shut in, then 2, 1, none; the player's armour
-//                   (figurine fig_human_a1..4) and stars; the victory celebrations
+//   @@SCENE_CAMPAIGN the campaign: beat every AI in order at 2 s per move, six levels
+//                   from White against 3 pieces shut in to Black without handicap; the
+//                   player's armour (figurine fig_human_a1..6) and stars; the celebrations
 //   @@SCENE_PUZZLES levels and puzzles to play (each solved puzzle unlocks the
 //                   next), the level editor, the introduction card, the goal
 //   @@SCENE_EDITOR  puzzle editor: paint the board, who starts, the player's
@@ -486,11 +486,13 @@ public:
 // (holes score nothing): those pieces never move. The side keeps its other pieces
 // on their starting squares (Black a1 d5 e4 h8, White a8 e5 d4 h1), the central
 // one (e4, d4) to the last. Black still moves first, the scores start at 0.
+// bonus_black, bonus_white: points each side starts with (a finer handicap: in the
+// dev's games, 64 % end within one point; Black +1 scores 85 %, +2 92.5 % at equal strength).
 //   n = 3 for Black:   3  # # . .      pieces a1 a2 b1 (d5 and h8 moved there),
 //                      2  B # # .      holes a3 b2 b3 c1 c2, e4 the only free piece
 //                      1  B B # .
 //                         a b c d
-Yolah handicap_position(int black_n, int white_n) {
+Yolah handicap_position(int black_n, int white_n, int bonus_black = 0, int bonus_white = 0) {
     static const char* const PIECES[2][4] = {{"a1 d5 e4 h8", "a1 d5 e4 h8", "a1 a2 e4 h8", "a1 a2 b1 e4"},
                                              {"a8 e5 d4 h1", "a8 e5 d4 h1", "a8 a7 d4 h1", "a8 a7 b8 d4"}};
     static const char* const HOLES[2][4] = {{"", "a2 b1 b2", "a3 b1 b2 b3", "a3 b2 b3 c1 c2"},
@@ -502,8 +504,9 @@ Yolah handicap_position(int black_n, int white_n) {
     };
     const int n[2] = {std::clamp(black_n, 0, 3), std::clamp(white_n, 0, 3)};
     Yolah y;
-    if (n[0] == 0 && n[1] == 0) return y;
-    y.set_state(bits(PIECES[0][n[0]]), bits(PIECES[1][n[1]]), bits(HOLES[0][n[0]]) | bits(HOLES[1][n[1]]), 0, 0, 0);
+    if (n[0] == 0 && n[1] == 0 && bonus_black == 0 && bonus_white == 0) return y;
+    y.set_state(bits(PIECES[0][n[0]]), bits(PIECES[1][n[1]]), bits(HOLES[0][n[0]]) | bits(HOLES[1][n[1]]),
+                uint16_t(std::max(0, bonus_black)), uint16_t(std::max(0, bonus_white)), 0);
     return y;
 }
 
@@ -1132,6 +1135,30 @@ void line(V2 a, V2 b, float w, Rgba col) {
     V2 d = normalized(b - a), n = perp(d) * (w * 0.5f);
     poly({a + n, b + n, b - n, a - n}, col);
 }
+// Many small shapes in ONE SDL_RenderGeometry call: the celebrations draw thousands of
+// sparks and confetti, and a call per shape made the app stall at a grand victory.
+struct Batch {
+    std::vector<SDL_Vertex> v;
+    std::vector<int> idx;
+    // a quad a b c d (in order around it): a and b in colour ca, c and d in cb
+    void quad(V2 a, V2 b, V2 c, V2 d, Rgba ca, Rgba cb) {
+        const int i = int(v.size());
+        for (auto [p, k] : {std::pair{a, ca}, {b, ca}, {c, cb}, {d, cb}}) v.push_back({{p.x, p.y}, fcolor(k), {0, 0}});
+        for (int j : {0, 1, 2, 0, 2, 3}) idx.push_back(i + j);
+    }
+    void quad(V2 a, V2 b, V2 c, V2 d, Rgba col) { quad(a, b, c, d, col, col); }
+    // a segment of width w fading from transparent at a to col at b
+    void streak(V2 a, V2 b, float w, Rgba col) {
+        V2 n = perp(normalized(b - a)) * (w * 0.5f);
+        quad(a + n, a - n, b - n, b + n, with_alpha(col, 0), col);
+    }
+    void dot(V2 c, float r, Rgba col) { quad(c + V2{0, -r}, c + V2{r, 0}, c + V2{0, r}, c + V2{-r, 0}, col); }   // a small diamond
+    void flush() {
+        if (!v.empty()) SDL_RenderGeometry(R, nullptr, v.data(), int(v.size()), idx.data(), int(idx.size()));
+        v.clear();
+        idx.clear();
+    }
+};
 // An arrow from a to b (hint, principal variation).
 void arrow(V2 a, V2 b, float w, Rgba col) {
     V2 d = normalized(b - a), n = perp(d);
@@ -2609,11 +2636,20 @@ void draw_plain_stone(const std::string& style, int side, V2 c, float r, float a
 // state, state_t: a drawing of the workshop plays its animation `state`
 // ("idle", "move", "blocked", "win"), started `state_t` seconds ago (the
 // other sprites ignore them).
-// The campaign's stars (App::campaign_look): one per AI beaten without handicap, in a
-// small gold row along the front of the base of the player's figurine.
+// The campaign's badges (App::campaign_look): one per AI beaten in the level being
+// played (none at the start of a level), in a small row along the front of the base of
+// the player's figurine, twinkling; once the campaign is won, the stars of the last level.
+// They show what the level wins (g_human_badge = the level, 0..5): bronze stars, silver
+// stars, gold stars, gold shields, gold swords, dazzling stars (whiter, longer glints).
 int g_human_stars = 0;
+int g_human_badge = 0;
+int g_human_exploit = 0;   // the best Exploit (@@EXPLOIT), on a plate on the base (draw_exploit_plate)
+// Squash and stretch of the next figurines drawn (the free jump's crouch, take-off and
+// landing): widths × x, heights × y, around the point the figurine stands on.
+V2 g_squash{1, 1};
+TextEngine* g_text = nullptr;   // the application's text engine, for the drawings that write (the plate)
 // A five-pointed gold star with a dark edge (the fonts have no star glyph).
-void draw_star(V2 c, float r, float alpha = 1) {
+void draw_star(V2 c, float r, float alpha = 1, uint32_t col = 0xffd45a) {
     std::vector<V2> pts, in;
     for (int k = 0; k < 10; k++) {
         float a = -float(M_PI) / 2 + k * float(M_PI) / 5, rr = (k % 2 ? 0.45f : 1.0f);
@@ -2621,18 +2657,83 @@ void draw_star(V2 c, float r, float alpha = 1) {
         in.push_back(c + V2{std::cos(a), std::sin(a)} * (r * rr));
     }
     draw::poly_around(c, pts, hex(0x2a1e14, uint8_t(220 * alpha)));
-    draw::poly_around(c, in, with_alpha(hex(0xffd45a), alpha));
+    draw::poly_around(c, in, with_alpha(hex(col), alpha));
+}
+// A small gold heater shield with a dark edge and a red cross (the campaign's level 4).
+void draw_shield_icon(V2 c, float r, float alpha = 1, uint32_t col = 0xffd45a) {
+    auto shape = [&](float k) {   // a flat top, straight sides, then a curve down to the point
+        std::vector<V2> pts{c + V2{-0.85f, -0.8f} * (r * k), c + V2{0.85f, -0.8f} * (r * k)};
+        for (int sgn : {1, -1})
+            for (int i = 0; i <= 16; i++) {
+                const int ii = sgn > 0 ? i : 16 - i;
+                const float u = ii / 16.0f, y = -0.8f + 1.95f * u;
+                const float x = y < -0.2f ? 0.85f : 0.85f * std::sqrt(std::max(0.0f, 1 - std::pow((y + 0.2f) / 1.35f, 2.0f)));
+                pts.push_back(c + V2{sgn * x, y} * (r * k));
+            }
+        return pts;
+    };
+    draw::poly_around(c, shape(1.3f), hex(0x2a1e14, uint8_t(220 * alpha)));
+    draw::poly_around(c, shape(1.0f), with_alpha(hex(col), alpha));
+    draw::line(c + V2{0, -0.6f * r}, c + V2{0, 0.75f * r}, r * 0.3f, with_alpha(hex(0xc8361f), alpha));
+    draw::line(c + V2{-0.55f * r, -0.1f * r}, c + V2{0.55f * r, -0.1f * r}, r * 0.3f, with_alpha(hex(0xc8361f), alpha));
+}
+// A small sword, point down, its blade silver, its guard and pommel gold (the campaign's level 5).
+void draw_sword_icon(V2 c, float r, float alpha = 1, uint32_t col = 0xffd45a) {
+    const Rgba edge = hex(0x2a1e14, uint8_t(220 * alpha)), gold_ = with_alpha(hex(col), alpha);
+    const V2 tip = c + V2{0, 1.25f * r}, guard = c + V2{0, -0.45f * r}, top = c + V2{0, -1.05f * r};
+    draw::line(tip, guard, r * 0.55f, edge);
+    draw::line(tip, guard, r * 0.32f, with_alpha(hex(0xe8ecf2), alpha));
+    draw::line(guard - V2{0.7f * r, 0}, guard + V2{0.7f * r, 0}, r * 0.42f, edge);
+    draw::line(guard - V2{0.62f * r, 0}, guard + V2{0.62f * r, 0}, r * 0.24f, gold_);
+    draw::line(guard, top, r * 0.4f, edge);
+    draw::line(guard, top, r * 0.22f, with_alpha(hex(0x6b4423), alpha));
+    draw::circle(top, r * 0.3f, edge);
+    draw::circle(top, r * 0.2f, gold_);
+}
+constexpr uint32_t CAMP_BADGE_COLORS[6] = {0xcd8a48, 0xdfe4ec, 0xffd45a, 0xffd45a, 0xffd45a, 0xfff4c2};
+// The badge of a campaign level (level 0..5) at c: a star, a shield (level 3), a sword (level 4).
+void draw_camp_badge(int level, V2 c, float r, float alpha = 1) {
+    const uint32_t col = CAMP_BADGE_COLORS[std::clamp(level, 0, 5)];
+    if (level == 3) draw_shield_icon(c, r * 1.1f, alpha, col);
+    else if (level == 4) draw_sword_icon(c, r * 1.1f, alpha, col);
+    else draw_star(c, r, alpha, col);
+}
+// The best Exploit engraved on a small gold plate at the front of the base (c: the base's
+// top, size: the figurine's box); only where the figurine is big enough to read it.
+void draw_exploit_plate(V2 c, float size, float alpha) {
+    if (g_human_exploit <= 0 || size < 150 || !g_text) return;
+    TextEngine& text = *g_text;
+    const float fs = size * 0.045f;
+    const std::string label = std::to_string(g_human_exploit);
+    const float w = text.width(Font::Black, fs, label) + fs * 1.2f, h = fs * 1.45f;
+    const Box b{c.x - w / 2, c.y + size * 0.075f, w, h};
+    draw::round_box(b, h * 0.25f, hex(0x2a1e14, uint8_t(235 * alpha)));
+    draw::round_frame(b, h * 0.25f, std::max(1.0f, size * 0.004f), hex(0xd9a441, uint8_t(240 * alpha)));
+    text.draw(Font::Black, fs, label, {b.center().x, b.y + h * 0.12f}, hex(0xffe28a, uint8_t(255 * alpha)), Align::Center);
 }
 // A tick (the fonts have no check-mark glyph either).
 void draw_tick(V2 c, float r, Rgba col) {
     draw::line(c + V2{-r * 0.55f, 0}, c + V2{-r * 0.12f, r * 0.45f}, r * 0.32f, col);
     draw::line(c + V2{-r * 0.12f, r * 0.45f}, c + V2{r * 0.6f, -r * 0.5f}, r * 0.32f, col);
 }
-void draw_base_stars(V2 c, float size, int n, float alpha) {
+void draw_base_stars(V2 c, float size, int n, float alpha, double time) {
     for (int i = 0; i < n; i++) {
         // along the front half of the base's rim (the base's top is at c: build.py anchor)
         float th = float(M_PI) * (n == 1 ? 0.5f : 0.14f + 0.72f * i / (n - 1));
-        draw_star(c + V2{std::cos(th) * size * 0.255f, std::sin(th) * size * 0.128f + size * 0.04f}, size * 0.019f, alpha);
+        V2 sc = c + V2{std::cos(th) * size * 0.255f, std::sin(th) * size * 0.128f + size * 0.04f};
+        // each star twinkles in its own rhythm: it swells a little, and now and then
+        // a white glint (a thin cross) flares over it
+        float ph = float(time * (1.3 + 0.17 * i) + i * 1.9);
+        float tw = 0.5f + 0.5f * std::sin(ph);
+        draw_camp_badge(g_human_badge, sc, size * 0.019f * (0.9f + 0.2f * tw), alpha);
+        const bool dazzling = g_human_badge == 5;
+        float glint = std::pow(std::max(0.0f, std::sin(ph * 0.5f + 0.7f)), dazzling ? 6.0f : 12.0f);
+        if (glint > 0.02f) {
+            float L = size * (dazzling ? 0.075f : 0.05f) * glint, wd = size * 0.0035f;
+            Rgba wc = hex(0xfffbe8, uint8_t(255 * alpha * glint));
+            draw::line(sc - V2{L, 0}, sc + V2{L, 0}, wd, wc);
+            draw::line(sc - V2{0, L}, sc + V2{0, L}, wd, wc);
+        }
     }
 }
 
@@ -2657,9 +2758,16 @@ void draw_piece(const SpriteDef& sp, int side, V2 c, float r, float lift = 0, do
             ay = 0.6f;
         }
         Box b{c.x - size * (flip ? 1 - art->ax : art->ax), c.y - size * ay, size, size};
+        if (g_squash.x != 1 || g_squash.y != 1) {   // squashed or stretched around where it stands
+            const float fx = flip ? 1 - art->ax : art->ax;
+            b = {c.x - size * fx * g_squash.x, c.y - size * ay * g_squash.y, size * g_squash.x, size * g_squash.y};
+        }
         draw_art(*drawn, state, state_t >= 0 ? state_t : time, b, alpha, flip);
-        if (g_human_stars > 0 && (art->id == "fig_human" || art->id.rfind("fig_human_a", 0) == 0))
-            draw_base_stars({b.x + size * (flip ? 1 - art->ax : art->ax), b.y + size * ay}, size, g_human_stars, alpha);
+        if (art->id == "fig_human" || art->id.rfind("fig_human_a", 0) == 0) {   // the campaign's badges, the best Exploit
+            const V2 base_top{b.x + size * (flip ? 1 - art->ax : art->ax), b.y + size * ay};
+            if (g_human_stars > 0) draw_base_stars(base_top, size, g_human_stars, alpha, time);
+            draw_exploit_plate(base_top, size, alpha);
+        }
         return;
     }
     // Shadow.
@@ -2780,6 +2888,8 @@ struct Shatter : Effect {
     std::vector<std::vector<V2>> cracks;   // ice: jagged cracks from the centre (offsets in squares)
     int tier = 0;                 // blast: 0 firecracker ... 9 nuclear bomb
     uint32_t seed = 0;            // pixel: the fireball's jagged outline
+    bool window_fx = true;        // the styles that darken or light up the whole window (space, blast); off when
+                                  // several squares break at once (@@POWERS: it would add up to a black screen)
     Shatter(V2 c, float sq, const Theme& th, float power, std::mt19937& rng)
         : style(th.break_fx), c(c), sq(sq), power(std::clamp(power, 0.0f, 1.0f)) {
         std::uniform_real_distribution<float> U(0, 1);
@@ -3153,7 +3263,7 @@ struct Shatter : Effect {
             int ww = 0, wh = 0;
             SDL_GetCurrentRenderOutputSize(R, &ww, &wh);
             float fl = std::exp(-t * 3.0f);
-            if (fl > 0.01f) rect({0, 0, float(ww), float(wh)}, hex(0xfff8e8, uint8_t(235 * fl)));
+            if (fl > 0.01f && window_fx) rect({0, 0, float(ww), float(wh)}, hex(0xfff8e8, uint8_t(235 * fl)));
             shock(sq * 9.0f, 0.05f, 220);
             float up = ease_out_cubic(std::min(1.0f, t / 1.6f));
             float fade = std::clamp(1 - (t - 2.2f) / 1.0f, 0.0f, 1.0f);
@@ -3190,7 +3300,7 @@ struct Shatter : Effect {
             if (dark > 0.01f) {
                 int ww = 0, wh = 0;
                 SDL_GetCurrentRenderOutputSize(R, &ww, &wh);
-                rect({0, 0, float(ww), float(wh)}, hex(0x000000, uint8_t(255 * (0.62f + 0.25f * P) * dark)));
+                if (window_fx) rect({0, 0, float(ww), float(wh)}, hex(0x000000, uint8_t(255 * (0.62f + 0.25f * P) * dark)));
                 circle(c, sq * (1.6f + 1.2f * P), hex(0x000000, 0), hex(0x000000, uint8_t(120 * dark)), 0);
                 circle(c, sq * 0.42f, hex(0x000000, uint8_t(255 * dark)));
                 ring(c, sq * 0.46f, sq * 0.05f, hex(0xffd8a0, uint8_t(255 * dark)));
@@ -3383,11 +3493,13 @@ struct Confetti : Effect {
     }
     void draw(TextEngine&) override {
         float fade = clamp01((dur - t) / 0.8f);
+        draw::Batch b;
         for (auto& p : ps) {
             V2 d{std::cos(p.a) * p.size, std::sin(p.a) * p.size * 0.5f};
             V2 n = perp(normalized(d)) * (p.size * 0.6f);
-            draw::poly({p.p + d + n, p.p - d + n, p.p - d - n, p.p + d - n}, with_alpha(p.c, fade), 0.8f);
+            b.quad(p.p + d + n, p.p - d + n, p.p - d - n, p.p + d - n, with_alpha(p.c, fade));
         }
+        b.flush();
     }
 };
 
@@ -3436,16 +3548,18 @@ struct Fireworks : Effect {
         return t < dur || !sparks.empty();
     }
     void draw(TextEngine&) override {
+        draw::Batch b;
         for (auto& r : rockets) {
             if (r.burst || t < r.start) continue;
-            draw::line(r.p, r.p - r.v * 0.06f, 2.5f * unit, with_alpha(r.c, 0.5f));
-            draw::circle(r.p, 3.5f * unit, hex(0xffffff), with_alpha(r.c, 0), 3 * unit);
+            b.streak(r.p - r.v * 0.08f, r.p, 2.5f * unit, with_alpha(r.c, 0.7f));
+            b.dot(r.p, 3.5f * unit, hex(0xffffff));
         }
         for (auto& sk : sparks) {
             float k = sk.life / sk.max;
-            draw::line(sk.p, sk.p - sk.v * 0.05f, 2.2f * unit, with_alpha(sk.c, 0.8f * k));
-            draw::circle(sk.p, 2.6f * unit, with_alpha(sk.c, k), with_alpha(sk.c, 0), 2 * unit);
+            b.streak(sk.p - sk.v * 0.06f, sk.p, 2.2f * unit, with_alpha(sk.c, 0.8f * k));
+            b.dot(sk.p, 2.4f * unit, with_alpha(sk.c, k));
         }
+        b.flush();
     }
 };
 
@@ -3471,6 +3585,240 @@ struct Banner : Effect {
         text.draw_shadowed(Font::Title, fs, text_, {c.x, c.y - fs * 0.6f}, with_alpha(hex(0xfff4d6), out), Align::Center, hex(0x000000, uint8_t(170 * out)), size * 0.06f);
         if (!sub_.empty())
             text.draw_shadowed(Font::Bold, size * 0.32f, sub_, {c.x, c.y + fs * 0.62f}, with_alpha(col, out), Align::Center, hex(0x000000, uint8_t(170 * out)), size * 0.03f);
+    }
+};
+
+// Rays of light turning slowly behind a title (the grandest wins): gold beams from c.
+struct LightRays : Effect {
+    V2 c; float len, t = 0, dur; Rgba col; int n;
+    LightRays(V2 c, float len, float dur, Rgba col, int n = 14) : c(c), len(len), dur(dur), col(col), n(n) {}
+    bool update(float dt) override { t += dt; return t < dur; }
+    void draw(TextEngine&) override {
+        const float in = clamp01(t / 0.6f), out = clamp01((dur - t) / 1.0f), a0 = t * 0.25f;
+        draw::Batch b;
+        for (int i = 0; i < n; i++) {
+            const float ang = a0 + i * 6.2832f / n, w = 0.07f;
+            const V2 d1{std::cos(ang - w), std::sin(ang - w)}, d2{std::cos(ang + w), std::sin(ang + w)};
+            b.quad(c, c, c + d2 * (len * in), c + d1 * (len * in), with_alpha(col, 0.35f * in * out), with_alpha(col, 0));
+        }
+        b.flush();
+    }
+};
+// Glitter: gold and white stars twinkling all over the window (the grandest wins).
+struct Glitter : Effect {
+    struct P { V2 p; float ph, sp, size; Rgba c; };
+    std::vector<P> ps; float t = 0, dur;
+    Glitter(Box area, std::mt19937& rng, int n, float dur) : dur(dur) {
+        std::uniform_real_distribution<float> U(0, 1);
+        for (int i = 0; i < n; i++)
+            ps.push_back({{area.x + U(rng) * area.w, area.y + U(rng) * area.h}, U(rng) * 6.28f, 2 + 3 * U(rng), area.h * (0.006f + 0.01f * U(rng)), i % 3 ? hex(0xffd75a) : hex(0xffffff)});
+    }
+    bool update(float dt) override { t += dt; return t < dur; }
+    void draw(TextEngine&) override {
+        const float out = clamp01((dur - t) / 1.0f), in = clamp01(t / 0.5f);
+        draw::Batch b;
+        for (auto& p : ps) {
+            const float tw = std::pow(std::max(0.0f, std::sin(p.ph + t * p.sp)), 6.0f) * in * out;
+            if (tw < 0.03f) continue;
+            const float L = p.size * (0.5f + tw);
+            b.quad(p.p + V2{-L, 0}, p.p + V2{0, -L * 0.18f}, p.p + V2{L, 0}, p.p + V2{0, L * 0.18f}, with_alpha(p.c, tw));
+            b.quad(p.p + V2{0, -L}, p.p + V2{L * 0.18f, 0}, p.p + V2{0, L}, p.p + V2{-L * 0.18f, 0}, with_alpha(p.c, tw));
+        }
+        b.flush();
+    }
+};
+
+// ── The effects of the powers (@@POWERS) ──
+// An effect started later (a meteor's impact, debris after the quake's first shocks).
+struct Delayed : Effect {
+    float wait; std::unique_ptr<Effect> e;
+    Delayed(float wait, std::unique_ptr<Effect> e) : wait(wait), e(std::move(e)) {}
+    bool update(float dt) override {
+        if (wait > 0) { wait -= dt; return true; }
+        return e->update(dt);
+    }
+    void draw(TextEngine& text) override { if (wait <= 0) e->draw(text); }
+};
+// Cracks running over the board (the quake): branching jagged lines that grow from a
+// few points, dark with a light edge in the theme's colours, then close up.
+struct Cracks : Effect {
+    struct Seg { V2 a, b; float at; };     // at: when (0..1 of the growth) it appears
+    std::vector<Seg> segs; float t = 0, dur = 1.6f, width; Rgba dark, edge;
+    Cracks(Box area, Rgba dark, Rgba edge, std::mt19937& rng) : width(area.w * 0.006f), dark(dark), edge(edge) {
+        std::uniform_real_distribution<float> U(0, 1);
+        const float q = area.w / 8;
+        for (int c = 0; c < 5; c++) {
+            V2 start{area.x + area.w * (0.15f + 0.7f * U(rng)), area.y + area.h * (0.15f + 0.7f * U(rng))};
+            for (int br = 0; br < 3; br++) {          // three branches from each point
+                V2 p = start;
+                float ang = U(rng) * 6.283f;
+                for (int k = 0; k < 9; k++) {
+                    ang += (U(rng) - 0.5f) * 1.1f;
+                    V2 n = p + V2{std::cos(ang), std::sin(ang)} * (q * (0.25f + 0.3f * U(rng)));
+                    n.x = std::clamp(n.x, area.x, area.right());
+                    n.y = std::clamp(n.y, area.y, area.bottom());
+                    segs.push_back({p, n, k / 9.0f});
+                    p = n;
+                }
+            }
+        }
+    }
+    bool update(float dt) override { t += dt; return t < dur; }
+    void draw(TextEngine&) override {
+        const float grow = std::clamp(t / 0.45f, 0.0f, 1.0f), fade = 1 - std::clamp((t - 1.0f) / 0.6f, 0.0f, 1.0f);
+        for (auto& sg : segs) {
+            if (sg.at > grow) continue;
+            const float k = std::clamp((grow - sg.at) * 9, 0.0f, 1.0f);
+            const V2 b = sg.a + (sg.b - sg.a) * k;
+            draw::line(sg.a, b, width * 2.6f, with_alpha(edge, 0.8f * fade));
+            draw::line(sg.a, b, width * 1.2f, with_alpha(dark, fade));
+        }
+    }
+};
+// A meteor falling on a square: a glowing head and its tail, from the top right.
+struct Meteor : Effect {
+    V2 from, to; float t = 0, dur, size; Rgba col;
+    Meteor(V2 to, float q, Rgba col, float dur = 0.5f) : from(to + V2{q * 3.0f, -q * 5.0f}), to(to), dur(dur), size(q), col(col) {}
+    bool update(float dt) override { t += dt; return t < dur; }
+    void draw(TextEngine&) override {
+        const float k = t / dur, e = k * k;
+        const V2 p = from + (to - from) * e, d = normalized(to - from);
+        for (int i = 8; i >= 0; i--) {      // the tail: fading discs behind the head
+            const V2 c = p - d * (size * 0.22f * i);
+            draw::circle(c, size * (0.2f - 0.016f * i), with_alpha(col, 0.6f * (1 - i / 9.0f)), with_alpha(col, 0), size * 0.1f);
+        }
+        draw::circle(p, size * 0.3f, with_alpha(col, 0.5f), with_alpha(col, 0), size * 0.25f);
+        draw::circle(p, size * 0.13f, hex(0xfff8e0));
+    }
+};
+// Glowing sparks along a flight (the free jump, the swap): from a to b, lifted by
+// height (in squares, up the screen) and bent sideways by bend, over dur seconds.
+struct Trail : Effect {
+    V2 a, b; float q, height, bend, dur, t = 0; Rgba col;
+    struct P { V2 p; float life; };
+    std::vector<P> ps; float emit = 0;
+    Trail(V2 a, V2 b, float q, float height, float bend, float dur, Rgba col) : a(a), b(b), q(q), height(height), bend(bend), dur(dur), col(col) {}
+    V2 at(float k) const {
+        const V2 d = b - a, n = length(d) > 0 ? V2{-d.y, d.x} * (1 / length(d)) : V2{0, 0};
+        const float k2 = ease_in_out_cubic(k), arc = std::sin(k * float(M_PI));
+        return a + d * k2 + n * (bend * q * arc) + V2{0, -height * q * arc};
+    }
+    bool update(float dt) override {
+        t += dt;
+        if (t < dur)
+            for (emit += dt * 90; emit >= 1; emit -= 1) ps.push_back({at(t / dur), 0.45f});
+        for (auto& p : ps) p.life -= dt;
+        std::erase_if(ps, [](const P& p) { return p.life <= 0; });
+        return t < dur || !ps.empty();
+    }
+    void draw(TextEngine&) override {
+        draw::Batch batch;
+        for (auto& p : ps) batch.dot(p.p, q * 0.06f * (p.life / 0.45f) + 1, with_alpha(col, p.life / 0.45f));
+        batch.flush();
+    }
+};
+// A teleporter's beam on a square (the swap): a column of light and sparkles drifting
+// up and down in it, glittering at its strongest midway, then fading.
+struct Transporter : Effect {
+    V2 c; float q, t = 0, dur; Rgba col;
+    struct P { float x, y, ph, sp; };
+    std::vector<P> ps;
+    Transporter(V2 c, float q, float dur, Rgba col, std::mt19937& rng) : c(c), q(q), dur(dur), col(col) {
+        std::uniform_real_distribution<float> U(0, 1);
+        for (int i = 0; i < 110; i++) ps.push_back({(U(rng) - 0.5f) * 0.62f, U(rng), U(rng) * 6.28f, 0.3f + 0.7f * U(rng)});
+    }
+    bool update(float dt) override { t += dt; return t < dur; }
+    void draw(TextEngine&) override {
+        const float k = t / dur, glow = std::sin(k * float(M_PI));            // strongest midway
+        const float top = c.y - q * 1.15f, bottom = c.y + q * 0.38f, h = bottom - top;
+        draw::rect({c.x - q * 0.38f, top, q * 0.76f, h}, with_alpha(col, 0.26f * glow));
+        draw::rect({c.x - q * 0.2f, top, q * 0.4f, h}, with_alpha(col, 0.22f * glow));
+        draw::rect({c.x - q * 0.08f, top, q * 0.16f, h}, with_alpha(hex(0xffffff), 0.25f * glow));
+        draw::circle({c.x, bottom - q * 0.05f}, q * 0.42f, with_alpha(col, 0.45f * glow), with_alpha(col, 0), q * 0.2f);
+        draw::Batch b;
+        for (auto& p : ps) {
+            const float y = top + h * std::fmod(p.y + (p.ph > 3.14f ? 1 : -1) * t * p.sp * 0.6f + 2.0f, 1.0f);
+            const float tw = std::pow(std::max(0.0f, std::sin(p.ph + t * 22 * p.sp)), 4.0f) * glow;
+            if (tw < 0.05f) continue;
+            const V2 pt{c.x + p.x * q, y};
+            const float L = q * 0.045f * (0.5f + tw);
+            b.quad(pt + V2{-L, 0}, pt + V2{0, -L * 0.25f}, pt + V2{L, 0}, pt + V2{0, L * 0.25f}, with_alpha(hex(0xffffff), tw));
+            b.quad(pt + V2{0, -L}, pt + V2{L * 0.25f, 0}, pt + V2{0, L}, pt + V2{-L * 0.25f, 0}, with_alpha(col, tw));
+        }
+        b.flush();
+    }
+};
+// Ice bursting on a piece (the freeze, the thaw): shards flying out and a cold ring.
+struct FrostBurst : Effect {
+    struct P { V2 p, v; float life, ang; };
+    std::vector<P> ps; V2 c; float q, t = 0;
+    FrostBurst(V2 c, float q, std::mt19937& rng) : c(c), q(q) {
+        std::uniform_real_distribution<float> U(0, 1);
+        for (int i = 0; i < 26; i++) {
+            const float a = U(rng) * 6.283f, sp = q * (1.2f + 2.4f * U(rng));
+            ps.push_back({c, {std::cos(a) * sp, std::sin(a) * sp - q}, 0.5f + 0.4f * U(rng), U(rng) * 6.283f});
+        }
+    }
+    bool update(float dt) override {
+        t += dt;
+        for (auto& p : ps) { p.p = p.p + p.v * dt; p.v.y += q * 4 * dt; p.life -= dt; p.ang += dt * 6; }
+        return t < 0.9f;
+    }
+    void draw(TextEngine&) override {
+        const float k = std::clamp(t / 0.5f, 0.0f, 1.0f);
+        draw::ring(c, q * (0.3f + 0.4f * k), q * 0.05f * (1 - k) + 1, hex(0xbfefff, uint8_t(220 * (1 - k))));
+        for (auto& p : ps) {
+            if (p.life <= 0) continue;
+            const V2 d{std::cos(p.ang), std::sin(p.ang)};
+            draw::line(p.p - d * (q * 0.05f), p.p + d * (q * 0.05f), q * 0.025f, hex(0xe6faff, uint8_t(255 * std::min(1.0f, p.life * 2))));
+        }
+    }
+};
+// A cage of light closing on a piece (the prison): a ring of runes tightens on the
+// ground, bars of light fall from the sky around the piece and stick in the board, a
+// ring caps them, the cage glows, then fades (the holes stay, the real prison).
+struct Cage : Effect {
+    V2 c; float q, t = 0, dur = 1.8f; Rgba col;
+    static constexpr int BARS = 8;
+    Cage(V2 c, float q, Rgba col) : c(c), q(q), col(col) {}
+    bool update(float dt) override { t += dt; return t < dur; }
+    // a point of the cage's ring at height h (up the screen), angle a: an ellipse (the board seen from above, tilted)
+    V2 at(float a, float r, float h) const { return c + V2{std::cos(a) * r, std::sin(a) * r * 0.45f - h + q * 0.22f}; }
+    void draw(TextEngine&) override {
+        const float fade = 1 - clamp01((t - 1.3f) / 0.5f);
+        const float r = q * 0.52f, top_h = q * 1.0f;
+        // the ring of runes on the ground, tightening
+        const float rk = ease_out_cubic(clamp01(t / 0.45f)), rr = r * (2.4f - 1.4f * rk);
+        for (int i = 0; i < 24; i++) {
+            const float a0 = i * 6.2832f / 24 + t * 1.5f, a1 = a0 + 0.17f;
+            draw::line(at(a0, rr, 0), at(a1, rr, 0), q * 0.035f, with_alpha(col, 0.85f * rk * fade));
+            if (i % 3 == 0) draw::line(at(a0, rr * 0.88f, 0), at(a0, rr * 1.12f, 0), q * 0.025f, with_alpha(hex(0xffffff), 0.7f * rk * fade));
+        }
+        // the bars: each falls in turn from above, back ones first, and sticks in the board
+        auto bar = [&](int i) {
+            const float a = i * 6.2832f / BARS - 1.5708f;
+            const float start = 0.3f + 0.05f * i, k = ease_in_out_cubic(clamp01((t - start) / 0.28f));
+            if (k <= 0) return;
+            const float drop = (1 - k) * q * 2.5f;
+            const V2 bot = at(a, r, -0.0f) - V2{0, drop}, topp = at(a, r, top_h) - V2{0, drop};
+            draw::line(bot, topp, q * 0.11f, with_alpha(col, 0.35f * fade));
+            draw::line(bot, topp, q * 0.05f, with_alpha(hex(0xfff6d8), 0.95f * fade));
+            if (k >= 1 && t < start + 0.45f) {   // the impact's spark
+                const float sk = (t - start - 0.28f) / 0.17f;
+                draw::circle(bot, q * 0.16f * (1 - sk), with_alpha(hex(0xffffff), 0.8f * (1 - sk)), with_alpha(col, 0), q * 0.08f);
+            }
+        };
+        for (int i = 0; i < BARS; i++) if (std::sin(i * 6.2832f / BARS - 1.5708f) < 0) bar(i);   // behind the piece
+        // the cap: a ring at the top once the bars are in
+        const float ck = clamp01((t - 0.75f) / 0.2f);
+        if (ck > 0)
+            for (int i = 0; i < 32; i++) {
+                const float a0 = i * 6.2832f / 32, a1 = a0 + 6.2832f / 32;
+                draw::line(at(a0, r, top_h), at(a1, r, top_h), q * 0.05f, with_alpha(hex(0xfff6d8), ck * fade));
+            }
+        // the glow inside, strongest once closed
+        draw::circle(c, q * 0.6f, with_alpha(col, 0.3f * ck * fade), with_alpha(col, 0), q * 0.3f);
+        for (int i = 0; i < BARS; i++) if (std::sin(i * 6.2832f / BARS - 1.5708f) >= 0) bar(i);   // in front of it
     }
 };
 
@@ -3871,7 +4219,39 @@ public:
     int drag_from = -1;       // a piece being dragged
     bool dragging = false;
     V2 press_pos;
-    struct MoveAnim { bool active = false; Move m = Move::none(); int side = BLACK; double t0 = 0, dur = 0.34; } anim;
+    struct MoveAnim { bool active = false; Move m = Move::none(); int side = BLACK; double t0 = 0, dur = 0.34; float height = 1; } anim;   // height: the arc (the free jump: high)
+    // Pieces moved together by a power (@@POWERS: the quake, the swap): each flies from
+    // `from` to `to` on an arc lifted by height and bent sideways by bend (in squares).
+    struct Slide { int from, to, side; float height, bend; };
+    std::vector<Slide> slides;
+    double slides_t0 = 0, slides_dur = 0;
+    // Two pieces that turn into each other where they stand (the swap, a teleporter's
+    // beam): over the morph each square shows the piece leaving fading out, flickering,
+    // and the piece arriving fading in (the position already changed).
+    int morph_a = -1, morph_b = -1;
+    double morph_t0 = 0, morph_dur = 0;
+    void set_morph(int a, int b, double t0, double dur) {
+        std::swap(unit[a], unit[b]);
+        std::swap(unit_side[a], unit_side[b]);
+        std::swap(face_left[a], face_left[b]);
+        morph_a = a; morph_b = b; morph_t0 = t0; morph_dur = dur;
+        selected = -1;
+    }
+    bool morphing(double now) const { return morph_a >= 0 && now < morph_t0 + morph_dur; }
+    // Starts slides (the position already changed): the units follow their pieces.
+    void set_slides(std::vector<Slide> v, double t0, double dur) {
+        const auto u0 = unit, us0 = unit_side;
+        for (auto& sl : v) {
+            unit[sl.to] = u0[sl.from];
+            unit_side[sl.to] = us0[sl.from];
+            float dx = center(sl.to).x - center(sl.from).x;
+            face_left[sl.to] = dx < -1 ? true : dx > 1 ? false : face_left[sl.from];
+        }
+        slides = std::move(v);
+        slides_t0 = t0;
+        slides_dur = dur;
+        selected = -1;
+    }
     std::array<double, 64> hole_since{};   // time each hole appeared (for its animation)
     std::array<bool, 64> face_left{};      // the piece on this square looks left (its last move went left)
     // Which piece of its side stands on each square (0..3), so that the units
@@ -3915,9 +4295,11 @@ public:
         int f = flipped ? 7 - col : col, r = flipped ? row : 7 - row;
         return r * 8 + f;
     }
-    bool animating(double now) const { return anim.active && now < anim.t0 + anim.dur; }
+    bool animating(double now) const { return (anim.active && now < anim.t0 + anim.dur) || (!slides.empty() && now < slides_t0 + slides_dur) || morphing(now); }
     void reset() {
         anim = {};
+        slides.clear();
+        morph_a = morph_b = -1;
         hole_since.fill(-100);
         face_left.fill(false);
         unit.fill(-1);
@@ -4104,9 +4486,25 @@ public:
                 if (bb >> s2 & 1) pieces.push_back({s2, side});
         }
         std::sort(pieces.begin(), pieces.end(), [&](auto& x, auto& y) { return center(x.first).y < center(y.first).y; });
+        const bool sliding = !slides.empty() && now < slides_t0 + slides_dur;
+        auto slid = [&](int s2) {
+            if (sliding)
+                for (auto& sl : slides) if (sl.to == s2) return true;
+            return false;
+        };
         for (auto [s2, side] : pieces) {
             if (anim.active && now < anim.t0 + anim.dur && s2 == anim.m.to_sq()) continue;
+            if (slid(s2)) continue;
             if (dragging && s2 == drag_from) continue;
+            if (morphing(now) && (s2 == morph_a || s2 == morph_b)) {   // the swap: the leaving piece fades out, the arriving one in
+                const int other = s2 == morph_a ? morph_b : morph_a, oside = pos.bitboard(BLACK) >> other & 1 ? BLACK : WHITE;
+                const float k = clamp01(float((now - morph_t0) / morph_dur));
+                const float in = smoothstep(0.3f, 0.85f, k), flick = 0.75f + 0.25f * std::sin(float(now) * 47 + s2);
+                const float out = (1 - smoothstep(0.15f, 0.7f, k)) * flick;
+                if (out > 0.01f) draw_piece(piece_sprite(oside, other), oside, center(s2), q * 0.4f, 0, now, out, false, "idle", now + s2 * 0.29, face_left[other]);
+                if (in > 0.01f) draw_piece(piece_sprite(side, s2), side, center(s2), q * 0.4f, 0, now, in * (k < 0.85f ? flick : 1), look.halo[side], "idle", now + s2 * 0.29, face_left[s2]);
+                continue;
+            }
             const char* st = look.winner == side ? "win" : blocked(s2) ? "blocked" : "idle";
             draw_piece(piece_sprite(side, s2), side, center(s2), q * 0.4f, 0, now, 1, look.halo[side], st, now + s2 * 0.29, face_left[s2]);
             name_plate(text, piece_sprite(side, s2), center(s2));
@@ -4134,14 +4532,57 @@ public:
                 text.draw(Font::Black, fs, look.hint_label, {tag.center().x, tag.y + fs * 0.12f}, hex(0x0b1a10), Align::Center);
             }
         }
-        // The moving piece.
-        if (anim.active && now < anim.t0 + anim.dur) {
+        // The free jump (@@POWERS, anim.height > 1.5): a real leap. It crouches (squashed),
+        // takes off stretched, flies high on an arc arms up (its "win" animation) above its
+        // shadow, lands squashed and bounces back. Phases of anim.dur: crouch 0–16 %,
+        // flight 16–82 %, landing 82–100 %.
+        if (anim.active && now < anim.t0 + anim.dur && anim.height > 1.5f) {
+            const float u = float((now - anim.t0) / anim.dur);
+            const V2 a = center(anim.m.from_sq()), b = center(anim.m.to_sq());
+            V2 p = a, sq_scale{1, 1};
+            float h = 0;
+            const char* st = "idle";
+            if (u < 0.16f) {   // the crouch
+                const float k = std::sin(u / 0.16f * float(M_PI) * 0.5f);
+                sq_scale = {1 + 0.18f * k, 1 - 0.28f * k};
+            } else if (u < 0.82f) {   // the flight (the same path as its Trail: power_leap)
+                const float k = (u - 0.16f) / 0.66f;
+                p = a + (b - a) * ease_in_out_cubic(k);
+                h = anim.height * q * std::sin(k * float(M_PI));
+                const float stretch = std::max(0.0f, 1 - k * 4) * 0.25f + std::max(0.0f, k * 4 - 3) * 0.12f;   // at take-off, then before landing
+                sq_scale = {1 - stretch * 0.5f, 1 + stretch};
+                st = "win";
+            } else {   // the landing and its bounce
+                const float k = (u - 0.82f) / 0.18f;
+                p = b;
+                const float s1 = std::sin(k * float(M_PI)) * (1 - k * 0.5f);
+                sq_scale = {1 + 0.22f * s1, 1 - 0.3f * s1};
+                h = std::max(0.0f, std::sin(k * float(M_PI) * 2 - float(M_PI))) * q * 0.12f;   // a small rebound
+            }
+            const V2 ground = p;
+            const float hk = std::clamp(h / (anim.height * q), 0.0f, 1.0f);
+            circle(ground + V2{0, q * 0.22f}, q * (0.36f - 0.18f * hk), hex(0x000000, uint8_t(120 * (1 - 0.6f * hk))), hex(0x000000, 0), q * 0.12f);
+            g_squash = sq_scale;
+            draw_piece(piece_sprite(anim.side, anim.m.to_sq()), anim.side, p - V2{0, h}, q * 0.4f, hk, now, 1, look.halo[anim.side], st, now - anim.t0,
+                       face_left[anim.m.to_sq()]);
+            g_squash = {1, 1};
+        } else if (anim.active && now < anim.t0 + anim.dur) {
             float k = ease_in_out_cubic(float((now - anim.t0) / anim.dur));
             V2 a = center(anim.m.from_sq()), b = center(anim.m.to_sq());
             V2 p = a + (b - a) * k;
             float lift = std::sin(k * float(M_PI));
-            draw_piece(piece_sprite(anim.side, anim.m.to_sq()), anim.side, p + V2{0, -lift * q * 0.12f}, q * 0.4f, lift, now, 1, look.halo[anim.side], "move", now - anim.t0,
+            draw_piece(piece_sprite(anim.side, anim.m.to_sq()), anim.side, p + V2{0, -lift * q * 0.12f * anim.height}, q * 0.4f, lift, now, 1, look.halo[anim.side], "move", now - anim.t0,
                        face_left[anim.m.to_sq()]);
+        }
+        // The pieces a power moves (each on its arc, the lower ones on top).
+        if (sliding) {
+            const float k = std::clamp(float((now - slides_t0) / slides_dur), 0.0f, 1.0f), e = ease_in_out_cubic(k), arc = std::sin(k * float(M_PI));
+            for (auto& sl : slides) {
+                const V2 a = center(sl.from), b = center(sl.to), d = b - a;
+                const V2 n = length(d) > 0 ? V2{-d.y, d.x} * (1 / length(d)) : V2{0, 0};
+                const V2 p = a + d * e + n * (sl.bend * q * arc) + V2{0, -sl.height * q * arc};
+                draw_piece(piece_sprite(sl.side, sl.to), sl.side, p, q * 0.4f, arc, now, 1, look.halo[sl.side], "move", now - slides_t0, face_left[sl.to]);
+            }
         }
         // The dragged piece follows the mouse.
         if (dragging && drag_from >= 0 && (pos.bitboard(me) >> drag_from & 1))
@@ -4257,6 +4698,9 @@ std::string seconds_text(double v) {
     return t;
 }
 constexpr double CAMPAIGN_SECONDS = 2.0;    // the campaign's time per move (@@SCENE_CAMPAIGN)
+constexpr int NB_CAMP_LEVELS = 6;           // its levels (App::CAMP_LEVELS)
+// The powers the campaign's levels unlock (@@POWERS), by level.
+const char* const POWERS_NAMES[6] = {"Tremblement de terre", "Saut libre", "M\xC3\xA9t\xC3\xA9ores", "\xC3\x89" "change", "Gel", "Prison"};
 
 // ─── @@PUZZLE ───────────────────────────────────────────────────────────────
 // A puzzle (assets/puzzles/<id>.json): a position (any placement of the 4
@@ -5186,17 +5630,21 @@ struct Settings {
     // (No "show pv": the variation on the board is not a setting, only a display of the
     // Analyse tab for the current game; a "show pv" left in an old settings.json is ignored
     // — it kept switching the variation on at every new game.)
-    bool show_eval = true, show_hint = false, show_coords = true;
+    bool show_eval = false, show_hint = false, show_coords = true;
     int time_index = 1;                       // index in TIMES; TIMES.size(): "Autre", custom_time
     double custom_time = 3.0;                 // seconds per move of the AIs when time_index == TIMES.size()
     int handicap[2] = {0, 0};                 // pieces of each side shut in its corner at the start (0..3, handicap_position)
+    int bonus[2] = {0, 0};                    // points each side starts with (0..5)
     std::string black = "human", white = "dev";
-    // The campaign (@@SCENE_CAMPAIGN): the level (0: the opponent has 3 pieces shut in,
-    // 1: 2, 2: 1, 3: none; 4: finished), the AIs beaten in the level being played,
-    // the stars (AIs beaten without handicap). The level is also the armour's.
+    // The campaign (@@SCENE_CAMPAIGN): the level (0..5, App::CAMP_LEVELS; 6: finished),
+    // the AIs beaten in the level being played, the stars (AIs beaten in the last level,
+    // without handicap). The level is also the armour's.
     int camp_level = 0;
     std::vector<std::string> camp_beaten;
     int camp_stars = 0;
+    // The best "Exploit" (exploit_score): its value and what it was (the AI, the time).
+    int best_exploit = 0;
+    std::string best_exploit_info;
     double ai_seconds() const { return time_index >= 0 && time_index < int(TIMES.size()) ? TIMES[time_index] : custom_time; }
     std::vector<int> tutorial_done;           // lessons completed in this session (not saved: the tutorial starts over at each launch)
     std::vector<std::string> puzzles_done;    // puzzles solved
@@ -5207,7 +5655,9 @@ struct Settings {
         return {{"theme", theme}, {"show eval", show_eval}, {"show hint", show_hint}, {"show coordinates", show_coords},
                 {"time index", time_index}, {"custom time", custom_time}, {"black", black}, {"white", white},
                 {"handicap black", handicap[0]}, {"handicap white", handicap[1]},
+                {"bonus black", bonus[0]}, {"bonus white", bonus[1]},
                 {"campaign", {{"level", camp_level}, {"beaten", camp_beaten}, {"stars", camp_stars}}},
+                {"best exploit", best_exploit}, {"best exploit info", best_exploit_info},
                 {"puzzles done", puzzles_done}, {"ai options", ai_options},
                 {"piece set", piece_set}, {"language", lang}};
     }
@@ -5221,9 +5671,13 @@ struct Settings {
         custom_time = std::clamp(j.value("custom time", custom_time), CUSTOM_TIMES.front(), CUSTOM_TIMES.back());
         handicap[0] = std::clamp(j.value("handicap black", 0), 0, 3);
         handicap[1] = std::clamp(j.value("handicap white", 0), 0, 3);
+        bonus[0] = std::clamp(j.value("bonus black", 0), 0, 5);
+        bonus[1] = std::clamp(j.value("bonus white", 0), 0, 5);
+        best_exploit = std::max(0, j.value("best exploit", 0));
+        best_exploit_info = j.value("best exploit info", std::string());
         if (j.contains("campaign") && j["campaign"].is_object()) {
             const json& c = j["campaign"];
-            camp_level = std::clamp(c.value("level", 0), 0, 4);
+            camp_level = std::clamp(c.value("level", 0), 0, NB_CAMP_LEVELS);
             camp_stars = std::max(0, c.value("stars", 0));
             if (c.contains("beaten") && c["beaten"].is_array())
                 for (auto& b : c["beaten"])
@@ -5246,6 +5700,11 @@ struct Slot {
     std::unique_ptr<AiAgent> agent;
     double last_seconds = 0;
     std::string error;
+    // For the Exploit (exploit_score): its Elo with the player's settings, its time per move
+    // in thread-seconds relative to its defaults, its share of random moves.
+    int elo = 0;
+    double eff_seconds = 1, random_moves = 0;
+    bool clocked = false;   // its strength depends on the time ("microseconds" in its configuration)
     bool human() const { return spec == nullptr; }
 };
 
@@ -5291,6 +5750,13 @@ struct App {
     // Screenshot mode.
     std::string screenshot;
     int frames_left = -1;
+    // --clicks "X,Y,FRAME;…" (screenshots): left clicks played at those frames (press, release 2 frames later).
+    struct ScriptClick { float x, y; int frame; };
+    std::vector<ScriptClick> script_clicks;
+    int frame_no = 0;
+    std::string debug_power;   // --power K[,SQ1[,SQ2]] (scene_game, @@POWERS)
+    int powers_level = -1;     // --powers LEVEL: the powers unlocked in this run (-1: the campaign's)
+    bool no_save = false;      // a test run (--powers): the settings are not written
 
     // The game scene.
     struct GameState {
@@ -5329,6 +5795,24 @@ struct App {
         // The puzzle's "Indice": the job on the position it was asked in, and whether it is shown.
         std::unique_ptr<PuzzleHint> hint_job;
         bool hint_on = false;
+        // The powers (@@POWERS): the one each side used (1..6, 0: none, one per game), the
+        // one being aimed and its first chosen square, the turns each side still passes
+        // (Gel), the first move an undo may take back (none before a power), the quake's
+        // shaking, a pass the blocked human confirmed (he could have used a power).
+        int power_used[2] = {0, 0};
+        int power_aim = 0;
+        int power_pick = -1;
+        int frozen[2] = {0, 0};
+        size_t undo_floor = 0;
+        double shake_t0 = -10;
+        bool pass_ok = false;
+        bool forced_pass = false;
+        // The helps the human used in this game (the Exploit: exploit_score), its result.
+        bool used_hint = false, used_eval = false, used_analysis = false;
+        int undos = 0;
+        int exploit = 0;
+        bool exploit_record = false;
+        std::vector<std::pair<std::string, int>> exploit_parts;   // its terms, shown on the end card
     } game;
 
     // The tutorial scene (@@SCENE_TUTORIAL).
@@ -5572,7 +6056,7 @@ struct App {
             if (t.id == id) return t;
         return themes.front();
     }
-    // The player's figurine wears the campaign's armour (armor_level, fig_human_a1..4)
+    // The player's figurine wears the campaign's armour (armor_level, fig_human_a1..6)
     // wherever it appears, as long as the campaign is not started over.
     int armor_level = 0;
     const SpriteDef& sprite(const std::string& id) const {
@@ -5727,11 +6211,12 @@ struct App {
         scene = sc;
         scene_t0 = time;
         fx.clear();
+        celebration.clear();   // a win's celebration stops with the game it crowned ("Campagne", the menu...)
         ui.focus.clear();
         picker.open = false;
     }
     void save_settings() {
-        if (screenshot.empty()) write_file(g_paths.prefs / "settings.json", settings.to_json().dump(2));
+        if (screenshot.empty() && !no_save) write_file(g_paths.prefs / "settings.json", settings.to_json().dump(2));
     }
 
     // ── game management (@@SCENE_GAME uses these) ──
@@ -5754,33 +6239,45 @@ struct App {
         return std::find(settings.camp_beaten.begin(), settings.camp_beaten.end(), id) != settings.camp_beaten.end();
     }
     const AiSpec* campaign_next() const {
-        if (settings.camp_level >= 4) return nullptr;
+        if (settings.camp_level >= NB_CAMP_LEVELS) return nullptr;
         for (const AiSpec* ai : campaign_ais())
             if (!camp_beaten(ai->id)) return ai;
         return nullptr;
     }
     // The look that follows the campaign: the armour, the stars under the figurine.
     void campaign_look();
+    // The six levels (the user's design), from the easiest: the player's colour, the AI's
+    // pieces shut in, the player's points at the start. A quick look, Minimax in the player's
+    // place against MCTS ResNet at 0.5 s, 4 games each, gave the mean margins +23, +19, +10,
+    // +1, -1.2, -2 (the last three: 2 wins 2 draws, 0 wins 1 draw, 0 wins).
+    struct CampLevel { int side, ai_shut, bonus; };
+    static constexpr CampLevel CAMP_LEVELS[NB_CAMP_LEVELS] = {{WHITE, 3, 0}, {WHITE, 2, 0}, {WHITE, 1, 1},
+                                                              {BLACK, 0, 3}, {BLACK, 0, 1}, {BLACK, 0, 0}};
     void start_campaign_game() {
         const AiSpec* ai_ = campaign_next();
         if (!ai_) { go(Scene::Campaign); return; }
         game.puzzle_mode = false;
         game.campaign = true;
         game.camp_event = 0;
-        launch(handicap_position(0, 3 - settings.camp_level), "human", ai_->id, CAMPAIGN_SECONDS);
+        const CampLevel& L = CAMP_LEVELS[std::min(settings.camp_level, NB_CAMP_LEVELS - 1)];
+        const int shut[2] = {L.side == BLACK ? 0 : L.ai_shut, L.side == WHITE ? 0 : L.ai_shut};
+        const int bonus[2] = {L.side == BLACK ? L.bonus : 0, L.side == WHITE ? L.bonus : 0};
+        const std::string ai_id = ai_->id;
+        launch(handicap_position(shut[BLACK], shut[WHITE], bonus[BLACK], bonus[WHITE]),
+               L.side == BLACK ? "human" : ai_id, L.side == WHITE ? "human" : ai_id, CAMPAIGN_SECONDS);
     }
     // A won game of the campaign: the AI is beaten in this level; all of them: the next level.
     void campaign_won(const std::string& id) {
         auto& st = settings;
-        if (st.camp_level >= 4) return;
+        if (st.camp_level >= NB_CAMP_LEVELS) return;
         if (!camp_beaten(id)) st.camp_beaten.push_back(id);
-        if (st.camp_level == 3) st.camp_stars = int(st.camp_beaten.size());
+        if (st.camp_level == NB_CAMP_LEVELS - 1) st.camp_stars = int(st.camp_beaten.size());
         bool all = true;
         for (const AiSpec* ai_ : campaign_ais()) all = all && camp_beaten(ai_->id);
         if (all) {
             st.camp_level++;
             st.camp_beaten.clear();
-            game.camp_event = st.camp_level >= 4 ? 2 : 1;
+            game.camp_event = st.camp_level >= NB_CAMP_LEVELS ? 2 : 1;
         }
         save_settings();
         campaign_look();
@@ -5792,14 +6289,65 @@ struct App {
         save_settings();
         campaign_look();
     }
-    // The end of a won game: confetti, then fireworks, gold, a flash, a title, grander
-    // with the strength of the beaten AI and, in the campaign, with the level.
+    // The end of a won game, grander with the strength of the beaten AI and smaller
+    // with the power used (@@POWERS: none is best; the stronger the power, the smaller
+    // the party). Five tiers, each clearly apart from the next:
+    //   0 a burst of confetti; 1 + a rain of confetti and "Victoire"; 2 + gold, a few
+    //   fireworks, "Belle victoire !"; 3 + many fireworks, rays of light, a flash,
+    //   "Victoire \xC3\xA9" "clatante !"; 4 + glitter everywhere, more of all, "Victoire l\xC3\xA9gendaire !".
+    // In the campaign (no powers), the level and its events (campaign_celebrate).
     void celebrate(const AiSpec* beaten) {
+        if (game.campaign) { campaign_celebrate(beaten); return; }
+        const Box W{0, 0, float(w), float(h)};
+        static constexpr float POWER_FACTOR[7] = {1.0f, 0.8f, 0.68f, 0.58f, 0.48f, 0.38f, 0.28f};
+        int win = game.match.winner(), used = win >= 0 ? game.power_used[win] : 0;
+        float score = beaten ? std::clamp((beaten->elo - 400) / 3200.0f, 0.0f, 1.0f) : 0.3f;
+        score *= POWER_FACTOR[std::clamp(used, 0, 6)];
+        const int tier = score < 0.2f ? 0 : score < 0.45f ? 1 : score < 0.7f ? 2 : score < 0.9f ? 3 : 4;
+        static const char* const TITLES[5] = {"", "Victoire", "Belle victoire !", "Victoire \xC3\xA9" "clatante !", "Victoire l\xC3\xA9gendaire !"};
+        const std::string sub = used ? trf("avec le pouvoir \xC2\xAB {} \xC2\xBB", tr(POWERS_NAMES[used - 1]))
+                                     : beaten ? trf("contre {}", tr(beaten->name)) : std::string();
+        const V2 top{w * 0.5f, h * 0.22f};
+        switch (tier) {
+        case 0:   // a burst from the bottom, short
+            celebration.add(std::make_unique<Confetti>(Box{0, h * 0.5f, float(w), h * 0.5f}, rng, 70, 2.5f, false));
+            break;
+        case 1:
+            celebration.add(std::make_unique<Confetti>(W, rng, 180, 4.0f, false));
+            break;
+        case 2:
+            celebration.add(std::make_unique<Confetti>(W, rng, 300, 5.0f, false));
+            celebration.add(std::make_unique<Confetti>(W, rng, 120, 5.0f, true));
+            celebration.add(std::make_unique<Fireworks>(W, rng, 4, 4.5f));
+            break;
+        case 3:
+            celebration.add(std::make_unique<Flash>(W));
+            celebration.add(std::make_unique<LightRays>(top, w * 0.6f, 6.0f, hex(0xffd75a)));
+            celebration.add(std::make_unique<Confetti>(W, rng, 420, 6.5f, true));
+            celebration.add(std::make_unique<Fireworks>(W, rng, 11, 6.0f));
+            break;
+        default:
+            celebration.add(std::make_unique<Flash>(W));
+            celebration.add(std::make_unique<LightRays>(top, w * 0.9f, 8.5f, hex(0xffd75a), 20));
+            celebration.add(std::make_unique<Glitter>(W, rng, 160, 8.5f));
+            celebration.add(std::make_unique<Confetti>(W, rng, 380, 8.0f, true));
+            celebration.add(std::make_unique<Confetti>(W, rng, 300, 8.0f, false));
+            celebration.add(std::make_unique<Fireworks>(W, rng, 18, 8.0f));
+            break;
+        }
+        if (tier >= 1) {
+            auto b = std::make_unique<Banner>(tr(TITLES[tier]), tier >= 2 ? sub : std::string(), top, float(48 + 14 * tier) * s, w * 0.8f, hex(0xffd75a));
+            b->dur = 2.5f + 1.2f * tier;
+            celebration.add(std::move(b));
+        }
+    }
+    // The campaign's: grander with the AI, the level, and a level or the campaign finished.
+    void campaign_celebrate(const AiSpec* beaten) {
         const Box W{0, 0, float(w), float(h)};
         float power = beaten ? std::clamp((beaten->elo - 400) / 3200.0f, 0.0f, 1.0f) : 0.3f;
         std::string title, sub;
-        if (game.campaign) {
-            power += 0.15f * std::min(settings.camp_level, 3);
+        {
+            power += 0.09f * std::min(settings.camp_level, NB_CAMP_LEVELS - 1);
             if (game.camp_event == 1) { power += 0.5f; title = "Niveau termin\xC3\xA9 !"; sub = "Votre armure s'enrichit"; }
             if (game.camp_event == 2) { power = 2.0f; title = "Campagne termin\xC3\xA9" "e !"; sub = "Toutes les IA sont battues"; }
         }
@@ -5817,6 +6365,7 @@ struct App {
     // A game from `start` between two players ("human" or AI ids).
     void launch(const Yolah& start, const std::string& black, const std::string& white, double seconds, bool keep_view = false) {
         leave_game();
+        celebration.clear();   // the last win's celebration stops with the new game ("Suivant", "Rejouer"…)
         auto& g = game;
         g.match.reset(start);
         g.board.reset();
@@ -5828,6 +6377,18 @@ struct App {
         g.pass_at = -1;
         g.move_scroll = 0;
         g.eval_shown = 0.5f;
+        g.power_used[0] = g.power_used[1] = 0;
+        g.power_aim = 0;
+        g.power_pick = -1;
+        g.frozen[0] = g.frozen[1] = 0;
+        g.undo_floor = 0;
+        g.shake_t0 = -10;
+        g.pass_ok = g.forced_pass = false;
+        g.used_hint = g.used_eval = g.used_analysis = false;
+        g.undos = 0;
+        g.exploit = 0;
+        g.exploit_record = false;
+        g.exploit_parts.clear();
         // The analysis displays come from the setup screen ("Barre d'évaluation", "Indices"),
         // the variation on the board starts off; unless the game is played again ("Rejouer"):
         // then they stay as they were changed during the game.
@@ -5844,6 +6405,15 @@ struct App {
                 const json& opts = !g.puzzle_mode && !g.campaign && settings.ai_options.contains(sl.who) ? settings.ai_options[sl.who] : none;
                 AiSpec eff = with_options(*sl.spec, opts);
                 json cfg = game_config(eff, seconds);
+                sl.elo = shown_elo(*sl.spec, opts);
+                sl.random_moves = eff.random_moves;
+                sl.clocked = sl.spec->config.contains("microseconds");
+                {   // more threads than its default count as more time (a parallel search: ~0.7 per doubling)
+                    const json& d = sl.spec->config;
+                    const double t0 = d.contains("nb threads") && d["nb threads"].is_number() ? d["nb threads"].get<double>() : 1;
+                    const double t1 = cfg.contains("nb threads") && cfg["nb threads"].is_number() ? cfg["nb threads"].get<double>() : t0;
+                    sl.eff_seconds = seconds * eff.time_factor * std::pow(std::max(1.0, t1) / std::max(1.0, t0), 0.7);
+                }
                 if (g.puzzle_mode && g.puzzle.goal != Puzzle::Points) {   // the solver plays for the puzzle's goal
                     cfg["goal"] = g.puzzle.goal == Puzzle::Collect ? "collect" : "first";
                     cfg["targets"] = std::to_string(g.puzzle.targets);
@@ -5867,7 +6437,7 @@ struct App {
         const int side = g.match.to_move();
         // Told once; not in a puzzle whose side is blocked from the start (the
         // puzzle is built that way, there is nothing to tell).
-        const bool first_pass = m == Move::none() && !g.match.has_passed(side) && !(g.puzzle_mode && reachable_free(g.match.start, side) == 0);
+        const bool first_pass = m == Move::none() && !g.forced_pass && !g.match.has_passed(side) && !(g.puzzle_mode && reachable_free(g.match.start, side) == 0);
         g.match.play(m);
         // How hard the square breaks: the player's strength (Elo 600 → 0, 2250 → 1; the human: 0.6).
         const Slot& sl = g.slot[side];
@@ -5886,14 +6456,15 @@ struct App {
     }
     void undo_move() {
         auto& g = game;
-        if (g.match.history.empty()) return;
+        if (g.match.history.size() <= g.undo_floor) return;   // nothing before a power is taken back
         for (auto& sl : g.slot)
             if (sl.agent) sl.agent->cancel();
         // Against an AI: back to the human's previous turn.
         bool any_human = g.slot[0].human() || g.slot[1].human();
+        g.undos++;
         do {
             g.match.undo();
-        } while (any_human && !g.match.history.empty() && !g.slot[g.match.to_move()].human());
+        } while (any_human && g.match.history.size() > g.undo_floor && !g.slot[g.match.to_move()].human());
         g.board.last = g.match.history.empty() ? Move::none() : g.match.history.back();
         g.board.anim = {};
         g.board.selected = -1;
@@ -7447,8 +8018,17 @@ void draw_course(App& a) {
 void scene_menu(App& a) {
     const float s = a.s;
     draw_background(a);
-    // Pieces drifting around the title: the sprites of the roster.
-    const int n = int(a.roster.size()) + 1;   // (the puzzles' solver too: it has a figurine)
+    // Pieces drifting around the title: the human and the sprites of the roster, each
+    // figurine once (the puzzles' solver shares the dev player's: it is left out then).
+    std::vector<std::string> who{"human"};
+    std::vector<const SpriteDef*> seen{&a.themed_sprite("human", BLACK)};
+    for (auto& ai : a.roster) {
+        const SpriteDef* sp = &a.themed_sprite(ai.id, BLACK);
+        if (std::find(seen.begin(), seen.end(), sp) != seen.end()) continue;
+        seen.push_back(sp);
+        who.push_back(ai.id);
+    }
+    const int n = int(who.size());
     for (int i = 0; i < n; i++) {
         float ang = float(a.time) * 0.12f + i * 2 * float(M_PI) / n;
         float rx = a.w * 0.40f, ry = a.h * 0.36f;
@@ -7456,7 +8036,7 @@ void scene_menu(App& a) {
         // Faded out when passing behind the title and the buttons.
         float fade = smoothstep(260 * s, 420 * s, std::abs(c.x - a.w * 0.5f));
         if (fade <= 0.01f) continue;
-        const SpriteDef& sp = a.themed_sprite(i == 0 ? "human" : a.roster[i - 1].id, i % 2 ? WHITE : BLACK);
+        const SpriteDef& sp = a.themed_sprite(who[i], i % 2 ? WHITE : BLACK);
         draw_piece(sp, i % 2 ? WHITE : BLACK, c, (36 + 6 * std::sin(float(a.time) + i)) * s, 0.4f, a.time, 0.9f * fade, i == 0);
     }
     // Title on a soft light.
@@ -7466,13 +8046,23 @@ void scene_menu(App& a) {
 
     struct Item { const char* label; std::function<void()> act; Style st; };
     std::vector<Item> items = {
-        {"Jouer", [&] { a.go(Scene::Setup); }, Style::Primary},
+        {"Jouer", [&] {   // from the menu, the new-game screen starts from its defaults (not from the last game's)
+            const Settings d;
+            a.settings.black = d.black;
+            a.settings.white = d.white;
+            a.settings.time_index = d.time_index;
+            a.settings.custom_time = d.custom_time;
+            a.settings.show_eval = d.show_eval;
+            a.settings.show_hint = d.show_hint;
+            for (int side : {BLACK, WHITE}) { a.settings.handicap[side] = d.handicap[side]; a.settings.bonus[side] = d.bonus[side]; }
+            a.go(Scene::Setup);
+        }, Style::Primary},
         {"Campagne", [&] { a.go(Scene::Campaign); }, Style::Normal},
-        {"Apprendre \xC3\xA0 jouer", [&] { start_lesson(a, first_lesson_to_do(a)); }, Style::Normal},
         {"Puzzles", [&] { a.go(Scene::Puzzles); }, Style::Normal},
         {"\xC3\x89" "diteur de puzzles", [&] { a.go(Scene::Editor); }, Style::Normal},
         {"Th\xC3\xA8mes", [&] { a.go(Scene::Themes); }, Style::Normal},
         // {"Atelier : dessins et plateaux", [&] { a.go(Scene::Studio); }, Style::Normal},   // the workshop, put aside for now
+        {"Apprendre \xC3\xA0 jouer", [&] { start_lesson(a, first_lesson_to_do(a)); }, Style::Normal},
         {"Quitter", [&] { SDL_Event e{}; e.type = SDL_EVENT_QUIT; SDL_PushEvent(&e); }, Style::Ghost},
     };
     float bw = 440 * s, bh = 54 * s, gap = 12 * s, y = 296 * s;
@@ -7525,26 +8115,34 @@ void scene_setup(App& a) {
         }
     }
     const float x0 = a.w * 0.5f - col_w - gap / 2;
-    const float avail = a.h - top - bottom_bar - desc_h - 80 * s;   // the description sits 80 below the rows and ends above the bar
+    const float hdr2 = 42 * s;   // the second header line of each column: handicap and bonus
+    const float avail = a.h - top - bottom_bar - desc_h - 80 * s - hdr2;   // the description sits 80 below the rows and ends above the bar
     const float row_h = std::min(74 * s, avail / entries.size());
     std::string* choice[2] = {&a.settings.black, &a.settings.white};
     std::string hovered_desc;
     for (int side : {BLACK, WHITE}) {
-        Box col{x0 + side * (col_w + gap), top, col_w, row_h * entries.size() + 64 * s};
+        Box col{x0 + side * (col_w + gap), top, col_w, row_h * entries.size() + 64 * s + hdr2};
         a.ui.panel(col);
         a.text.draw(Font::Black, 22 * s, side == BLACK ? "Noirs" : "Blancs", {col.x + 22 * s, col.y + 16 * s}, pal::text);
         a.text.draw(Font::Regular, 15 * s, side == BLACK ? "jouent en premier" : "jouent en second", {col.x + 110 * s, col.y + 22 * s}, pal::dim);
-        {   // the handicap: pieces of this side shut in its corner at the start (handicap_position)
-            Box hb{col.right() - 18 * s - 156 * s, col.y + 14 * s, 156 * s, 32 * s};
-            a.text.draw(Font::Regular, 14 * s, "Handicap", {hb.x - 10 * s, col.y + 21 * s}, pal::dim, Align::Right);
-            a.settings.handicap[side] = a.ui.segmented("hcap" + std::to_string(side), hb, {"0", "1", "2", "3"}, a.settings.handicap[side], 14);
-            if (a.ui.hover({hb.x - 90 * s, hb.y, hb.w + 90 * s, hb.h}))
+        {   // the handicap (pieces of this side shut in its corner, handicap_position) and the bonus (points at the start)
+            const float hy = col.y + 52 * s;
+            Box hb{col.x + 104 * s, hy, 148 * s, 30 * s};
+            a.text.draw(Font::Regular, 14 * s, "Handicap", {col.x + 22 * s, hy + 6 * s}, pal::dim);
+            a.settings.handicap[side] = a.ui.segmented("hcap" + std::to_string(side), hb, {"0", "1", "2", "3"}, a.settings.handicap[side], 13);
+            if (a.ui.hover({col.x + 16 * s, hy, hb.right() - col.x - 16 * s, hb.h}))
                 hovered_desc = side == BLACK ? "Handicap des Noirs : ce nombre de leurs pi\xC3\xA8" "ces est enferm\xC3\xA9 dans le coin a1, entour\xC3\xA9 de trous ; elles ne bougeront pas de la partie."
                                              : "Handicap des Blancs : ce nombre de leurs pi\xC3\xA8" "ces est enferm\xC3\xA9 dans le coin a8, entour\xC3\xA9 de trous ; elles ne bougeront pas de la partie.";
+            Box bb{col.right() - 18 * s - 204 * s, hy, 204 * s, 30 * s};
+            a.text.draw(Font::Regular, 14 * s, "Bonus", {bb.x - 10 * s, hy + 6 * s}, pal::dim, Align::Right);
+            a.settings.bonus[side] = a.ui.segmented("bonus" + std::to_string(side), bb, {"0", "+1", "+2", "+3", "+4", "+5"}, a.settings.bonus[side], 13);
+            if (a.ui.hover({bb.x - 64 * s, hy, bb.w + 64 * s, bb.h}))
+                hovered_desc = side == BLACK ? "Bonus des Noirs : ils commencent la partie avec ces points d'avance. Entre joueurs de m\xC3\xAAme force, 64 % des parties se finissent \xC3\xA0 un point d'\xC3\xA9" "cart ou moins."
+                                             : "Bonus des Blancs : ils commencent la partie avec ces points d'avance. Entre joueurs de m\xC3\xAAme force, 64 % des parties se finissent \xC3\xA0 un point d'\xC3\xA9" "cart ou moins.";
         }
         for (size_t i = 0; i < entries.size(); i++) {
             const Entry& e = entries[i];
-            Box r{col.x + 10 * s, col.y + 56 * s + i * row_h, col.w - 20 * s, row_h - 4 * s};
+            Box r{col.x + 10 * s, col.y + 56 * s + hdr2 + i * row_h, col.w - 20 * s, row_h - 4 * s};
             bool sel = *choice[side] == e.id;
             bool h = a.ui.hover(r) && e.available;
             if (a.ui.hover(r)) hovered_desc = e.available ? e.description : e.reason;
@@ -7597,7 +8195,7 @@ void scene_setup(App& a) {
         }
     }
     // Description of the hovered player.
-    Box db{x0, top + row_h * entries.size() + 80 * s, 2 * col_w + gap, desc_h};
+    Box db{x0, top + row_h * entries.size() + 80 * s + hdr2, 2 * col_w + gap, desc_h};
     if (!hovered_desc.empty()) {   // on a dark plate: over a light background (Origami, Banquise) the text was hard to read
         const float lh = a.text.line_height(Font::Regular, 16 * s) * 1.25f / 1.2f;
         const float th = lh * a.text.wrap(Font::Regular, 16 * s, hovered_desc, db.w).size();
@@ -7636,12 +8234,13 @@ void scene_setup(App& a) {
     if (a.ui.button("swap", {bar.right() - 400 * s, bar.y + 26 * s, 160 * s, 50 * s}, "\xC3\x89" "changer")) {
         std::swap(a.settings.black, a.settings.white);
         std::swap(a.settings.handicap[BLACK], a.settings.handicap[WHITE]);
+        std::swap(a.settings.bonus[BLACK], a.settings.bonus[WHITE]);
     }
     if (a.ui.button("start", {bar.right() - 224 * s, bar.y + 26 * s, 200 * s, 50 * s}, "Commencer", Style::Primary) || (!params_open && a.in.key(SDLK_RETURN))) {
         a.ui.blocked = false;
         a.setup_params.clear();
         a.save_settings();
-        a.start_game(handicap_position(a.settings.handicap[BLACK], a.settings.handicap[WHITE]));
+        a.start_game(handicap_position(a.settings.handicap[BLACK], a.settings.handicap[WHITE], a.settings.bonus[BLACK], a.settings.bonus[WHITE]));
         return;
     }
     a.ui.blocked = false;
@@ -7758,6 +8357,327 @@ void puzzle_early_end(App& a) {
     }
 }
 
+// ─── @@POWERS ───────────────────────────────────────────────────────────────
+// The campaign's rewards in a game of "Jouer": each finished level of the campaign
+// unlocks a power; the human uses ONE of them, once, in a game against an AI (none in
+// the campaign itself nor in the puzzles). In the order of the levels, each stronger:
+//   1 Tremblement de terre: the pieces and a third of the holes move a little at random
+//     (a gamble when all looks lost); then the move.
+//   2 Saut libre: one of one's pieces jumps to any free square, over everything (the
+//     move itself: +1 point, a hole where it was).
+//   3 Météores: two holes on free squares of one's choice; then the move.
+//   4 Échange: one of one's pieces and an enemy piece swap squares; then the move.
+//   5 Gel: the opponent passes its next two turns (three moves in a row); then the move.
+//   6 Prison: every free square around an enemy piece becomes a hole; then the move.
+// The pieces stay 4 per side (the engines and the move generator count on it). Nothing
+// before a power can be undone (GameState::undo_floor). The effects follow the board's
+// theme (Shatter: its way of breaking; Cracks: its hole and frame colours).
+struct PowerDef { const char* name; const char* desc; const char* aim1; const char* aim2; };
+const PowerDef POWERS[6] = {
+    {POWERS_NAMES[0], "Le plateau tremble : les pi\xC3\xA8" "ces et un tiers des trous bougent un peu, au hasard. Ensuite, tu joues ton coup.", "", ""},
+    {POWERS_NAMES[1], "Une de tes pi\xC3\xA8" "ces saute sur n'importe quelle case libre, par-dessus tout. C'est ton coup.", "Saut libre : choisis une de tes pi\xC3\xA8" "ces", "Saut libre : choisis la case d'arriv\xC3\xA9" "e"},
+    {POWERS_NAMES[2], "Deux trous o\xC3\xB9 tu veux, sur des cases libres. Ensuite, tu joues ton coup.", "M\xC3\xA9t\xC3\xA9ores : choisis une case libre", "M\xC3\xA9t\xC3\xA9ores : choisis la deuxi\xC3\xA8me case"},
+    {POWERS_NAMES[3], "Une de tes pi\xC3\xA8" "ces et une pi\xC3\xA8" "ce adverse \xC3\xA9" "changent leurs places. Ensuite, tu joues ton coup.", "\xC3\x89" "change : choisis une de tes pi\xC3\xA8" "ces", "\xC3\x89" "change : choisis une pi\xC3\xA8" "ce adverse"},
+    {POWERS_NAMES[4], "Les pi\xC3\xA8" "ces adverses g\xC3\xA8lent : l'adversaire passe ses deux prochains tours. Ensuite, tu joues ton coup.", "", ""},
+    {POWERS_NAMES[5], "Toutes les cases libres autour d'une pi\xC3\xA8" "ce adverse deviennent des trous. Ensuite, tu joues ton coup.", "Prison : choisis une pi\xC3\xA8" "ce adverse", ""}};
+constexpr int NB_POWERS = 6;
+
+bool powers_in_game(const App& a) {
+    const auto& g = a.game;
+    return !g.campaign && !g.puzzle_mode && (g.slot[0].human() || g.slot[1].human());
+}
+bool power_unlocked(const App& a, int k) { return (a.powers_level >= 0 ? a.powers_level : a.settings.camp_level) >= k; }
+// Side may still use a power in this game (its turn or not).
+bool power_ready(const App& a, int side) {
+    const auto& g = a.game;
+    return powers_in_game(a) && g.slot[side].human() && g.power_used[side] == 0 && power_unlocked(a, 1) && !g.match.over();
+}
+// ... and now: its turn, nothing moving.
+bool power_can_act(const App& a, int side) {
+    const auto& g = a.game;
+    return power_ready(a, side) && g.match.to_move() == side && !g.board.animating(a.time) && !g.over;
+}
+uint64_t free_around(const Yolah& y, int sq) {
+    uint64_t b = 0;
+    for (int df = -1; df <= 1; df++)
+        for (int dr = -1; dr <= 1; dr++) {
+            const int f = sq_file(sq) + df, r = sq_rank(sq) + dr;
+            if ((df || dr) && f >= 0 && f < 8 && r >= 0 && r < 8) b |= uint64_t(1) << (r * 8 + f);
+        }
+    return b & y.free_squares();
+}
+// The squares the power being aimed accepts now.
+uint64_t power_targets(const App& a) {
+    const auto& g = a.game;
+    const Yolah& y = g.match.pos;
+    const int me = y.current_player();
+    switch (g.power_aim) {
+    case 2: return g.power_pick < 0 ? y.bitboard(me) : y.free_squares();
+    case 3: return y.free_squares() & ~(g.power_pick >= 0 ? uint64_t(1) << g.power_pick : 0);
+    case 4: return g.power_pick < 0 ? y.bitboard(me) : y.bitboard(1 - me);
+    case 6: {
+        uint64_t t = 0;
+        for (uint64_t b = y.bitboard(1 - me); b; b &= b - 1)
+            if (free_around(y, std::countr_zero(b))) t |= b & -b;
+        return t;
+    }
+    default: return 0;
+    }
+}
+// The position after an edit (same scores, same side to move): the game goes on from it.
+void power_set_position(App& a, uint64_t black, uint64_t white, uint64_t holes) {
+    auto& g = a.game;
+    Yolah y = g.match.pos;
+    const auto [sb, sw] = y.score();
+    y.set_state(black, white, holes, uint16_t(sb), uint16_t(sw), y.nb_plies());
+    g.match.pos = y;
+    g.token++;
+}
+// A power used: no other one in this game, nothing before it undone.
+void power_done(App& a, int k) {
+    auto& g = a.game;
+    g.power_used[g.match.to_move()] = k;
+    g.power_aim = 0;
+    g.power_pick = -1;
+    g.pass_ok = false;
+    g.board.selected = -1;
+    g.undo_floor = g.match.history.size();
+    a.notify_at(POWERS[k - 1].name, {g.board.area.center().x, g.board.area.y + g.board.sq() * 0.4f});   // at the top: not over the effect
+}
+std::mt19937& power_rng() { static std::mt19937 r{std::random_device{}()}; return r; }
+// A square breaking in a power's effect: the theme's way, without the whole-window part.
+std::unique_ptr<Shatter> power_shatter(App& a, int sq, float power) {
+    auto e = std::make_unique<Shatter>(a.game.board.center(sq), a.game.board.sq(), a.game_theme(), power, power_rng());
+    e->window_fx = false;
+    return e;
+}
+
+void power_quake(App& a) {
+    auto& g = a.game;
+    auto& rng = power_rng();
+    std::uniform_real_distribution<float> U(0, 1);
+    const Yolah& y = g.match.pos;
+    uint64_t bb[2] = {y.bitboard(BLACK), y.bitboard(WHITE)}, holes = y.empty_bitboard();
+    std::vector<BoardView::Slide> slides;
+    std::vector<int> new_holes;
+    for (int attempt = 0; attempt < 20 && slides.empty() && new_holes.empty(); attempt++) {
+        bb[0] = y.bitboard(BLACK); bb[1] = y.bitboard(WHITE); holes = y.empty_bitboard();
+        slides.clear(); new_holes.clear();
+        // the pieces, in a random order: each slides 1 or 2 squares to a free square, or stays
+        std::vector<std::pair<int, int>> pieces;
+        for (int side : {BLACK, WHITE})
+            for (uint64_t b = bb[side]; b; b &= b - 1) pieces.push_back({std::countr_zero(b), side});
+        std::shuffle(pieces.begin(), pieces.end(), rng);
+        for (auto [sq, side] : pieces) {
+            if (U(rng) < 0.2f) continue;
+            const uint64_t taken = bb[0] | bb[1] | holes;
+            std::vector<int> cand;
+            for (int df = -2; df <= 2; df++)
+                for (int dr = -2; dr <= 2; dr++) {
+                    const int f = sq_file(sq) + df, r = sq_rank(sq) + dr;
+                    if ((df || dr) && f >= 0 && f < 8 && r >= 0 && r < 8 && !(taken >> (r * 8 + f) & 1)) cand.push_back(r * 8 + f);
+                }
+            if (cand.empty()) continue;
+            const int to = cand[rng() % cand.size()];
+            bb[side] ^= (uint64_t(1) << sq) | (uint64_t(1) << to);
+            slides.push_back({sq, to, side, 0.9f + 0.6f * U(rng), (U(rng) - 0.5f) * 0.8f});
+        }
+        // a third of the holes slide to a free neighbour
+        for (uint64_t b = y.empty_bitboard(); b; b &= b - 1) {
+            const int h = std::countr_zero(b);
+            if (U(rng) > 0.35f) continue;
+            const uint64_t taken = bb[0] | bb[1] | holes;
+            std::vector<int> cand;
+            for (int df = -1; df <= 1; df++)
+                for (int dr = -1; dr <= 1; dr++) {
+                    const int f = sq_file(h) + df, r = sq_rank(h) + dr;
+                    if ((df || dr) && f >= 0 && f < 8 && r >= 0 && r < 8 && !(taken >> (r * 8 + f) & 1)) cand.push_back(r * 8 + f);
+                }
+            if (cand.empty()) continue;
+            const int to = cand[rng() % cand.size()];
+            holes ^= (uint64_t(1) << h) | (uint64_t(1) << to);
+            new_holes.push_back(to);
+        }
+    }
+    // a slide whose start square became a hole: keep the pieces' squares free of holes
+    holes &= ~(bb[0] | bb[1]);
+    power_set_position(a, bb[0], bb[1], holes);
+    const double now = a.time;
+    const float q = g.board.sq();
+    const Theme& th = a.game_theme();
+    g.shake_t0 = now;
+    g.board.set_slides(slides, now + 0.35, 0.75);
+    for (int h : new_holes) g.board.hole_since[h] = now + 0.6;
+    a.fx.add(std::make_unique<Cracks>(g.board.area, mix(th.hole, hex(0x000000), 0.5f), mix(th.light, hex(0xffffff), 0.5f), rng));
+    for (int i = 0; i < 12; i++)   // debris over the board, in the theme's way of breaking
+        a.fx.add(std::make_unique<Delayed>(0.05f + 0.06f * i, power_shatter(a, int(rng() % 64), 0.85f)));
+    for (int h : new_holes) a.fx.add(std::make_unique<Delayed>(0.6f, power_shatter(a, h, 0.7f)));
+    power_done(a, 1);
+}
+void power_leap(App& a, int from, int to) {
+    auto& g = a.game;
+    const Move m{Square(from), Square(to)};
+    const float q = g.board.sq();
+    power_done(a, 2);
+    a.play_move(m);   // the move itself (its hole, its point)
+    // a real leap (BoardView: crouch, flight 2.2 squares high, landing): 1.3 s
+    g.board.anim.dur = 1.3;
+    g.board.anim.height = 2.2f;
+    g.board.hole_since[from] = a.time + 0.21;   // its square gives way at the take-off, not under the crouch
+    a.fx.add(std::make_unique<Delayed>(0.21f, std::make_unique<Trail>(g.board.center(from), g.board.center(to), q, 2.2f, 0, 0.86f, a.game_theme().accent)));
+    a.fx.add(std::make_unique<Delayed>(1.07f, std::make_unique<Ripple>(g.board.center(to), q * 0.3f, q * 1.4f, a.game_theme().accent)));
+    a.fx.add(std::make_unique<Delayed>(1.07f, power_shatter(a, to, 0.3f)));   // small: the piece stays in sight
+    g.undo_floor = g.match.history.size();
+}
+void power_meteors(App& a, int s1, int s2) {
+    auto& g = a.game;
+    const Yolah& y = g.match.pos;
+    power_set_position(a, y.bitboard(BLACK), y.bitboard(WHITE), y.empty_bitboard() | (uint64_t(1) << s1) | (uint64_t(1) << s2));
+    const double now = a.time;
+    const float q = g.board.sq();
+    const Theme& th = a.game_theme();
+    const Rgba fire = mix(hex(0xff8a3a), th.accent, 0.35f);
+    int i = 0;
+    for (int sq : {s1, s2}) {
+        const float d = 0.25f * i++;
+        g.board.hole_since[sq] = now + d + 0.5;
+        a.fx.add(std::make_unique<Delayed>(d, std::make_unique<Meteor>(g.board.center(sq), q, fire)));
+        a.fx.add(std::make_unique<Delayed>(d + 0.5f, power_shatter(a, sq, 1.0f)));
+        a.fx.add(std::make_unique<Delayed>(d + 0.5f, std::make_unique<Ripple>(g.board.center(sq), q * 0.3f, q * 1.6f, fire)));
+    }
+    g.shake_t0 = now + 0.4;   // a short jolt at the impacts
+    power_done(a, 3);
+}
+void power_swap(App& a, int mine, int his) {
+    auto& g = a.game;
+    const Yolah& y = g.match.pos;
+    const int me = y.current_player();
+    const uint64_t m = uint64_t(1) << mine, h = uint64_t(1) << his;
+    uint64_t bb[2] = {y.bitboard(BLACK), y.bitboard(WHITE)};
+    bb[me] = (bb[me] & ~m) | h;
+    bb[1 - me] = (bb[1 - me] & ~h) | m;
+    power_set_position(a, bb[0], bb[1], y.empty_bitboard());
+    const double now = a.time;
+    const float q = g.board.sq();
+    // a teleporter: both pieces turn into each other where they stand, in beams of light
+    g.board.set_morph(mine, his, now, 1.6);
+    const Rgba beam = mix(hex(0x9ad8ff), a.game_theme().accent, 0.3f);
+    for (int sq : {mine, his}) {
+        a.fx.add(std::make_unique<Transporter>(g.board.center(sq), q, 1.9f, beam, power_rng()));
+        a.fx.add(std::make_unique<Delayed>(1.6f, std::make_unique<Ripple>(g.board.center(sq), q * 0.3f, q * 1.0f, beam)));
+    }
+    power_done(a, 4);
+}
+void power_freeze(App& a) {
+    auto& g = a.game;
+    const int me = g.match.to_move();
+    g.frozen[1 - me] = 2;
+    const float q = g.board.sq();
+    for (uint64_t b = g.match.pos.bitboard(1 - me); b; b &= b - 1)
+        a.fx.add(std::make_unique<FrostBurst>(g.board.center(std::countr_zero(b)), q, power_rng()));
+    a.fx.add(std::make_unique<Flash>(Box{0, 0, float(a.w), float(a.h)}));
+    power_done(a, 5);
+}
+// The thaw: the ice breaks off the side's pieces.
+void power_thaw(App& a, int side) {
+    auto& g = a.game;
+    const float q = g.board.sq();
+    for (uint64_t b = g.match.pos.bitboard(side); b; b &= b - 1)
+        a.fx.add(std::make_unique<FrostBurst>(g.board.center(std::countr_zero(b)), q, power_rng()));
+    a.notify_at(strf("%s d\xC3\xA9g\xC3\xA8lent.", side_name(side)), g.board.area.center());
+}
+void power_prison(App& a, int his) {
+    auto& g = a.game;
+    const Yolah& y = g.match.pos;
+    const uint64_t ring = free_around(y, his);
+    power_set_position(a, y.bitboard(BLACK), y.bitboard(WHITE), y.empty_bitboard() | ring);
+    const double now = a.time;
+    const float q = g.board.sq();
+    const Theme& th = a.game_theme();
+    a.fx.add(std::make_unique<Cage>(g.board.center(his), q, mix(hex(0xffd75a), th.accent, 0.35f)));
+    int i = 0;
+    for (uint64_t b = ring; b; b &= b - 1, i++) {
+        const int sq = std::countr_zero(b);
+        const float d = 0.9f + 0.08f * i;   // once the cage is closed
+        g.board.hole_since[sq] = now + d;
+        a.fx.add(std::make_unique<Delayed>(d, power_shatter(a, sq, 0.8f)));
+    }
+    power_done(a, 6);
+}
+// A power chosen in the bar: the quake and the freeze act at once, the others are aimed.
+void power_start(App& a, int k) {
+    auto& g = a.game;
+    if (k == 1) power_quake(a);
+    else if (k == 5) power_freeze(a);
+    else { g.power_aim = k; g.power_pick = -1; g.board.selected = -1; }
+}
+// A click on the board while a power is aimed.
+void power_click(App& a, int sq) {
+    auto& g = a.game;
+    if (sq < 0 || !(power_targets(a) >> sq & 1)) return;
+    switch (g.power_aim) {
+    case 2: if (g.power_pick < 0) g.power_pick = sq; else power_leap(a, g.power_pick, sq); break;
+    case 3: if (g.power_pick < 0) g.power_pick = sq; else power_meteors(a, g.power_pick, sq); break;
+    case 4: if (g.power_pick < 0) g.power_pick = sq; else power_swap(a, g.power_pick, sq); break;
+    case 6: power_prison(a, sq); break;
+    default: break;
+    }
+}
+
+// ─── @@EXPLOIT ──────────────────────────────────────────────────────────────
+// The "Exploit" of a win over an AI: one number, the strength of the AI beaten as it
+// played (Elo), less the helps of the human, more his handicaps. The best one is kept
+// (Settings::best_exploit) and engraved on the human's figurine (draw_exploit_plate).
+//   the AI: its Elo (shown_elo, taken as at 1 s per move) + G·log2(time / 1 s) for an AI
+//     with a clock, G = 70 × (Elo − 1000) / 2000 within 0..70 (a strong search gains about
+//     70 Elo per doubling of its time, a weak one almost nothing); the time counts its
+//     time factor and its threads beyond its default (^0.7); random moves pull it towards
+//     Hasard (490) in proportion. A very strong AI at 0.5 s stays a bigger feat than a
+//     weaker one with all the time: the number is how strong the beaten AI really was.
+//   the helps: hints −400, the analysis tab −250, the evaluation bar −120, each undo
+//     −60 (at most −360), the power used −150 … −450 (the stronger, the more).
+//   the start: each enemy piece shut in −300, each of one's own +300; each point of
+//     bonus for oneself −50, for the AI +50; White +40, Black −40 (Black's first move:
+//     47 % wins, 20 % losses at equal strength).
+//   the margin: +4 a point, at most +60.
+struct Exploit { int total = 0; std::vector<std::pair<std::string, int>> parts; };
+Exploit exploit_score(const App& a, int human) {
+    const auto& g = a.game;
+    const Slot& ai = g.slot[1 - human];
+    Exploit e;
+    auto add = [&](const std::string& what, double v) {
+        const int iv = int(std::lround(v));
+        if (iv != 0 || e.parts.empty()) e.parts.push_back({what, iv});
+        e.total += iv;
+    };
+    add(trf("{} (Elo)", tr(ai.spec->name)), ai.elo);
+    if (ai.clocked) {
+        const double G = 70 * std::clamp((ai.elo - 1000) / 2000.0, 0.0, 1.0);
+        add(strf("%s %.2g s", tr("temps").c_str(), ai.eff_seconds), G * std::log2(std::clamp(ai.eff_seconds, 0.05, 60.0)));
+    }
+    if (ai.random_moves > 0) add(tr("coups au hasard"), -(ai.elo - 490) * ai.random_moves);
+    if (g.used_hint) add(tr("indices"), -400);
+    if (g.used_analysis) add(tr("analyse"), -250);
+    if (g.used_eval) add(tr("barre d'\xC3\xA9valuation"), -120);
+    if (g.undos) add(trf("{} \xC3\xA0 annuler", g.undos), -60.0 * std::min(g.undos, 6));
+    static constexpr int POWER_COST[6] = {150, 250, 300, 350, 400, 450};
+    if (g.power_used[human]) add(trf("pouvoir \xC2\xAB {} \xC2\xBB", tr(POWERS_NAMES[g.power_used[human] - 1])), -POWER_COST[g.power_used[human] - 1]);
+    int shut[2] = {0, 0};
+    for (int side : {BLACK, WHITE})
+        for (uint64_t b = g.match.start.bitboard(side); b; b &= b - 1)
+            if (!free_around(g.match.start, std::countr_zero(b))) shut[side]++;
+    if (shut[1 - human]) add(trf("{} pi\xC3\xA8" "ce(s) adverse(s) enferm\xC3\xA9" "e(s)", shut[1 - human]), -300.0 * shut[1 - human]);
+    if (shut[human]) add(trf("{} de vos pi\xC3\xA8" "ces enferm\xC3\xA9" "e(s)", shut[human]), 300.0 * shut[human]);
+    const auto [b0, w0] = g.match.start.score();
+    const int bonus = human == BLACK ? int(b0) - int(w0) : int(w0) - int(b0);
+    if (bonus) add(tr("points de bonus"), -50.0 * bonus);
+    add(tr(human == WHITE ? "avec les Blancs" : "avec les Noirs"), human == WHITE ? 40 : -40);
+    const int margin = g.match.score(human) - g.match.score(1 - human);
+    add(trf("{} point(s) d'\xC3\xA9" "cart", margin), std::min(60, 4 * margin));
+    e.total = std::max(0, e.total);
+    return e;
+}
+
 void game_logic(App& a) {
     auto& g = a.game;
     const bool anim = g.board.animating(a.time);
@@ -7810,6 +8730,18 @@ void game_logic(App& a) {
             int win = g.match.winner();
             bool human_won = win >= 0 && g.slot[win].human() && !g.slot[1 - win].human();
             if (g.campaign && human_won) a.campaign_won(g.slot[1 - win].who);
+            if (human_won) {   // the Exploit (@@EXPLOIT), a new best one kept
+                Exploit e = exploit_score(a, win);
+                g.exploit = e.total;
+                g.exploit_parts = std::move(e.parts);
+                if (g.exploit > a.settings.best_exploit) {
+                    g.exploit_record = true;
+                    a.settings.best_exploit = g.exploit;
+                    a.settings.best_exploit_info = trf("{}, {:.2g} s par coup", tr(g.slot[1 - win].spec->name), g.slot[1 - win].eff_seconds);
+                    a.save_settings();
+                    g_human_exploit = g.exploit;
+                }
+            }
             if (human_won) a.celebrate(g.slot[1 - win].spec);
             else if (win >= 0 && g.slot[0].human() && g.slot[1].human()) a.celebrate(nullptr);
         }
@@ -7818,6 +8750,22 @@ void game_logic(App& a) {
     if (anim) return;
     const int side = g.match.to_move();
     Slot& sl = g.slot[side];
+    if (g.frozen[side] > 0) {   // Gel (@@POWERS): this side passes, though it could move
+        if (g.pass_at < 0) g.pass_at = a.time + 0.7;
+        if (a.time >= g.pass_at) {
+            g.pass_at = -1;
+            g.frozen[side]--;
+            g.forced_pass = true;
+            a.play_move(Move::none());
+            g.forced_pass = false;
+            g.undo_floor = g.match.history.size();
+            if (g.frozen[side] == 0) power_thaw(a, side);
+            else a.notify_at(strf("%s sont gel\xC3\xA9s : ils passent.", side_name(side)), g.board.area.center());
+        }
+        return;
+    }
+    // A blocked human who still has a power: he chooses (a power, or "Passer").
+    if (must_pass(g.match.pos) && sl.human() && power_ready(a, side) && !g.pass_ok) return;
     if (must_pass(g.match.pos)) {
         // the first pass waits a moment (the message); the next ones are immediate
         // The first pass waits for its message; none (no wait) for a puzzle side blocked from the start.
@@ -7825,6 +8773,7 @@ void game_logic(App& a) {
         if (g.pass_at < 0) g.pass_at = a.time + (g.match.has_passed(side) || silent ? 0.0 : 0.8);
         if (a.time >= g.pass_at) {
             g.pass_at = -1;
+            g.pass_ok = false;
             a.play_move(Move::none());
         }
         return;
@@ -8059,22 +9008,38 @@ void draw_puzzle_over(App& a, Box area, float k) {
     if (p.goal == Puzzle::Collect)   // the targets taken, which decide
         a.text.draw(Font::Black, 50 * s, strf("%d \xE2\x80\x93 %d", taken[BLACK], taken[WHITE]), {card.center().x, card.y + 84 * s}, with_alpha(TARGET_RED, k), Align::Center);
     else a.text.draw(Font::Black, 50 * s, strf("%d \xE2\x80\x93 %d", g.match.score(BLACK), g.match.score(WHITE)), {card.center().x, card.y + 84 * s}, with_alpha(a.game_theme().accent, k), Align::Center);
+    // The player blocked and the goal lost: not only blocked, the opponent plays on and the lead
+    // asked for is out of reach (behind: it can no longer be caught up; ahead: the opponent's
+    // remaining moves will catch the player up).
+    auto blocked_loss = [&]() -> std::string {
+        if (p.goal == Puzzle::Collect)
+            return tr(ai_test ? "Les pions du joueur ne peuvent plus bouger : il ne peut plus prendre assez de cibles."
+                              : "Tes pions ne peuvent plus bouger : tu ne peux plus prendre assez de cibles.");
+        if (margin < 0)
+            return tr(ai_test ? "Les pions du joueur ne peuvent plus bouger : il ne peut plus rattraper l'adversaire."
+                              : "Tes pions ne peuvent plus bouger : tu ne peux plus rattraper l'adversaire.");
+        if (margin < p.margin)
+            return tr(ai_test ? "Les pions du joueur ne peuvent plus bouger : il ne peut plus prendre l'avance demand\xC3\xA9" "e."
+                              : "Tes pions ne peuvent plus bouger : tu ne peux plus prendre l'avance demand\xC3\xA9" "e.");
+        return tr(ai_test ? "Les pions du joueur ne peuvent plus bouger, et l'adversaire, qui joue encore, va le rattraper."
+                          : "Tes pions ne peuvent plus bouger, et l'adversaire, qui joue encore, va te rattraper.");
+    };
     if (p.goal == Puzzle::First)
         a.text.draw(Font::Regular, 16 * s, !g.match.stopped ? std::string(tr("Personne n'a atteint de cible.")) : strf("Les %s ont atteint une cible en premier.", side_name(g.settled == PuzzleOutcome::Win ? p.human : 1 - p.human)),
                     {card.center().x, card.y + 150 * s}, with_alpha(pal::dim, k), Align::Center);
     else if (p.goal == Puzzle::Collect && !g.match.stopped)
         a.text.draw(Font::Regular, 16 * s, strf("Cibles prises (Noirs \xE2\x80\x93 Blancs) \xE2\x80\xA2 objectif : %+d pour le joueur", p.margin), {card.center().x, card.y + 150 * s}, with_alpha(pal::dim, k), Align::Center);
     else if (g.match.stopped)   // stopped early: why, rather than a final lead (blocked for good: that says it all)
-        a.text.draw(Font::Regular, 16 * s, ok ? (reachable_free(g.match.pos, p.human) == 0 ? (ai_test ? "Bloqu\xC3\xA9, mais l'adversaire ne peut plus rattraper le joueur." : "Tu ne peux plus bouger, mais l'adversaire ne peut plus te rattraper.")
+        a.text.paragraph(Font::Regular, 16 * s, ok ? (reachable_free(g.match.pos, p.human) == 0 ? (ai_test ? "Bloqu\xC3\xA9, mais l'adversaire ne peut plus rattraper le joueur." : "Tu ne peux plus bouger, mais l'adversaire ne peut plus te rattraper.")
                                                     : reachable_free(g.match.pos, 1 - p.human) == 0 ? "L'adversaire ne peut plus bouger : l'objectif est atteint en jouant au mieux."
                                                     : "Victoire certaine : plus rien ne peut emp\xC3\xAA" "cher l'objectif.")
-                                              : reachable_free(g.match.pos, p.human) == 0 ? (ai_test ? "Les pions du joueur ne peuvent plus bouger." : "Tes pions ne peuvent plus bouger.")
+                                              : reachable_free(g.match.pos, p.human) == 0 ? blocked_loss()
                                                                                           : reachable_free(g.match.pos, 1 - p.human) == 0 && reachable_free(g.match.start, 1 - p.human) != 0
                                                                                                 ? "L'adversaire ne peut plus bouger, mais l'objectif est hors d'atteinte."
                                                                                                 : reachable_free(g.match.start, 1 - p.human) == 0
                                                                                                 ? "Il ne reste plus assez de coups possibles pour atteindre l'objectif."   // played alone: no defence
                                                                                                 : "L'objectif est hors d'atteinte contre la meilleure d\xC3\xA9" "fense.",
-                    {card.center().x, card.y + 150 * s}, with_alpha(pal::dim, k), Align::Center);
+                    {card.x + 24 * s, card.y + 140 * s, card.w - 48 * s, 60 * s}, with_alpha(pal::dim, k), 1.2f, Align::Center);
     else if (reachable_free(g.match.start, 1 - p.human) == 0) {   // played alone: moves, not a lead
         int played = 0;
         for (size_t i = 0; i < g.match.history.size(); i++) played += g.match.side_of(i) == p.human && g.match.history[i] != Move::none();
@@ -8113,13 +9078,15 @@ void draw_puzzle_over(App& a, Box area, float k) {
     if (a.ui.button("pz_leave", {card.right() - 24 * s - bw, by, bw, 50 * s}, g.from_editor ? "\xC3\x89" "diteur" : "Puzzles", Style::Ghost, true, 17)) leave_puzzle(a);
 }
 
-// What a finished level adds to the armour (level = the level just reached, 1..4).
+// What a finished level gives the armour (level = the level just reached, 1..5; the
+// sixth one ends the campaign: the dazzling armour).
 const char* campaign_reward(int level) {
     switch (level) {
-    case 1: return "une armure : plastron et \xC3\xA9pauli\xC3\xA8res";
-    case 2: return "un casque";
-    case 3: return "un bouclier";
-    default: return "deux \xC3\xA9p\xC3\xA9" "es";
+    case 1: return "une cuirasse et un casque de bronze";
+    case 2: return "de l'argent et des ornements";
+    case 3: return "de l'or et encore plus d'ornements";
+    case 4: return "un bouclier";
+    default: return "une \xC3\xA9p\xC3\xA9" "e";
     }
 }
 
@@ -8130,9 +9097,30 @@ void draw_game_over(App& a, Box area) {
     a.ui.blocked = false;
     draw::round_box(area, 6 * s, hex(0x000000, uint8_t(110 * k)));
     if (g.puzzle_mode) { draw_puzzle_over(a, area, k); return; }
-    Box card{area.center().x - 230 * s, area.center().y - 150 * s + (1 - k) * 40 * s, 460 * s, 300 * s};
+    const float extra = g.exploit > 0 ? 34 * s : 0;   // the Exploit's line
+    Box card{area.center().x - 230 * s, area.center().y - 150 * s - extra / 2 + (1 - k) * 40 * s, 460 * s, 300 * s + extra};
     a.ui.panel(card, 22, with_alpha(pal::panel, k));
     int win = g.match.winner();
+    if (g.exploit > 0) {   // "Exploit : N" (a new record?), its terms when hovered
+        const std::string line = trf("Exploit : {}", g.exploit) + (g.exploit_record ? tr(" \xC3\xA2\xC2\x80\xC2\xA2 nouveau record !") : trf(" \xC3\xA2\xC2\x80\xC2\xA2 record : {}", a.settings.best_exploit));
+        const V2 at{card.center().x, card.y + 212 * s};
+        a.text.draw(Font::Black, 18 * s, line, at, with_alpha(g.exploit_record ? hex(0xffd75a) : pal::text, k), Align::Center);
+        const float lw = a.text.width(Font::Black, 18 * s, line);
+        if (Box hb{at.x - lw / 2, at.y, lw, 24 * s}; a.ui.hover(hb)) {
+            const float lh = 20 * s, tw = 340 * s, th = lh * (g.exploit_parts.size() + 1) + 20 * s;
+            Box tip{card.right() + 12 * s, std::max(8 * s, hb.y - th / 2), tw, th};   // beside the card, over nothing of it
+            draw::round_box(tip, 12 * s, hex(0x10151d, 245));
+            draw::round_frame(tip, 12 * s, 1.5f * s, hex(0xffd75a, 160));
+            float y = tip.y + 10 * s;
+            for (auto& [what, v] : g.exploit_parts) {
+                a.text.draw(Font::Regular, 14 * s, what, {tip.x + 14 * s, y}, pal::dim);
+                a.text.draw(Font::Bold, 14 * s, strf("%+d", v), {tip.right() - 14 * s, y}, v >= 0 ? pal::text : hex(0xff8a7a), Align::Right);
+                y += lh;
+            }
+            a.text.draw(Font::Black, 14 * s, "Exploit", {tip.x + 14 * s, y}, hex(0xffd75a));
+            a.text.draw(Font::Black, 14 * s, std::to_string(g.exploit), {tip.right() - 14 * s, y}, hex(0xffd75a), Align::Right);
+        }
+    }
     std::string title = win < 0 ? "\xC3\x89" "galit\xC3\xA9 !" : strf("Victoire des %s !", side_name(win));
     if (win >= 0 && g.slot[win].human() && !g.slot[1 - win].human()) title = "Vous avez gagn\xC3\xA9 !";
     if (win >= 0 && !g.slot[win].human() && g.slot[1 - win].human()) title = strf("%s gagne", tr(g.slot[win].spec->name).c_str());
@@ -8143,7 +9131,7 @@ void draw_game_over(App& a, Box area) {
     if (g.campaign) {   // the campaign: where it stands, then the next opponent or another try
         const bool won = win >= 0 && g.slot[win].human();
         std::string line;
-        if (g.camp_event == 2) line = "Campagne termin\xC3\xA9" "e : votre armure est compl\xC3\xA8te !";
+        if (g.camp_event == 2) line = "Campagne termin\xC3\xA9" "e : votre armure \xC3\xA9tincelle !";
         else if (g.camp_event == 1) line = trf("Niveau termin\xC3\xA9 ! Votre armure gagne {}.", tr(campaign_reward(a.settings.camp_level)));
         else if (won) line = trf("Niveau {} : {} / {} IA battues", a.settings.camp_level + 1, a.settings.camp_beaten.size(), a.campaign_ais().size());
         else line = "Il faut gagner pour passer \xC3\xA0 l'IA suivante.";
@@ -8154,9 +9142,172 @@ void draw_game_over(App& a, Box area) {
         if (a.ui.button("go_menu", {card.right() - 24 * s - bw, by, bw, 50 * s}, "Menu", Style::Ghost)) a.go(Scene::Menu);
         return;
     }
+    if (win >= 0 && g.slot[win].human() && g.power_used[win])   // a win with a power (@@POWERS) says so
+        a.text.draw(Font::Bold, 15 * s, trf("Avec le pouvoir \xC3\x82\xC2\xAB {} \xC3\x82\xC2\xBB", tr(POWERS[g.power_used[win] - 1].name)), {card.center().x, card.y + 186 * s}, with_alpha(a.theme().accent, k), Align::Center);
     if (a.ui.button("go_again", {card.x + 24 * s, by, bw, 50 * s}, "Rejouer", Style::Primary)) a.start_game(g.match.start, true);   // the analysis displays of this game are kept
     if (a.ui.button("go_setup", {card.center().x - bw / 2, by, bw, 50 * s}, "Joueurs")) a.go(Scene::Setup);
     if (a.ui.button("go_menu", {card.right() - 24 * s - bw, by, bw, 50 * s}, "Menu", Style::Ghost)) a.go(Scene::Menu);
+}
+
+// The powers' marks on the board: the frost on frozen pieces, the targets of the power
+// being aimed (and its first choice), its instruction above the board.
+void draw_power_marks(App& a) {
+    auto& g = a.game;
+    const float q = g.board.sq(), s = a.s;
+    for (int side : {BLACK, WHITE}) {
+        if (g.frozen[side] <= 0) continue;
+        for (uint64_t b = g.match.pos.bitboard(side); b; b &= b - 1) {   // ice: a pale disc, six crystal rays
+            const V2 c = g.board.center(std::countr_zero(b));
+            draw::circle(c, q * 0.46f, hex(0xbfefff, 150), hex(0xbfefff, 40), q * 0.06f);   // a block of ice over the piece
+            draw::ring(c, q * 0.46f, q * 0.035f, hex(0xeafcff, 230));
+            for (int k = 0; k < 6; k++) {
+                const float ang = float(k * M_PI / 3 + a.time * 0.4);
+                const V2 d{std::cos(ang), std::sin(ang)}, n{-d.y, d.x};
+                draw::line(c + d * (q * 0.1f), c + d * (q * 0.4f), q * 0.03f, hex(0xffffff, 230));
+                draw::line(c + d * (q * 0.27f), c + d * (q * 0.27f) + (n - d * 0.6f) * (q * 0.08f), q * 0.022f, hex(0xffffff, 200));
+                draw::line(c + d * (q * 0.27f), c + d * (q * 0.27f) - (n + d * 0.6f) * (q * 0.08f), q * 0.022f, hex(0xffffff, 200));
+            }
+        }
+    }
+    if (!g.power_aim) return;
+    const uint64_t t = power_targets(a);
+    const float p = 0.5f + 0.5f * float(std::sin(a.time * 5));
+    const Rgba col = a.game_theme().accent;
+    for (uint64_t b = t; b; b &= b - 1) {
+        const int sq = std::countr_zero(b);
+        if (sq == g.board.hover_sq) draw::ring(g.board.center(sq), q * 0.44f, q * 0.07f, with_alpha(col, 0.95f));
+        else draw::ring(g.board.center(sq), q * 0.3f, q * 0.04f, with_alpha(col, 0.35f + 0.35f * p));
+    }
+    if (t >> std::max(0, g.board.hover_sq) & 1 && g.board.hover_sq >= 0) a.ui.hovering = true;
+    if (g.power_pick >= 0) draw::rect(g.board.square(g.power_pick), with_alpha(col, 0.45f));
+    const PowerDef& pd = POWERS[g.power_aim - 1];
+    const std::string msg = tr(g.power_pick < 0 || !*pd.aim2 ? pd.aim1 : pd.aim2) + tr(" (\xC3\x89" "chap : annuler)");
+    const float w = a.text.width(Font::Bold, 16 * s, msg) + 36 * s;
+    const Box pill{g.board.area.center().x - w / 2, g.board.area.y - 26 * s - 20 * s, w, 34 * s};
+    draw::round_box(pill, pill.h / 2, hex(0x10151d, 230));
+    draw::round_frame(pill, pill.h / 2, 2 * s, with_alpha(col, 0.9f));
+    a.text.draw(Font::Bold, 16 * s, msg, {pill.center().x, pill.y + 7 * s}, pal::text, Align::Center);
+}
+
+// The icon of power k (1..6) in a medallion of radius r, drawn (the fonts have no such glyphs).
+void draw_power_icon(int k, V2 c, float r, Rgba col) {
+    switch (k) {
+    case 1:   // a crack: a zigzag
+        draw::line(c + V2{-0.55f, -0.6f} * r, c + V2{-0.1f, -0.15f} * r, r * 0.16f, col);
+        draw::line(c + V2{-0.1f, -0.15f} * r, c + V2{-0.35f, 0.1f} * r, r * 0.16f, col);
+        draw::line(c + V2{-0.35f, 0.1f} * r, c + V2{0.2f, 0.6f} * r, r * 0.16f, col);
+        draw::line(c + V2{0.15f, -0.5f} * r, c + V2{0.5f, -0.1f} * r, r * 0.1f, col);
+        break;
+    case 2: {   // a jump: an arc and its arrowhead
+        V2 prev = c + V2{-0.6f, 0.45f} * r;
+        for (int i = 1; i <= 10; i++) {
+            const float u = i / 10.0f;
+            const V2 pt = c + V2{-0.6f + 1.2f * u, 0.45f - 1.2f * std::sin(u * float(M_PI)) * 0.8f} * r;
+            draw::line(prev, pt, r * 0.14f, col);
+            prev = pt;
+        }
+        draw::line(prev, prev + V2{-0.32f, -0.08f} * r, r * 0.14f, col);
+        draw::line(prev, prev + V2{0.0f, -0.34f} * r, r * 0.14f, col);
+        break;
+    }
+    case 3:   // two meteors falling
+        for (V2 o : {V2{-0.25f, 0.2f}, V2{0.3f, -0.15f}}) {
+            draw::line(c + (o + V2{0.45f, -0.45f}) * r, c + o * r, r * 0.1f, with_alpha(col, 0.6f));
+            draw::circle(c + o * r, r * 0.2f, col);
+        }
+        break;
+    case 4:   // the swap: two arrows, opposite
+        draw::line(c + V2{-0.55f, -0.25f} * r, c + V2{0.55f, -0.25f} * r, r * 0.13f, col);
+        draw::line(c + V2{0.55f, -0.25f} * r, c + V2{0.3f, -0.48f} * r, r * 0.13f, col);
+        draw::line(c + V2{0.55f, 0.25f} * r, c + V2{-0.55f, 0.25f} * r, r * 0.13f, col);
+        draw::line(c + V2{-0.55f, 0.25f} * r, c + V2{-0.3f, 0.48f} * r, r * 0.13f, col);
+        break;
+    case 5:   // a snowflake
+        for (int i = 0; i < 3; i++) {
+            const float ang = float(i * M_PI / 3);
+            const V2 d{std::cos(ang), std::sin(ang)};
+            draw::line(c - d * (r * 0.62f), c + d * (r * 0.62f), r * 0.12f, col);
+        }
+        draw::circle(c, r * 0.14f, col);
+        break;
+    default:   // the prison: a frame and its bars
+        draw::round_frame({c.x - r * 0.5f, c.y - r * 0.5f, r, r}, r * 0.12f, r * 0.12f, col);
+        for (float x : {-0.17f, 0.17f}) draw::line(c + V2{x, -0.5f} * r, c + V2{x, 0.5f} * r, r * 0.1f, col);
+        break;
+    }
+}
+// A padlock (a locked power).
+void draw_padlock(V2 c, float r, Rgba col) {
+    draw::ring(c + V2{0, -r * 0.25f}, r * 0.32f, r * 0.12f, col);
+    draw::round_box({c.x - r * 0.48f, c.y - r * 0.15f, r * 0.96f, r * 0.75f}, r * 0.12f, col);
+}
+
+// The powers' bar beside the board: six medallions in the colours of the campaign's
+// badges. Locked: grey with a padlock (finish level k to unlock it); ready: lit, pulsing
+// at the player's turn, a click starts it; the one used: a tick, the others dimmed.
+// When the blocked player could still use one, a "Passer" button lets him pass instead.
+void draw_power_bar(App& a, Box area) {
+    auto& g = a.game;
+    const float s = a.s;
+    int side = g.match.to_move();
+    if (!g.slot[side].human()) side = 1 - side;   // the human's powers (the AI is thinking)
+    if (!g.slot[side].human()) return;
+    const float r = std::min({30 * s, area.w * 0.34f, area.h / (NB_POWERS * 2.9f)});
+    if (r < 12 * s) return;
+    const float step = r * 2.7f, x = area.center().x, y0 = area.center().y - step * (NB_POWERS - 1) / 2;
+    a.text.draw(Font::Bold, 13 * s, "Pouvoirs", {x, y0 - r - 26 * s}, pal::dim, Align::Center);
+    const bool can = power_can_act(a, side);
+    int hovered = 0;
+    for (int k = 1; k <= NB_POWERS; k++) {
+        const V2 c{x, y0 + (k - 1) * step};
+        const bool unlocked = power_unlocked(a, k), used = g.power_used[side] == k, spent = g.power_used[side] != 0;
+        const bool live = unlocked && !spent && can, aimed = g.power_aim == k;
+        const Box hb{c.x - r, c.y - r, 2 * r, 2 * r};
+        if (a.ui.hover(hb)) { hovered = k; if (live) a.ui.hovering = true; }
+        const Rgba metal = hex(CAMP_BADGE_COLORS[k - 1]);
+        float pulse = live ? 0.5f + 0.5f * float(std::sin(a.time * 3 + k)) : 0;
+        if (aimed) draw::ring(c, r * 1.22f, 3 * s, with_alpha(a.game_theme().accent, 0.9f));
+        else if (live) draw::ring(c, r * (1.12f + 0.06f * pulse), 2 * s, with_alpha(metal, 0.35f + 0.4f * pulse));
+        draw::circle(c + V2{0, 3 * s}, r * 1.04f, hex(0x000000, 110), hex(0x000000, 0), r * 0.3f);
+        if (!unlocked) {
+            draw::circle(c, r, hex(0x3a3f48), hex(0x2a2e35), 1);
+            draw::ring(c, r, 2 * s, hex(0x555b66));
+            draw_padlock(c, r * 0.62f, hex(0x7d8592));
+        } else {
+            const float dim = spent && !used ? 0.35f : used ? 0.55f : 1.0f;
+            draw::circle(c, r, with_alpha(mix(metal, hex(0xffffff), 0.25f), dim), with_alpha(mix(metal, hex(0x000000), 0.25f), dim), 1);
+            draw::ring(c, r, 2 * s, with_alpha(mix(metal, hex(0x2a1e14), 0.5f), dim));
+            draw_power_icon(k, c, r * 0.8f, with_alpha(hex(0x2a1e14), dim));
+            if (used) { draw::circle(c + V2{r * 0.7f, r * 0.7f}, 9 * s, pal::good); draw_tick(c + V2{r * 0.7f, r * 0.7f}, 6 * s, hex(0x0b1a10)); }
+        }
+        if (live && a.ui.hover(hb) && a.in.pressed) {
+            if (aimed) { g.power_aim = 0; g.power_pick = -1; }   // a second click takes it back
+            else power_start(a, k);
+        }
+    }
+    // "Passer": the blocked player may keep his power and pass.
+    if (must_pass(g.match.pos) && g.match.to_move() == side && power_ready(a, side) && !g.pass_ok && !g.match.over()) {
+        const Box pb{x - std::min(area.w * 0.45f, 60 * s), y0 + (NB_POWERS - 1) * step + r + 18 * s, std::min(area.w * 0.9f, 120 * s), 40 * s};
+        if (a.ui.button("pw_pass", pb, "Passer", Style::Primary, true, 15)) g.pass_ok = true;
+        a.text.paragraph(Font::Regular, 12 * s, "Bloqu\xC3\xA9 : un pouvoir peut te sauver.", {pb.x - 30 * s, pb.bottom() + 6 * s, pb.w + 60 * s, 40 * s}, pal::dim, 1.15f, Align::Center);
+    }
+    // The hovered power: its name and what it does, or how to unlock it.
+    if (hovered) {
+        const PowerDef& pd = POWERS[hovered - 1];
+        const std::string body = !power_unlocked(a, hovered) ? trf("D\xC3\xA9" "bloqu\xC3\xA9 en terminant le niveau {} de la campagne.", hovered)
+                               : g.power_used[side] && g.power_used[side] != hovered ? std::string(tr("Un seul pouvoir par partie : tu as d\xC3\xA9j\xC3\xA0 utilis\xC3\xA9 le tien."))
+                               : std::string(tr(pd.desc));
+        const float tw = 300 * s;
+        const float th = 34 * s + a.text.line_height(Font::Regular, 14 * s) * 1.2f * a.text.wrap(Font::Regular, 14 * s, body, tw - 28 * s).size();
+        const V2 c{x, y0 + (hovered - 1) * step};
+        const bool on_right = c.x + r + 14 * s + tw < float(a.w) - 10 * s;
+        Box tip{on_right ? c.x + r + 14 * s : c.x - r - 14 * s - tw, c.y - th / 2, tw, th};
+        tip.y = std::clamp(tip.y, 10 * s, float(a.h) - th - 10 * s);
+        draw::round_box(tip, 12 * s, hex(0x10151d, 240));
+        draw::round_frame(tip, 12 * s, 1.5f * s, hex(CAMP_BADGE_COLORS[hovered - 1], 200));
+        a.text.draw(Font::Bold, 16 * s, pd.name, {tip.x + 14 * s, tip.y + 8 * s}, pal::text);
+        a.text.paragraph(Font::Regular, 14 * s, body, {tip.x + 14 * s, tip.y + 30 * s, tw - 28 * s, th - 34 * s}, pal::dim, 1.2f);
+    }
 }
 
 void scene_game(App& a) {
@@ -8191,7 +9342,12 @@ void scene_game(App& a) {
         if (a.ui.button("pz_back", {card.center().x - 230 * s, card.bottom() - 74 * s, 220 * s, 52 * s}, "Retour", Style::Ghost) || a.in.key(SDLK_ESCAPE)) { leave_puzzle(a); return; }
         return;
     }
-    // Keyboard shortcuts.
+    // Keyboard shortcuts (Échap first takes back a power being aimed).
+    if (g.power_aim && (a.in.key(SDLK_ESCAPE) || a.in.rpressed)) {
+        g.power_aim = 0;
+        g.power_pick = -1;
+        a.in.eat(SDLK_ESCAPE);
+    }
     if (a.in.key(SDLK_ESCAPE)) {
         if (g.puzzle_mode) leave_puzzle(a);
         else a.go(g.campaign ? Scene::Campaign : Scene::Menu);
@@ -8207,10 +9363,23 @@ void scene_game(App& a) {
     if (a.in.key(SDLK_SPACE) && !g.slot[0].human() && !g.slot[1].human()) g.paused = !g.paused;
 
     game_logic(a);
+    if (!a.debug_power.empty() && a.frame_no >= 3) {   // --power: a power's effect for screenshots
+        int k = 0, s1 = -1, s2 = -1;
+        std::sscanf(a.debug_power.c_str(), "%d,%d,%d", &k, &s1, &s2);
+        a.debug_power.clear();
+        power_start(a, k);
+        if (s1 >= 0) power_click(a, s1);
+        if (s2 >= 0) power_click(a, s2);
+    }
 
     // Analysis: restarted whenever the position changes and something shows it.
     if (!help && g.tab == 1) g.tab = 0;
     const bool show_eval = a.view.eval && help;
+    if (!g.match.over() && (g.slot[0].human() || g.slot[1].human()) && help) {   // the helps used (the Exploit)
+        g.used_hint |= a.view.hint;
+        g.used_eval |= show_eval;
+        g.used_analysis |= g.tab == 1;
+    }
     bool need = help && (a.view.eval || a.view.hint || a.view.pv || g.tab == 1);
     if (need && g.analysed != g.token && !g.board.animating(a.time) && !g.match.over()) {
         g.analyzer.analyse(g.match.pos, g.token, 20.0);
@@ -8247,9 +9416,11 @@ void scene_game(App& a) {
     const int side = g.match.to_move();
     bool human_turn = !g.match.over() && g.slot[side].human() && !must_pass(g.match.pos);
     bool modal = g.over && a.time > g.over_t + 0.3;
-    auto mv = g.board.input(a.in, g.match.pos, human_turn && !g.board.animating(a.time), modal);
+    if (g.power_aim && !power_can_act(a, side)) g.power_aim = 0, g.power_pick = -1;
+    auto mv = g.board.input(a.in, g.match.pos, human_turn && !g.board.animating(a.time) && !g.power_aim, modal);
     g.board.drag_pos = a.in.mouse;
     if (mv) a.play_move(*mv);
+    if (g.power_aim && !modal && a.in.pressed) power_click(a, g.board.at(a.in.mouse));
     BoardView::Look look;
     a.set_look(look, a.game_theme(), g.slot[BLACK].human() ? "human" : g.slot[BLACK].spec->id,
                g.slot[WHITE].human() ? "human" : g.slot[WHITE].spec->id,
@@ -8300,10 +9471,19 @@ void scene_game(App& a) {
         if (g.hint_on && h.done && !h.keys.empty()) { look.hint = h.keys.front(); look.hint_label = "indice"; }
     }
     if (human_turn && g.board.hover_sq >= 0 && (g.match.pos.bitboard(side) >> g.board.hover_sq & 1)) a.ui.hovering = true;
+    // The quake shakes the board (and what is drawn on it) for a second, decaying.
+    const Box board_area = g.board.area;
+    if (const double st = a.time - g.shake_t0; st >= 0 && st < 1.1) {
+        const float amp = g.board.sq() * 0.07f * float(1 - st / 1.1);
+        g.board.area.x += amp * float(std::sin(st * 97));
+        g.board.area.y += amp * 0.7f * float(std::sin(st * 71 + 1.3));
+    }
     g.board.draw(a.text, a.board_textures, a.game_theme(), g.match.pos, look, a.time, s);
     if (g.puzzle_mode) draw_targets(g.board, g.puzzle, g.match.pos, &g.match);
+    draw_power_marks(a);
     a.fx.update(float(a.ui.dt));
     a.fx.draw(a.text);
+    g.board.area = board_area;
 
     // Side panel.
     a.ui.blocked = modal;
@@ -8347,7 +9527,7 @@ void scene_game(App& a) {
     } else if (a.ui.button("g_hintb", bbox(0), "Indice", a.view.hint && help ? Style::Primary : Style::Normal, help, 16)) {
         a.view.hint = !a.view.hint;
     }
-    if (a.ui.button("g_undo", bbox(1), "Annuler", Style::Normal, !g.match.history.empty() && !g.campaign, 16)) a.undo_move();
+    if (a.ui.button("g_undo", bbox(1), "Annuler", Style::Normal, g.match.history.size() > g.undo_floor && !g.campaign, 16)) a.undo_move();
     if (a.ui.button("g_flip", bbox(2), "Retourner", Style::Normal, true, 16)) g.board.flipped = !g.board.flipped;
     if (!g.puzzle_mode && a.ui.button("g_players", bbox(3), g.campaign ? "Campagne" : "Joueurs", Style::Normal, true, 16)) {   // back to the choice of the players
         a.go(g.campaign ? Scene::Campaign : Scene::Setup);
@@ -8365,6 +9545,14 @@ void scene_game(App& a) {
         if (g.puzzle_mode) leave_puzzle(a);
         else a.go(Scene::Menu);
         return;
+    }
+
+    // The powers, in the free space beside the board.
+    if (powers_in_game(a)) {
+        const float right_x = g.board.area.right() + 26 * s, right_w = panel.x - right_x;
+        const float left_x = margin, left_w2 = g.board.area.x - 26 * s - (show_eval ? bar_w + gap : 0) - margin;
+        const bool right = right_w >= left_w2;
+        draw_power_bar(a, {right ? right_x : left_x, g.board.area.y, right ? right_w : left_w2, g.board.area.h});
     }
 
     if (g.over && a.time > g.over_t + 0.3) draw_game_over(a, g.board.area.inset(-26 * s));
@@ -9071,24 +10259,30 @@ void scene_tutorial(App& a) {
 
 
 // ─── @@SCENE_CAMPAIGN ───────────────────────────────────────────────────────
-// Four levels: the opponent starts with 3 of its pieces shut in its corner
-// (handicap_position), then 2, 1, none. In each level the player, always Black,
-// beats every AI of the roster in order (App::campaign_ais), 2 s per move, no
-// analysis, no undo; a lost or drawn game is played again. Each finished level
-// adds a piece to the armour of the player's figurine (fig_human_a1..4: breastplate
-// and pauldrons, helmet, shield, swords; App::sprite), and each AI beaten without
-// handicap a gold star under it (draw_base_stars). The progress is saved in
+// Six levels (App::CAMP_LEVELS): White against 3, then 2 pieces shut in its corner
+// (handicap_position), White with 1 point against 1 piece shut in, Black with 3 points,
+// with 1 point, Black without handicap. In each level the player beats every AI of the
+// roster in order (App::campaign_ais), 2 s per move, no analysis, no undo; a lost or
+// drawn game is played again. Each finished level changes the armour of the player's
+// figurine (fig_human_a1..6, App::sprite): 1 bronze breastplate and helmet, 2 silver
+// with ornaments, 3 gold with more ornaments, 4 + the shield, 5 + the sword, 6 (the
+// campaign won) a dazzling armour and sunglasses; each AI beaten in the level being played
+// a twinkling badge under it (draw_base_stars, draw_camp_badge: what the level wins,
+// bronze, silver, gold stars, shields, swords, dazzling stars), started over at each level; the campaign won, the last level's stars. The progress is saved in
 // settings.json ("campaign"); "Recommencer la campagne" takes all of it back.
 void App::campaign_look() {
-    armor_level = std::min(settings.camp_level, 4);
-    g_human_stars = settings.camp_stars;
+    armor_level = std::min(settings.camp_level, NB_CAMP_LEVELS);
+    const int lv = settings.camp_level;
+    g_human_stars = lv >= NB_CAMP_LEVELS ? settings.camp_stars : int(settings.camp_beaten.size());
+    g_human_badge = std::min(lv, NB_CAMP_LEVELS - 1);
+    g_human_exploit = settings.best_exploit;
 }
 
 void scene_campaign(App& a) {
     const float s = a.s;
     auto& st = a.settings;
     draw_background(a);
-    draw_title(a, "Campagne", "Battez toutes les IA, de la plus faible \xC3\xA0 la plus forte. D'abord avec trois pi\xC3\xA8" "ces adverses enferm\xC3\xA9" "es, puis deux, une, aucune.");
+    draw_title(a, "Campagne", "Battez toutes les IA, de la plus faible \xC3\xA0 la plus forte, avec un avantage de d\xC3\xA9part qui diminue de niveau en niveau.");
     if (a.camp_reset_open && a.in.key(SDLK_ESCAPE)) { a.in.eat(SDLK_ESCAPE); a.camp_reset_open = false; }
     a.ui.blocked = a.camp_reset_open;
     if (back_button(a)) { a.ui.blocked = false; a.go(Scene::Menu); return; }
@@ -9107,30 +10301,36 @@ void scene_campaign(App& a) {
         Box b{L.center().x - size / 2, L.center().y - size * 0.5f, size, size};
         draw::clip(&L);
         draw_art(*art, "idle", a.time, b, 1, false);
-        if (g_human_stars > 0) draw_base_stars({b.x + size * art->ax, b.y + size * art->ay}, size, g_human_stars, 1);
+        if (g_human_stars > 0) draw_base_stars({b.x + size * art->ax, b.y + size * art->ay}, size, g_human_stars, 1, a.time);
+        draw_exploit_plate({b.x + size * art->ax, b.y + size * art->ay}, size, 1);
         draw::clip(nullptr);
     } else {
         draw_piece(a.sprite("fig_human"), BLACK, {L.center().x, L.center().y + 40 * s}, 150 * s, 0, a.time, 1, false, "idle", -1);
     }
 
-    // The four levels, the AIs of each one: beaten, the next one, still to come.
+    // The six levels, the AIs of each one: beaten, the next one, still to come.
     Box R{L.right() + 28 * s, top, a.w - L.right() - 88 * s, bottom - top};
-    const float gap = 14 * s, ch = (R.h - 3 * gap) / 4;
+    const float gap = 10 * s, ch = (R.h - (NB_CAMP_LEVELS - 1) * gap) / NB_CAMP_LEVELS;
     std::string hovered;
-    for (int lv = 0; lv < 4; lv++) {
+    for (int lv = 0; lv < NB_CAMP_LEVELS; lv++) {
         Box c{R.x, R.y + lv * (ch + gap), R.w, ch};
         const bool done = lv < st.camp_level, cur = lv == st.camp_level, locked = lv > st.camp_level;
         a.ui.panel(c, 16, cur ? with_alpha(mix(pal::panel, a.theme().accent, 0.12f), 0.95f) : pal::panel);
         if (cur) draw::round_frame(c, 16 * s, 2 * s, with_alpha(a.theme().accent, 0.8f));
-        a.text.draw(Font::Black, 20 * s, trf("Niveau {}", lv + 1), {c.x + 22 * s, c.y + 12 * s}, locked ? pal::faint : pal::text);
-        const std::string sub = lv < 3 ? trf(lv == 2 ? "l'adversaire commence avec {} pi\xC3\xA8" "ce enferm\xC3\xA9" "e" : "l'adversaire commence avec {} pi\xC3\xA8" "ces enferm\xC3\xA9" "es", 3 - lv)
-                                       : std::string(tr("sans handicap : une \xC3\xA9toile par IA battue"));
-        a.text.draw(Font::Regular, 15 * s, sub, {c.x + 130 * s, c.y + 17 * s}, locked ? pal::faint : pal::dim);
-        a.text.draw(Font::Bold, 15 * s, done ? "Termin\xC3\xA9" : cur ? trf("{} / {}", st.camp_beaten.size(), ais.size()) : "\xC3\x80 venir",
-                    {c.right() - 22 * s, c.y + 15 * s}, done ? pal::good : cur ? a.theme().accent : pal::faint, Align::Right);
+        a.text.draw(Font::Black, 18 * s, trf("Niveau {}", lv + 1), {c.x + 22 * s, c.y + 9 * s}, locked ? pal::faint : pal::text);
+        static const char* const SUBS[NB_CAMP_LEVELS] = {"vous jouez les Blancs ; l'adversaire a 3 pi\xC3\xA8" "ces enferm\xC3\xA9" "es",
+                                                         "vous jouez les Blancs ; l'adversaire a 2 pi\xC3\xA8" "ces enferm\xC3\xA9" "es",
+                                                         "les Blancs avec 1 point d'avance ; l'adversaire a 1 pi\xC3\xA8" "ce enferm\xC3\xA9" "e",
+                                                         "vous jouez les Noirs avec 3 points d'avance",
+                                                         "vous jouez les Noirs avec 1 point d'avance",
+                                                         "vous jouez les Noirs sans handicap"};
+        const std::string sub = tr(SUBS[lv]);
+        a.text.draw(Font::Regular, 14 * s, sub, {c.x + 120 * s, c.y + 12 * s}, locked ? pal::faint : pal::dim);
+        a.text.draw(Font::Bold, 14 * s, done ? "Termin\xC3\xA9" : cur ? trf("{} / {}", st.camp_beaten.size(), ais.size()) : "\xC3\x80 venir",
+                    {c.right() - 22 * s, c.y + 11 * s}, done ? pal::good : cur ? a.theme().accent : pal::faint, Align::Right);
         // the AIs in a row
         const int n = std::max<int>(1, int(ais.size()));
-        const float cell = std::min(84 * s, (c.w - 40 * s) / n), ry = c.y + 46 * s, rh = c.bottom() - ry - 10 * s;
+        const float cell = std::min(84 * s, (c.w - 40 * s) / n), ry = c.y + 34 * s, rh = c.bottom() - ry - 6 * s;
         const float r = std::min(cell * 0.42f, rh * 0.36f);
         for (int i = 0; i < int(ais.size()); i++) {
             const AiSpec* ai_ = ais[i];
@@ -9142,12 +10342,15 @@ void scene_campaign(App& a) {
                 float p = 0.5f + 0.5f * float(std::sin(a.time * 4));
                 draw::ring(pc, r * (1.25f + 0.08f * p), 3 * s, with_alpha(a.theme().accent, 0.5f + 0.5f * p));
             }
-            draw_piece(a.sprite(ai_->sprite), WHITE, pc, r, 0, a.time + i * 0.37, locked ? 0.3f : beaten ? 1.0f : 0.75f, false, "idle", -1);
-            if (beaten) {   // a green tick at the bottom right; a star too without handicap
+            // the AI as the current theme shows it (its set, its cast), in the colour it plays in this level
+            const int ai_side = App::CAMP_LEVELS[lv].side == BLACK ? WHITE : BLACK;
+            draw_piece(a.themed_sprite(ai_->id, ai_side), ai_side, pc, r, 0, a.time + i * 0.37, locked ? 0.3f : beaten ? 1.0f : 0.75f, false, "idle", -1);
+            if (beaten) {   // a green tick at the bottom right
                 V2 tc = pc + V2{r * 0.75f, r * 0.7f};
                 draw::circle(tc, 9 * s, pal::good);
                 draw_tick(tc, 6 * s, hex(0x0b1a10));
-                if (lv == 3) draw_star({pc.x, ry + 4 * s}, 7 * s);
+                // and over it the badge of the level, what the level wins (draw_camp_badge)
+                draw_camp_badge(lv, {pc.x, ry + 3 * s}, 8.5f * s);
             }
         }
     }
@@ -9156,10 +10359,10 @@ void scene_campaign(App& a) {
     Box bar{60 * s, a.h - 112 * s, a.w - 120 * s, 84 * s};
     a.ui.panel(bar);
     if (!hovered.empty()) a.text.draw(Font::Bold, 16 * s, hovered, {bar.x + 24 * s, bar.y + 16 * s}, pal::text);
-    else a.text.draw(Font::Regular, 15 * s, "Vous jouez les Noirs, 2 s par coup pour l'IA, sans indice ni retour en arri\xC3\xA8re. Une partie perdue se rejoue.",
+    else a.text.draw(Font::Regular, 15 * s, "2 s par coup pour l'IA, sans indice ni retour en arri\xC3\xA8re. Une partie perdue se rejoue.",
                      {bar.x + 24 * s, bar.y + 18 * s}, pal::dim);
     a.text.draw(Font::Regular, 14 * s, ais.empty() ? "Aucune IA disponible." : trf("{} IA \xC3\xA0 battre par niveau", ais.size()), {bar.x + 24 * s, bar.y + 46 * s}, pal::faint);
-    const std::string play = next ? trf("Jouer contre {}", tr(next->name)) : std::string(tr(st.camp_level >= 4 ? "Campagne termin\xC3\xA9" "e !" : "Aucune IA disponible"));
+    const std::string play = next ? trf("Jouer contre {}", tr(next->name)) : std::string(tr(st.camp_level >= NB_CAMP_LEVELS ? "Campagne termin\xC3\xA9" "e !" : "Aucune IA disponible"));
     const float pw = std::max(260 * s, a.text.width(Font::Bold, 18 * s, play) + 60 * s);
     if (a.ui.button("camp_play", {bar.right() - 24 * s - pw, bar.y + 16 * s, pw, 52 * s}, play, Style::Primary, next != nullptr, 18) || (next && !a.camp_reset_open && a.in.key(SDLK_RETURN))) {
         a.ui.blocked = false;
@@ -11467,6 +12670,7 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[]) {
     }
     magic::init();
     zobrist::init();
+    g_text = &a->text;
     if (!a->text.load(g_paths.assets / "fonts")) {
         SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Yolah", (tr("Polices introuvables dans ") + (g_paths.assets / "fonts").string()).c_str(), a->window);
         return SDL_APP_FAILURE;
@@ -11491,7 +12695,7 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[]) {
         if (std::getenv("YOLAH_FPS")) std::fprintf(stderr, "drawings loaded in %.2f s\n", now_seconds() - t0);
     }
     register_art_sprites(a->sprites);
-    for (int k = 1; k <= 4; k++) {   // the campaign's armour (App::sprite maps fig_human onto it)
+    for (int k = 1; k <= NB_CAMP_LEVELS; k++) {   // the campaign's armour (App::sprite maps fig_human onto it)
         const std::string id = "fig_human_a" + std::to_string(k);
         if (!find_art(id)) continue;
         SpriteDef sp;
@@ -11567,8 +12771,22 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[]) {
     if (const std::string br = arg_value(argc, argv, "--browse"); br == "image") a->choose_image("studio-import");   // the file browser open (tests)
     else if (!br.empty()) a->choose_puzzle_file(br == "export", "deux_d_avance.json");
     a->debug_fx = arg_value(argc, argv, "--fx");
+    for (std::string c = arg_value(argc, argv, "--clicks"); !c.empty();) {
+        App::ScriptClick k{};
+        if (std::sscanf(c.c_str(), "%f,%f,%d", &k.x, &k.y, &k.frame) == 3) a->script_clicks.push_back(k);
+        const size_t semi = c.find(';');
+        c = semi == std::string::npos ? "" : c.substr(semi + 1);
+    }
     a->fixed_dt = arg_flag(argc, argv, "--fixed-dt");
     if (!arg_value(argc, argv, "--pieces").empty()) a->settings.piece_set = arg_value(argc, argv, "--pieces");   // a set for this run
+    // --exploit N: a best Exploit to show on the figurine (tests; not saved).
+    if (std::string c = arg_value(argc, argv, "--exploit"); !c.empty()) { a->settings.best_exploit = std::stoi(c); a->no_save = true; a->campaign_look(); }
+    // --powers LEVEL: the powers of that campaign level, for this run only (tests: never saved;
+    // the campaign is the settings' again at the next launch).
+    if (std::string c = arg_value(argc, argv, "--powers"); !c.empty()) {
+        a->powers_level = std::clamp(std::stoi(c), 0, NB_CAMP_LEVELS);
+        a->no_save = true;
+    }
     std::string black = arg_value(argc, argv, "--black"), white = arg_value(argc, argv, "--white");
     if (!black.empty()) a->settings.black = black;
     if (!white.empty()) a->settings.white = white;
@@ -11597,6 +12815,9 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[]) {
         // The holes of the random moves are not animated.
         a->game.board.hole_since.fill(-100);
         a->game.tab = std::stoi(arg_value(argc, argv, "--tab", "0"));
+        // --powers LEVEL: the campaign level the powers count (tests; not saved);
+        // --power K[,SQ1[,SQ2]]: power K used at once on those squares (0..63), for screenshots of its effect.
+        a->debug_power = arg_value(argc, argv, "--power");   // used at the 3rd frame (the board laid out)
         // --celebrate AI[,EVENT[,LEVEL]]: the celebration of a win over that AI (EVENT 1: a level, 2: the campaign)
         if (std::string c = arg_value(argc, argv, "--celebrate"); !c.empty()) {
             std::string id = c.substr(0, c.find(','));
@@ -11634,7 +12855,7 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[]) {
         if (std::string c = arg_value(argc, argv, "--camp"); !c.empty()) {
             int lv = 0, nb = 0, st = 0;
             std::sscanf(c.c_str(), "%d,%d,%d", &lv, &nb, &st);
-            a->settings.camp_level = std::clamp(lv, 0, 4);
+            a->settings.camp_level = std::clamp(lv, 0, NB_CAMP_LEVELS);
             a->settings.camp_beaten.clear();
             auto ais = a->campaign_ais();
             for (int i = 0; i < nb && i < int(ais.size()); i++) a->settings.camp_beaten.push_back(ais[i]->id);
@@ -11705,6 +12926,11 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
     a->ui.hovering = false;
     g_graveyard.reap();
     a->in.files = a->take_files();
+    for (const auto& c : a->script_clicks) {   // --clicks
+        if (a->frame_no == c.frame) { a->in.mouse = {c.x, c.y}; a->in.down = a->in.pressed = true; }
+        if (a->frame_no == c.frame + 2) { a->in.mouse = {c.x, c.y}; a->in.down = false; a->in.released = true; }
+    }
+    a->frame_no++;
 
     // A scene that returned between draw::clip(&box) and draw::clip(nullptr)
     // (a click that changes scene) must not crop the next frame.
@@ -11813,6 +13039,10 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
     if (static const bool show_fps = std::getenv("YOLAH_FPS") != nullptr; show_fps) {   // YOLAH_FPS=1: images per second on stderr, every 2 s
         static double t0 = a->time; static int n = 0;
         if (++n, a->time - t0 >= 2) { std::fprintf(stderr, "%.1f images/s%s\n", n / (a->time - t0), calm ? " (at rest)" : ""); t0 = a->time; n = 0; }
+        static double last = now_seconds();   // and every frame slower than 50 ms (a lag)
+        const double t = now_seconds();
+        if (t - last > 0.05) std::fprintf(stderr, "slow frame: %.0f ms (scene %d)\n", (t - last) * 1000, int(a->scene));
+        last = t;
     }
     a->in.pressed = a->in.released = a->in.rpressed = false;
     a->in.wheel = 0;

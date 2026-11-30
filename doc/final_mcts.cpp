@@ -438,7 +438,10 @@ void Search::priors_from_logits(const Result& result, size_t nb_moves, float* pr
         priors[m] = std::exp((result.logits[m] - max_logit) * inv_t);
         sum += priors[m];
     }
-    for (size_t m = 0; m < nb_moves; m++) priors[m] /= sum;
+    // Une seule division, puis des multiplications (comme inv_t : une multiplication
+    // coûte ~4 cycles, une division 11 à 14).
+    const float inv_sum = 1.0f / sum;
+    for (size_t m = 0; m < nb_moves; m++) priors[m] *= inv_sum;
 }
 
 // Les arêtes sont créées toutes ensemble (une par coup légal, sans nœud

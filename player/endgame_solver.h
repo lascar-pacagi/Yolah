@@ -89,6 +89,16 @@ struct EndgameSolverOptions {
     // or to smaller reserves). Off by default: the search is then node for node
     // the one of the commented copies.
     bool regions = false;
+    // With regions: (1) one move kept for ALL the private clusters of the side to
+    // move together, not one per cluster: after a move that keeps a cluster's
+    // reserve, only the total of the reserves matters (the clusters are sealed,
+    // their moves can be played at any time), so the positions after the kept
+    // moves of two clusters have the same value; (2) bounds from the regions when
+    // some are still contested: we will make at least our private reserves and at
+    // most them plus one move per contested free square we reach; the opponent the
+    // same; cut when the bound is beyond the window.
+    bool regions_one_move = true;    // measured (games, regions on): 24 free −24 % nodes, −16 % time with both; 26 free (WLD) −25 %, −18 %
+    bool regions_bounds = true;
 };
 
 class EndgameSolver {
@@ -173,7 +183,8 @@ private:
     // One cluster solver per thread, kept from solve to solve (its memory grows).
     std::vector<std::unique_ptr<solo::Solver>> solos;
     // options.regions: the leaf value (true, in `value`) or the moves filtered.
-    bool regions_step(Worker& w, const Yolah& yolah, Yolah::MoveList& moves, int& value);
+    // 0: go on (moves maybe pruned); 1: value exact; 2: value a bound beyond (alpha, beta).
+    int regions_step(Worker& w, const Yolah& yolah, Yolah::MoveList& moves, int alpha, int beta, int& value);
 
     Options options;
     std::unique_ptr<Entry[]> table;

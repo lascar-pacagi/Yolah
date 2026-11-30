@@ -677,6 +677,7 @@ void Search::collect(Node* keep) {
 <li><strong>Expand</strong> each leaf with its priors, store the output in the cache, and back up every descent along its own path.</li>
 </ol>
 <p>Two descents of the same batch can reach the same leaf, under graph search even through different parents. Each descent keeps its own path, and the leaf's value is backed up once per descent.</p>
+<p>The whole loop of a thread, with the budget, the node states and the collisions in order, is in 5.5.</p>
 </div>
 <script type="text/x-code" data-lang="cpp" data-title="player/alphazero_mcts.cpp · run_worker, evaluate and expand (excerpt)">
 // ── 2. evaluate ──
@@ -748,7 +749,13 @@ cv_clients.notify_all();
 
 <h3 id="s5-cache"><span class="num">5.4</span>The network cache</h3>
 <div class="col">
-<p>The network's output depends only on the board and the side to move, so it is cached under the Zobrist hash: the value and the priors of the legal moves, stored as 16-bit fixed point. The table is direct-mapped (always overwrite), lock-striped, and checks the number of legal moves as well as the key. It catches the transpositions the node table missed (positions freed by the garbage collection) and survives from one move to the next and from one game to the next. It is cleared when the weights change.</p>
+<p><strong>Why a cache.</strong> The network sees only the board (black pieces, white pieces, holes) and the side to move: not the path that led there, not the score. The same position therefore always gets the same answer, and that answer can be kept and reused. A network call is where more than 99 % of the search time goes; a lookup in a table costs next to nothing.</p>
+<p><strong>What is kept.</strong> For a position: its value (−1 to +1, for the side to move) and the priors of its legal moves, in the order of <code>Yolah::moves</code>, which is always the same for a position. To save memory each prior is stored on 16 bits, an integer from 0 to 65535 standing for a probability from 0 to 1 (divided by 65535 when read back): a precision of 0.00002, far more than the search needs. An entry takes 168 bytes; the default 64 MB (<code>nn cache</code>) hold 262 144 positions (the number of entries is rounded down to a power of two).</p>
+<p><strong>Where it is kept.</strong> The address of a position is its Zobrist hash, a 64-bit fingerprint of the board and the side to move (the one the node table uses). The table is <em>direct-mapped</em>: each position has exactly one slot, given by the low bits of its hash (<code>key &amp; mask</code>). If the slot already holds another position, it is simply overwritten: no search for a free slot, no list, so storing and looking up are a single access, at the price of sometimes losing a useful entry.</p>
+<p><strong>Several threads at once.</strong> The 16 search threads read and write the table at the same time. One lock for the whole table would make them wait for each other; one lock per slot would cost a lot of memory. The table is <em>lock-striped</em>: 256 locks, and each slot always uses the same one (chosen by the low bits of the hash). Two threads only wait for each other when their slots share a lock, which is rare.</p>
+<p><strong>A safety check.</strong> Two positions can land in the same slot, and, very rarely, even have the same 64-bit hash. Before reusing an entry, the lookup therefore checks that the stored key is the position's key and that the number of legal moves is the same. The second test costs nothing and guarantees that a collision can never hand out priors for the wrong number of moves.</p>
+<p><strong>What it is for.</strong> The graph already has one node per position (section 4), so most transpositions are caught there. But from one move to the next the garbage collection frees the nodes the new root can no longer reach (4.4); when the search comes back to one of those positions later, its node is gone, while the network's answer is still in the cache: the node is expanded from it, with no network call (step 1 of 5.5). The same happens in tree mode (graph search off), where nothing else shares positions.</p>
+<p><strong>How long it lives.</strong> The cache is never emptied between moves, nor between games: the opening positions, which come back in every game, are almost always already known. It is cleared only when the network's weights change (<code>reload_weights</code>, e.g. a new generation during AlphaZero learning), since the old answers would then be wrong.</p>
 </div>
 <script type="text/x-code" data-lang="cpp" data-title="player/nn_cache.h · lookup">
 bool lookup(uint64_t key, size_t nb_moves, float& value, float* priors) {
@@ -764,6 +771,81 @@ bool lookup(uint64_t key, size_t nb_moves, float& value, float* priors) {
     hits.fetch_add(1, std::memory_order_relaxed);
     return true;
 }
+</script>
+
+<h3 id="s5-worker"><span class="num">5.5</span>One worker, step by step</h3>
+<div class="col">
+<p>The sections above take <code>Search::run_worker</code> apart by topic. Here is the whole function in order: what one thread does from the moment <code>search</code> starts it until the clock or the simulation budget stops it. Every thread runs the same loop on the same graph; they share the nodes, the network cache and the evaluator, and nothing else. Each one has its own <code>Worker</code>, its buffers for one batch:</p>
+</div>
+<div class="tbl wide"><table>
+<thead><tr><th>Buffer of <code>Worker</code></th><th>What it holds for the current batch</th></tr></thead>
+<tbody>
+<tr><td><code>leaves</code></td><td>the leaves claimed for the network: the node, the position, its legal moves, its hash</td></tr>
+<tr><td><code>descents</code></td><td>one entry per descent that waits for the network: the index of its leaf in <code>leaves</code>, the length of its path</td></tr>
+<tr><td><code>path(d)</code></td><td>the path of descent <em>d</em>: the nodes reached and the edges taken, from the root down</td></tr>
+<tr><td><code>requests</code>, <code>results</code></td><td>what is handed to the evaluator (a position and its legal moves per leaf), what comes back (a value and the logits)</td></tr>
+</tbody></table></div>
+<div class="col">
+<p>A node goes through four states, read and changed with atomic operations, so that two threads never evaluate the same leaf:</p>
+<ul>
+<li><strong>UNEXPANDED</strong>: created, never evaluated;</li>
+<li><strong>EXPANDING</strong>: claimed by one thread, whose batch is waiting for the network;</li>
+<li><strong>EXPANDED</strong>: it has its edges and their priors, a descent goes through it;</li>
+<li><strong>TERMINAL</strong>: the game is over there (or, with the <code>regions</code> option, its result is known): its value is exact, no network.</li>
+</ul>
+<p>One turn of the loop builds one batch and has five steps.</p>
+<p><strong>0. Claim a share of the budget</strong> (only with a number of simulations, <code>nb simulations</code>; with a time per move the batch size is the budget). The threads share one counter, <code>reserved</code>, and each one claims up to <code>batch size</code> visits from it with a compare-and-swap, so that together they never go beyond the budget; what a batch does not use is given back at the end of the gather. A thread that finds nothing left to claim while other threads still hold claims does not spin: it joins the evaluator with an empty request and waits for the next batch (5.3).</p>
+<p><strong>1. Gather.</strong> Descents follow one another until the batch holds its share of visits, or too many descents have collided (<code>max collisions</code>, by default the batch size). A descent starts at the root, adds a pending visit to the root (the virtual loss of 5.2), and then looks at the state of the node it stands on:</p>
+<ul>
+<li><strong>EXPANDED</strong>: choose an edge with PUCT (<code>select_child</code>, section 3, with the root refinements of section 6 at the root), play its move, update the hash, add a pending visit to the edge. If the edge has no child yet, link it under the shard lock: with graph search, to the node of that position if the node table already has one (a transposition), else to a new node (4.1). Add a pending visit to the child, push the step on the path, and go on from the child.</li>
+<li><strong>TERMINAL</strong>: back up its exact value (<code>terminal_value</code>, with the score utility) along the path at once. The visit is complete; no network.</li>
+<li><strong>UNEXPANDED</strong>: try to claim it, UNEXPANDED → EXPANDING in one compare-and-swap. If the claim succeeds:
+  <ul>
+  <li>a game that is over (or settled, with <code>regions</code>) is marked TERMINAL and backed up at once;</li>
+  <li>else the leaf is recorded in <code>leaves</code>. If the network cache already knows the position (5.4), the node is expanded from it and backed up at once, and the leaf is dropped from the batch; otherwise the descent is recorded in <code>descents</code>, to be finished after the network.</li>
+  </ul>
+  If another thread won the claim and the node became EXPANDED or TERMINAL in the meantime, the descent simply goes on from it.</li>
+<li><strong>EXPANDING</strong>: the leaf is waiting for the network. If it is a leaf of this very batch, the descent rides along: it is recorded with the same leaf and its own path (under graph search the paths can differ). If it belongs to another thread, it is a <strong>collision</strong>: the pending visits of the path are removed (<code>undo_pending</code>) and the descent counts against <code>max collisions</code>.</li>
+</ul>
+<p><strong>2. Evaluate.</strong> All the leaves of the batch go to the evaluator in one call, which blocks until the merged batch of all the threads has been through the network (5.3). If every descent of the batch collided, the thread joins with an empty request instead, and comes back once the leaves it collided with are expanded.</p>
+<p><strong>3. Expand.</strong> For each leaf: the softmax of the logits over its legal moves gives the priors (2.3), the value and the priors go into the network cache, and the node gets its edges and becomes EXPANDED. (With the optional leaf-value hook of 5.1, a leaf late in the game takes a short minimax value instead of the network's, before all of this.)</p>
+<p><strong>4. Back up.</strong> Each recorded descent is backed up along its own path with the value of its leaf, the sign flipping at each ply (3.5); this turns its pending visits into real ones. The shared simulation counter goes up by the number of descents.</p>
+<p><strong>5. Stop?</strong> When the time per move is over or the simulations reach the budget, the thread sets the shared <code>stop</code> flag; every thread sees it at the top of its loop and returns. Before returning, each thread adds its own counters (collisions, cache hits, network evaluations) to the search's, once, rather than touching shared atomics at every descent.</p>
+</div>
+<script type="text/x-code" data-lang="cpp" data-title="player/alphazero_mcts.cpp · run_worker, the shape of the loop (condensed: the bodies are in 4.1 and 5.1)">
+while (!stop.load(std::memory_order_relaxed)) {
+    // ── 0. claim up to batch_size visits of the shared budget (nb simulations only) ──
+    // ── 1. gather ──
+    while (gathered_visits < budget && batch_collisions <= max_collisions) {
+        node = root;  path = [root];  root->pending += 1;
+        for (;;) {
+            switch (node->state) {
+            case EXPANDED:   take the PUCT edge, link its child (graph: shared node), pending += 1,
+                             path.push(child); node = child; continue;
+            case TERMINAL:   backup(path, terminal_value(state)); ++gathered_visits; break;
+            case UNEXPANDED: if (claim: UNEXPANDED -> EXPANDING) {
+                                 ++gathered_visits;
+                                 if (settled(state))            mark TERMINAL, backup at once;
+                                 else if (cache has the position) expand + backup at once;
+                                 else                           leaves.push(leaf), descents.push(...);
+                                 break;
+                             }
+                             if (it became EXPANDED or TERMINAL) continue;   // go on from it
+                             [[fallthrough]];
+            case EXPANDING:  if (leaf of this batch) { descents.push(same leaf); ++gathered_visits; }
+                             else { undo_pending(path); ++batch_collisions; }   // a collision
+                             break;
+            }
+            break;
+        }
+    }
+    give back the unused part of the claim;
+    // ── 2. evaluate ── one call for all the leaves (an empty one if all collided)
+    // ── 3. expand ──   priors_from_logits, cache->store, expand(node)
+    // ── 4. back up ──  each descent along its own path, with its leaf's value
+    // ── 5. stop? ──    time over or budget reached: stop = true for every thread
+}
+add the local counters (collisions, cache hits, evaluations) to the search's;
 </script>
 </section>
 

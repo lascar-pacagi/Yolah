@@ -405,9 +405,8 @@ def curls(q, f=27.0):
 
 
 def human(anim, t, side, outfit="plain", shades=True, armor=0):       # shades: glasses with a thick black frame
-    """armor: 0..4, the campaign's armour (app @@SCENE_CAMPAIGN), built up level by
-    level: 1 breastplate, gorget and pauldrons, 2 + the helmet, 3 + the shield,
-    4 + two swords crossed on the back (human_armor).
+    """armor: 0..6, the campaign's armour (app @@SCENE_CAMPAIGN), one look per level:
+    bronze, silver, gold, + the shield, + the sword, dazzling with sunglasses (human_armor).
     outfit: "plain" (a plain top, black or white by side; the default),
     "coat" (a long light-grey coat open on a plain white shirt), "hoodie" (a hooded zip sweatshirt) or "legendes" (a tunic, a cloak
     held by a brooch, a leather strap: the human in the Légendes set)."""
@@ -583,6 +582,13 @@ def human(anim, t, side, outfit="plain", shades=True, armor=0):       # shades: 
                 inner = sd_box(0.058, 0.043, 0.02, 0.015)(q)
                 return torch.maximum(outer, -inner)
             sc.add(rim, frame, c)
+            if armor >= 6:   # the campaign won: sunglasses, dark mirrored lenses with a gold glint
+                lens_c = srgb("#101626")
+
+                def lens_pat(pl, pw, n):
+                    g = (pl[:, 1] / 0.05 + 0.5).clamp(0, 1)
+                    return {"albedo": lens_c * (0.6 + 0.8 * g)[:, None]}
+                sc.add(sd_box(0.062, 0.047, 0.004, 0.015), Mat("#101626", metal=0.8, rough=0.04, clearcoat=2.0, pattern=lens_pat), c * T(0, 0, 0.004))
             # the arms: from the frame's outer corner along the side of the head to the ear
             sc.add(sd_capsule((0.166 * sgn, 0.05, 0.245), (0.212 * sgn, 0.045, 0.1), 0.009, 0.008), frame, head)
             sc.add(sd_capsule((0.212 * sgn, 0.045, 0.1), (0.212 * sgn, 0.03, -0.02), 0.008, 0.007), frame, head)
@@ -692,99 +698,156 @@ def human(anim, t, side, outfit="plain", shades=True, armor=0):       # shades: 
 
 def human_armor(sc, root, head, y0, side, level, anim, t):
     """The campaign's armour, over the bust of human() (root: the bust, head: the head's
-    frame, y0: the top of the base). Black side: blued steel; White side: bright
-    silver; gold trims on both, and gems that glow (red for Black, blue for White)."""
-    if side == 0:
-        steel_c, enamel_c, gem_c = "#56607a", "#6a0f1c", "#ff3a2a"
-    else:
-        steel_c, enamel_c, gem_c = "#cfd4dc", "#163a8a", "#4ad0ff"
-    sc_ = srgb(steel_c)
+    frame, y0: the top of the base), one look per finished level (app @@SCENE_CAMPAIGN):
+    1 a plain bronze breastplate, gorget, pauldrons and helmet; 2 silver, engraved, with
+    gold trims, a crest and a gem; 3 gold, engraved more finely, platinum trims, wings on
+    the helmet and more gems; 4 + an oval shield; 5 + a sword on the back; 6 (the campaign
+    won) a dazzling white gold with glowing trims and glints that flare over it (human()
+    also gives it sunglasses). The gems: red for Black, blue for White."""
+    enamel_c, gem_c = ("#6a0f1c", "#ff3a2a") if side == 0 else ("#163a8a", "#4ad0ff")
+    tier = 0 if level == 1 else 1 if level == 2 else 3 if level >= 6 else 2   # bronze, silver, gold, dazzling
+    plate_c = ("#b8763a", "#d3d8df", "#e0ae40", "#ffd75e")[tier]
+    trim_c = ("#6e421d", "#e0b04a", "#f2ecdc", "#fffaf0")[tier]
+    etch_k = (0.0, 90.0, 150.0, 150.0)[tier]          # the engraved scrollwork's frequency (0: none)
+    pc_ = srgb(plate_c)
+    patina = srgb("#3f6a58")
 
-    def steel_pat(pl, pw, n):     # polished plates, a faint engraved scrollwork
-        scroll = torch.sin(pl[:, 0] * 90 + 4 * torch.sin(pl[:, 1] * 60)) * torch.sin(pl[:, 1] * 80 + 3 * torch.sin(pl[:, 2] * 70))
-        etch = smoothstep(0.82, 0.95, scroll.abs())
-        a = sc_ * (0.9 + 0.15 * fbm(pl * 30, 2))[:, None] * (1 - 0.35 * etch)[:, None]
-        return {"albedo": a, "rough": 0.2 + 0.25 * etch}
-    steel = Mat(steel_c, metal=1.0, rough=0.2, clearcoat=0.4, pattern=steel_pat)
-    trim = Mat("#e0b04a", metal=1.0, rough=0.22, clearcoat=0.6)
+    def plate_pat(pl, pw, n):     # polished plates; bronze: a little green patina; else an engraved scrollwork
+        a = pc_ * (0.9 + 0.15 * fbm(pl * 30, 2))[:, None]
+        r = torch.full_like(a[:, 0], (0.3, 0.2, 0.18, 0.1)[tier])
+        if tier == 0:
+            g = smoothstep(0.68, 0.8, fbm(pl * 18, 3)) * 0.35
+            a = a * (1 - g[:, None]) + patina * g[:, None]
+            r = r + 0.3 * g
+        else:
+            k = etch_k
+            scroll = torch.sin(pl[:, 0] * k + 4 * torch.sin(pl[:, 1] * k * 0.66)) * torch.sin(pl[:, 1] * k * 0.9 + 3 * torch.sin(pl[:, 2] * k * 0.8))
+            etch = smoothstep(0.82, 0.95, scroll.abs())
+            a = a * (1 - 0.35 * etch)[:, None]
+            r = r + 0.25 * etch
+        return {"albedo": a, "rough": r}
+    plate = Mat(plate_c, metal=1.0, rough=0.2, clearcoat=(0.2, 0.4, 0.6, 1.0)[tier], pattern=plate_pat)
     win = anim == "win"
     shine = 1.0 + (0.8 + 0.4 * wave(t, 2) if win else 0.25 * wave(t))
-    gem = glow(gem_c, 3.5 * shine)
-    # 1. the breastplate over the chest, a gold ridge down the middle, a gem in a gold
-    #    setting; the gorget round the neck; the pauldrons, three plates on each shoulder
-    sc.add(sd_ellipsoid(0.39, 0.215, 0.238), steel, root * T(0, y0 + 0.16, 0))
-    sc.add(sd_ellipsoid(0.298, 0.185, 0.197), steel, root * T(0, y0 + 0.28, 0), blend=0.05)
+    if tier == 3:   # the trims give light, softly pulsing
+        trim = Mat(trim_c, metal=1.0, rough=0.08, clearcoat=1.0, emissive="#ffe9a8", emit=0.35 * shine)
+    else:
+        trim = Mat(trim_c, metal=1.0, rough=0.22 if tier else 0.4, clearcoat=0.6 if tier else 0.1)
+    gem = glow(gem_c, (3.5 if tier < 3 else 6.0) * shine)
+    # the breastplate over the chest, a ridge down the middle; the gorget round the neck;
+    # the pauldrons, three plates on each shoulder
+    sc.add(sd_ellipsoid(0.39, 0.215, 0.238), plate, root * T(0, y0 + 0.16, 0))
+    sc.add(sd_ellipsoid(0.298, 0.185, 0.197), plate, root * T(0, y0 + 0.28, 0), blend=0.05)
     sc.add(sd_capsule((0, y0 + 0.05, 0.236), (0, y0 + 0.2, 0.238), 0.008), trim, root)
     sc.add(sd_capsule((0, y0 + 0.2, 0.238), (0, y0 + 0.35, 0.185), 0.008), trim, root)
-    sc.add(sd_torus(0.026, 0.008), trim, root * T(0, y0 + 0.235, 0.232) * RX(1.35))
-    sc.add(sd_sphere(0.02), gem, root * T(0, y0 + 0.235, 0.236))
-    sc.add(sd_torus(0.098, 0.03), steel, root * T(0, y0 + 0.405, 0.01) * RX(0.3))
+    sc.add(sd_torus(0.098, 0.03), plate, root * T(0, y0 + 0.405, 0.01) * RX(0.3))
     sc.add(sd_torus(0.104, 0.008), trim, root * T(0, y0 + 0.43, 0.012) * RX(0.3))
     for sgn in (-1, 1):
         for k in range(3):
             lame = root * T(0.275 * sgn, y0 + 0.34 - 0.05 * k, 0.0) * RZ(-0.55 * sgn)
-            sc.add(sd_plane_cut(sd_ellipsoid(0.15 - 0.012 * k, 0.085, 0.18 - 0.01 * k), (0, -1, 0), 0.0), steel, lame)
+            sc.add(sd_plane_cut(sd_ellipsoid(0.15 - 0.012 * k, 0.085, 0.18 - 0.01 * k), (0, -1, 0), 0.0), plate, lame)
             sc.add(sd_plane_cut(sd_torus(0.15 - 0.012 * k, 0.006), (0, -1, 0), 0.0), trim, lame * T(0, 0.003, 0))
         sc.add(sd_sphere(0.016), trim, root * T(0.3 * sgn, y0 + 0.43, 0.06))
-    if level < 2:
-        return
-    # 2. an open helmet: a dome over the cranium with the face left bare, a gold band
-    #    above the brows, a gold crest along the top, cheek guards, small gold wings
+        if tier == 0:     # bronze: rivets along the breastplate's sides
+            for k in range(3):
+                sc.add(sd_sphere(0.011), trim, root * T(0.2 * sgn, y0 + 0.1 + 0.07 * k, 0.205 - 0.02 * k))
+    if tier >= 1:     # a gem in a setting on the chest
+        sc.add(sd_torus(0.026, 0.008), trim, root * T(0, y0 + 0.235, 0.232) * RX(1.35))
+        sc.add(sd_sphere(0.02), gem, root * T(0, y0 + 0.235, 0.236))
+    if tier >= 2:     # gold: a gem on each pauldron, two more down the ridge, a filigree arc on the chest
+        for sgn in (-1, 1):
+            sc.add(sd_sphere(0.017), gem, root * T(0.3 * sgn, y0 + 0.45, 0.075))
+            for k in range(6):
+                u = k / 5
+                a0 = (0.035 + 0.13 * u) * sgn, y0 + 0.29 - 0.12 * u * u, 0.205 + 0.03 * u - 0.06 * u * u
+                b0 = (0.035 + 0.13 * (u + 0.2)) * sgn, y0 + 0.29 - 0.12 * (u + 0.2) ** 2, 0.205 + 0.03 * (u + 0.2) - 0.06 * (u + 0.2) ** 2
+                if k < 5:
+                    sc.add(sd_capsule(a0, b0, 0.006), trim, root)
+        for y in (0.11, 0.17):
+            sc.add(sd_sphere(0.013), gem, root * T(0, y0 + y, 0.24))
+    # the helmet: a dome over the cranium with the face left bare, a band above the
+    # brows, cheek guards; a crest along the top from silver on, wings from gold on
     def dome(q):
         d = sd_ellipsoid(0.224, 0.258, 0.285)(q - vec(0, 0.06, -0.045))
         face = sd_box(0.168, 0.2, 0.3, 0.03)(q - vec(0, -0.115, 0.2))
         return torch.maximum(torch.maximum(d, -face), -(q[:, 1] + 0.16))
-    sc.add(dome, steel, head)
+    sc.add(dome, plate, head)
 
     def band(q):
         e = sd_ellipsoid(0.229, 0.262, 0.29)(q - vec(0, 0.06, -0.045))
         return torch.maximum(e.abs() - 0.008, (q[:, 1] - 0.1).abs() - 0.017)
     sc.add(band, trim, head)
-
-    def crest(q):
-        big = sd_ellipsoid(0.24, 0.335, 0.32)(q - vec(0, 0.05, -0.05))
-        fin = (q[:, 0].abs() - 0.013).clamp_min(-1)
-        return torch.maximum(torch.maximum(big, fin), -(q[:, 1] - 0.18))
-    sc.add(crest, trim, head)
-    sc.add(sd_sphere(0.016), gem, head * T(0, 0.1, 0.262))
     for sgn in (-1, 1):
-        # cheek guards: curved plates down the sides of the face, part of the dome
         sc.add(lambda q: torch.maximum(sd_ellipsoid(0.232, 0.27, 0.29)(q - vec(0, 0.04, -0.045)).abs() - 0.01,
                                        torch.maximum(-(q[:, 0] * sgn) + 0.16, torch.maximum(q[:, 1] - 0.05, -(q[:, 1] + 0.2)))),
-               steel, head, blend=0.01)
-        for k in range(5):        # the wings: five broad gold feathers, fanned up and back
-            f = head * T(0.21 * sgn, 0.11, -0.03) * RY(-0.35 * sgn) * RZ(-(0.25 + 0.22 * k) * sgn)
-            sc.add(sd_ellipsoid(0.008, 0.11 - 0.012 * k, 0.026), trim, f * T(0, 0.09 - 0.008 * k, 0))
-    if level < 3:
-        return
-    # 3. an oval shield leaning on the base at the figure's right, enamelled, a gold rim
-    #    and a gold star with a gem at its centre
+               plate, head, blend=0.01)
+    if tier == 0:     # bronze: a low ridge along the top
+        sc.add(lambda q: torch.maximum(sd_ellipsoid(0.232, 0.27, 0.295)(q - vec(0, 0.06, -0.045)), q[:, 0].abs() - 0.01),
+               trim, head)
+    else:
+        def crest(q):
+            big = sd_ellipsoid(0.24, 0.335 + 0.03 * (tier == 3), 0.32)(q - vec(0, 0.05, -0.05))
+            fin = (q[:, 0].abs() - 0.013).clamp_min(-1)
+            return torch.maximum(torch.maximum(big, fin), -(q[:, 1] - 0.18))
+        sc.add(crest, trim, head)
+        sc.add(sd_sphere(0.016), gem, head * T(0, 0.1, 0.262))
+    if tier >= 2:
+        for sgn in (-1, 1):
+            nf = 5 if tier == 2 else 7
+            for k in range(nf):        # the wings: broad feathers, fanned up and back
+                f = head * T(0.21 * sgn, 0.11, -0.03) * RY(-0.35 * sgn) * RZ(-(0.2 + 0.85 * k / (nf - 1)) * sgn)
+                ln = (0.11 if tier == 2 else 0.135) - 0.012 * k * 5 / (nf - 1)
+                sc.add(sd_ellipsoid(0.008, ln, 0.026), trim, f * T(0, ln * 0.82, 0))
+            sc.add(sd_sphere(0.012), gem, head * T(0.2 * sgn, 0.1, 0.05))
     sh = root * T(0.42, y0 + 0.22, 0.2) * RY(-0.35) * RZ(-0.1) * RX(-0.15)
-    sc_e = srgb(enamel_c)
-    enamel = Mat(enamel_c, metal=0.3, rough=0.18, clearcoat=1.0,
-                 pattern=lambda pl, pw, n: {"albedo": sc_e * (0.85 + 0.3 * fbm(pl * 25, 2))[:, None]})
-    sc.add(sd_ellipsoid(0.16, 0.215, 0.03), enamel, sh)
-    sc.add(lambda q: torch.maximum(sd_ellipsoid(0.172, 0.228, 0.036)(q), -sd_ellipsoid(0.148, 0.2, 0.5)(q)), trim, sh)   # the rim: a ring
-    for k in range(4):           # the star: four gold rays
-        sc.add(sd_box(0.014, 0.1 if k % 2 == 0 else 0.075, 0.008, 0.006), trim, sh * T(0, 0, 0.03) * RZ(k * math.pi / 4))
-    sc.add(sd_sphere(0.022), gem, sh * T(0, 0, 0.038))
-    if level < 4:
-        return
-    # 4. two swords crossed on the back: the hilts over the shoulders (gold guards,
-    #    dark leather grips, gems in the pommels), the blades with a glowing rune line
-    leather = Mat("#2a1a12", rough=0.7, pattern=lambda pl, pw, n: {"albedo": srgb("#2a1a12") * (0.7 + 0.5 * (torch.sin(pl[:, 1] * 400) > 0).float())[:, None]})
-    blade = Mat("#e8ecf2", metal=1.0, rough=0.12, clearcoat=0.8)
-    rune = glow(gem_c, 2.5 * shine)
-    for sgn in (-1, 1):
-        sw = root * T(0.0, y0 + 0.22, -0.23) * RZ(0.9 * sgn)            # the cross behind the back
-        sc.add(sd_box(0.026, 0.32, 0.006, 0.004), blade, sw * T(0, 0.0, 0))
-        sc.add(sd_box(0.0045, 0.27, 0.009), rune, sw * T(0, -0.01, 0))
-        sc.add(sd_box(0.085, 0.014, 0.02, 0.009), trim, sw * T(0, 0.33, 0))
+    if level >= 4:
+        # an oval shield leaning on the base at the figure's right, enamelled, a rim and a
+        # star with a gem at its centre
+        sc_e = srgb(enamel_c)
+        enamel = Mat(enamel_c, metal=0.3, rough=0.18, clearcoat=1.0,
+                     pattern=lambda pl, pw, n: {"albedo": sc_e * (0.85 + 0.3 * fbm(pl * 25, 2))[:, None]})
+        sc.add(sd_ellipsoid(0.16, 0.215, 0.03), enamel, sh)
+        sc.add(lambda q: torch.maximum(sd_ellipsoid(0.172, 0.228, 0.036)(q), -sd_ellipsoid(0.148, 0.2, 0.5)(q)), trim, sh)   # the rim: a ring
+        for k in range(4):           # the star: four bars, eight rays
+            sc.add(sd_box(0.014, 0.1 if k % 2 == 0 else 0.075, 0.008, 0.006), trim, sh * T(0, 0, 0.03) * RZ(k * math.pi / 4))
+        sc.add(sd_sphere(0.022), gem, sh * T(0, 0, 0.038))
+        if tier == 3:   # dazzling: a ring of small gems round the star
+            for k in range(8):
+                a_ = k * math.pi / 4 + math.pi / 8
+                sc.add(sd_sphere(0.011), gem, sh * T(0.115 * math.cos(a_), 0.155 * math.sin(a_), 0.032))
+    if level >= 5:
+        # a sword planted point down in the base at the figure's left, leaning on it (the
+        # shield's counterpart): a guard, a dark leather grip, a gem in the pommel, the
+        # blade with a glowing rune line
+        leather = Mat("#2a1a12", rough=0.7, pattern=lambda pl, pw, n: {"albedo": srgb("#2a1a12") * (0.7 + 0.5 * (torch.sin(pl[:, 1] * 400) > 0).float())[:, None]})
+        blade = Mat("#f2f4f8", metal=0.85, rough=0.26, clearcoat=0.8)
+        rune = glow(gem_c, (2.5 if tier < 3 else 5.0) * shine)
+        sw = root * T(-0.4, y0 + 0.0, 0.2) * RY(0.5) * RZ(-0.1)     # sw: the point, in the base's top
+        sc.add(sd_box(0.034, 0.15, 0.006, 0.004), blade, sw * T(0, 0.17, 0))
+        sc.add(sd_box(0.0045, 0.13, 0.008), rune, sw * T(0, 0.17, 0))
+        sc.add(sd_box(0.085, 0.014, 0.02, 0.008), trim, sw * T(0, 0.33, 0))
         for e in (-1, 1):             # the guard's ends curl into small balls
-            sc.add(sd_sphere(0.017), trim, sw * T(0.085 * e, 0.34, 0))
-        sc.add(sd_capsule((0, 0.34, 0), (0, 0.47, 0), 0.016), leather, sw)
-        sc.add(sd_sphere(0.026), trim, sw * T(0, 0.49, 0))
-        sc.add(sd_sphere(0.013), gem, sw * T(0, 0.49, 0.022))
+            sc.add(sd_sphere(0.017), trim, sw * T(0.085 * e, 0.335, 0))
+        sc.add(sd_capsule((0, 0.34, 0), (0, 0.44, 0), 0.016), leather, sw)
+        sc.add(sd_sphere(0.026), trim, sw * T(0, 0.465, 0))
+        sc.add(sd_sphere(0.013), gem, sw * T(0, 0.465, 0.022))
+    if tier == 3:
+        # glints: small four-pointed white stars that flare one after the other over the
+        # armour (each once per loop: the animation joins up)
+        spots = [(root, (0.13, y0 + 0.24, 0.235)), (head, (0.1, 0.2, 0.2)), (root, (-0.29, y0 + 0.44, 0.1)),
+                 (sh, (0.07, 0.11, 0.045)), (root, (-0.12, y0 + 0.12, 0.25)), (head, (-0.16, 0.16, 0.12)),
+                 (root, (0.31, y0 + 0.43, 0.12)), (sh, (-0.06, -0.12, 0.045))]
+        for k, (xf, (x, y, z)) in enumerate(spots):
+            ph = (t * (2 if win else 1) + k / len(spots)) % 1.0
+            f = max(0.0, math.sin(math.pi * min(1.0, ph / 0.22))) if ph < 0.22 else 0.0
+            if f < 0.05:
+                continue
+            g = glow("#fffdf0", 9.0 * f)
+            c = xf * T(x, y, z)
+            ln = 0.055 * f
+            sc.add(sd_capsule((-ln, 0, 0), (ln, 0, 0), 0.006 * f + 0.002, 0.0015), g, c)
+            sc.add(sd_capsule((0, -ln, 0), (0, ln, 0), 0.006 * f + 0.002, 0.0015), g, c)
+            sc.add(sd_sphere(0.012 * f), g, c)
 
 
 # ─── shared bits ────────────────────────────────────────────────────────────
@@ -1508,7 +1571,7 @@ MODELS = {k: scaled(k, f) for k, f in _MODELS.items()}
 def _add_legends():
     import legends
     MODELS["human_legendes"] = lambda anim, t, side: human(anim, t, side, "legendes")
-    for k in range(1, 5):        # the campaign's armour, level k (app @@SCENE_CAMPAIGN)
+    for k in range(1, 7):        # the campaign's armour, level k (app @@SCENE_CAMPAIGN)
         MODELS[f"human_a{k}"] = lambda anim, t, side, k=k: human(anim, t, side, armor=k)
     for k, f in legends.LEGENDS.items():
         SCALE.setdefault(k, legends.SCALE.get(k, 1.3))

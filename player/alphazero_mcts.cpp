@@ -443,7 +443,9 @@ void Search::priors_from_logits(const nn::Result& result, size_t nb_moves, float
         priors[m] = std::exp((result.logits[m] - max_logit) * inv_t);
         sum += priors[m];
     }
-    for (size_t m = 0; m < nb_moves; m++) priors[m] /= sum;
+    // one division, then multiplications (as inv_t)
+    const float inv_sum = 1.0f / sum;
+    for (size_t m = 0; m < nb_moves; m++) priors[m] *= inv_sum;
 }
 
 void Search::expand(Node& node, const Yolah::MoveList& moves, const float* priors, float value) {

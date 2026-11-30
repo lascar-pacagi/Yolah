@@ -191,8 +191,13 @@ int EndgameSolver::search(Worker& w, Yolah& yolah, uint64_t hash, int alpha, int
     }
     if (options.regions && !brute && options.goal == EndgameGoal::Points && moves[0] != Move::none()) {
         int v;
-        if (regions_step(w, yolah, moves, v)) {   // nothing contested: exact
+        const int r = regions_step(w, yolah, moves, alpha, beta, v);
+        if (r == 1) {   // nothing contested: exact
             store(hash, v - 1, v + 1, v, Move::none());
+            return v;
+        }
+        if (r == 2) {   // a true bound beyond the window (stored as such: below alpha an upper bound, above beta a lower one)
+            store(hash, alpha_orig, beta, v, Move::none());
             return v;
         }
     }
@@ -227,13 +232,13 @@ int EndgameSolver::search(Worker& w, Yolah& yolah, uint64_t hash, int alpha, int
     return best;
 }
 
-bool EndgameSolver::regions_step(Worker& w, const Yolah& yolah, Yolah::MoveList& moves, int& value) {
+int EndgameSolver::regions_step(Worker& w, const Yolah& yolah, Yolah::MoveList& moves, int alpha, int beta, int& value) {
     // First the cheap test: the free squares each side can reach (two flood
     // fills). A region one side only reaches is in its reach and not in the
     // other's: none, and there is nothing to do (the common case early on).
     const uint64_t free = yolah.free_squares();
     const uint64_t rb = reach(yolah.bitboard(Yolah::BLACK), free), rw = reach(yolah.bitboard(Yolah::WHITE), free);
-    if ((rb ^ rw) == 0) return false;
+    if ((rb ^ rw) == 0) return 0;
     const solo::Split sp = solo::split(yolah);
     const int us = yolah.current_player();
     if (sp.contested == 0) {
@@ -242,7 +247,24 @@ bool EndgameSolver::regions_step(Worker& w, const Yolah& yolah, Yolah::MoveList&
         for (int side = 0; side < 2; side++)
             for (const solo::Cluster& c : sp.priv[side]) m[side] += w.solo->value(c.free, c.pieces);
         value = m[us] - m[1 - us];
-        return true;
+        return 1;
+    }
+    if (options.regions_bounds) {
+        // Our future moves: at least our reserves (nobody can touch them), at most
+        // them plus one per contested free square we reach (each move fills one);
+        // the opponent's likewise.
+        // (A private region linked to a contested one by a piece is in no cluster: its
+        // squares count with the contested ones, at most one move each.)
+        int m[2] = {0, 0};
+        uint64_t in_clusters[2] = {0, 0};
+        for (int side = 0; side < 2; side++)
+            for (const solo::Cluster& c : sp.priv[side]) { m[side] += w.solo->value(c.free, c.pieces); in_clusters[side] |= c.free; }
+        const uint64_t reach[2] = {rb, rw};
+        const int open_us = std::popcount(reach[us] & ~in_clusters[us]), open_them = std::popcount(reach[1 - us] & ~in_clusters[1 - us]);
+        const int upper = m[us] + open_us - m[1 - us];
+        if (upper <= alpha) { value = upper; return 2; }
+        const int lower = m[us] - m[1 - us] - open_them;
+        if (lower >= beta) { value = lower; return 2; }
     }
     // One move per private cluster of the side to move: the first that keeps its
     // largest reserve (value − 1 after it). Its pieces only touch that cluster.
@@ -260,7 +282,10 @@ bool EndgameSolver::regions_step(Worker& w, const Yolah& yolah, Yolah::MoveList&
         keep[nc] = best;
         pieces_of[nc++] = c.pieces;
     }
-    if (nc == 0) return false;
+    if (nc == 0) return 0;
+    if (options.regions_one_move)   // one kept move for all the clusters together (the first one found)
+        for (int c = 0; c < nc; c++)
+            if (keep[c] != Move::none()) { for (int d = 0; d < nc; d++) keep[d] = keep[c]; break; }
     size_t n = 0;
     for (size_t i = 0; i < moves.size(); i++) {
         const Move m = moves[i];
@@ -271,7 +296,7 @@ bool EndgameSolver::regions_step(Worker& w, const Yolah& yolah, Yolah::MoveList&
         if (!drop) moves[n++] = m;
     }
     moves.resize(n);
-    return false;
+    return 0;
 }
 
 int EndgameSolver::move_value(Worker& w, Yolah& yolah, uint64_t hash, Move m, int alpha, int beta) {
