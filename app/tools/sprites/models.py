@@ -747,16 +747,12 @@ def human_armor(sc, root, head, y0, side, level, anim, t):
             lame = root * T(0.275 * sgn, y0 + 0.34 - 0.05 * k, 0.0) * RZ(-0.55 * sgn)
             sc.add(sd_plane_cut(sd_ellipsoid(0.15 - 0.012 * k, 0.085, 0.18 - 0.01 * k), (0, -1, 0), 0.0), plate, lame)
             sc.add(sd_plane_cut(sd_torus(0.15 - 0.012 * k, 0.006), (0, -1, 0), 0.0), trim, lame * T(0, 0.003, 0))
-        sc.add(sd_sphere(0.016), trim, root * T(0.3 * sgn, y0 + 0.43, 0.06))
-        if tier == 0:     # bronze: rivets along the breastplate's sides
-            for k in range(3):
-                sc.add(sd_sphere(0.011), trim, root * T(0.2 * sgn, y0 + 0.1 + 0.07 * k, 0.205 - 0.02 * k))
+        sc.add(sd_sphere(0.016), trim, root * T(0.3 * sgn, y0 + 0.43, 0.06))   # a stud on each pauldron
     if tier >= 1:     # a gem in a setting on the chest
         sc.add(sd_torus(0.026, 0.008), trim, root * T(0, y0 + 0.235, 0.232) * RX(1.35))
         sc.add(sd_sphere(0.02), gem, root * T(0, y0 + 0.235, 0.236))
-    if tier >= 2:     # gold: a gem on each pauldron, two more down the ridge, a filigree arc on the chest
+    if tier >= 2:     # gold: two more gems down the ridge, a filigree arc on the chest
         for sgn in (-1, 1):
-            sc.add(sd_sphere(0.017), gem, root * T(0.3 * sgn, y0 + 0.45, 0.075))
             for k in range(6):
                 u = k / 5
                 a0 = (0.035 + 0.13 * u) * sgn, y0 + 0.29 - 0.12 * u * u, 0.205 + 0.03 * u - 0.06 * u * u
