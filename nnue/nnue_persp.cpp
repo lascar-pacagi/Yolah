@@ -126,7 +126,7 @@ void NNUE_Persp::load(const std::string& filename) {
     int l1, l2, l3, t;
     if (!(ifs >> tag >> k >> t >> l1 >> l2 >> l3) || (tag != "PERSP" && tag != "PERSPS" && tag != "PERSPC"))
         throw std::runtime_error("NNUE_Persp: " + filename + " is not a PERSP weights file");
-    if ((l1 != H1_SIZE && l1 != H1_SMALL) || l2 != H2_SIZE || l3 != H3_SIZE || k < 1)
+    if ((l1 != H1_SIZE && l1 != H1_SMALL && l1 != H1_LARGE) || l2 != H2_SIZE || l3 != H3_SIZE || k < 1)
         throw std::runtime_error("NNUE_Persp: unsupported sizes in " + filename);
     n_space = 0;
     space_groups = 0;
@@ -232,6 +232,7 @@ void NNUE_Persp::init_n(const uint64_t* pos, int16_t* acc) const {
 void NNUE_Persp::init(const Yolah& yolah, int16_t* acc) const {
     const uint64_t pos[3] = { yolah.bitboard(Yolah::BLACK), yolah.bitboard(Yolah::WHITE), yolah.empty_bitboard() };
     if (h1_size == H1_SMALL) init_n<H1_SMALL>(pos, acc);
+    else if (h1_size == H1_LARGE) init_n<H1_LARGE>(pos, acc);
     else init_n<H1_SIZE>(pos, acc);
 }
 
@@ -275,7 +276,10 @@ void NNUE_Persp::refresh_n(const uint64_t* pos, int16_t* out, RefreshCache* cach
         uint64_t* p = position_of(e);
         p[0] = pos[0]; p[1] = pos[1]; p[2] = pos[2];
     }
-    if (out != e) memcpy(out, e, ACC_SIZE * sizeof(int16_t) + 3 * sizeof(uint64_t));
+    if (out != e) {   // the values of this size and the position (not the whole room of the largest size)
+        memcpy(out, e, 2 * H * sizeof(int16_t));
+        memcpy(position_of(out), position_of(e), 3 * sizeof(uint64_t));
+    }
 }
 
 template<int H>
@@ -310,6 +314,7 @@ void NNUE_Persp::update_n(const int16_t* __restrict in, int16_t* __restrict out,
 void NNUE_Persp::update(const int16_t* __restrict in, int16_t* __restrict out, uint8_t player, Move m,
                         RefreshCache* cache) const {
     if (h1_size == H1_SMALL) update_n<H1_SMALL>(in, out, player, m, cache);
+    else if (h1_size == H1_LARGE) update_n<H1_LARGE>(in, out, player, m, cache);
     else update_n<H1_SIZE>(in, out, player, m, cache);
 }
 
@@ -339,11 +344,13 @@ void NNUE_Persp::play_n(uint8_t player, Move m, int16_t* acc, RefreshCache* cach
 
 void NNUE_Persp::play(uint8_t player, Move m, int16_t* acc, RefreshCache* cache) const {
     if (h1_size == H1_SMALL) play_n<H1_SMALL, 1>(player, m, acc, cache);
+    else if (h1_size == H1_LARGE) play_n<H1_LARGE, 1>(player, m, acc, cache);
     else play_n<H1_SIZE, 1>(player, m, acc, cache);
 }
 
 void NNUE_Persp::undo(uint8_t player, Move m, int16_t* acc, RefreshCache* cache) const {
     if (h1_size == H1_SMALL) play_n<H1_SMALL, -1>(player, m, acc, cache);
+    else if (h1_size == H1_LARGE) play_n<H1_LARGE, -1>(player, m, acc, cache);
     else play_n<H1_SIZE, -1>(player, m, acc, cache);
 }
 
@@ -351,7 +358,7 @@ template<int H>
 float NNUE_Persp::value_n(const int16_t* acc, const Yolah& yolah) const {
     const int stm = yolah.current_player();
     const int b = bucket(yolah);
-    alignas(64) int8_t h1[2 * H1_SIZE + MAX_SPACE];
+    alignas(64) int8_t h1[2 * H1_MAX + MAX_SPACE];
     alignas(64) int8_t h2[H2_SIZE];
     alignas(64) int8_t h3[H3_SIZE];
     const int16_t* us = acc + stm * H;
@@ -398,7 +405,8 @@ float NNUE_Persp::value_n(const int16_t* acc, const Yolah& yolah) const {
 }
 
 float NNUE_Persp::value(const int16_t* acc, const Yolah& yolah) const {
-    return h1_size == H1_SMALL ? value_n<H1_SMALL>(acc, yolah) : value_n<H1_SIZE>(acc, yolah);
+    return h1_size == H1_SMALL ? value_n<H1_SMALL>(acc, yolah)
+         : h1_size == H1_LARGE ? value_n<H1_LARGE>(acc, yolah) : value_n<H1_SIZE>(acc, yolah);
 }
 
 

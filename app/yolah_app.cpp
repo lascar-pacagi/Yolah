@@ -5964,7 +5964,7 @@ struct App {
     int frame_no = 0;
     std::string debug_power;   // --power K[,SQ1[,SQ2]] (scene_game, @@POWERS)
     int powers_level = -1;     // --powers LEVEL: the powers unlocked in this run (-1: the campaign's)
-    bool no_save = false;      // a test run (--powers): the settings are not written
+    bool no_save = false;      // a test run (--exploit: a made-up record): the settings are not written
 
     // The game scene.
     struct GameState {
@@ -13050,12 +13050,10 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[]) {
     if (!arg_value(argc, argv, "--pieces").empty()) a->settings.piece_set = arg_value(argc, argv, "--pieces");   // a set for this run
     // --exploit N: a best Exploit to show on the figurine (tests; not saved).
     if (std::string c = arg_value(argc, argv, "--exploit"); !c.empty()) { a->settings.best_exploit = std::stoi(c); a->no_save = true; a->campaign_look(); }
-    // --powers LEVEL: the powers of that campaign level, for this run only (tests: never saved;
-    // the campaign is the settings' again at the next launch).
-    if (std::string c = arg_value(argc, argv, "--powers"); !c.empty()) {
+    // --powers LEVEL: the powers of that campaign level, for this run only (App::powers_level:
+    // the settings' campaign is untouched, so the settings are still saved, records included).
+    if (std::string c = arg_value(argc, argv, "--powers"); !c.empty())
         a->powers_level = std::clamp(std::stoi(c), 0, NB_CAMP_LEVELS);
-        a->no_save = true;
-    }
     std::string black = arg_value(argc, argv, "--black"), white = arg_value(argc, argv, "--white");
     if (!black.empty()) a->settings.black = black;
     if (!white.empty()) a->settings.white = white;

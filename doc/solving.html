@@ -152,7 +152,7 @@ details.mobile-toc ol { columns: 1; }
   <p class="lede">Can we know the result of perfect play from the initial position? This page follows the attempt: what has to be computed, what the exact solver can already do, how its cost is measured, and the plan for a proof with the cluster. It is updated as the measurements come in.</p>
   <div class="stat-row">
     <div class="stat"><b>56</b><span>free squares at the start: at most 56 moves in a game</span></div>
-    <div class="stat"><b>≈ 2.9</b><span>growth of the solver's cost per free square (first local measure, 20 → 26 free)</span></div>
+    <div class="stat"><b>≈ 3.8</b><span>growth of the solver's cost per free square, measured on the cluster from 22 to 30 free squares</span></div>
     <div class="stat"><b>−25 %</b><span>nodes from the two latest solver improvements (24–26 free)</span></div>
     <div class="stat"><b>SG1</b><span>the cluster campaign measuring the growth from 22 to 36 free squares</span></div>
   </div>
@@ -248,7 +248,21 @@ if (options.regions_bounds) {
 <section id="s5">
 <h2><span class="num">5</span>Results from the cluster</h2>
 <div class="col">
-<p><em>Pending: campaign SG1 (job 807349) is queued. This section will hold, for each number of free squares from 22 to 36, the positions solved, the timeouts, the median nodes and time, the results (win / draw / loss for the side to move) and the factor per free square.</em></p>
+<p>Campaign SG1 (job 807349), first results (30 November 2026, tasks 32 to 36 still running). Positions of real games, win / draw / loss search, one core per position, 6 h at most.</p>
+</div>
+<div class="tbl wide"><table>
+<thead><tr><th class="num-r">Free squares</th><th class="num-r">Solved</th><th class="num-r">Timeouts</th><th class="num-r">Median nodes</th><th class="num-r">Median time</th><th class="num-r">Longest</th><th class="num-r">Factor per free square</th></tr></thead>
+<tbody>
+<tr><td class="num-r">22</td><td class="num-r">256</td><td class="num-r">0</td><td class="num-r">5.6 k</td><td class="num-r">&lt; 0.1 s</td><td class="num-r">1 s</td><td class="num-r"></td></tr>
+<tr><td class="num-r">24</td><td class="num-r">256</td><td class="num-r">0</td><td class="num-r">59 k</td><td class="num-r">0.1 s</td><td class="num-r">12 s</td><td class="num-r">3.25</td></tr>
+<tr><td class="num-r">26</td><td class="num-r">128</td><td class="num-r">0</td><td class="num-r">0.91 M</td><td class="num-r">1.0 s</td><td class="num-r">175 s</td><td class="num-r">3.93</td></tr>
+<tr><td class="num-r">28</td><td class="num-r">128</td><td class="num-r">0</td><td class="num-r">12 M</td><td class="num-r">12 s</td><td class="num-r">48 min</td><td class="num-r">3.62</td></tr>
+<tr><td class="num-r">30</td><td class="num-r">63</td><td class="num-r">1</td><td class="num-r">303 M</td><td class="num-r">5.4 min</td><td class="num-r">≥ 6 h</td><td class="num-r">5.03</td></tr>
+<tr><td class="num-r">32</td><td class="num-r">19 / 64 so far</td><td class="num-r">0</td><td class="num-r">(2.4 G)</td><td class="num-r">(42 min)</td><td class="num-r">(3.4 h)</td><td class="num-r">(biased low)</td></tr>
+</tbody></table></div>
+<div class="col">
+<p><strong>What it says.</strong> Between 22 and 30 free squares the cost is multiplied by about <strong>3.6 to 4 per free square</strong>, more than the first local estimate (2.9 on fewer positions), and the tail is heavy: the longest position takes hundreds of times the median. The partial rows (32, 34) only hold the positions finished first, the easy ones: their medians are biased low until the tasks end. Extrapolated from 30 to the 56 free squares of the start, a factor of 3.8 gives about 10<sup>23</sup> nodes: plain search from the start is out of the question by many orders of magnitude.</p>
+<p><strong>What it means for the plan.</strong> Everything rests on lowering the factor: a better move ordering in the upper part of the tree (step B of section 6), and a proof tree that explores only the proving side's best moves. A factor near 2 would bring the start within reach of a cluster; near 4, only a much deeper frontier (endgame tables of whole positions, or retrograde analysis around 30 free squares) could help.</p>
 </div>
 </section>
 

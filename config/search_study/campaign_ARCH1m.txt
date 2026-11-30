@@ -1,0 +1,4 @@
+# ARCH1m: the first layer 2048 (validation mse −9.9 % after 10 epochs, 31 % fewer nodes per second)
+# against its control 1024, same recipe and same search (dev_u29); 1: at 0.2 s, 2: at 1 s
+dev_u29_l2048 dev_u29_ctl1024 200000 2000
+dev_u29_l2048 dev_u29_ctl1024 1000000 2000

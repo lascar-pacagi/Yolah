@@ -37,8 +37,9 @@
 // k × n_space floats: value() adds Σ_j direct[b][j] · feature_j / 64 to the
 // head's sum before the tanh (nnue_persp.py, direct=True).
 //
-// First layer: h1 = 1024 or 512 values per view (the l1 of the weights file);
-// the kernels are compiled for each size.
+// First layer: h1 = 1024, 512 or 2048 values per view (the l1 of the weights file);
+// the kernels are compiled for each size. (2048: campaign ARCH1, 2026-11-30, −9.9 %
+// validation mse over 1024 after 10 epochs from scratch.)
 //
 // First layer per phase (nnue_persp.py fc1_buckets = N, the factorised sets
 // merged by the exporter): fc1 has N · l1 rows in the file, set b = rows b · l1 …,
@@ -53,22 +54,24 @@
 // A refresh starts from it and applies only the squares that differ — few
 // within one search — instead of every piece and hole (≈ 60–120 rows).
 //
-// Accumulator: 2 × H1_SIZE int16 (the largest size), view v at acc + v · h1_size
+// Accumulator: 2 × H1_MAX int16 (room for the largest size), view v at acc + v · h1_size
 // (v = the colour), then the position: black, white, holes (uint64_t, at
-// acc + ACC_SIZE; kept up to date only with N > 1).
+// acc + 2 · h1_size; kept up to date only with N > 1).
 struct NNUE_Persp {
     static constexpr int INPUT_SIZE = 192;
-    static constexpr int H1_SIZE = 1024;              // the largest first layer
-    static constexpr int H1_SMALL = 512;              // the other one
+    static constexpr int H1_SIZE = 1024;              // the usual first layer
+    static constexpr int H1_SMALL = 512;              // a smaller one
+    static constexpr int H1_LARGE = 2048;             // a larger one
+    static constexpr int H1_MAX = H1_LARGE;           // the accumulators' room
     static constexpr int H2_SIZE = 64;
     static constexpr int H3_SIZE = 32;
-    static constexpr int ACC_SIZE = 2 * H1_SIZE;      // int16 per accumulator (both views)
+    static constexpr int ACC_SIZE = 2 * H1_MAX;       // int16 per accumulator (both views, room for the largest)
     static constexpr int MAX_HOLES = 56;
     static constexpr int MAX_FC1_BUCKETS = 8;
 
     int k = 1;                // number of phase heads
     int fc1_buckets = 1;      // sets of fc1 weights by phase (rows of fc1 in the file / l1)
-    int h1_size = H1_SIZE;    // values of the first layer per view (H1_SIZE or H1_SMALL)
+    int h1_size = H1_SIZE;    // values of the first layer per view (H1_SIZE, H1_SMALL or H1_LARGE)
     bool them = false;        // fc2 reads [us, them] (2 · H1_SIZE inputs) instead of us
     int h2_inputs = H1_SIZE;  // h1 values read by fc2 (h1_size or 2 · h1_size)
     static constexpr int MAX_SPACE = 96;              // space columns, padded (space::NB_ALL = 92)
@@ -120,9 +123,11 @@ struct NNUE_Persp {
     void load(const std::string& filename);
 
     static int row(int view, int sq) { return view == Yolah::BLACK ? 63 - sq : (63 - sq) ^ 7; }
-    // The position kept after the values of an accumulator: black, white, holes.
-    static uint64_t* position_of(int16_t* acc) { return reinterpret_cast<uint64_t*>(acc + ACC_SIZE); }
-    static const uint64_t* position_of(const int16_t* acc) { return reinterpret_cast<const uint64_t*>(acc + ACC_SIZE); }
+    // The position kept just after the values this network uses (2 · h1_size, not
+    // the whole room of the largest size: right after them, in the same cache lines'
+    // neighbourhood; at the end of the room the 1024 network searched 11 % slower).
+    uint64_t* position_of(int16_t* acc) const { return reinterpret_cast<uint64_t*>(acc + 2 * h1_size); }
+    const uint64_t* position_of(const int16_t* acc) const { return reinterpret_cast<const uint64_t*>(acc + 2 * h1_size); }
     int fc1_bucket(uint64_t holes) const {
         return std::min(fc1_buckets - 1, std::popcount(holes) * fc1_buckets / (MAX_HOLES + 1));
     }
