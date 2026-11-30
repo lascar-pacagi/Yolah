@@ -278,6 +278,20 @@ if(ENABLE_TORCH)
     target_link_libraries(opening_book PRIVATE ${TORCH_LIBRARIES})
 endif()
 
+# Can Black force the board to split early? (test/split_study_main.cpp, doc/solving.html):
+#   ./split_study ../config/search_study/dev_u29.cfg --games 200 --ms 100 --margin 0.15
+add_executable(split_study test/split_study_main.cpp)
+target_compile_options(split_study PRIVATE -Wall -march=native -mavx2 -ffast-math -funroll-loops -fopenmp)
+target_link_options(split_study PRIVATE -march=native -mavx2 -ffast-math -fopenmp)
+target_link_libraries(split_study PRIVATE game misc test player ui optimization data nnue
+    ${Boost_LIBRARIES} TBB::tbb Threads::Threads)
+if(OpenMP_CXX_FOUND)
+    target_link_libraries(split_study PRIVATE OpenMP::OpenMP_CXX)
+endif()
+if(ENABLE_TORCH)
+    target_link_libraries(split_study PRIVATE ${TORCH_LIBRARIES})
+endif()
+
 # Search benchmarks on fixed positions (test/search_bench_main.cpp):
 #   ./search_bench run --player ../config/mm_nnue_dev_player.cfg --depth 7 --positions ...
 add_executable(search_bench test/search_bench_main.cpp)
