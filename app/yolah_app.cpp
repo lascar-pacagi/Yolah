@@ -115,6 +115,7 @@
 #include "heuristic.h"
 
 #include <algorithm>
+#include <deque>
 #include <array>
 #include <atomic>
 #include <bit>
@@ -758,10 +759,36 @@ Graveyard g_graveyard;
 class AiAgent {
 public:
     // random_moves: probability of playing a random legal move (weaker AIs).
-    explicit AiAgent(json cfg, double random_moves = 0) : sh_(std::make_shared<Shared>()), random_moves_(random_moves) {
-        sh_->cfg = std::move(cfg);
+    // The engine players are kept from one game to the next (a pool, by configuration):
+    // a network is loaded and warmed up once a session, not at every game (on the GPU,
+    // the first load also starts CUDA: a second, during which WSL's display stalls).
+    explicit AiAgent(json cfg, double random_moves = 0) : sh_(take(std::move(cfg))), random_moves_(random_moves) {}
+    ~AiAgent() { cancel(); give_back(sh_); }
+    // Creates the player of this configuration in the background and keeps it in the
+    // pool (the campaign's next opponent, during the end-of-game card): its game then
+    // starts without the load. Nothing if one is already pooled.
+    static void preload(const json& cfg) {
+        const std::string key = cfg.dump();
+        for (auto& p : pool())
+            if (p->cfg.dump() == key) return;
+        auto sh = std::make_shared<Shared>();
+        sh->cfg = cfg;
+        give_back(sh);
+        auto done = std::make_shared<std::atomic<bool>>(false);
+        g_graveyard.bury(done, std::thread([sh, done] {
+            {
+                std::lock_guard lock(sh->m);   // a game that takes it meanwhile waits for the end of the load
+                try {
+                    if (!sh->player) {
+                        sh->player = Player::create(sh->cfg);
+                        sh->info = sh->player->info();
+                        sh->dev = dynamic_cast<MinMaxNNUE_DevPlayer*>(sh->player.get());
+                    }
+                } catch (const std::exception&) {}   // the game will try again (and say why)
+            }
+            done->store(true);
+        }));
     }
-    ~AiAgent() { cancel(); }
 
     void think(const Yolah& pos, uint64_t token) {
         cancel();
@@ -837,6 +864,29 @@ private:
     std::thread thread_;
     double random_moves_ = 0;
     std::mt19937 rng_{std::random_device{}()};
+    // The pool: players not in a game, the oldest first (at most POOL_MAX: the networks
+    // and the transposition tables take memory). Main thread only.
+    static constexpr size_t POOL_MAX = 6;
+    static std::vector<std::shared_ptr<Shared>>& pool() { static std::vector<std::shared_ptr<Shared>> p; return p; }
+    static std::shared_ptr<Shared> take(json cfg) {
+        const std::string key = cfg.dump();
+        auto& p = pool();
+        for (size_t i = 0; i < p.size(); i++)
+            if (p[i]->cfg.dump() == key) {
+                auto sh = p[i];
+                p.erase(p.begin() + long(i));
+                return sh;
+            }
+        auto sh = std::make_shared<Shared>();
+        sh->cfg = std::move(cfg);
+        return sh;
+    }
+    static void give_back(std::shared_ptr<Shared> sh) {
+        if (!sh) return;
+        auto& p = pool();
+        p.push_back(std::move(sh));
+        if (p.size() > POOL_MAX) p.erase(p.begin());   // the oldest goes (freed when its last search ends)
+    }
 };
 
 // The analysis engine: the dev minimax player searches the current position
@@ -2312,7 +2362,7 @@ struct Art {
         if (first.frames.empty()) first.frames.push_back(std::vector<Pixel>(size_t(size) * size, 0));
         // Animations of another kind (the kind changed) are kept but unused.
     }
-    // The sheet and, when smooth, its halved levels, in memory (no SDL call: load_all_arts
+    // The sheet and, when smooth, its halved levels, in memory (no SDL call: load_arts
     // runs it on every core at start-up, the textures are made later on the main thread).
     struct Level { int w, h; std::vector<Pixel> px; };
     std::vector<Level> pending;
@@ -2408,6 +2458,8 @@ Art* find_art(const std::string& id) {
 }
 
 // Draws frame `t` of animation `n` of `art` in box `b`.
+// A colour multiplying the next drawings (a frozen figurine: icy blue); white: none.
+Rgba g_tint{255, 255, 255, 255};
 void draw_art(Art& art, const std::string& n, double t, Box b, float alpha = 1, bool flip_h = false) {
     auto src = art.frame_rect(n, t);
     if (!src) return;
@@ -2423,7 +2475,10 @@ void draw_art(Art& art, const std::string& n, double t, Box b, float alpha = 1, 
         src = SDL_FRect{src->x * k, src->y * k, src->w * k, src->h * k};
     }
     SDL_SetTextureAlphaModFloat(tex, alpha);
+    const bool tinted = g_tint.r != 255 || g_tint.g != 255 || g_tint.b != 255;
+    if (tinted) SDL_SetTextureColorMod(tex, g_tint.r, g_tint.g, g_tint.b);
     SDL_RenderTextureRotated(draw::R, tex, &*src, &dst, 0, nullptr, flip_h ? SDL_FLIP_HORIZONTAL : SDL_FLIP_NONE);
+    if (tinted) SDL_SetTextureColorMod(tex, 255, 255, 255);   // the texture is shared
 }
 // A board frame: the drawing cut in 3 × 3 (SDL_RenderTexture9Grid): the
 // corners keep their shape, the edges stretch along the frame, the centre
@@ -2437,12 +2492,12 @@ void draw_art_frame(Art& art, double t, Box b, float border) {
     SDL_RenderTexture9Grid(draw::R, art.tex, &*src, third, third, third, third, border / third, &dst);
 }
 
-fs::path art_dir() {          // by value: load_all_arts calls it from several threads
+fs::path art_dir() {          // by value: load_arts and the stream call it from several threads
     return g_paths.assets / "art";
 }
 
 // lazy: a rendered sheet (smooth) keeps no frames in memory (all of them decoded
-// take 2.2 GB): load_all_arts reads its PNG and makes its textures at once.
+// take 2.2 GB): load_arts reads its PNG and makes its textures at once.
 bool load_art(const std::string& id, Art& out, bool lazy = false) {
     json j = load_json(art_dir() / (id + ".json"));
     if (!j.is_object()) return false;
@@ -2517,16 +2572,17 @@ bool save_art(Art& art) {
     return ok && write_file(art_dir() / (art.id + ".json"), j.dump(2));
 }
 
-// All the drawings of assets/art. Decoding the PNG sheets (about 260, 140 MB)
-// is most of the start-up time: it runs on every core (load_art and build_levels
-// make no SDL call), about 8× faster than in turn. The rendered sheets are then
-// uploaded at once (no delay later) and keep no pixels in memory; the drawings
-// of the workshop keep theirs (it edits them) and make their texture at the first draw.
-void load_all_arts() {
-    std::error_code ec;
-    std::vector<std::string> ids;
-    for (auto& e : fs::directory_iterator(art_dir(), ec))
-        if (e.path().extension() == ".json") ids.push_back(e.path().stem().string());
+// The drawings of assets/art. Decoding the PNG sheets (about 365, 200 MB) was most of
+// the start-up time (4.3 s): now only what the first screens need is loaded before the
+// menu (load_arts: the workshop's small drawings, the default theme, the AIs' and the
+// player's figurines), on every core (load_art and build_levels make no SDL call); the
+// rest streams in the background (start_art_stream), theme after theme in the order of
+// the themes' list (the player reaches the lower ones later), and the main thread puts
+// the finished ones on the graphics card a few milliseconds per frame (pump_arts). A
+// drawing not there yet: find_art gives nullptr, its sprite is drawn the plain way.
+// The rendered sheets keep no pixels in memory; the workshop's drawings keep theirs (it
+// edits them) and make their texture at the first draw.
+void load_arts(const std::vector<std::string>& ids) {
     std::vector<std::unique_ptr<Art>> arts(ids.size());
     std::vector<char> ok(ids.size(), 0);
     std::atomic<size_t> next{0};
@@ -2544,12 +2600,104 @@ void load_all_arts() {
     }
     for (size_t i = 0; i < ids.size(); i++)
         if (ok[i]) {
-            if (arts[i]->lazy) arts[i]->update_texture();   // all on the graphics card now: no delay when a theme first shows; the pixels are dropped
+            if (arts[i]->lazy) arts[i]->update_texture();   // on the graphics card now; the pixels are dropped
             g_arts[ids[i]] = std::move(arts[i]);
         }
+}
+struct ArtStream {
+    std::vector<std::string> ids;    // in the order of priority
+    std::atomic<size_t> next{0};
+    std::atomic<bool> stop{false};
+    std::mutex m;
+    std::deque<std::pair<std::string, std::unique_ptr<Art>>> ready;   // decoded, waiting for their texture
+    size_t placed = 0;               // put in g_arts (main thread)
+    std::vector<std::jthread> pool;
+} g_art_stream;
+void start_art_stream(std::vector<std::string> ids) {
+    auto& st = g_art_stream;
+    st.ids = std::move(ids);
+    // half the cores: the interface and the AIs keep the others
+    const unsigned nt = std::clamp(std::thread::hardware_concurrency() / 2, 1u, 8u);
+    for (unsigned t = 0; t < nt; t++)
+        st.pool.emplace_back([&st] {
+            for (size_t i; !st.stop && (i = st.next.fetch_add(1)) < st.ids.size();) {
+                auto art = std::make_unique<Art>();
+                if (!load_art(st.ids[i], *art, true)) art.reset();
+                else if (art->lazy) art->build_levels();
+                std::lock_guard lock(st.m);
+                st.ready.push_back({st.ids[i], std::move(art)});
+            }
+        });
+}
+// Main thread, each frame: the decoded drawings onto the graphics card, for about
+// `budget` seconds. A big sheet (a figurine's: up to 60 ms in one go under WSL) is sent
+// in bands of ~1.5 MB over several frames (big enough for an efficient transfer, small
+// enough for a smooth frame); it joins g_arts once complete. True once everything is in.
+bool pump_arts(double budget) {
+    auto& st = g_art_stream;
+    static std::pair<std::string, std::unique_ptr<Art>> cur;   // the sheet being sent
+    static size_t level = 0;
+    static int row = 0;
+    static std::vector<SDL_Texture*> made;
+    if (st.placed >= st.ids.size()) return true;
+    const double t0 = now_seconds();
+    while (now_seconds() - t0 < budget) {
+        if (!cur.second) {
+            {
+                std::lock_guard lock(st.m);
+                if (st.ready.empty()) break;
+                cur = std::move(st.ready.front());
+                st.ready.pop_front();
+            }
+            if (!cur.second || !cur.second->lazy) {   // failed, or a workshop drawing (its texture at its first draw)
+                if (cur.second && !g_arts.count(cur.first)) g_arts[cur.first] = std::move(cur.second);
+                cur = {};
+                st.placed++;
+                continue;
+            }
+            level = 0;
+            row = 0;
+            made.clear();
+        }
+        Art& art = *cur.second;
+        const Art::Level& L = art.pending[level];
+        if (row == 0) {
+            SDL_Texture* t = SDL_CreateTexture(draw::R, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STATIC, L.w, L.h);
+            SDL_SetTextureBlendMode(t, SDL_BLENDMODE_BLEND);
+            SDL_SetTextureScaleMode(t, art.smooth ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_NEAREST);
+            made.push_back(t);
+        }
+        const int band = std::max(16, int((1536 * 1024) / (size_t(L.w) * sizeof(Pixel))));
+        const int n = std::min(band, L.h - row);
+        const SDL_Rect r{0, row, L.w, n};
+        SDL_UpdateTexture(made.back(), &r, L.px.data() + size_t(row) * L.w, L.w * int(sizeof(Pixel)));
+        row += n;
+        if (row < L.h) continue;
+        row = 0;
+        if (++level < art.pending.size()) continue;
+        // complete: its textures, its pixels dropped, into the table
+        art.tex = made[0];
+        art.levels.assign(made.begin() + 1, made.end());
+        art.pending.clear();
+        art.pending.shrink_to_fit();
+        art.dirty = false;
+        if (!g_arts.count(cur.first)) g_arts[cur.first] = std::move(cur.second);
+        else for (SDL_Texture* t : made) SDL_DestroyTexture(t);   // (the workshop made it meanwhile)
+        cur = {};
+        st.placed++;
+    }
+    if (st.placed >= st.ids.size()) {
+        st.pool.clear();   // all finished: joined
 #ifdef __GLIBC__
-    malloc_trim(0);   // the freed pixels go back to the system (glibc keeps them otherwise)
+        malloc_trim(0);    // the freed pixels go back to the system (glibc keeps them otherwise)
 #endif
+        return true;
+    }
+    return false;
+}
+void stop_art_stream() {
+    g_art_stream.stop = true;
+    g_art_stream.pool.clear();
 }
 // The drawings of a kind, by name (smooth_too: also the rendered ones, which
 // the workshop does not edit; never the white variants).
@@ -2734,6 +2882,33 @@ void draw_base_stars(V2 c, float size, int n, float alpha, double time) {
             draw::line(sc - V2{L, 0}, sc + V2{L, 0}, wd, wc);
             draw::line(sc - V2{0, L}, sc + V2{0, L}, wd, wc);
         }
+    }
+}
+
+// A block of ice around a frozen figurine standing at c (q: the square; grow: the
+// figurine's size): the picture of app/tools/fx/ice_block.py (a cube seen a little from
+// above, clear in the middle, frosty at the edges, cracked, a snow drift at its foot),
+// and a glint that flares now and then on its top left corner.
+void draw_ice_block(V2 c, float q, float grow, double now, int seed) {
+    using namespace draw;
+    SDL_Texture* tex = scenery_texture("fx_ice_block.png");
+    const float tw = q * 1.2f * std::max(1.0f, grow), th = tw * 448.0f / 384.0f;   // the picture's 384 × 448
+    const Box b{c.x - tw * 0.445f, c.y + q * 0.3f - th * 0.86f, tw, th};           // the front face over the figurine, the snow at its foot
+    if (tex) {
+        SDL_FRect dst = b.frect();
+        SDL_RenderTexture(R, tex, nullptr, &dst);
+    }
+    // the glint: a four-pointed star with a halo on the front face's top left corner
+    const float ph = float(std::fmod(now * 0.45 + seed * 0.17, 1.0));
+    const float f = std::pow(std::max(0.0f, std::sin(ph * float(M_PI))), 6.0f);
+    if (f > 0.03f) {
+        const V2 p{b.x + tw * 0.06f, b.y + th * 0.255f};
+        const float L = q * 0.32f * f;
+        circle(p, q * 0.12f * f, hex(0xffffff, uint8_t(200 * f)), hex(0xffffff, 0), q * 0.08f);
+        line(p - V2{L, 0}, p + V2{L, 0}, q * 0.018f, hex(0xffffff, uint8_t(255 * f)));
+        line(p - V2{0, L * 0.8f}, p + V2{0, L * 0.8f}, q * 0.018f, hex(0xffffff, uint8_t(255 * f)));
+        line(p - V2{L, L} * 0.35f, p + V2{L, L} * 0.35f, q * 0.01f, hex(0xffffff, uint8_t(180 * f)));
+        line(p - V2{L, -L} * 0.35f, p + V2{L, -L} * 0.35f, q * 0.01f, hex(0xffffff, uint8_t(180 * f)));
     }
 }
 
@@ -3296,11 +3471,12 @@ struct Shatter : Effect {
         if (style == "space") {
             // The black hole swallows the light: the whole window goes dark at
             // once and comes back slowly, the hole lit by its photon ring on top.
-            float dark = std::min(1.0f, t / 0.06f) * std::exp(-std::max(0.0f, t - 0.25f) * (2.2f - 0.8f * P));
+            // (short: a blink, not a blackout; measured too long at hold 0.25 s, decay 2.2/s)
+            float dark = std::min(1.0f, t / 0.05f) * std::exp(-std::max(0.0f, t - 0.07f) * (7.0f - 2.0f * P));
             if (dark > 0.01f) {
                 int ww = 0, wh = 0;
                 SDL_GetCurrentRenderOutputSize(R, &ww, &wh);
-                if (window_fx) rect({0, 0, float(ww), float(wh)}, hex(0x000000, uint8_t(255 * (0.62f + 0.25f * P) * dark)));
+                if (window_fx) rect({0, 0, float(ww), float(wh)}, hex(0x000000, uint8_t(255 * (0.5f + 0.2f * P) * dark)));
                 circle(c, sq * (1.6f + 1.2f * P), hex(0x000000, 0), hex(0x000000, uint8_t(120 * dark)), 0);
                 circle(c, sq * 0.42f, hex(0x000000, uint8_t(255 * dark)));
                 ring(c, sq * 0.46f, sq * 0.05f, hex(0xffd8a0, uint8_t(255 * dark)));
@@ -3639,40 +3815,58 @@ struct Delayed : Effect {
     }
     void draw(TextEngine& text) override { if (wait <= 0) e->draw(text); }
 };
-// Cracks running over the board (the quake): branching jagged lines that grow from a
-// few points, dark with a light edge in the theme's colours, then close up.
+// Cracks opening in the board (the quake): crevices that run from a few points, widest
+// in their middle and tapering to their ends, a dark gap between a lit lip and a shaded
+// one; thinner branches fork off. They run (0–0.45 s), open (to 0.6 s), stay, then close
+// (1.1–1.6 s) as the pieces land. dark: the gap's colour, edge: the lit lip's (theme).
 struct Cracks : Effect {
-    struct Seg { V2 a, b; float at; };     // at: when (0..1 of the growth) it appears
-    std::vector<Seg> segs; float t = 0, dur = 1.6f, width; Rgba dark, edge;
-    Cracks(Box area, Rgba dark, Rgba edge, std::mt19937& rng) : width(area.w * 0.006f), dark(dark), edge(edge) {
+    struct Crack { std::vector<V2> pts; float width, at; };   // at: when it starts running (0..1 of the run)
+    std::vector<Crack> cracks; float t = 0, dur = 1.6f; Rgba dark, edge;
+    Cracks(Box area, Rgba dark, Rgba edge, std::mt19937& rng) : dark(dark), edge(edge) {
         std::uniform_real_distribution<float> U(0, 1);
         const float q = area.w / 8;
-        for (int c = 0; c < 5; c++) {
-            V2 start{area.x + area.w * (0.15f + 0.7f * U(rng)), area.y + area.h * (0.15f + 0.7f * U(rng))};
-            for (int br = 0; br < 3; br++) {          // three branches from each point
-                V2 p = start;
-                float ang = U(rng) * 6.283f;
-                for (int k = 0; k < 9; k++) {
-                    ang += (U(rng) - 0.5f) * 1.1f;
-                    V2 n = p + V2{std::cos(ang), std::sin(ang)} * (q * (0.25f + 0.3f * U(rng)));
-                    n.x = std::clamp(n.x, area.x, area.right());
-                    n.y = std::clamp(n.y, area.y, area.bottom());
-                    segs.push_back({p, n, k / 9.0f});
-                    p = n;
-                }
+        auto clampp = [&](V2 p) { return V2{std::clamp(p.x, area.x + 2, area.right() - 2), std::clamp(p.y, area.y + 2, area.bottom() - 2)}; };
+        auto run = [&](V2 p, float ang, int n, float step, float width, float at) {
+            Crack c{{p}, width, at};
+            for (int k = 0; k < n; k++) {
+                ang += (U(rng) - 0.5f) * 0.9f;
+                p = clampp(p + V2{std::cos(ang), std::sin(ang)} * (step * (0.6f + 0.8f * U(rng))));
+                c.pts.push_back(p);
+            }
+            cracks.push_back(c);
+            return c;
+        };
+        for (int c = 0; c < 4; c++) {
+            const V2 start{area.x + area.w * (0.2f + 0.6f * U(rng)), area.y + area.h * (0.2f + 0.6f * U(rng))};
+            const float a0 = U(rng) * 6.283f;
+            for (int side = 0; side < 2; side++) {   // a main crevice both ways from its start
+                Crack main = run(start, a0 + side * 3.1416f, 7, q * 0.32f, q * 0.11f, 0.0f);
+                for (size_t k = 2; k + 1 < main.pts.size(); k += 2)   // branches
+                    if (U(rng) < 0.7f) run(main.pts[k], a0 + side * 3.1416f + (U(rng) < 0.5f ? 1.0f : -1.0f) * (0.7f + 0.5f * U(rng)), 3, q * 0.22f, q * 0.05f, 0.35f + 0.1f * k / main.pts.size());
             }
         }
     }
     bool update(float dt) override { t += dt; return t < dur; }
     void draw(TextEngine&) override {
-        const float grow = std::clamp(t / 0.45f, 0.0f, 1.0f), fade = 1 - std::clamp((t - 1.0f) / 0.6f, 0.0f, 1.0f);
-        for (auto& sg : segs) {
-            if (sg.at > grow) continue;
-            const float k = std::clamp((grow - sg.at) * 9, 0.0f, 1.0f);
-            const V2 b = sg.a + (sg.b - sg.a) * k;
-            draw::line(sg.a, b, width * 2.6f, with_alpha(edge, 0.8f * fade));
-            draw::line(sg.a, b, width * 1.2f, with_alpha(dark, fade));
+        const float grow = clamp01(t / 0.45f), open = ease_out_cubic(clamp01((t - 0.15f) / 0.45f)), close = 1 - clamp01((t - 1.1f) / 0.5f);
+        draw::Batch gap, lip;
+        for (auto& c : cracks) {
+            const size_t n = c.pts.size();
+            const float shown = clamp01((grow - c.at) / std::max(0.05f, 1 - c.at)) * float(n - 1);   // how far it has run
+            for (size_t k = 0; k + 1 < n && float(k) < shown; k++) {
+                const float f0 = float(k) / float(n - 1), f1 = std::min(float(k + 1), shown) / float(n - 1);
+                const V2 a = c.pts[k], b = c.pts[k] + (c.pts[k + 1] - c.pts[k]) * std::min(1.0f, shown - float(k));
+                auto half = [&](float f) { return c.width * 0.5f * std::sin(f * float(M_PI)) * open * close + 0.6f; };   // tapered ends
+                const V2 d = normalized(b - a), nrm{-d.y, d.x};
+                const float h0 = half(f0), h1 = half(f1);
+                // the lit lip (above), the shaded lip (below), the dark gap between
+                lip.quad(a + nrm * (h0 * 1.6f), b + nrm * (h1 * 1.6f), b + nrm * h1, a + nrm * h0, with_alpha(edge, 0.85f * close));
+                lip.quad(a - nrm * h0, b - nrm * h1, b - nrm * (h1 * 1.45f), a - nrm * (h0 * 1.45f), hex(0x000000, uint8_t(110 * close)));
+                gap.quad(a + nrm * h0, b + nrm * h1, b - nrm * h1, a - nrm * h0, with_alpha(dark, close));
+            }
         }
+        lip.flush();
+        gap.flush();
     }
 };
 // A meteor falling on a square: a glowing head and its tail, from the top right.
@@ -4281,6 +4475,9 @@ public:
     }
     Move last = Move::none();
     int hover_sq = -1;
+    // Effects in the ground (the quake's cracks): drawn over the squares and the holes,
+    // under the pieces; updated by the scene (scene_game).
+    FxLayer ground_fx;
 
     float sq() const { return area.w / 8; }
     Box square(int s) const {
@@ -4299,6 +4496,7 @@ public:
     void reset() {
         anim = {};
         slides.clear();
+        ground_fx.clear();
         morph_a = morph_b = -1;
         hole_since.fill(-100);
         face_left.fill(false);
@@ -4377,6 +4575,7 @@ public:
         std::vector<Move> pv;     // drawn as faint numbered arrows (analysis tab)
         bool human_turn = false;
         int winner = -1;          // the game is over and this side won: its pieces play "win"
+        int frozen = -1;          // this side's pieces are frozen (@@POWERS: Gel): icy, still, in a block of ice
         const std::map<int, std::string>* tiles = nullptr;          // a puzzle's special squares
         const std::vector<PlacedDecor>* decor = nullptr;            // a puzzle's decorations
     };
@@ -4446,6 +4645,7 @@ public:
             if (now < hole_since[s2]) continue;
             draw_hole(square(s2), t, k, s, look.hole_style, now, s2);
         }
+        ground_fx.draw(text);
         // Decorations (a puzzle's), above the squares and the holes, below the pieces.
         if (look.decor)
             for (auto& d : *look.decor)
@@ -4506,6 +4706,14 @@ public:
                 continue;
             }
             const char* st = look.winner == side ? "win" : blocked(s2) ? "blocked" : "idle";
+            if (look.frozen == side) {   // frozen: icy blue, still (one frame), then its block of ice
+                g_tint = {165, 215, 255, 255};
+                draw_piece(piece_sprite(side, s2), side, center(s2), q * 0.4f, 0, 0.37, 1, look.halo[side], "idle", 0.37 + s2 * 0.29, face_left[s2]);
+                g_tint = {255, 255, 255, 255};
+                draw_ice_block(center(s2), q, piece_sprite(side, s2).grow, now, s2);
+                name_plate(text, piece_sprite(side, s2), center(s2));
+                continue;
+            }
             draw_piece(piece_sprite(side, s2), side, center(s2), q * 0.4f, 0, now, 1, look.halo[side], st, now + s2 * 0.29, face_left[s2]);
             name_plate(text, piece_sprite(side, s2), center(s2));
         }
@@ -6119,7 +6327,9 @@ struct App {
     // The set in use on a board: the one of the settings, or the board's own
     // ("Selon le plateau"), the classic stones when the board has none.
     const PieceSet& active_set(const Theme& t) const {
-        std::string id = settings.piece_set == "auto" ? (t.piece_set.empty() ? "classique" : t.piece_set) : settings.piece_set;
+        // a puzzle (played, edited, listed) has the pieces of its theme, not the player's choice
+        const bool puzzle = (scene == Scene::Game && game.puzzle_mode) || scene == Scene::Editor || scene == Scene::Puzzles;
+        std::string id = settings.piece_set == "auto" || puzzle ? (t.piece_set.empty() ? "classique" : t.piece_set) : settings.piece_set;
         if (!theme_override.empty()) id = "classique";
         if (const PieceSet* ps = piece_set(id)) return *ps;
         return piece_sets.front();
@@ -6190,7 +6400,10 @@ struct App {
             if (!id.empty() && t.id == id) return t;
         return theme();
     }
-    const Theme& game_theme() const { return game.puzzle_mode ? theme_or(game.puzzle.theme) : theme(); }
+    // A puzzle keeps its creator's theme, whatever the player's (an old puzzle saved
+    // without one: the default theme, the one its creator saw); the player's comes back after.
+    const Theme& puzzle_theme(const Puzzle& p) const { return theme_or(p.theme.empty() ? Settings{}.theme : p.theme); }
+    const Theme& game_theme() const { return game.puzzle_mode ? puzzle_theme(game.puzzle) : theme(); }
     std::string slot_name(const Slot& sl) const { return sl.human() ? "Vous" : sl.spec->name; }
     void notify(const std::string& msg) {
         toast = msg;
@@ -6281,6 +6494,16 @@ struct App {
         }
         save_settings();
         campaign_look();
+    }
+    // The campaign's next opponent loaded in the background (AiAgent::preload), with the
+    // configuration its game will have (the campaign ignores the player's AI settings):
+    // its game then starts at once. Once per opponent and session.
+    std::string preloaded_ai;
+    void preload_campaign_next() {
+        const AiSpec* n = campaign_next();
+        if (!n || n->id == preloaded_ai) return;
+        preloaded_ai = n->id;
+        AiAgent::preload(game_config(with_options(*n, json::object()), CAMPAIGN_SECONDS));
     }
     void reset_campaign() {
         settings.camp_level = 0;
@@ -8508,9 +8731,9 @@ void power_quake(App& a) {
     g.shake_t0 = now;
     g.board.set_slides(slides, now + 0.35, 0.75);
     for (int h : new_holes) g.board.hole_since[h] = now + 0.6;
-    a.fx.add(std::make_unique<Cracks>(g.board.area, mix(th.hole, hex(0x000000), 0.5f), mix(th.light, hex(0xffffff), 0.5f), rng));
-    for (int i = 0; i < 12; i++)   // debris over the board, in the theme's way of breaking
-        a.fx.add(std::make_unique<Delayed>(0.05f + 0.06f * i, power_shatter(a, int(rng() % 64), 0.85f)));
+    g.board.ground_fx.add(std::make_unique<Cracks>(g.board.area, mix(th.hole, hex(0x05060a), 0.6f), mix(th.light, hex(0xffffff), 0.35f), rng));   // in the ground, under the pieces
+    for (int i = 0; i < 7; i++)   // debris over the board, in the theme's way of breaking
+        a.fx.add(std::make_unique<Delayed>(0.05f + 0.09f * i, power_shatter(a, int(rng() % 64), 0.6f)));
     for (int h : new_holes) a.fx.add(std::make_unique<Delayed>(0.6f, power_shatter(a, h, 0.7f)));
     power_done(a, 1);
 }
@@ -9137,6 +9360,7 @@ void draw_game_over(App& a, Box area) {
         else line = "Il faut gagner pour passer \xC3\xA0 l'IA suivante.";
         a.text.draw(Font::Bold, 15 * s, line, {card.center().x, card.y + 186 * s}, with_alpha(won ? a.theme().accent : pal::dim, k), Align::Center);
         const bool more = a.campaign_next() != nullptr;
+        if (won && more) a.preload_campaign_next();   // while the card is read: the next game starts without a load
         if (a.ui.button("go_camp_next", {card.x + 24 * s, by, bw, 50 * s}, won ? "Suivant" : "R\xC3\xA9" "essayer", Style::Primary, more)) { a.start_campaign_game(); return; }
         if (a.ui.button("go_camp", {card.center().x - bw / 2, by, bw, 50 * s}, "Campagne")) { a.go(Scene::Campaign); return; }
         if (a.ui.button("go_menu", {card.right() - 24 * s - bw, by, bw, 50 * s}, "Menu", Style::Ghost)) a.go(Scene::Menu);
@@ -9149,26 +9373,11 @@ void draw_game_over(App& a, Box area) {
     if (a.ui.button("go_menu", {card.right() - 24 * s - bw, by, bw, 50 * s}, "Menu", Style::Ghost)) a.go(Scene::Menu);
 }
 
-// The powers' marks on the board: the frost on frozen pieces, the targets of the power
-// being aimed (and its first choice), its instruction above the board.
+// The powers' marks on the board: the targets of the power being aimed (and its first
+// choice), its instruction above the board. (The frozen pieces: BoardView, Look::frozen.)
 void draw_power_marks(App& a) {
     auto& g = a.game;
     const float q = g.board.sq(), s = a.s;
-    for (int side : {BLACK, WHITE}) {
-        if (g.frozen[side] <= 0) continue;
-        for (uint64_t b = g.match.pos.bitboard(side); b; b &= b - 1) {   // ice: a pale disc, six crystal rays
-            const V2 c = g.board.center(std::countr_zero(b));
-            draw::circle(c, q * 0.46f, hex(0xbfefff, 150), hex(0xbfefff, 40), q * 0.06f);   // a block of ice over the piece
-            draw::ring(c, q * 0.46f, q * 0.035f, hex(0xeafcff, 230));
-            for (int k = 0; k < 6; k++) {
-                const float ang = float(k * M_PI / 3 + a.time * 0.4);
-                const V2 d{std::cos(ang), std::sin(ang)}, n{-d.y, d.x};
-                draw::line(c + d * (q * 0.1f), c + d * (q * 0.4f), q * 0.03f, hex(0xffffff, 230));
-                draw::line(c + d * (q * 0.27f), c + d * (q * 0.27f) + (n - d * 0.6f) * (q * 0.08f), q * 0.022f, hex(0xffffff, 200));
-                draw::line(c + d * (q * 0.27f), c + d * (q * 0.27f) - (n + d * 0.6f) * (q * 0.08f), q * 0.022f, hex(0xffffff, 200));
-            }
-        }
-    }
     if (!g.power_aim) return;
     const uint64_t t = power_targets(a);
     const float p = 0.5f + 0.5f * float(std::sin(a.time * 5));
@@ -9433,7 +9642,10 @@ void scene_game(App& a) {
     if (g.match.over()) {
         int sb = g.match.score(BLACK), sw = g.match.score(WHITE);
         look.winner = sb > sw ? BLACK : sw > sb ? WHITE : -1;
+        // a puzzle: the goal decides who is glad, not the score (a lead may fall short of it)
+        if (g.puzzle_mode) look.winner = puzzle_goal_met(a) ? g.puzzle.human : 1 - g.puzzle.human;
     }
+    look.frozen = g.frozen[BLACK] > 0 ? BLACK : g.frozen[WHITE] > 0 ? WHITE : -1;
     // (No forced halo for the human any more: the sprites tell who is who.)
     look.coords = a.settings.show_coords;
     look.human_turn = human_turn;
@@ -9483,6 +9695,7 @@ void scene_game(App& a) {
     draw_power_marks(a);
     a.fx.update(float(a.ui.dt));
     a.fx.draw(a.text);
+    g.board.ground_fx.update(float(a.ui.dt));
     g.board.area = board_area;
 
     // Side panel.
@@ -10288,6 +10501,7 @@ void scene_campaign(App& a) {
     if (back_button(a)) { a.ui.blocked = false; a.go(Scene::Menu); return; }
     const auto ais = a.campaign_ais();
     const AiSpec* next = a.campaign_next();
+    if (next && a.time - a.scene_t0 > 0.6) a.preload_campaign_next();   // once the page is shown
     const float top = 136 * s, bottom = a.h - 132 * s;
 
     // The player's figurine with its armour and stars, large: its close-up portrait
@@ -10669,7 +10883,7 @@ void editor_new_dialog(App& a) {
         Puzzle start;
         const Puzzle& src = pz ? *pz : start;
         float q = mb.w / 8;
-        draw::rect(mb, a.theme_or(src.theme).light);
+        draw::rect(mb, a.puzzle_theme(src).light);
         for (int sq = 0; sq < 64; sq++) {
             char c = src.cells[sq];
             V2 cc{mb.x + (sq % 8 + 0.5f) * q, mb.y + (7 - sq / 8 + 0.5f) * q};
@@ -10862,7 +11076,7 @@ void scene_editor(App& a) {
         if (ed.saved.empty() && !a.puzzles.empty()) editor_open(a, a.puzzles.front(), "");
     }
     const bool modal = a.picker.open || ed.choose_new || a.browser.open;
-    draw_image_background(a, p.background, 120, true, &a.theme_or(p.theme));
+    draw_image_background(a, p.background, 120, true, &a.puzzle_theme(p));
     // Import, at the top (next to "Retour"): a puzzle file received from someone.
     if (!modal && a.ui.button("ed_import", {a.w - 440 * s, 40 * s, 220 * s, 50 * s}, "Importer un puzzle\xE2\x80\xA6", Style::Normal, true, 15))
         a.choose_puzzle_file(false);
@@ -11054,7 +11268,7 @@ void scene_editor(App& a) {
         Box r{mid.x + i * (tbw + 6 * s), mid.y, tbw, 44 * s};
         if (a.ui.button("tool" + std::to_string(i), r, "", ed.tool == i ? Style::Primary : Style::Normal)) ed.tool = i;
         V2 ic{r.x + 20 * s, r.center().y};
-        if (i == 0) draw::round_box({ic.x - 10 * s, ic.y - 10 * s, 20 * s, 20 * s}, 4 * s, a.theme_or(p.theme).light);
+        if (i == 0) draw::round_box({ic.x - 10 * s, ic.y - 10 * s, 20 * s, 20 * s}, 4 * s, a.puzzle_theme(p).light);
         else if (i == 1) draw::round_box({ic.x - 10 * s, ic.y - 10 * s, 20 * s, 20 * s}, 4 * s, hex(0x0d0f12));
         else if (i <= 3) draw::circle_lit(ic, 10 * s, ic + V2{-3 * s, -3 * s}, i == 2 ? hex(0x5b6170) : hex(0xffffff), i == 2 ? hex(0x0a0c11) : hex(0xb9bec8));
         else if (i == 6) {   // a target
@@ -11065,7 +11279,7 @@ void scene_editor(App& a) {
             Art* ia = find_art(i == 4 ? ed.tile_art : ed.decor_art);
             Box ib{ic.x - 11 * s, ic.y - 11 * s, 22 * s, 22 * s};
             if (ia) draw_art(*ia, "idle", a.time, ib);
-            else if (i == 4) draw::round_box(ib.inset(1 * s), 4 * s, a.theme_or(p.theme).light);   // the theme's square
+            else if (i == 4) draw::round_box(ib.inset(1 * s), 4 * s, a.puzzle_theme(p).light);   // the theme's square
             else draw::round_frame(ib, 4 * s, 1.5f * s, pal::dim);
         }
         a.text.draw(Font::Bold, 15 * s, names[i], {r.x + 38 * s, r.center().y - 9 * s}, ed.tool == i ? hex(0x1a1206) : pal::text);
@@ -11259,16 +11473,16 @@ void scene_editor(App& a) {
     const AiSpec* opp = a.ai(puzzle_opponent(p));
     // The sprite of each side: the puzzle's, or the first unit of the set of its board.
     const SpriteDef& sb = !p.sprite_black.empty() ? a.sprite(p.sprite_black)
-                                                  : *a.board_units(a.theme_or(p.theme), BLACK, p.human == BLACK ? "human" : (opp ? opp->id : "dev")).front();
+                                                  : *a.board_units(a.puzzle_theme(p), BLACK, p.human == BLACK ? "human" : (opp ? opp->id : "dev")).front();
     const SpriteDef& sw = !p.sprite_white.empty() ? a.sprite(p.sprite_white)
-                                                  : *a.board_units(a.theme_or(p.theme), WHITE, p.human == WHITE ? "human" : (opp ? opp->id : "dev")).front();
+                                                  : *a.board_units(a.puzzle_theme(p), WHITE, p.human == WHITE ? "human" : (opp ? opp->id : "dev")).front();
     BoardView::Look look;
-    a.set_look(look, a.theme_or(p.theme), p.human == BLACK ? "human" : (opp ? opp->id : "dev"),
+    a.set_look(look, a.puzzle_theme(p), p.human == BLACK ? "human" : (opp ? opp->id : "dev"),
                p.human == WHITE ? "human" : (opp ? opp->id : "dev"), p.sprite_black, p.sprite_white);
     look.hole_style = p.hole_style;
     look.tiles = &p.tiles;
     look.decor = &p.decor;
-    ed.board.draw(a.text, a.board_textures, a.theme_or(p.theme), shown, look, a.time, s);
+    ed.board.draw(a.text, a.board_textures, a.puzzle_theme(p), shown, look, a.time, s);
     draw_targets(ed.board, p, shown, nullptr, ed.tool == 6);
     if (hover_sq >= 0 && (ed.tool <= 4 || ed.tool == 6)) draw::round_frame(ed.board.square(hover_sq).inset(2 * s), 6 * s, 3 * s, hex(0xffd36b, 220));
     if (ed.piece_moving && ed.piece_from >= 0) {   // the piece being moved, under the mouse
@@ -11431,12 +11645,15 @@ void scene_editor(App& a) {
             }
         }
         y += 40 * s;
-        std::vector<std::string> th_names = {"Th\xC3\xA8me du joueur"};
+        // the puzzle's theme: always one (it does not follow the player's)
+        std::vector<std::string> th_names;
         int th_idx = 0;
-        for (size_t i = 0; i < a.themes.size(); i++) { th_names.push_back(a.themes[i].name); if (a.themes[i].id == p.theme) th_idx = int(i) + 1; }
+        const std::string cur = a.puzzle_theme(p).id;
+        for (size_t i = 0; i < a.themes.size(); i++) { th_names.push_back(a.themes[i].name); if (a.themes[i].id == cur) th_idx = int(i); }
         int ti = a.ui.cycler("ed_theme", {x, y, w, 34 * s}, "Th\xC3\xA8me", th_names, th_idx);
+        if (p.theme.empty()) p.theme = cur;   // saved with it from now on
         if (ti != th_idx) {   // a new theme: its board, holes, scenery and pieces (the puzzle's own choices are reset)
-            p.theme = ti == 0 ? "" : a.themes[ti - 1].id;
+            p.theme = a.themes[ti].id;
             p.hole_style = "pit";
             p.background.clear();
             p.sprite_black.clear();
@@ -12629,6 +12846,54 @@ bool arg_flag(int argc, char** argv, const char* name) {
 }
 }   // namespace
 
+// The drawings by priority (load_arts / start_art_stream): first, before the menu, the
+// workshop's small drawings (not rendered sheets: the workshop and its sprites need them),
+// the AIs' own figurines, the player's (and its armour), the default theme's; then the
+// rest, theme after theme in the order of the themes' list, then the campaign's close-ups,
+// then all the others. A rendered sheet's white variant follows it.
+std::pair<std::vector<std::string>, std::vector<std::string>> art_priorities(const App& a) {
+    std::vector<std::string> all;
+    std::error_code ec;
+    for (auto& e : fs::directory_iterator(art_dir(), ec))
+        if (e.path().extension() == ".json") all.push_back(e.path().stem().string());
+    std::sort(all.begin(), all.end());
+    const std::set<std::string> exists(all.begin(), all.end());
+    std::set<std::string> taken;
+    std::vector<std::string> first, rest;
+    auto add = [&](std::vector<std::string>& v, const std::string& id) {
+        if (id.empty() || !exists.count(id) || taken.count(id)) return;
+        taken.insert(id);
+        v.push_back(id);
+        if (exists.count(id + "_blanc") && !taken.count(id + "_blanc")) { taken.insert(id + "_blanc"); v.push_back(id + "_blanc"); }
+    };
+    auto sprite_art = [&](const std::string& sid) -> std::string {
+        for (auto& sp : a.sprites) if (sp.id == sid) return sp.art;
+        return "";
+    };
+    auto theme_arts = [&](std::vector<std::string>& v, const Theme& t) {
+        for (const std::string* id : {&t.tile_light, &t.tile_dark, &t.hole_art, &t.frame_art}) add(v, *id);
+        const PieceSet* ps = a.piece_set(t.piece_set.empty() ? "classique" : t.piece_set);
+        if (!ps) return;
+        if (ps->players) for (auto& ai : a.roster) add(v, sprite_art(ai.sprite));
+        for (auto& id : ps->black) add(v, sprite_art(id));
+        for (auto& id : ps->white) add(v, sprite_art(id));
+        for (auto& [who, id] : ps->cast) add(v, sprite_art(id));
+        add(v, sprite_art(ps->human));
+    };
+    for (auto& id : all)
+        if (!load_json(art_dir() / (id + ".json")).value("smooth", false)) add(first, id);
+    for (auto& ai : a.roster) add(first, sprite_art(ai.sprite));
+    for (auto& id : all)
+        if (id.rfind("fig_human", 0) == 0 && id.find("_hd") == std::string::npos) add(first, id);
+    for (auto& t : a.themes)
+        if (t.id == Settings{}.theme) theme_arts(first, t);
+    for (auto& t : a.themes) theme_arts(rest, t);
+    for (auto& id : all)
+        if (id.rfind("fig_human", 0) == 0) add(rest, id);
+    for (auto& id : all) add(rest, id);
+    return {first, rest};
+}
+
 SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[]) {
     App* a = new App();
     *appstate = a;
@@ -12689,10 +12954,15 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[]) {
     a->sprites = load_sprites(g_paths.assets / "sprites" / "sprites.json");
     a->piece_sets = load_piece_sets(g_paths.assets / "sprites" / "sets.json");
     add_set_sprites(a->sprites, a->piece_sets);
+    a->roster = load_roster(g_paths.assets / "ai_roster.json");   // (before the drawings: their order of loading)
     {
         const double t0 = now_seconds();
-        load_all_arts();
-        if (std::getenv("YOLAH_FPS")) std::fprintf(stderr, "drawings loaded in %.2f s\n", now_seconds() - t0);
+        auto [first, rest] = art_priorities(*a);
+        load_arts(first);
+        if (std::getenv("YOLAH_FPS")) std::fprintf(stderr, "drawings: %zu loaded in %.2f s, %zu streaming\n", first.size(), now_seconds() - t0, rest.size());
+        // a screenshot (tests) waits for all of them: the picture must not depend on the timing
+        if (!arg_value(argc, argv, "--screenshot").empty()) load_arts(rest);
+        else start_art_stream(std::move(rest));
     }
     register_art_sprites(a->sprites);
     for (int k = 1; k <= NB_CAMP_LEVELS; k++) {   // the campaign's armour (App::sprite maps fig_human onto it)
@@ -12705,7 +12975,6 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[]) {
         a->sprites.push_back(sp);
     }
     link_sprites(a->sprites);
-    a->roster = load_roster(g_paths.assets / "ai_roster.json");
     a->set_growth();
     a->courses.load(g_paths.assets / "courses" / "ai_courses.json");
     {
@@ -12925,6 +13194,9 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
     a->ui.dt = float(a->dt);
     a->ui.hovering = false;
     g_graveyard.reap();
+    // the drawings still streaming in: onto the graphics card in bands of ~1.5 MB (no
+    // small requests), about 4 ms of this frame
+    pump_arts(0.004);
     a->in.files = a->take_files();
     for (const auto& c : a->script_clicks) {   // --clicks
         if (a->frame_no == c.frame) { a->in.mouse = {c.x, c.y}; a->in.down = a->in.pressed = true; }
@@ -13059,6 +13331,7 @@ void SDL_AppQuit(void* appstate, SDL_AppResult) {
     if (a->screenshot.empty()) a->save_settings();   // test runs leave the user's settings alone
     a->leave_game();
     for (auto& sl : a->game.slot) sl.agent.reset();
+    stop_art_stream();
     g_graveyard.join_all();
     a->text.clear();
     a->board_textures.clear();

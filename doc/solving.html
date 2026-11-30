@@ -1,0 +1,440 @@
+<meta charset="utf-8">
+<title>Solving Yolah</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700;800&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,600;1,7..72,400&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+/* Layout: a sticky table of contents on the left (wide screens), one reading column of ~70 characters,
+   code, diagrams and widgets allowed to run wider than the text column. */
+:root {
+  --paper: #f3f5f7;
+  --panel: #ffffff;
+  --ink: #17202b;
+  --ink-2: #4b5667;
+  --ink-3: #7a8494;
+  --rule: #d8dde4;
+  --accent: #2c55c9;
+  --accent-soft: #e3e9fa;
+  --black-pc: #c0701a;
+  --black-soft: #f6e3cc;
+  --white-pc: #117f74;
+  --white-soft: #cfeee9;
+  --hole: #4d5563;
+  --neutral: #b7bec9;
+  --good: #2e8a3e;
+  --bad: #c2412d;
+  --code-bg: #111821;
+  --code-ink: #dbe2ea;
+  --code-dim: #7f8b9b;
+  --code-kw: #ff9e64;
+  --code-ty: #7dcfff;
+  --code-fn: #9ece6a;
+  --code-num: #e0af68;
+  --code-str: #c3e88d;
+  --code-com: #6c7a8c;
+  --code-pre: #bb9af7;
+  --font-display: "Archivo", "Helvetica Neue", Arial, sans-serif;
+  --font-body: "Literata", Georgia, "Times New Roman", serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --measure: 70ch;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --paper: #0e1319; --panel: #151c25; --ink: #e2e7ee; --ink-2: #a2adbb; --ink-3: #758092; --rule: #273140;
+    --accent: #84a2ff; --accent-soft: #1d2a4a; --black-pc: #eaa04c; --black-soft: #3c2a15; --white-pc: #45c7b6;
+    --white-soft: #123a36; --hole: #8b94a3; --neutral: #4c5564; --good: #5cc46c; --bad: #ef6f5a;
+    --code-bg: #0a0f15; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --paper: #0e1319; --panel: #151c25; --ink: #e2e7ee; --ink-2: #a2adbb; --ink-3: #758092; --rule: #273140;
+  --accent: #84a2ff; --accent-soft: #1d2a4a; --black-pc: #eaa04c; --black-soft: #3c2a15; --white-pc: #45c7b6;
+  --white-soft: #123a36; --hole: #8b94a3; --neutral: #4c5564; --good: #5cc46c; --bad: #ef6f5a;
+  --code-bg: #0a0f15; color-scheme: dark;
+}
+*, *::before, *::after { box-sizing: border-box; }
+body {
+  background: var(--paper); color: var(--ink); font-family: var(--font-body); font-size: 17px; line-height: 1.62;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 0 64px;
+}
+.page { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 48px; max-width: 1280px; margin: 0 auto; }
+@media (max-width: 1050px) { .page { grid-template-columns: minmax(0, 1fr); gap: 0; } nav.toc { display: none; } }
+nav.toc { position: sticky; top: env(safe-area-inset-top, 0px); align-self: start; max-height: 100vh; overflow-y: auto; padding: 28px 0 40px; font-family: var(--font-display); font-size: 13.5px; }
+nav.toc .toc-title { font-weight: 800; letter-spacing: .08em; text-transform: uppercase; font-size: 11.5px; color: var(--ink-3); margin-bottom: 10px; }
+nav.toc ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+nav.toc ol ol { padding-left: 14px; margin: 2px 0 6px; }
+nav.toc a { color: var(--ink-2); text-decoration: none; display: block; padding: 2px 8px; border-left: 2px solid transparent; }
+nav.toc a:hover, nav.toc a:focus-visible { color: var(--accent); border-left-color: var(--accent); outline: none; }
+nav.toc ol ol a { font-size: 12.5px; color: var(--ink-3); }
+main { min-width: 0; padding-top: 28px; }
+.col { max-width: var(--measure); }
+.wide { max-width: 980px; }
+header.hero { padding: 24px 0 8px; border-bottom: 1px solid var(--rule); margin-bottom: 32px; }
+.eyebrow { font-family: var(--font-display); font-weight: 700; font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: var(--accent); }
+h1 { font-family: var(--font-display); font-weight: 800; font-size: clamp(34px, 5vw, 54px); line-height: 1.04; letter-spacing: -.02em; margin: 10px 0 14px; text-wrap: balance; }
+.lede { font-size: 19px; color: var(--ink-2); max-width: 62ch; margin: 0 0 20px; }
+h2 { font-family: var(--font-display); font-weight: 800; font-size: 30px; letter-spacing: -.01em; line-height: 1.15; margin: 64px 0 14px; padding-top: 18px; border-top: 3px solid var(--ink); text-wrap: balance; }
+h2 .num, h3 .num { color: var(--accent); margin-right: .4em; font-variant-numeric: tabular-nums; }
+h3 { font-family: var(--font-display); font-weight: 700; font-size: 21px; margin: 40px 0 8px; text-wrap: balance; }
+h4 { font-family: var(--font-display); font-weight: 700; font-size: 16px; margin: 24px 0 4px; color: var(--ink-2); }
+p { margin: 0 0 14px; }
+a { color: var(--accent); }
+strong { font-weight: 600; }
+code, kbd { font-family: var(--font-mono); font-size: .84em; background: var(--accent-soft); padding: .08em .32em; border-radius: 4px; }
+ul, ol { padding-left: 1.3em; margin: 0 0 14px; }
+li { margin: 3px 0; }
+.note { border-left: 3px solid var(--accent); padding: 8px 14px; background: var(--panel); margin: 18px 0; font-size: 15.5px; color: var(--ink-2); }
+.note strong { color: var(--ink); }
+table { border-collapse: collapse; font-size: 14.5px; font-variant-numeric: tabular-nums; }
+.tbl { overflow-x: auto; margin: 14px 0 20px; }
+th, td { text-align: left; padding: 6px 12px 6px 0; border-bottom: 1px solid var(--rule); vertical-align: top; }
+th { font-family: var(--font-display); font-weight: 700; font-size: 12.5px; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-3); border-bottom: 2px solid var(--ink); }
+td code { white-space: nowrap; }
+.num-r { text-align: right; padding-right: 16px; }
+.formula { font-family: var(--font-mono); font-size: 15px; background: var(--panel); border: 1px solid var(--rule); padding: 10px 14px; margin: 12px 0 18px; overflow-x: auto; white-space: pre; line-height: 1.5; }
+figure { margin: 22px 0 26px; }
+figcaption { font-family: var(--font-display); font-size: 13px; color: var(--ink-3); margin-top: 8px; }
+figure.code { margin: 16px 0 22px; max-width: 980px; }
+figure.code .code-head { font-family: var(--font-mono); font-size: 12px; color: var(--code-dim); background: var(--code-bg); padding: 8px 14px 0; border-radius: 8px 8px 0 0; }
+figure.code pre { margin: 0; background: var(--code-bg); color: var(--code-ink); padding: 10px 14px 14px; border-radius: 0 0 8px 8px; overflow-x: auto; font-family: var(--font-mono); font-size: 13px; line-height: 1.55; tab-size: 4; }
+figure.code pre code { background: none; padding: 0; font-size: inherit; color: inherit; }
+.hljs-keyword, .hljs-built_in { color: var(--code-kw); }
+.hljs-type { color: var(--code-ty); }
+.hljs-title, .hljs-title.function_ { color: var(--code-fn); }
+.hljs-number, .hljs-literal { color: var(--code-num); }
+.hljs-string { color: var(--code-str); }
+.hljs-comment { color: var(--code-com); font-style: italic; }
+.hljs-meta, .hljs-meta .hljs-keyword { color: var(--code-pre); }
+.diagram { overflow-x: auto; background: var(--panel); border: 1px solid var(--rule); border-radius: 10px; padding: 16px; margin: 18px 0 8px; }
+.diagram svg { display: block; max-width: none; }
+.diagram svg text { font-family: var(--font-display); fill: var(--ink); }
+.widget { background: var(--panel); border: 1px solid var(--rule); border-radius: 10px; padding: 16px; margin: 20px 0 8px; max-width: 980px; }
+.widget-head { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.widget-title { font-family: var(--font-display); font-weight: 700; font-size: 14px; letter-spacing: .03em; }
+.controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+button { font-family: var(--font-display); font-weight: 600; font-size: 13px; color: var(--ink); background: var(--paper); border: 1px solid var(--rule); border-radius: 6px; padding: 6px 12px; cursor: pointer; }
+button:hover { border-color: var(--accent); color: var(--accent); }
+button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button.primary { background: var(--accent); color: var(--panel); border-color: var(--accent); }
+button.primary:hover { color: var(--panel); filter: brightness(1.08); }
+label { font-family: var(--font-display); font-size: 13px; color: var(--ink-2); display: inline-flex; gap: 6px; align-items: center; }
+input[type=range] { accent-color: var(--accent); width: 150px; }
+.readout { font-family: var(--font-mono); font-size: 13px; color: var(--ink-2); background: var(--paper); border-radius: 6px; padding: 8px 12px; margin-top: 10px; white-space: pre-wrap; overflow-x: auto; }
+.log { font-family: var(--font-display); font-size: 14px; color: var(--ink); min-height: 2.8em; margin-top: 10px; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-family: var(--font-display); font-size: 12.5px; color: var(--ink-2); margin-top: 10px; }
+.sw { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -1px; margin-right: 5px; }
+.twocol { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 18px; align-items: start; }
+.twocol > * { min-width: 0; }
+.board-wrap { display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-start; }
+.board-wrap > * { min-width: 0; }
+.tag { display: inline-block; font-family: var(--font-display); font-size: 11.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; padding: 1px 7px; border-radius: 4px; background: var(--accent-soft); color: var(--accent); vertical-align: 2px; }
+.stat-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin: 18px 0 8px; max-width: 980px; }
+.stat { background: var(--panel); border: 1px solid var(--rule); border-radius: 8px; padding: 12px 14px; }
+.stat b { display: block; font-family: var(--font-display); font-size: 24px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.stat span { font-family: var(--font-display); font-size: 12.5px; color: var(--ink-3); }
+details.mobile-toc { display: none; margin: 8px 0 20px; font-family: var(--font-display); font-size: 14px; }
+@media (max-width: 1050px) { details.mobile-toc { display: block; } }
+details.mobile-toc summary { cursor: pointer; font-weight: 700; color: var(--accent); }
+details.mobile-toc ol { columns: 1; }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+<div class="page">
+<nav class="toc" aria-label="Contents">
+  <div class="toc-title">Contents</div>
+  <ol id="toc-list"></ol>
+</nav>
+<main>
+<header class="hero">
+  <div class="eyebrow">Yolah · solving the game · player/endgame_solver.{h,cpp} · test/solve_growth_main.cpp · nnue/solve_growth.sh · doc/solving.qmd</div>
+  <h1>Solving Yolah</h1>
+  <p class="lede">Can we know the result of perfect play from the initial position? This page follows the attempt: what has to be computed, what the exact solver can already do, how its cost is measured, and the plan for a proof with the cluster. It is updated as the measurements come in.</p>
+  <div class="stat-row">
+    <div class="stat"><b>56</b><span>free squares at the start: at most 56 moves in a game</span></div>
+    <div class="stat"><b>≈ 2.9</b><span>growth of the solver's cost per free square (first local measure, 20 → 26 free)</span></div>
+    <div class="stat"><b>−25 %</b><span>nodes from the two latest solver improvements (24–26 free)</span></div>
+    <div class="stat"><b>SG1</b><span>the cluster campaign measuring the growth from 22 to 36 free squares</span></div>
+  </div>
+</header>
+<details class="mobile-toc"><summary>Contents</summary><ol id="toc-list-m"></ol></details>
+
+<section id="s1">
+<h2><span class="num">1</span>What "solving" means</h2>
+<div class="col">
+<p>In Allis's vocabulary a game is <strong>ultra-weakly solved</strong> when the result of perfect play from the start is known, <strong>weakly solved</strong> when a strategy that achieves it is known too, <strong>strongly solved</strong> when the value of every position is known. Checkers was weakly solved in 2007 after almost twenty years; Othello 8×8 in 2023 (a draw).</p>
+<p>For Yolah the quantity is the <strong>rest of the margin</strong> V(s): the number of moves the side to move will still make minus the number the opponent will, under perfect play. It depends on the board alone (the score so far is a constant nobody can change), it obeys a simple recurrence (a move scores one point and hands over the turn; a blocked side passes), and its <em>sign</em> is the result: black wins, draws or loses as V(s₀) is positive, zero or negative. The game is acyclic and layered (every move adds a hole that never goes away): a plain backward induction, no repetition to handle.</p>
+<p><strong>Strongly</strong> solving is out of reach: about 4.5 × 10<sup>28</sup> placements of pieces and holes. <strong>Weakly</strong> solving needs only a proof tree: the proving side plays one good move per position, only the other side's replies are all explored. Its size, not the state space, decides feasibility. The games played so far suggest the answer: black wins about 60 % of the games between strong players, white 8 %, and the margin is almost always within two points. The value is very likely a small black win or a draw, but that is statistics of imperfect play, not a proof.</p>
+</div>
+</section>
+
+<section id="s2">
+<h2><span class="num">2</span>The exact solver</h2>
+<div class="col">
+<p>The solver (<code>player/endgame_solver.cpp</code>, also used by the puzzle editor's "Vérifier") is an alpha-beta search to the end of the game on V(s), with the techniques of endgame solvers in Othello:</p>
+<ul>
+<li><strong>fail-soft alpha-beta</strong> with a transposition table storing <em>bounds</em> (lower, upper) per position;</li>
+<li><strong>null-window search</strong> for win / draw / loss only: asking "is V ≥ 1?" and "is V ≥ 0?" is far cheaper than the exact value; the sign is all the result needs;</li>
+<li><strong>the pass rule</strong>: in a real game, a side that must pass while the other can still move has lost (a blocked side stays blocked), an upper bound found without search;</li>
+<li><strong>private regions</strong> (<code>player/solo_region.h</code>): a region of free squares only one side can reach is a reserve of moves whose size a small cluster solver knows exactly. When nothing is contested any more, the position is a leaf: V = reserve(us) − reserve(them);</li>
+<li><strong>parallel search</strong> (YBWC: the first move alone, then the others shared between idle threads).</li>
+</ul>
+<p>Two improvements were added for this project (November 2026), both exact:</p>
+<ul>
+<li><strong>one private move in total</strong>: the side to move used to keep one move per private cluster (one that keeps the cluster's reserve). After such a move, only the <em>total</em> of the reserves matters: the clusters are sealed and their moves can be played at any time, so the positions after the kept moves of two different clusters have the same value. One move for all of them is enough;</li>
+<li><strong>region bounds</strong> while some regions are still contested: we will make at least our reserves and at most them plus one move per free square we can reach outside them; the opponent likewise. If even the optimistic bound is ≤ α, or the pessimistic one ≥ β, the node is cut without a single move searched.</li>
+</ul>
+</div>
+<script type="text/x-code" data-lang="cpp" data-title="player/endgame_solver.cpp · regions_step (the bounds)">
+if (options.regions_bounds) {
+    // Our future moves: at least our reserves (nobody can touch them), at most
+    // them plus one per contested free square we reach (each move fills one);
+    // the opponent's likewise.
+    int m[2] = {0, 0};
+    uint64_t in_clusters[2] = {0, 0};
+    for (int side = 0; side < 2; side++)
+        for (const solo::Cluster& c : sp.priv[side]) { m[side] += w.solo->value(c.free, c.pieces); in_clusters[side] |= c.free; }
+    const uint64_t reach[2] = {rb, rw};
+    const int open_us = std::popcount(reach[us] & ~in_clusters[us]), open_them = std::popcount(reach[1 - us] & ~in_clusters[1 - us]);
+    const int upper = m[us] + open_us - m[1 - us];
+    if (upper <= alpha) { value = upper; return 2; }
+    const int lower = m[us] - m[1 - us] - open_them;
+    if (lower >= beta) { value = lower; return 2; }
+}
+</script>
+<div class="tbl wide"><table>
+<thead><tr><th class="num-r">Free squares</th><th>Search</th><th class="num-r">Positions</th><th class="num-r">Nodes</th><th class="num-r">Time</th><th class="num-r">Values changed</th></tr></thead>
+<tbody>
+<tr><td class="num-r">18</td><td>exact</td><td class="num-r">200</td><td class="num-r">−37 %</td><td class="num-r">−24 %</td><td class="num-r">0</td></tr>
+<tr><td class="num-r">20</td><td>win/draw/loss</td><td class="num-r">100</td><td class="num-r">−27 %</td><td class="num-r">−17 %</td><td class="num-r">0</td></tr>
+<tr><td class="num-r">24</td><td>exact</td><td class="num-r">40</td><td class="num-r">−24 %</td><td class="num-r">−16 %</td><td class="num-r">0</td></tr>
+<tr><td class="num-r">26</td><td>win/draw/loss</td><td class="num-r">30</td><td class="num-r">−25 %</td><td class="num-r">−18 %</td><td class="num-r">0</td></tr>
+</tbody></table></div>
+<div class="col"><p style="font-size:14px; color:var(--ink-3)">Both improvements together, against the regions alone; positions taken from real games (<code>data/games</code>), one thread. Every value was compared with the solver without regions.</p></div>
+</section>
+
+<section id="s3">
+<h2><span class="num">3</span>"Suppose at least a draw": what it buys</h2>
+<div class="col">
+<p>An idea from Sudoku solving (assuming the puzzle has a unique solution lets you eliminate candidates) suggested: assume the position is at least a draw; if the assumption is wrong, nothing is lost since the game is lost anyway. In a game, this is exactly the <strong>null-window search</strong> at the threshold 0: every move that cannot reach the threshold is cut, and all the losing values collapse into one. It is already the heart of alpha-beta and of the win/draw/loss mode. Sudoku's trick relies on <em>uniqueness</em> ("at most one solution"); a game has no such rule (two drawing moves are no contradiction), so no candidate can be removed by symmetry.</p>
+<p>What the idea does give, beyond what is already there:</p>
+<ul>
+<li>for a <strong>proof</strong>, the proving side may restrict its own moves with any heuristic (say, the network's three best) while all the opponent's replies stay: a proof found is still exact, and if the filter was too strict the proof simply fails and is widened. This is the key to section 5;</li>
+<li>bound-based cuts (the region bounds above) are the exact, local form of the same reasoning.</li>
+</ul>
+<p>For <em>playing</em>, collapsing the losses is harmful: all losing moves look alike, the program would lose by 15 instead of 1 and stop setting traps.</p>
+</div>
+</section>
+
+<section id="s4">
+<h2><span class="num">4</span>Measuring the cost</h2>
+<div class="col">
+<p>The honest way to know whether a solution is within reach is to measure how the solver's cost grows with the number of free squares, and to extrapolate to the 56 of the start. If the cost is multiplied by g per free square, going back k squares costs g<sup>k</sup> times more.</p>
+<p><code>test/solve_growth_main.cpp</code> takes one position with F free squares from each of N games, solves it (win / draw / loss, the application's options), one position per core, and writes its nodes and time (or a timeout after 6 h, whose nodes are a lower bound). <code>nnue/solve_growth.sh</code> runs it on the cluster, one array task per F from 22 to 36 (campaign <strong>SG1</strong>), and its <code>status</code> stage prints the median nodes per F and the factor per free square.</p>
+<p>First local numbers (one core, about 3.5 million nodes per second): 14 000 nodes per position at 20 free squares, 9.2 million at 26, a factor of about <strong>2.9 per free square</strong>.</p>
+</div>
+<div class="tbl wide"><table>
+<thead><tr><th class="num-r">Factor per free square</th><th class="num-r">Nodes from the start (≈)</th><th>What it means</th></tr></thead>
+<tbody>
+<tr><td class="num-r">2.9 (today)</td><td class="num-r">10<sup>21</sup></td><td>millions of core-years: impossible by plain search</td></tr>
+<tr><td class="num-r">2.0</td><td class="num-r">10<sup>16</sup></td><td>about 60 core-years: weeks on a few hundred cores</td></tr>
+<tr><td class="num-r">1.7</td><td class="num-r">10<sup>14</sup></td><td>about one core-year</td></tr>
+</tbody></table></div>
+<div class="col">
+<p>The factor depends enormously on <strong>move ordering</strong> (a perfect ordering roughly halves the exponent of alpha-beta), and on how often the regions split the board, which happens less in the middle game. The first job of the measurements is therefore to tell whether the factor stays near 3, or falls with better ordering.</p>
+</div>
+</section>
+
+<section id="s5">
+<h2><span class="num">5</span>Results from the cluster</h2>
+<div class="col">
+<p><em>Pending: campaign SG1 (job 807349) is queued. This section will hold, for each number of free squares from 22 to 36, the positions solved, the timeouts, the median nodes and time, the results (win / draw / loss for the side to move) and the factor per free square.</em></p>
+</div>
+</section>
+
+<section id="s6">
+<h2><span class="num">6</span>The plan for a proof</h2>
+<div class="col">
+<p>A plain search from the start is out of reach; a proof might not be. The architecture considered:</p>
+<ol>
+<li><strong>Two binary questions</strong>: prove or refute "black wins" (V ≥ 1), then "black at least draws" (V ≥ 0). Each is a win/loss proof, cheaper than the value.</li>
+<li><strong>A proof tree at the top</strong>, built by proof-number search (df-pn, as for checkers): at the proving side's nodes, only the moves the network likes (the MCTS policy, the dev NNUE), widened only if the proof fails; at the other side's nodes, every reply.</li>
+<li><strong>The exact solver at the frontier</strong>, around 28 to 32 free squares, in independent jobs on the cluster.</li>
+<li><strong>A store of solved positions</strong> shared by all the jobs: Yolah has many transpositions (moves commute often) and board symmetries (the four that keep the initial position) to exploit.</li>
+</ol>
+<p>The order of work: measure the growth (SG1); measure the effect of a better ordering from 26 free squares up (the NNUE or a shallow search ordering the moves); then choose the frontier and the budget, and write the df-pn part.</p>
+</div>
+</section>
+
+<footer class="col" style="margin-top:56px; padding-top:14px; border-top:1px solid var(--rule); font-family:var(--font-display); font-size:13px; color:var(--ink-3)">
+Repository state: November 2026, the start of the solving project. Local measures on an i7-12700K (WSL2); cluster: the INSA CPU partition.
+</footer>
+
+</main>
+</div>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" style="fill:var(--ink-3)"/></marker>
+    <marker id="arr-acc" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" style="fill:var(--accent)"/></marker>
+    <marker id="arr-good" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" style="fill:var(--good)"/></marker>
+  </defs>
+</svg>
+<style>
+.dg-box { fill: var(--paper); stroke: var(--rule); stroke-width: 1.2; }
+.dg-box.k-acc { fill: var(--accent-soft); stroke: var(--accent); }
+.dg-box.k-b { fill: var(--black-soft); stroke: var(--black-pc); }
+.dg-box.k-w { fill: var(--white-soft); stroke: var(--white-pc); }
+.dg-box.k-good { fill: var(--paper); stroke: var(--good); stroke-width: 1.6; }
+.dg-box.k-dim { fill: var(--panel); stroke: var(--rule); stroke-dasharray: 4 3; }
+.dg-t { font-size: 13px; font-weight: 700; fill: var(--ink); }
+.dg-s { font-size: 11.5px; fill: var(--ink-2); }
+.dg-m { font-family: var(--font-mono) !important; font-size: 11px; fill: var(--ink-2); }
+.dg-a { stroke: var(--ink-3); stroke-width: 1.4; fill: none; marker-end: url(#arr); }
+.dg-a.acc { stroke: var(--accent); marker-end: url(#arr-acc); }
+.dg-a.good { stroke: var(--good); marker-end: url(#arr-good); }
+.dg-a.dash { stroke-dasharray: 5 4; }
+.dg-lbl { font-size: 11px; fill: var(--ink-3); font-weight: 600; }
+.dg-ret { font-size: 11px; fill: var(--good); font-weight: 700; }
+.cells { display: grid; gap: 2px; font-family: var(--font-mono); font-size: 10.5px; margin: 4px 0 10px; }
+.cell { min-width: 22px; height: 22px; display: flex; align-items: center; justify-content: center; background: var(--paper); border: 1px solid var(--rule); border-radius: 3px; color: var(--ink); font-variant-numeric: tabular-nums; padding: 0 2px; }
+.cell.z { color: var(--ink-3); }
+.cell.hl { background: var(--accent-soft); border-color: var(--accent); }
+.cell.ok { background: var(--white-soft); border-color: var(--white-pc); }
+.cell.wt { background: var(--black-soft); border-color: var(--black-pc); }
+.reg-row { display: flex; gap: 8px; align-items: center; }
+.reg-name { font-family: var(--font-mono); font-size: 11px; color: var(--ink-2); width: 120px; flex: none; text-align: right; }
+</style>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+<script>
+(function () {
+"use strict";
+const $ = id => document.getElementById(id);
+const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+
+/* ── code blocks ─────────────────────────────────────────────────────────── */
+document.querySelectorAll('script[type="text/x-code"]').forEach(sc => {
+  const fig = document.createElement("figure");
+  fig.className = "code";
+  const head = document.createElement("div");
+  head.className = "code-head";
+  head.textContent = sc.dataset.title || "";
+  const pre = document.createElement("pre");
+  const code = document.createElement("code");
+  code.className = "language-" + (sc.dataset.lang || "cpp");
+  code.textContent = sc.textContent.replace(/^\n/, "").replace(/\s+$/, "");
+  pre.appendChild(code);
+  fig.appendChild(head);
+  fig.appendChild(pre);
+  sc.replaceWith(fig);
+  try { if (window.hljs) window.hljs.highlightElement(code); } catch (e) { /* plain text */ }
+});
+
+/* ── table of contents ───────────────────────────────────────────────────── */
+(function toc() {
+  const lists = [$("toc-list"), $("toc-list-m")];
+  const label = h => { const n = h.querySelector(".num"); return n ? n.textContent + "  " + h.textContent.slice(n.textContent.length) : h.textContent; };
+  document.querySelectorAll("main section").forEach(sec => {
+    const h2 = sec.querySelector("h2");
+    if (!h2) return;
+    lists.forEach(list => {
+      const li = document.createElement("li");
+      const a = document.createElement("a");
+      a.href = "#" + sec.id;
+      a.textContent = label(h2);
+      li.appendChild(a);
+      const subs = sec.querySelectorAll("h3[id]");
+      if (subs.length) {
+        const ol = document.createElement("ol");
+        subs.forEach(h3 => {
+          const l2 = document.createElement("li");
+          const a2 = document.createElement("a");
+          a2.href = "#" + h3.id;
+          a2.textContent = label(h3);
+          l2.appendChild(a2);
+          ol.appendChild(l2);
+        });
+        li.appendChild(ol);
+      }
+      list.appendChild(li);
+    });
+  });
+})();
+
+/* ── SVG diagram helpers ─────────────────────────────────────────────────── */
+const esc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+function B(x, y, w, h, title, sub, kind) {
+  let s = `<rect class="dg-box ${kind || ""}" x="${x}" y="${y}" width="${w}" height="${h}" rx="7"/>`;
+  const lines = sub ? (Array.isArray(sub) ? sub : [sub]) : [];
+  const total = 16 + lines.length * 14;
+  let ty = y + h / 2 - total / 2 + 12;
+  s += `<text class="dg-t" x="${x + w / 2}" y="${ty}" text-anchor="middle">${esc(title)}</text>`;
+  lines.forEach((l, i) => { s += `<text class="dg-s" x="${x + w / 2}" y="${ty + 15 + i * 14}" text-anchor="middle">${esc(l)}</text>`; });
+  return s;
+}
+function A(x1, y1, x2, y2, cls, label, lx, ly) {
+  let s = `<path class="dg-a ${cls || ""}" d="M${x1},${y1} L${x2},${y2}"/>`;
+  if (label) s += `<text class="dg-lbl" x="${lx ?? (x1 + x2) / 2 + 4}" y="${ly ?? (y1 + y2) / 2 - 4}">${esc(label)}</text>`;
+  return s;
+}
+function P(d, cls) { return `<path class="dg-a ${cls || ""}" d="${d}"/>`; }
+function T(x, y, text, cls, anchor) { return `<text class="${cls || "dg-s"}" x="${x}" y="${y}" text-anchor="${anchor || "start"}">${esc(text)}</text>`; }
+function svg(id, w, h, body, label) {
+  const el = $(id);
+  if (el) el.innerHTML = `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img" aria-label="${esc(label || id)}">${body}</svg>`;
+}
+
+
+
+/* 2 a cluster */
+(function () {
+  let s = "";
+  const q = 30, x0 = 20, y0 = 30;
+  // a 6 x 4 board: F free, H hole, N black piece, W white piece
+  const rows = ["FFHHFF", "FNHHFF", "HHHHWF", "FFHFFF"];
+  rows.forEach((r, j) => r.split("").forEach((c, i) => {
+    const k = c === "F" ? "" : c === "H" ? "k-dim" : c === "N" ? "k-b" : "k-w";
+    s += `<rect class="dg-box ${k}" x="${x0 + i * q}" y="${y0 + j * q}" width="${q - 2}" height="${q - 2}" rx="4"/>`;
+    if (c === "N" || c === "W") s += T(x0 + i * q + q / 2 - 1, y0 + j * q + q / 2 + 4, c === "N" ? "B" : "W", "dg-t", "middle");
+  }));
+  s += T(x0 + 200, y0 + 12, "left region: touched by the black piece only: PRIVATE", "dg-lbl");
+  s += T(x0 + 200, y0 + 30, "its value: the most moves black can still make there (3: it fills it)", "dg-s");
+  s += T(x0 + 200, y0 + 56, "right region: touched by the white piece only: private to white", "dg-lbl");
+  s += T(x0 + 200, y0 + 92, "nothing contested: remaining = reserve(side to move) − reserve(opponent)", "dg-ret");
+  svg("d-cluster", 720, 160, s, "private regions");
+})();
+
+/* 3 the 8 symmetries */
+(function () {
+  let s = "";
+  const shape = [[0,0],[1,0],[2,0],[2,1]];
+  const tf = [p => p, p => [2 - p[0], p[1]], p => [p[0], 2 - p[1]], p => [2 - p[0], 2 - p[1]],
+              p => [p[1], p[0]], p => [2 - p[1], p[0]], p => [p[1], 2 - p[0]], p => [2 - p[1], 2 - p[0]]];
+  tf.forEach((f, k) => {
+    const pts = shape.map(f);
+    const mx = Math.min(...pts.map(p => p[0])), my = Math.min(...pts.map(p => p[1]));
+    const ox = 14 + k * 86, oy = 20;
+    for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) s += `<rect class="dg-box k-dim" x="${ox + i * 22}" y="${oy + j * 22}" width="20" height="20" rx="3"/>`;
+    pts.forEach(p => { s += `<rect class="dg-box ${k === 0 ? "k-acc" : ""}" x="${ox + (p[0] - mx) * 22}" y="${oy + (2 - (p[1] - my)) * 22}" width="20" height="20" rx="3"/>`; });
+  });
+  s += T(14, 112, "the same shape under the 8 symmetries, each translated to the corner: the smallest bitboard is its key", "dg-lbl");
+  svg("d-sym", 720, 125, s, "the 8 symmetries");
+})();
+
+/* 5 GPU */
+(function () {
+  let s = "";
+  s += B(10, 20, 170, 50, "seeds (CPU)", ["single-region states"], "");
+  s += A(180, 45, 220, 45);
+  s += B(220, 10, 220, 70, "descent N → 1 (GPU)", ["1 thread per state: children,", "normalised, canonical; sort, unique"], "k-w");
+  s += A(440, 45, 480, 45);
+  s += B(480, 10, 230, 70, "ascent 1 → N (GPU)", ["1 thread per state: max over moves", "of 1 + value(child) (binary search)"], "k-acc");
+  s += T(220, 104, "layer n only needs the layers below: a move fills one square", "dg-lbl");
+  svg("d-gpu", 720, 115, s, "the GPU table");
+})();
+
+const rerender = () => (window.__rerender || []).forEach(f => { try { f(); } catch (e) { /* ignore */ } });
+try { matchMedia("(prefers-color-scheme: dark)").addEventListener("change", rerender); } catch (e) { /* old browsers */ }
+new MutationObserver(rerender).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+})();
+</script>
+
