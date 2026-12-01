@@ -6,34 +6,22 @@
 //
 //   ./opening_filter CFG --filter F --k K [--games N] [--ms T] [--threads P] [--seed S] [--out FILE.csv] [--replies 1]
 //
-// The filters, on the landing square, in the position after the move (F: letters combined):
-//   A  keep the moves landing on the line of an enemy piece (a square an enemy piece
-//      reaches in a straight line, nothing in between);
-//   B  drop the moves landing next to one of our other pieces;
-//   C  drop the moves landing on the line of one of our other pieces;
-//   D  keep the moves landing on the lines of at least two enemy pieces (cuts two rays at once);
-//   E  drop the moves landing within two squares (king distance) of one of our other pieces;
-//   F  drop the moves landing on the line of one of our other pieces at most two squares away;
-//   W  keep the moves whose start or landing square touches a hole (walls of holes);
-//   (none of the moves passes: all of them are kept).
-// --replies 1 (a slice of a proof): the filtered player is Black; its first move is the
-// dev's move at depth 9 from the initial position (always the same), then game g starts with White's g-th
-// legal reply (all of them, once each): how many replies does filtered Black hold?
-// Measured besides the result (Gemini's point: in a proof for Black, the size comes from
-// White's moves): during the filtered opening, the mean of log(number of the opponent's
-// legal moves) at its turns, and the free squares when the board first splits into two
-// contested components (0: never).
+// The filters: test/opening_filters.h (letters A G H D B E C F W, rankings N M, "+": the best
+// excluded move kept as an exception, chosen by a short search; the times it is played are
+// counted).
 // Both players are the dev player of CFG (one thread). During its first K moves each
 // chooses by a search of T ms of every candidate move (the filtered one among the moves
 // that pass, the other among all): the same way of choosing, only the filter differs.
 // After that, both play the dev's own moves (T ms). Each random 2-ply opening is played
 // twice, the filtered player Black then White. --out: one line per game (filter, k, ms,
-// game, filtered side, result for the filtered player, share of the moves kept).
+// game, filtered side, result for the filtered player, share of the moves kept, mean log of
+// the opponent's moves, free squares at the split, replies mode, exceptions played).
 #include "minmax_nnue_dev_player.h"
 #include "player.h"
 #include "heuristic.h"
 #include "magic.h"
 #include "zobrist.h"
+#include "opening_filters.h"
 #include <algorithm>
 #include <cmath>
 #include <atomic>
@@ -49,34 +37,6 @@
 namespace {
 constexpr uint64_t NOT_A = 0xfefefefefefefefeULL, NOT_H = 0x7f7f7f7f7f7f7f7fULL;
 uint64_t grow(uint64_t b) { const uint64_t row = b | ((b << 1) & NOT_A) | ((b >> 1) & NOT_H); return row | (row << 8) | (row >> 8); }
-
-// Does move m of `me` pass the filter?
-bool passes(const Yolah& y, Move m, int me, const std::string& f) {
-    const uint64_t to = uint64_t(1) << m.to_sq();
-    Yolah c = y;
-    c.play(m);
-    const uint64_t occ = c.occupied_squares();
-    const uint64_t mine_others = c.bitboard(me) & ~to, his = c.bitboard(1 - me);
-    auto lines_of = [&](uint64_t pieces, int max_dist) {   // how many of the pieces reach `to` in a straight line
-        int n = 0;
-        for (uint64_t b = pieces; b; b &= b - 1) {
-            const int sq = std::countr_zero(b);
-            if (!(attacks_bb(Square(sq), occ) & to)) continue;
-            const int dist = std::max(std::abs(sq % 8 - int(m.to_sq()) % 8), std::abs(sq / 8 - int(m.to_sq()) / 8));
-            if (dist <= max_dist) n++;
-        }
-        return n;
-    };
-    auto has = [&](char c) { return f.find(c) != std::string::npos; };
-    if (has('A') && lines_of(his, 8) < 1) return false;
-    if (has('D') && lines_of(his, 8) < 2) return false;
-    if (has('B') && (grow(mine_others) & to)) return false;
-    if (has('E') && (grow(grow(mine_others)) & to)) return false;
-    if (has('C') && lines_of(mine_others, 8) > 0) return false;
-    if (has('F') && lines_of(mine_others, 2) > 0) return false;
-    if (has('W') && !((grow(uint64_t(1) << m.from_sq()) | grow(to)) & y.empty_bitboard())) return false;
-    return true;
-}
 
 // The best of the candidate moves by a search of each child (value for the mover).
 Move best_of(MinMaxNNUE_DevPlayer& p, const Yolah& y, const std::vector<Move>& cand, uint64_t us) {
@@ -128,7 +88,7 @@ int contested_count(const Yolah& y) {
     return n;
 }
 
-struct Out { int result = 0; double kept = 0; int counted = 0; double log_opp = 0; int split_free = 0; };
+struct Out { int result = 0; double kept = 0; int counted = 0; double log_opp = 0; int split_free = 0; int exceptions = 0; };
 
 // One game: the filtered player plays `fside`. Result for the filtered player.
 // start: the position to play from (a random 2-ply opening, or a slice of the proof).
@@ -153,16 +113,23 @@ Out play(MinMaxNNUE_DevPlayer& pf, MinMaxNNUE_DevPlayer& pu, int fside, const st
         Move m;
         if (ml.size() == 1) m = ml[0];
         else if (moves_done[side] < k) {   // the opening: the same way of choosing for both, the filter for one
-            std::vector<Move> cand;
+            std::vector<Move> cand, excluded;
             if (side == fside) {
-                for (Move x : ml) if (passes(y, x, side, f)) cand.push_back(x);
+                cand = opening_filters::filter_moves(y, f, &excluded);
                 kept_sum += double(cand.size()) / ml.size();
                 o.counted++;
-                if (cand.empty()) cand.assign(ml.begin(), ml.end());
+                // "+": the best excluded move as an exception (a short search of the excluded ones)
+                Move ex = Move::none();
+                if (f.find('+') != std::string::npos && !excluded.empty()) {
+                    ex = best_of(p, y, excluded, us);
+                    cand.push_back(ex);
+                }
+                m = best_of(p, y, cand, us);
+                if (ex != Move::none() && m == ex) o.exceptions++;
             } else {
                 cand.assign(ml.begin(), ml.end());
+                m = best_of(p, y, cand, us);
             }
-            m = best_of(p, y, cand, us);
         } else {
             m = p.search(y, 64, us).move;
         }
@@ -249,8 +216,9 @@ int main(int argc, char** argv) {
     if (!out_path.empty())
         if (FILE* fo = std::fopen(out_path.c_str(), "a")) {
             for (size_t i = 0; i < res.size(); i++)
-                std::fprintf(fo, "%s,%d,%.0f,%zu,%s,%d,%.3f,%.4f,%d,%d\n", f.c_str(), k, ms, replies ? i : i / 2,
-                             fsides[i] == Yolah::BLACK ? "black" : "white", res[i].result, res[i].kept, res[i].log_opp, res[i].split_free, int(replies));
+                std::fprintf(fo, "%s,%d,%.0f,%zu,%s,%d,%.3f,%.4f,%d,%d,%d\n", f.c_str(), k, ms, replies ? i : i / 2,
+                             fsides[i] == Yolah::BLACK ? "black" : "white", res[i].result, res[i].kept, res[i].log_opp, res[i].split_free, int(replies),
+                             res[i].exceptions);
             std::fclose(fo);
         }
 }
