@@ -767,6 +767,9 @@ public:
     // Creates the player of this configuration in the background and keeps it in the
     // pool (the campaign's next opponent, during the end-of-game card): its game then
     // starts without the load. Nothing if one is already pooled.
+    // Frees the pooled players (at quit, after the search threads are joined: a static
+    // destroyed after main would free its GPU tensors once CUDA is shut down, and abort).
+    static void clear_pool() { pool().clear(); }
     static void preload(const json& cfg) {
         const std::string key = cfg.dump();
         for (auto& p : pool())
@@ -5850,9 +5853,10 @@ struct Settings {
     int camp_level = 0;
     std::vector<std::string> camp_beaten;
     int camp_stars = 0;
-    // The best "Exploit" (exploit_score): its value and what it was (the AI, the time).
-    int best_exploit = 0;
-    std::string best_exploit_info;
+    // The best "Exploit" (exploit_score), and the best pure one (no help, no power, no
+    // advantage): their values and what they were (the AI, the time).
+    int best_exploit = 0, best_pure = 0;
+    std::string best_exploit_info, best_pure_info;
     double ai_seconds() const { return time_index >= 0 && time_index < int(TIMES.size()) ? TIMES[time_index] : custom_time; }
     std::vector<int> tutorial_done;           // lessons completed in this session (not saved: the tutorial starts over at each launch)
     std::vector<std::string> puzzles_done;    // puzzles solved
@@ -5866,6 +5870,7 @@ struct Settings {
                 {"bonus black", bonus[0]}, {"bonus white", bonus[1]},
                 {"campaign", {{"level", camp_level}, {"beaten", camp_beaten}, {"stars", camp_stars}}},
                 {"best exploit", best_exploit}, {"best exploit info", best_exploit_info},
+                {"best pure exploit", best_pure}, {"best pure exploit info", best_pure_info},
                 {"puzzles done", puzzles_done}, {"ai options", ai_options},
                 {"piece set", piece_set}, {"language", lang}};
     }
@@ -5883,6 +5888,8 @@ struct Settings {
         bonus[1] = std::clamp(j.value("bonus white", 0), 0, 5);
         best_exploit = std::max(0, j.value("best exploit", 0));
         best_exploit_info = j.value("best exploit info", std::string());
+        best_pure = std::max(0, j.value("best pure exploit", 0));
+        best_pure_info = j.value("best pure exploit info", std::string());
         if (j.contains("campaign") && j["campaign"].is_object()) {
             const json& c = j["campaign"];
             camp_level = std::clamp(c.value("level", 0), 0, NB_CAMP_LEVELS);
@@ -5909,7 +5916,8 @@ struct Slot {
     double last_seconds = 0;
     std::string error;
     // For the Exploit (exploit_score): its Elo with the player's settings, its time per move
-    // in thread-seconds relative to its defaults, its share of random moves.
+    // relative to the one its Elo was measured at (1 s, its roster's time factor and threads),
+    // its random moves beyond its roster's (Débutant's 30 % are in its Elo already).
     int elo = 0;
     double eff_seconds = 1, random_moves = 0;
     bool clocked = false;   // its strength depends on the time ("microseconds" in its configuration)
@@ -6015,11 +6023,18 @@ struct App {
         double shake_t0 = -10;
         bool pass_ok = false;
         bool forced_pass = false;
-        // The helps the human used in this game (the Exploit: exploit_score), its result.
-        bool used_hint = false, used_eval = false, used_analysis = false;
+        // The helps the human used in this game (the Exploit: exploit_score): during the
+        // human's turn, whether each was shown (turn_*); at each of his moves against an AI,
+        // the moves played with it (*_moves) and all of them (human_moves); the undos; the
+        // free squares when each side used its power. Then the result: the Exploit, whether
+        // it is "pure" (no help, no power, no advantage), and the records it beat.
+        bool turn_hint = false, turn_eval = false, turn_analysis = false;
+        int hint_moves = 0, eval_moves = 0, analysis_moves = 0, human_moves = 0;
         int undos = 0;
+        int power_free[2] = {0, 0};
         int exploit = 0;
-        bool exploit_record = false;
+        bool exploit_pure = false;
+        bool exploit_record = false, exploit_pure_record = false;
         std::vector<std::pair<std::string, int>> exploit_parts;   // its terms, shown on the end card
     } game;
 
@@ -6607,10 +6622,13 @@ struct App {
         g.undo_floor = 0;
         g.shake_t0 = -10;
         g.pass_ok = g.forced_pass = false;
-        g.used_hint = g.used_eval = g.used_analysis = false;
+        g.turn_hint = g.turn_eval = g.turn_analysis = false;
+        g.hint_moves = g.eval_moves = g.analysis_moves = g.human_moves = 0;
         g.undos = 0;
+        g.power_free[0] = g.power_free[1] = 0;
         g.exploit = 0;
-        g.exploit_record = false;
+        g.exploit_pure = false;
+        g.exploit_record = g.exploit_pure_record = false;
         g.exploit_parts.clear();
         // The analysis displays come from the setup screen ("Barre d'évaluation", "Indices"),
         // the variation on the board starts off; unless the game is played again ("Rejouer"):
@@ -6629,13 +6647,13 @@ struct App {
                 AiSpec eff = with_options(*sl.spec, opts);
                 json cfg = game_config(eff, seconds);
                 sl.elo = shown_elo(*sl.spec, opts);
-                sl.random_moves = eff.random_moves;
+                sl.random_moves = eff.random_moves - sl.spec->random_moves;
                 sl.clocked = sl.spec->config.contains("microseconds");
-                {   // more threads than its default count as more time (a parallel search: ~0.7 per doubling)
+                {   // more threads than its default count as more time (a parallel search: ~0.5 doubling per doubling)
                     const json& d = sl.spec->config;
                     const double t0 = d.contains("nb threads") && d["nb threads"].is_number() ? d["nb threads"].get<double>() : 1;
                     const double t1 = cfg.contains("nb threads") && cfg["nb threads"].is_number() ? cfg["nb threads"].get<double>() : t0;
-                    sl.eff_seconds = seconds * eff.time_factor * std::pow(std::max(1.0, t1) / std::max(1.0, t0), 0.7);
+                    sl.eff_seconds = seconds * eff.time_factor / sl.spec->time_factor * std::pow(std::max(1.0, t1) / std::max(1.0, t0), 0.5);
                 }
                 if (g.puzzle_mode && g.puzzle.goal != Puzzle::Points) {   // the solver plays for the puzzle's goal
                     cfg["goal"] = g.puzzle.goal == Puzzle::Collect ? "collect" : "first";
@@ -6661,6 +6679,13 @@ struct App {
         // Told once; not in a puzzle whose side is blocked from the start (the
         // puzzle is built that way, there is nothing to tell).
         const bool first_pass = m == Move::none() && !g.forced_pass && !g.match.has_passed(side) && !(g.puzzle_mode && reachable_free(g.match.start, side) == 0);
+        if (m != Move::none() && g.slot[side].human() && !g.slot[1 - side].human()) {   // the helps of this move (the Exploit)
+            g.human_moves++;
+            g.hint_moves += g.turn_hint;
+            g.eval_moves += g.turn_eval;
+            g.analysis_moves += g.turn_analysis;
+        }
+        g.turn_hint = g.turn_eval = g.turn_analysis = false;
         g.match.play(m);
         // How hard the square breaks: the player's strength (Elo 600 → 0, 2250 → 1; the human: 0.6).
         const Slot& sl = g.slot[side];
@@ -8660,6 +8685,7 @@ void power_set_position(App& a, uint64_t black, uint64_t white, uint64_t holes) 
 void power_done(App& a, int k) {
     auto& g = a.game;
     g.power_used[g.match.to_move()] = k;
+    g.power_free[g.match.to_move()] = std::popcount(g.match.pos.free_squares());
     g.power_aim = 0;
     g.power_pick = -1;
     g.pass_ok = false;
@@ -8726,7 +8752,6 @@ void power_quake(App& a) {
     holes &= ~(bb[0] | bb[1]);
     power_set_position(a, bb[0], bb[1], holes);
     const double now = a.time;
-    const float q = g.board.sq();
     const Theme& th = a.game_theme();
     g.shake_t0 = now;
     g.board.set_slides(slides, now + 0.35, 0.75);
@@ -8849,21 +8874,26 @@ void power_click(App& a, int sq) {
 
 // ─── @@EXPLOIT ──────────────────────────────────────────────────────────────
 // The "Exploit" of a win over an AI: one number, the strength of the AI beaten as it
-// played (Elo), less the helps of the human, more his handicaps. The best one is kept
-// (Settings::best_exploit) and engraved on the human's figurine (draw_exploit_plate).
-//   the AI: its Elo (shown_elo, taken as at 1 s per move) + G·log2(time / 1 s) for an AI
-//     with a clock, G = 70 × (Elo − 1000) / 2000 within 0..70 (a strong search gains about
-//     70 Elo per doubling of its time, a weak one almost nothing); the time counts its
-//     time factor and its threads beyond its default (^0.7); random moves pull it towards
-//     Hasard (490) in proportion. A very strong AI at 0.5 s stays a bigger feat than a
-//     weaker one with all the time: the number is how strong the beaten AI really was.
-//   the helps: hints −400, the analysis tab −250, the evaluation bar −120, each undo
-//     −60 (at most −360), the power used −150 … −450 (the stronger, the more).
-//   the start: each enemy piece shut in −300, each of one's own +300; each point of
-//     bonus for oneself −50, for the AI +50; White +40, Black −40 (Black's first move:
-//     47 % wins, 20 % losses at equal strength).
-//   the margin: +4 a point, at most +60.
-struct Exploit { int total = 0; std::vector<std::pair<std::string, int>> parts; };
+// played (Elo), less the helps of the human, more his handicaps. Two records are kept
+// (Settings): the best of all, and the best "pure" one (no help, no undo, no power, no
+// starting advantage), engraved on the human's figurine (draw_exploit_plate).
+// Reviewed by Gemini and Sol (2 December 2026): every help counted at each use, no cap.
+//   the AI: its Elo (shown_elo: measured at 1 s per move with its roster's settings) +
+//     G·log2(t), t its time relative to those settings: the time per move / 1 s × its time
+//     factor / the roster's × (threads / the roster's)^0.5, within 0.05..30; G = 70·S, S =
+//     (Elo − 1000) / 2000 within 0..1 (a strong search gains about 70 Elo per doubling of
+//     its time, a weak one almost nothing); random moves beyond the roster's pull it towards
+//     Hasard (490) in proportion.
+//   the helps: each move played with the hint shown −150 for the first, −100 each next; the
+//     evaluation bar −60 − 240 × the share of the moves played with it, the analysis tab
+//     −100 − 500 × that share; each undo −60; the power used 300 … 900 (the stronger, the
+//     more) × (0.4 + 0.6 × free squares / 56): the earlier, the dearer.
+//   the start: an advantage costs in full, a handicap counts × S (against a weak AI it is
+//     no feat): n enemy pieces shut in −300·n^1.5 (two are much more than twice one), n of
+//     one's own +300·n·S; each point of bonus for oneself −50, for the AI +50·S; Black −40,
+//     White +40·S (Black's first move: 47 % wins, 20 % losses at equal strength).
+//   the margin: +2 a point, at most +30, none after a power (the beaten AI may collapse).
+struct Exploit { int total = 0; bool pure = true; std::vector<std::pair<std::string, int>> parts; };
 Exploit exploit_score(const App& a, int human) {
     const auto& g = a.game;
     const Slot& ai = g.slot[1 - human];
@@ -8873,30 +8903,33 @@ Exploit exploit_score(const App& a, int human) {
         if (iv != 0 || e.parts.empty()) e.parts.push_back({what, iv});
         e.total += iv;
     };
+    const double S = std::clamp((ai.elo - 1000) / 2000.0, 0.0, 1.0);
     add(trf("{} (Elo)", tr(ai.spec->name)), ai.elo);
-    if (ai.clocked) {
-        const double G = 70 * std::clamp((ai.elo - 1000) / 2000.0, 0.0, 1.0);
-        add(strf("%s %.2g s", tr("temps").c_str(), ai.eff_seconds), G * std::log2(std::clamp(ai.eff_seconds, 0.05, 60.0)));
+    if (ai.clocked) add(strf("%s %.2g s", tr("temps").c_str(), ai.eff_seconds), 70 * S * std::log2(std::clamp(ai.eff_seconds, 0.05, 30.0)));
+    if (ai.random_moves != 0) add(tr("coups au hasard"), -(ai.elo - 490) * ai.random_moves);
+    const double moves = std::max(1, g.human_moves);
+    if (g.hint_moves) { add(trf("{} coup(s) avec l'indice", g.hint_moves), -150.0 - 100.0 * (g.hint_moves - 1)); e.pure = false; }
+    if (g.eval_moves) { add(trf("barre d'\xC3\xA9valuation ({} % des coups)", int(std::lround(100 * g.eval_moves / moves))), -60 - 240 * g.eval_moves / moves); e.pure = false; }
+    if (g.analysis_moves) { add(trf("analyse ({} % des coups)", int(std::lround(100 * g.analysis_moves / moves))), -100 - 500 * g.analysis_moves / moves); e.pure = false; }
+    if (g.undos) { add(trf("{} \xC3\xA0 annuler", g.undos), -60.0 * g.undos); e.pure = false; }
+    static constexpr int POWER_COST[6] = {300, 450, 550, 650, 750, 900};
+    if (const int k = g.power_used[human]) {
+        add(trf("pouvoir \xC2\xAB {} \xC2\xBB, {} cases libres", tr(POWERS_NAMES[k - 1]), g.power_free[human]), -POWER_COST[k - 1] * (0.4 + 0.6 * g.power_free[human] / 56.0));
+        e.pure = false;
     }
-    if (ai.random_moves > 0) add(tr("coups au hasard"), -(ai.elo - 490) * ai.random_moves);
-    if (g.used_hint) add(tr("indices"), -400);
-    if (g.used_analysis) add(tr("analyse"), -250);
-    if (g.used_eval) add(tr("barre d'\xC3\xA9valuation"), -120);
-    if (g.undos) add(trf("{} \xC3\xA0 annuler", g.undos), -60.0 * std::min(g.undos, 6));
-    static constexpr int POWER_COST[6] = {150, 250, 300, 350, 400, 450};
-    if (g.power_used[human]) add(trf("pouvoir \xC2\xAB {} \xC2\xBB", tr(POWERS_NAMES[g.power_used[human] - 1])), -POWER_COST[g.power_used[human] - 1]);
     int shut[2] = {0, 0};
     for (int side : {BLACK, WHITE})
         for (uint64_t b = g.match.start.bitboard(side); b; b &= b - 1)
             if (!free_around(g.match.start, std::countr_zero(b))) shut[side]++;
-    if (shut[1 - human]) add(trf("{} pi\xC3\xA8" "ce(s) adverse(s) enferm\xC3\xA9" "e(s)", shut[1 - human]), -300.0 * shut[1 - human]);
-    if (shut[human]) add(trf("{} de vos pi\xC3\xA8" "ces enferm\xC3\xA9" "e(s)", shut[human]), 300.0 * shut[human]);
+    if (shut[1 - human]) { add(trf("{} pi\xC3\xA8" "ce(s) adverse(s) enferm\xC3\xA9" "e(s)", shut[1 - human]), -300.0 * std::pow(shut[1 - human], 1.5)); e.pure = false; }
+    if (shut[human]) add(trf("{} de vos pi\xC3\xA8" "ces enferm\xC3\xA9" "e(s)", shut[human]), 300.0 * shut[human] * S);
     const auto [b0, w0] = g.match.start.score();
     const int bonus = human == BLACK ? int(b0) - int(w0) : int(w0) - int(b0);
-    if (bonus) add(tr("points de bonus"), -50.0 * bonus);
-    add(tr(human == WHITE ? "avec les Blancs" : "avec les Noirs"), human == WHITE ? 40 : -40);
+    if (bonus > 0) { add(tr("points de bonus"), -50.0 * bonus); e.pure = false; }
+    if (bonus < 0) add(tr("points de bonus"), -50.0 * bonus * S);
+    add(tr(human == WHITE ? "avec les Blancs" : "avec les Noirs"), human == WHITE ? 40 * S : -40);
     const int margin = g.match.score(human) - g.match.score(1 - human);
-    add(trf("{} point(s) d'\xC3\xA9" "cart", margin), std::min(60, 4 * margin));
+    if (!g.power_used[human]) add(trf("{} point(s) d'\xC3\xA9" "cart", margin), std::min(30, 2 * margin));
     e.total = std::max(0, e.total);
     return e;
 }
@@ -8956,13 +8989,16 @@ void game_logic(App& a) {
             if (human_won) {   // the Exploit (@@EXPLOIT), a new best one kept
                 Exploit e = exploit_score(a, win);
                 g.exploit = e.total;
+                g.exploit_pure = e.pure;
                 g.exploit_parts = std::move(e.parts);
-                if (g.exploit > a.settings.best_exploit) {
-                    g.exploit_record = true;
-                    a.settings.best_exploit = g.exploit;
-                    a.settings.best_exploit_info = trf("{}, {:.2g} s par coup", tr(g.slot[1 - win].spec->name), g.slot[1 - win].eff_seconds);
+                const std::string info = trf("{}, {} s par coup", tr(g.slot[1 - win].spec->name), strf("%.2g", g.slot[1 - win].eff_seconds));
+                g.exploit_record = g.exploit > a.settings.best_exploit;
+                g.exploit_pure_record = e.pure && g.exploit > a.settings.best_pure;
+                if (g.exploit_record) { a.settings.best_exploit = g.exploit; a.settings.best_exploit_info = info; }
+                if (g.exploit_pure_record) { a.settings.best_pure = g.exploit; a.settings.best_pure_info = info; }
+                if (g.exploit_record || g.exploit_pure_record) {
                     a.save_settings();
-                    g_human_exploit = g.exploit;
+                    a.campaign_look();   // the plate
                 }
             }
             if (human_won) a.celebrate(g.slot[1 - win].spec);
@@ -9325,9 +9361,12 @@ void draw_game_over(App& a, Box area) {
     a.ui.panel(card, 22, with_alpha(pal::panel, k));
     int win = g.match.winner();
     if (g.exploit > 0) {   // "Exploit : N" (a new record?), its terms when hovered
-        const std::string line = trf("Exploit : {}", g.exploit) + (g.exploit_record ? tr(" \xC3\xA2\xC2\x80\xC2\xA2 nouveau record !") : trf(" \xC3\xA2\xC2\x80\xC2\xA2 record : {}", a.settings.best_exploit));
+        // pure: against the pure record (the plate's); else against the record of all
+        const bool rec = g.exploit_pure ? g.exploit_pure_record : g.exploit_record;
+        const std::string line = trf(g.exploit_pure ? "Exploit pur : {}" : "Exploit : {}", g.exploit) +
+            (rec ? tr(" \xE2\x80\xA2 nouveau record !") : trf(" \xE2\x80\xA2 record : {}", g.exploit_pure ? a.settings.best_pure : a.settings.best_exploit));
         const V2 at{card.center().x, card.y + 212 * s};
-        a.text.draw(Font::Black, 18 * s, line, at, with_alpha(g.exploit_record ? hex(0xffd75a) : pal::text, k), Align::Center);
+        a.text.draw(Font::Black, 18 * s, line, at, with_alpha(rec ? hex(0xffd75a) : pal::text, k), Align::Center);
         const float lw = a.text.width(Font::Black, 18 * s, line);
         if (Box hb{at.x - lw / 2, at.y, lw, 24 * s}; a.ui.hover(hb)) {
             const float lh = 20 * s, tw = 340 * s, th = lh * (g.exploit_parts.size() + 1) + 20 * s;
@@ -9367,7 +9406,7 @@ void draw_game_over(App& a, Box area) {
         return;
     }
     if (win >= 0 && g.slot[win].human() && g.power_used[win])   // a win with a power (@@POWERS) says so
-        a.text.draw(Font::Bold, 15 * s, trf("Avec le pouvoir \xC3\x82\xC2\xAB {} \xC3\x82\xC2\xBB", tr(POWERS[g.power_used[win] - 1].name)), {card.center().x, card.y + 186 * s}, with_alpha(a.theme().accent, k), Align::Center);
+        a.text.draw(Font::Bold, 15 * s, trf("Avec le pouvoir \xC2\xAB {} \xC2\xBB", tr(POWERS[g.power_used[win] - 1].name)), {card.center().x, card.y + 186 * s}, with_alpha(a.theme().accent, k), Align::Center);
     if (a.ui.button("go_again", {card.x + 24 * s, by, bw, 50 * s}, "Rejouer", Style::Primary)) a.start_game(g.match.start, true);   // the analysis displays of this game are kept
     if (a.ui.button("go_setup", {card.center().x - bw / 2, by, bw, 50 * s}, "Joueurs")) a.go(Scene::Setup);
     if (a.ui.button("go_menu", {card.right() - 24 * s - bw, by, bw, 50 * s}, "Menu", Style::Ghost)) a.go(Scene::Menu);
@@ -9584,10 +9623,10 @@ void scene_game(App& a) {
     // Analysis: restarted whenever the position changes and something shows it.
     if (!help && g.tab == 1) g.tab = 0;
     const bool show_eval = a.view.eval && help;
-    if (!g.match.over() && (g.slot[0].human() || g.slot[1].human()) && help) {   // the helps used (the Exploit)
-        g.used_hint |= a.view.hint;
-        g.used_eval |= show_eval;
-        g.used_analysis |= g.tab == 1;
+    if (!g.match.over() && g.slot[g.match.to_move()].human() && help) {   // the helps shown during the human's turn (the Exploit)
+        g.turn_hint |= a.view.hint;
+        g.turn_eval |= show_eval;
+        g.turn_analysis |= g.tab == 1;
     }
     bool need = help && (a.view.eval || a.view.hint || a.view.pv || g.tab == 1);
     if (need && g.analysed != g.token && !g.board.animating(a.time) && !g.match.over()) {
@@ -10488,7 +10527,8 @@ void App::campaign_look() {
     const int lv = settings.camp_level;
     g_human_stars = lv >= NB_CAMP_LEVELS ? settings.camp_stars : int(settings.camp_beaten.size());
     g_human_badge = std::min(lv, NB_CAMP_LEVELS - 1);
-    g_human_exploit = settings.best_exploit;
+    // the plate: the pure record, else (none yet) the best of all
+    g_human_exploit = settings.best_pure > 0 ? settings.best_pure : settings.best_exploit;
 }
 
 void scene_campaign(App& a) {
@@ -13331,6 +13371,7 @@ void SDL_AppQuit(void* appstate, SDL_AppResult) {
     for (auto& sl : a->game.slot) sl.agent.reset();
     stop_art_stream();
     g_graveyard.join_all();
+    AiAgent::clear_pool();
     a->text.clear();
     a->board_textures.clear();
     for (auto& sp : a->sprites)

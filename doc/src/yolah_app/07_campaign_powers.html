@@ -82,18 +82,20 @@
 <section id="exploit">
 <h2><span class="n">31</span>The Exploit (<code>@@EXPLOIT</code>)</h2>
 
-<p>A win gets one number, the <strong>Exploit</strong>: how strong the beaten AI really was, less the helps used, more the handicaps taken. The best one is kept and engraved on a plate at the front of the figurine's base. The formula is a small exercise in <em>modelling</em>: every term is an Elo difference, so that the terms can be added.</p>
+<p>A win gets one number, the <strong>Exploit</strong>: how strong the beaten AI really was, less the helps used, more the handicaps taken. The formula is a small exercise in <em>modelling</em>: every term is an Elo difference, so that the terms can be added. Two records are kept: the best of all, and the best <strong>pure</strong> one (no help, no undo, no power, no starting advantage), which is the one engraved on the plate at the front of the figurine's base (the best of all while there is no pure one).</p>
 <div class="tablewrap"><table>
 <tr><th>Term</th><th>Value</th><th>Why</th></tr>
-<tr><td>the AI</td><td>its Elo (at 1 s per move)</td><td>the base: what it takes to beat it</td></tr>
-<tr><td>its time</td><td>+ G·log₂(seconds), G = 70·(Elo − 1000)/2000 within 0..70</td><td>a search gains about the same Elo per <em>doubling</em> of its time, a strong one more than a weak one; the threads count as time (^0.7)</td></tr>
-<tr><td>random moves</td><td>− (Elo − 490) × share</td><td>pulls it towards the random player</td></tr>
-<tr><td>helps</td><td>hints −400, analysis −250, eval bar −120, each undo −60 (≤ 360)</td><td>what the player did not have to find</td></tr>
-<tr><td>power used</td><td>−150 … −450</td><td>the stronger the power, the more</td></tr>
-<tr><td>start</td><td>∓300 per shut-in piece, ∓50 per bonus point, White +40 / Black −40</td><td>the handicaps of the new-game screen and of the campaign</td></tr>
-<tr><td>margin</td><td>+4 a point, at most +60</td><td>a clear win counts a little more</td></tr>
+<tr><td>the AI</td><td>its Elo, measured at 1 s per move with its roster settings</td><td>the base: what it takes to beat it</td></tr>
+<tr><td>its time</td><td>+ 70·S·log₂ t, S = (Elo − 1000)/2000 within 0..1, t within 0.05..30</td><td>t is relative to the settings the Elo was measured with: seconds per move × time factor / the roster's × (threads / the roster's)<sup>0.5</sup>. A search gains about the same Elo per <em>doubling</em> of its time, a strong one more than a weak one</td></tr>
+<tr><td>random moves</td><td>− (Elo − 490) × the share beyond the roster's</td><td>pulls it towards the random player; Débutant's own 30 % are in its Elo already</td></tr>
+<tr><td>hint</td><td>−150 for the first move played with it shown, −100 for each next one</td><td>counted at each use: following the hint at every move is not one help</td></tr>
+<tr><td>eval bar, analysis</td><td>−60 − 240·f and −100 − 500·f, f the share of the moves played with it shown</td><td>a glance costs a little, a whole game a lot</td></tr>
+<tr><td>undos</td><td>−60 each, no cap</td><td>an undo is a second try</td></tr>
+<tr><td>power used</td><td>−300 … −900 × (0.4 + 0.6 × free squares / 56)</td><td>the stronger the power and the earlier, the more (the AIs do not foresee the powers)</td></tr>
+<tr><td>start</td><td>advantages in full: −300·n<sup>1.5</sup> for n enemy pieces shut in, −50 per own bonus point, Black −40; handicaps × S: +300 per own piece shut in, +50 per AI bonus point, White +40</td><td>a handicap against a weak AI is no feat; two shut-in pieces are much more than twice one</td></tr>
+<tr><td>margin</td><td>+2 a point, at most +30, none after a power</td><td>a clear win counts a little more; after a power the beaten AI may collapse</td></tr>
 </table></div>
-<p>Because the time term is logarithmic and capped by the AI's strength, a very strong AI at 0.5 s stays a bigger feat than a weaker one with all the time: the number measures the opponent actually beaten. The end card shows the terms when hovered.</p>
+<p>Because the time term is logarithmic and scaled by the AI's strength, a very strong AI at 0.5 s stays a bigger feat than a weaker one with all the time: the number measures the opponent actually beaten. The end card shows the terms when hovered. The scale was reviewed by two other models (December 2026): uncapped undos and hints, the handicaps scaled by strength, the time relative to the roster's settings (Débutant was penalised twice) and the pure record come from that review; the costs of random moves and of time are to be replaced by cluster measurements.</p>
 <pre data-extract="Exploit exploit_score(const App& a, int human) {" data-file="app/yolah_app.cpp"></pre>
 </section>
 

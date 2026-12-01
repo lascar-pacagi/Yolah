@@ -175,7 +175,9 @@ void App::campaign_look() {
     const int lv = settings.camp_level;
     g_human_stars = lv >= NB_CAMP_LEVELS ? settings.camp_stars : int(settings.camp_beaten.size());
     g_human_badge = std::min(lv, NB_CAMP_LEVELS - 1);
-    g_human_exploit = settings.best_exploit;   // le meilleur Exploit, gravé sur une plaque du socle
+    // la plaque du socle : le meilleur Exploit pur (sans aide, sans pouvoir, sans avantage de
+    // départ), sinon, tant qu'il n'y en a pas, le meilleur de tous
+    g_human_exploit = settings.best_pure > 0 ? settings.best_pure : settings.best_exploit;
 }
 
 
