@@ -147,14 +147,14 @@ details.mobile-toc ol { columns: 1; }
 </nav>
 <main>
 <header class="hero">
-  <div class="eyebrow">Yolah · solving the game · player/endgame_solver.{h,cpp} · test/solve_growth_main.cpp · nnue/solve_growth.sh · doc/solving.qmd</div>
+  <div class="eyebrow">Yolah · solving the game · player/endgame_solver · player/normal_play_solver · test/solve_growth_main.cpp · test/split_study_main.cpp</div>
   <h1>Solving Yolah</h1>
-  <p class="lede">Can we know the result of perfect play from the initial position? This page follows the attempt: what has to be computed, what the exact solver can already do, how its cost is measured, and the plan for a proof with the cluster. It is updated as the measurements come in.</p>
+  <p class="lede">Can we know the result of perfect play from the initial position? This page gathers everything measured so far, the reasoning behind each step, the ideas proposed (by us and by two other assistants), their status, and the open questions. It is meant to be read slowly and argued with.</p>
   <div class="stat-row">
     <div class="stat"><b>56</b><span>free squares at the start: at most 56 moves in a game</span></div>
-    <div class="stat"><b>≈ 3.8</b><span>growth of the solver's cost per free square, measured on the cluster from 22 to 30 free squares</span></div>
-    <div class="stat"><b>−25 %</b><span>nodes from the two latest solver improvements (24–26 free)</span></div>
-    <div class="stat"><b>SG1</b><span>the cluster campaign measuring the growth from 22 to 36 free squares</span></div>
+    <div class="stat"><b>≈ 3.8</b><span>growth of the exact solver's cost per free square (22 → 32 free, cluster)</span></div>
+    <div class="stat"><b>÷6</b><span>time of the normal-play solver against the previous one (24–26 free), same results</span></div>
+    <div class="stat"><b>23–27</b><span>free squares: where the board splits, even when Black plays to split it (SPL1)</span></div>
   </div>
 </header>
 <details class="mobile-toc"><summary>Contents</summary><ol id="toc-list-m"></ol></details>
@@ -162,126 +162,195 @@ details.mobile-toc ol { columns: 1; }
 <section id="s1">
 <h2><span class="num">1</span>What "solving" means</h2>
 <div class="col">
-<p>In Allis's vocabulary a game is <strong>ultra-weakly solved</strong> when the result of perfect play from the start is known, <strong>weakly solved</strong> when a strategy that achieves it is known too, <strong>strongly solved</strong> when the value of every position is known. Checkers was weakly solved in 2007 after almost twenty years; Othello 8×8 in 2023 (a draw).</p>
-<p>For Yolah the quantity is the <strong>rest of the margin</strong> V(s): the number of moves the side to move will still make minus the number the opponent will, under perfect play. It depends on the board alone (the score so far is a constant nobody can change), it obeys a simple recurrence (a move scores one point and hands over the turn; a blocked side passes), and its <em>sign</em> is the result: black wins, draws or loses as V(s₀) is positive, zero or negative. The game is acyclic and layered (every move adds a hole that never goes away): a plain backward induction, no repetition to handle.</p>
-<p><strong>Strongly</strong> solving is out of reach: about 4.5 × 10<sup>28</sup> placements of pieces and holes. <strong>Weakly</strong> solving needs only a proof tree: the proving side plays one good move per position, only the other side's replies are all explored. Its size, not the state space, decides feasibility. The games played so far suggest the answer: black wins about 60 % of the games between strong players, white 8 %, and the margin is almost always within two points. The value is very likely a small black win or a draw, but that is statistics of imperfect play, not a proof.</p>
+<p>In Allis's vocabulary a game is <strong>ultra-weakly solved</strong> when the result of perfect play from the start is known, <strong>weakly solved</strong> when a strategy that achieves it is known too, <strong>strongly solved</strong> when the value of every position is known. Checkers was weakly solved in 2007 after almost twenty years; Othello 8×8 in 2023 (a draw), after a selection of 2 587 positions at 50 empty squares and about 1.5 billion positions solved at 36.</p>
+<p><strong>Strongly</strong> solving Yolah is out of reach (about 4.5 × 10<sup>28</sup> placements of pieces and holes). <strong>Weakly</strong> solving needs a <em>proof tree</em>: at the proving side's nodes one good move, at the other side's nodes every reply. Its size, not the number of positions, decides whether it is feasible.</p>
+<p>The games between strong programs suggest the answer: Black wins about 60 %, White 8 %, the margin almost always within two points. The value is very likely a small Black win or a draw; only a proof can say which.</p>
 </div>
 </section>
 
 <section id="s2">
-<h2><span class="num">2</span>The exact solver</h2>
+<h2><span class="num">2</span>The result is "who is blocked first"</h2>
 <div class="col">
-<p>The solver (<code>player/endgame_solver.cpp</code>, also used by the puzzle editor's "Vérifier") is an alpha-beta search to the end of the game on V(s), with the techniques of endgame solvers in Othello:</p>
+<p>The key observation of this project (made by both assistants consulted, checked here). Each move scores one point, a blocked player stays blocked (holes never disappear), and Black moves first. Before the first pass, the scores are therefore <strong>equal at Black's turn</strong> and <strong>Black leads by one at White's turn</strong>. The first pass decides everything:</p>
+</div>
+<div class="tbl wide"><table>
+<thead><tr><th>First player blocked</th><th>Scores at that moment</th><th>What follows</th><th>Result</th></tr></thead>
+<tbody>
+<tr><td>White (at White's turn)</td><td>Black +1</td><td>White never moves again; Black may add more</td><td>Black wins</td></tr>
+<tr><td>Black (at Black's turn), White can still move</td><td>equal</td><td>White adds at least one move</td><td>White wins</td></tr>
+<tr><td>Black (at Black's turn), White blocked too</td><td>equal</td><td>the game is over</td><td>draw</td></tr>
+</tbody></table></div>
+<div class="col">
+<p><strong>The points do not matter for the result.</strong> "Black wins" is exactly "Black wins the <em>normal-play</em> game" (the same moves, the player who cannot move loses). "Black at least draws" is the same game where a mutual block at Black's turn counts as a draw. This puts Yolah in the frame of Conway's combinatorial game theory, next to Amazons, its closest relative (queen moves leaving permanent obstacles), which has been studied with these tools (Müller, Song, Tegos).</p>
+<p>Consequences, all exact:</p>
 <ul>
-<li><strong>fail-soft alpha-beta</strong> with a transposition table storing <em>bounds</em> (lower, upper) per position;</li>
-<li><strong>null-window search</strong> for win / draw / loss only: asking "is V ≥ 1?" and "is V ≥ 0?" is far cheaper than the exact value; the sign is all the result needs;</li>
-<li><strong>the pass rule</strong>: in a real game, a side that must pass while the other can still move has lost (a blocked side stays blocked), an upper bound found without search;</li>
-<li><strong>private regions</strong> (<code>player/solo_region.h</code>): a region of free squares only one side can reach is a reserve of moves whose size a small cluster solver knows exactly. When nothing is contested any more, the position is a leaf: V = reserve(us) − reserve(them);</li>
-<li><strong>parallel search</strong> (YBWC: the first move alone, then the others shared between idle threads).</li>
-</ul>
-<p>Two improvements were added for this project (November 2026), both exact:</p>
-<ul>
-<li><strong>one private move in total</strong>: the side to move used to keep one move per private cluster (one that keeps the cluster's reserve). After such a move, only the <em>total</em> of the reserves matters: the clusters are sealed and their moves can be played at any time, so the positions after the kept moves of two different clusters have the same value. One move for all of them is enough;</li>
-<li><strong>region bounds</strong> while some regions are still contested: we will make at least our reserves and at most them plus one move per free square we can reach outside them; the opponent likewise. If even the optimistic bound is ≤ α, or the pessimistic one ≥ β, the node is cut without a single move searched.</li>
+<li>a <strong>private region</strong> of size h (only one side can reach it, h = its longest harvest) is worth the integer h: h tempos for its owner;</li>
+<li>only the <strong>difference</strong> of the two sides' reserves matters: an extra tempo on each side cancels (whenever one spends it, the other answers with its own). The reserves can be replaced by one signed credit;</li>
+<li><strong>independent contested regions add up</strong> (a disjunctive sum): each could be solved alone and the results combined, without searching their interleavings;</li>
+<li>the rule is <strong>not symmetric in the colours</strong> (the draw only happens at Black's turn): the board's 8 symmetries keep values, the swap of colours does not.</li>
 </ul>
 </div>
-<script type="text/x-code" data-lang="cpp" data-title="player/endgame_solver.cpp · regions_step (the bounds)">
-if (options.regions_bounds) {
-    // Our future moves: at least our reserves (nobody can touch them), at most
-    // them plus one per contested free square we reach (each move fills one);
-    // the opponent's likewise.
-    int m[2] = {0, 0};
-    uint64_t in_clusters[2] = {0, 0};
-    for (int side = 0; side < 2; side++)
-        for (const solo::Cluster& c : sp.priv[side]) { m[side] += w.solo->value(c.free, c.pieces); in_clusters[side] |= c.free; }
-    const uint64_t reach[2] = {rb, rw};
-    const int open_us = std::popcount(reach[us] & ~in_clusters[us]), open_them = std::popcount(reach[1 - us] & ~in_clusters[1 - us]);
-    const int upper = m[us] + open_us - m[1 - us];
-    if (upper <= alpha) { value = upper; return 2; }
-    const int lower = m[us] - m[1 - us] - open_them;
-    if (lower >= beta) { value = lower; return 2; }
-}
-</script>
-<div class="tbl wide"><table>
-<thead><tr><th class="num-r">Free squares</th><th>Search</th><th class="num-r">Positions</th><th class="num-r">Nodes</th><th class="num-r">Time</th><th class="num-r">Values changed</th></tr></thead>
-<tbody>
-<tr><td class="num-r">18</td><td>exact</td><td class="num-r">200</td><td class="num-r">−37 %</td><td class="num-r">−24 %</td><td class="num-r">0</td></tr>
-<tr><td class="num-r">20</td><td>win/draw/loss</td><td class="num-r">100</td><td class="num-r">−27 %</td><td class="num-r">−17 %</td><td class="num-r">0</td></tr>
-<tr><td class="num-r">24</td><td>exact</td><td class="num-r">40</td><td class="num-r">−24 %</td><td class="num-r">−16 %</td><td class="num-r">0</td></tr>
-<tr><td class="num-r">26</td><td>win/draw/loss</td><td class="num-r">30</td><td class="num-r">−25 %</td><td class="num-r">−18 %</td><td class="num-r">0</td></tr>
-</tbody></table></div>
-<div class="col"><p style="font-size:14px; color:var(--ink-3)">Both improvements together, against the regions alone; positions taken from real games (<code>data/games</code>), one thread. Every value was compared with the solver without regions.</p></div>
 </section>
 
 <section id="s3">
-<h2><span class="num">3</span>"Suppose at least a draw": what it buys</h2>
+<h2><span class="num">3</span>The two exact solvers</h2>
 <div class="col">
-<p>An idea from Sudoku solving (assuming the puzzle has a unique solution lets you eliminate candidates) suggested: assume the position is at least a draw; if the assumption is wrong, nothing is lost since the game is lost anyway. In a game, this is exactly the <strong>null-window search</strong> at the threshold 0: every move that cannot reach the threshold is cut, and all the losing values collapse into one. It is already the heart of alpha-beta and of the win/draw/loss mode. Sudoku's trick relies on <em>uniqueness</em> ("at most one solution"); a game has no such rule (two drawing moves are no contradiction), so no candidate can be removed by symmetry.</p>
-<p>What the idea does give, beyond what is already there:</p>
+<p><strong>The endgame solver</strong> (<code>player/endgame_solver.cpp</code>, also the puzzle editor's "Vérifier") computes the rest of the margin with a fail-soft alpha-beta, a table of bounds, null windows for win / draw / loss, the pass rule as a bound, the private regions as exact reserves (<code>player/solo_region.h</code>), one private move for all the private clusters together, bounds from the regions while some are contested, and YBWC threads. Already tried with little gain: ETC and ordering by short searches (+5 %), Lazy SMP.</p>
+<p><strong>The normal-play solver</strong> (<code>player/normal_play_solver.cpp</code>, December 2026) uses section 2: values −1 / 0 / +1 for the side to move, no score at all, and</p>
 <ul>
-<li>for a <strong>proof</strong>, the proving side may restrict its own moves with any heuristic (say, the network's three best) while all the opponent's replies stay: a proof found is still exact, and if the filter was too strict the proof simply fails and is widened. This is the key to section 5;</li>
-<li>bound-based cuts (the region bounds above) are the exact, local form of the same reasoning.</li>
+<li>private regions taken off the board into a <strong>signed tempo credit</strong>; the side with a positive credit may "spend" one as a move;</li>
+<li>a <strong>canonical key</strong> for the table: dead pieces (no free neighbour) and free squares nobody reaches count as holes; the smallest of the 8 symmetric images.</li>
 </ul>
-<p>For <em>playing</em>, collapsing the losses is harmful: all losing moves look alike, the program would lose by 15 instead of 1 and stop setting traps.</p>
+</div>
+<script type="text/x-code" data-lang="cpp" data-title="player/normal_play_solver.cpp · the result of a blocked position">
+if (!board_moves && !spend) {   // blocked
+    if (s.stm == Yolah::WHITE) return -1;                 // White blocked first: Black wins
+    Yolah::MoveList mw;
+    y.moves(Yolah::WHITE, mw);
+    const bool white_moves = !(mw.size() == 1 && mw[0] == Move::none()) || s.credit < 0;
+    return white_moves ? -1 : 0;                          // Black blocked: a White win, or both: a draw
+}
+</script>
+<div class="tbl wide"><table>
+<thead><tr><th class="num-r">Free squares</th><th class="num-r">Positions</th><th class="num-r">Endgame solver</th><th class="num-r">Normal play</th><th class="num-r">+ credit</th><th class="num-r">+ canonical key</th><th class="num-r">Gain (nodes / time)</th><th class="num-r">Different results</th></tr></thead>
+<tbody>
+<tr><td class="num-r">16</td><td class="num-r">200</td><td class="num-r">51 k</td><td class="num-r">699 k</td><td class="num-r">30 k</td><td class="num-r">19 k</td><td class="num-r">÷2.6</td><td class="num-r">0</td></tr>
+<tr><td class="num-r">20</td><td class="num-r">200</td><td class="num-r">2.67 M · 0.47 s</td><td class="num-r">15.1 M</td><td class="num-r">1.41 M</td><td class="num-r">0.57 M · 0.16 s</td><td class="num-r">÷4.7 / ÷2.9</td><td class="num-r">0</td></tr>
+<tr><td class="num-r">22</td><td class="num-r">100</td><td class="num-r">12.0 M · 1.98 s</td><td class="num-r"></td><td class="num-r">5.1 M</td><td class="num-r">1.55 M · 0.43 s</td><td class="num-r">÷7.7 / ÷4.6</td><td class="num-r">0</td></tr>
+<tr><td class="num-r">24</td><td class="num-r">100</td><td class="num-r">102 M · 14.8 s</td><td class="num-r"></td><td class="num-r">35 M</td><td class="num-r">8.3 M · 2.6 s</td><td class="num-r">÷12 / ÷5.6</td><td class="num-r">0</td></tr>
+<tr><td class="num-r">26</td><td class="num-r">40</td><td class="num-r">320 M · 53 s</td><td class="num-r"></td><td class="num-r">123 M</td><td class="num-r">28 M · 8.6 s</td><td class="num-r">÷11 / ÷6.2</td><td class="num-r">0</td></tr>
+</tbody></table></div>
+<div class="col">
+<p>Normal play alone, <em>without</em> the credit, is slower than the endgame solver: the regions are what makes endgames small. With the credit and the canonical key, the same results come six times faster. But the growth per free square stays near 2.8–2.9 on these samples: a constant factor, not a new exponent.</p>
 </div>
 </section>
 
 <section id="s4">
-<h2><span class="num">4</span>Measuring the cost</h2>
+<h2><span class="num">4</span>How fast the cost grows</h2>
 <div class="col">
-<p>The honest way to know whether a solution is within reach is to measure how the solver's cost grows with the number of free squares, and to extrapolate to the 56 of the start. If the cost is multiplied by g per free square, going back k squares costs g<sup>k</sup> times more.</p>
-<p><code>test/solve_growth_main.cpp</code> takes one position with F free squares from each of N games, solves it (win / draw / loss, the application's options), one position per core, and writes its nodes and time (or a timeout after 6 h, whose nodes are a lower bound). <code>nnue/solve_growth.sh</code> runs it on the cluster, one array task per F from 22 to 36 (campaign <strong>SG1</strong>), and its <code>status</code> stage prints the median nodes per F and the factor per free square.</p>
-<p>First local numbers (one core, about 3.5 million nodes per second): 14 000 nodes per position at 20 free squares, 9.2 million at 26, a factor of about <strong>2.9 per free square</strong>.</p>
-</div>
-<div class="tbl wide"><table>
-<thead><tr><th class="num-r">Factor per free square</th><th class="num-r">Nodes from the start (≈)</th><th>What it means</th></tr></thead>
-<tbody>
-<tr><td class="num-r">2.9 (today)</td><td class="num-r">10<sup>21</sup></td><td>millions of core-years: impossible by plain search</td></tr>
-<tr><td class="num-r">2.0</td><td class="num-r">10<sup>16</sup></td><td>about 60 core-years: weeks on a few hundred cores</td></tr>
-<tr><td class="num-r">1.7</td><td class="num-r">10<sup>14</sup></td><td>about one core-year</td></tr>
-</tbody></table></div>
-<div class="col">
-<p>The factor depends enormously on <strong>move ordering</strong> (a perfect ordering roughly halves the exponent of alpha-beta), and on how often the regions split the board, which happens less in the middle game. The first job of the measurements is therefore to tell whether the factor stays near 3, or falls with better ordering.</p>
-</div>
-</section>
-
-<section id="s5">
-<h2><span class="num">5</span>Results from the cluster</h2>
-<div class="col">
-<p>Campaign SG1 (job 807349), first results (30 November 2026, tasks 32 to 36 still running). Positions of real games, win / draw / loss search, one core per position, 6 h at most.</p>
+<p>Campaign SG1 (<code>nnue/solve_growth.sh</code>): positions of real games, the endgame solver in win / draw / loss mode, one core per position, 6 hours at most. Stopped on 1 December 2026; the last two rows hold only the positions finished first, the easier ones.</p>
 </div>
 <div class="tbl wide"><table>
 <thead><tr><th class="num-r">Free squares</th><th class="num-r">Solved</th><th class="num-r">Timeouts</th><th class="num-r">Median nodes</th><th class="num-r">Median time</th><th class="num-r">Longest</th><th class="num-r">Factor per free square</th></tr></thead>
 <tbody>
 <tr><td class="num-r">22</td><td class="num-r">256</td><td class="num-r">0</td><td class="num-r">5.6 k</td><td class="num-r">&lt; 0.1 s</td><td class="num-r">1 s</td><td class="num-r"></td></tr>
 <tr><td class="num-r">24</td><td class="num-r">256</td><td class="num-r">0</td><td class="num-r">59 k</td><td class="num-r">0.1 s</td><td class="num-r">12 s</td><td class="num-r">3.25</td></tr>
-<tr><td class="num-r">26</td><td class="num-r">128</td><td class="num-r">0</td><td class="num-r">0.91 M</td><td class="num-r">1.0 s</td><td class="num-r">175 s</td><td class="num-r">3.93</td></tr>
+<tr><td class="num-r">26</td><td class="num-r">128</td><td class="num-r">0</td><td class="num-r">0.91 M</td><td class="num-r">1 s</td><td class="num-r">3 min</td><td class="num-r">3.93</td></tr>
 <tr><td class="num-r">28</td><td class="num-r">128</td><td class="num-r">0</td><td class="num-r">12 M</td><td class="num-r">12 s</td><td class="num-r">48 min</td><td class="num-r">3.62</td></tr>
 <tr><td class="num-r">30</td><td class="num-r">63</td><td class="num-r">1</td><td class="num-r">303 M</td><td class="num-r">5.4 min</td><td class="num-r">≥ 6 h</td><td class="num-r">5.03</td></tr>
-<tr><td class="num-r">32</td><td class="num-r">19 / 64 so far</td><td class="num-r">0</td><td class="num-r">(2.4 G)</td><td class="num-r">(42 min)</td><td class="num-r">(3.4 h)</td><td class="num-r">(biased low)</td></tr>
+<tr><td class="num-r">32</td><td class="num-r">28 / 64</td><td class="num-r">—</td><td class="num-r">3.5 G</td><td class="num-r">54 min</td><td class="num-r">4.8 h</td><td class="num-r">3.39 (biased low)</td></tr>
+<tr><td class="num-r">34</td><td class="num-r">2 / 32</td><td class="num-r">—</td><td class="num-r">(6.5 G)</td><td class="num-r">(2.2 h)</td><td class="num-r"></td><td class="num-r">—</td></tr>
 </tbody></table></div>
 <div class="col">
-<p><strong>What it says.</strong> Between 22 and 30 free squares the cost is multiplied by about <strong>3.6 to 4 per free square</strong>, more than the first local estimate (2.9 on fewer positions), and the tail is heavy: the longest position takes hundreds of times the median. The partial rows (32, 34) only hold the positions finished first, the easy ones: their medians are biased low until the tasks end. Extrapolated from 30 to the 56 free squares of the start, a factor of 3.8 gives about 10<sup>23</sup> nodes: plain search from the start is out of the question by many orders of magnitude.</p>
-<p><strong>What it means for the plan.</strong> Everything rests on lowering the factor: a better move ordering in the upper part of the tree (step B of section 6), and a proof tree that explores only the proving side's best moves. A factor near 2 would bring the start within reach of a cluster; near 4, only a much deeper frontier (endgame tables of whole positions, or retrograde analysis around 30 free squares) could help.</p>
+<p><strong>About 3.6 to 4 per free square</strong>, with a heavy tail (the longest position takes hundreds of times the median). Extrapolated from 30 to the 56 free squares of the start: about 10<sup>23</sup> nodes. A cluster of ~800 cores at 3.5 million nodes per second does about 10<sup>17</sup> nodes a year: a factor of a million is missing, the equivalent of ten free squares.</p>
+<p><strong>Is the move ordering to blame?</strong> No. Measured inside the solver (30 positions each):</p>
+</div>
+<div class="tbl wide"><table>
+<thead><tr><th class="num-r">Free squares</th><th class="num-r">Moves at the root</th><th class="num-r">Moves per node (mean)</th><th class="num-r">Nodes that cut</th><th class="num-r">… on their first move</th></tr></thead>
+<tbody>
+<tr><td class="num-r">22</td><td class="num-r">11.1</td><td class="num-r">2.4</td><td class="num-r">66 %</td><td class="num-r">79 %</td></tr>
+<tr><td class="num-r">24</td><td class="num-r">12.8</td><td class="num-r">2.1</td><td class="num-r">64 %</td><td class="num-r">78 %</td></tr>
+<tr><td class="num-r">26</td><td class="num-r">15.1</td><td class="num-r">2.6</td><td class="num-r">66 %</td><td class="num-r">81 %</td></tr>
+</tbody></table></div>
+<div class="col">
+<p>Four cuts out of five come from the first move tried. Even a perfect alpha-beta visits about b<sup>d/2</sup> nodes: the growth is set by the number of moves b, which itself grows with the free squares (11 moves at 22 free squares, 15 at 26, 25 to 50 in the middle game). Better ordering would save a constant factor, not the exponent.</p>
+</div>
+</section>
+
+<section id="s5">
+<h2><span class="num">5</span>Where the board splits</h2>
+<div class="col">
+<p>Exact decompositions (section 2) only help once the board is cut into independent parts. In 20 000 games of the dev player: the contested components are the free regions linked by the pieces that touch several of them, kept when both sides reach them.</p>
+</div>
+<div class="tbl wide"><table>
+<thead><tr><th class="num-r">Free squares</th><th class="num-r">50–42</th><th class="num-r">40</th><th class="num-r">36</th><th class="num-r">32</th><th class="num-r">30</th><th class="num-r">28</th><th class="num-r">26</th><th class="num-r">24</th><th class="num-r">22</th><th class="num-r">20</th></tr></thead>
+<tbody>
+<tr><td class="num-r">Two contested components or more</td><td class="num-r">0 %</td><td class="num-r">0.1 %</td><td class="num-r">0.7 %</td><td class="num-r">4 %</td><td class="num-r">9 %</td><td class="num-r">18 %</td><td class="num-r">30 %</td><td class="num-r">42 %</td><td class="num-r">49 %</td><td class="num-r">47 %</td></tr>
+<tr><td class="num-r">Share of the free squares in the largest</td><td class="num-r">100 %</td><td class="num-r">99.9 %</td><td class="num-r">99.6 %</td><td class="num-r">98 %</td><td class="num-r">96 %</td><td class="num-r">91 %</td><td class="num-r">85 %</td><td class="num-r">76 %</td><td class="num-r">66 %</td><td class="num-r">55 %</td></tr>
+</tbody></table></div>
+<div class="col">
+<p>When nobody tries to cut it, the board stays in one piece down to about 30 free squares. Decompositions (sums of components, local tables, cancellations) can speed up the frontier (24–30 free squares); they cannot touch the opening.</p>
 </div>
 </section>
 
 <section id="s6">
-<h2><span class="num">6</span>The plan for a proof</h2>
+<h2><span class="num">6</span>The real wall: the opening</h2>
 <div class="col">
-<p>A plain search from the start is out of reach; a proof might not be. The architecture considered:</p>
+<p>Suppose a miracle frontier: every position at 36 free squares solved in a second. Between 56 and 36 free squares White still plays about ten moves, with about 33 legal moves each in real games. A proof must answer every one of them: about 33<sup>10</sup> ≈ 10<sup>15</sup> leaves. Transpositions and symmetries divide this, by perhaps a thousand; it remains far beyond reach. Yolah is the reverse of Othello, whose first moves have few options (about 4 at the start): here the widest part of the tree is the beginning.</p>
+<p><strong>The only lever:</strong> Black chooses the proof. A weak solution does not need Black's best margin, only a strategy that keeps the result. If Black could, from the opening, shut White pieces in or cut the board with walls of holes, White's options and the tree would shrink. Gemini's estimate: 14 White moves over 7 turns before a split would give 14<sup>7</sup> ≈ 10<sup>8</sup> leaves, within reach of the cluster.</p>
+<p><strong>The test</strong> (<code>test/split_study_main.cpp</code>): Black, among the moves the dev values within a margin of its best, plays the one that leaves White the fewest moves (or the smallest contested component); White plays the dev's moves, or "connects" (keeps the board open and mobile). Local pilot, 4 games per pairing, 20 ms per search:</p>
+</div>
+<div class="tbl wide"><table>
+<thead><tr><th>Black (margin)</th><th>White</th><th class="num-r">Split at (free squares)</th><th class="num-r">White's moves before it</th><th class="num-r">Black W / D / L</th></tr></thead>
+<tbody>
+<tr><td>dev</td><td>dev</td><td class="num-r">24</td><td class="num-r">33</td><td class="num-r">2 / 1 / 1</td></tr>
+<tr><td>shaper, smallest component (0.05)</td><td>dev</td><td class="num-r">24</td><td class="num-r">32</td><td class="num-r">2 / 2 / 0</td></tr>
+<tr><td>shaper, fewest White moves (0.15)</td><td>dev</td><td class="num-r">25.5</td><td class="num-r">32</td><td class="num-r">0 / 1 / 3</td></tr>
+<tr><td>shaper, fewest White moves (0.3)</td><td>dev</td><td class="num-r">27 (median)</td><td class="num-r">27</td><td class="num-r">0 / 1 / 3</td></tr>
+<tr><td>shaper (0.15)</td><td>connector</td><td class="num-r">15</td><td class="num-r">29</td><td class="num-r">2 / 2 / 0</td></tr>
+</tbody></table></div>
+<div class="col">
+<p>The cluster campaign <strong>SPL1</strong> (December 2026) repeated it on a real sample: 200 games per pairing and margin, 100 ms per search.</p>
+</div>
+<div class="tbl wide"><table>
+<thead><tr><th>Black</th><th>White</th><th class="num-r">Margin</th><th class="num-r">Split at (median)</th><th class="num-r">Splits at ≥ 36 free</th><th class="num-r">White's moves before</th><th class="num-r">Black's value at the split</th><th class="num-r">Black W / D / L</th></tr></thead>
+<tbody>
+<tr><td>dev</td><td>dev</td><td class="num-r">—</td><td class="num-r">23–24</td><td class="num-r">0–1 / 200</td><td class="num-r">31–32</td><td class="num-r">+0.37 to +0.41</td><td class="num-r">108–115 / 61–72 / 16–24</td></tr>
+<tr><td>shaper</td><td>dev</td><td class="num-r">0.05</td><td class="num-r">25</td><td class="num-r">1 / 200</td><td class="num-r">31.6</td><td class="num-r">+0.44</td><td class="num-r">126 / 53 / 21</td></tr>
+<tr><td>shaper</td><td>dev</td><td class="num-r">0.15</td><td class="num-r">25</td><td class="num-r">0 / 200</td><td class="num-r">31.0</td><td class="num-r">−0.25</td><td class="num-r">34 / 72 / 94</td></tr>
+<tr><td>shaper</td><td>dev</td><td class="num-r">0.30</td><td class="num-r">27</td><td class="num-r">5 / 200</td><td class="num-r">31.1</td><td class="num-r">−0.73</td><td class="num-r">0 / 16 / 184</td></tr>
+<tr><td>shaper</td><td>connector</td><td class="num-r">0.05</td><td class="num-r">24</td><td class="num-r">1 / 200</td><td class="num-r">32.4</td><td class="num-r">+0.25</td><td class="num-r">98 / 64 / 38</td></tr>
+<tr><td>shaper</td><td>connector</td><td class="num-r">0.15</td><td class="num-r">23</td><td class="num-r">0 / 200</td><td class="num-r">33.0</td><td class="num-r">+0.28</td><td class="num-r">107 / 56 / 37</td></tr>
+<tr><td>shaper</td><td>connector</td><td class="num-r">0.30</td><td class="num-r">25</td><td class="num-r">0 / 200</td><td class="num-r">32.9</td><td class="num-r">+0.21</td><td class="num-r">105 / 47 / 48</td></tr>
+</tbody></table></div>
+<div class="col">
+<p><strong>What it says.</strong> Whatever the margin, the board splits at 23–27 free squares, as in ordinary games; a split at 36 free squares or more happens in at most 5 games out of 200. White keeps 31–33 moves per turn until then: the shaper does not narrow the tree at all. Giving up value to shape the board loses: at a margin of 0.15 Black wins 34 games and loses 94; at 0.3 it loses 184 of 200. And a White that simply keeps the board open (the connector) does better against the shaper than the dev itself.</p>
+<p>A cleverer shaper (several moves ahead) remains untested, but nothing here hints that Black can force a narrow opening while keeping its result. With the methods of this page, the weak solution of 8×8 Yolah is out of reach.</p>
+</div>
+</section>
+
+<section id="s7">
+<h2><span class="num">7</span>The ideas, and where they stand</h2>
+<div class="tbl wide"><table>
+<thead><tr><th>Idea</th><th>Exact?</th><th>Status</th><th>What it changes</th></tr></thead>
+<tbody>
+<tr><td>Null windows, pass rule, private regions, one private move, region bounds</td><td>exact</td><td>in the endgame solver</td><td>the frontier, constant factors</td></tr>
+<tr><td>Better move ordering (network at the top nodes)</td><td>exact</td><td>measured: ordering already good (79–81 %)</td><td>at most a constant factor; perhaps the tail</td></tr>
+<tr><td>Result = who is blocked first (normal play)</td><td>exact</td><td>implemented, 640 positions identical</td><td>scores out; CGT applies</td></tr>
+<tr><td>Tempo credit (only the difference of reserves)</td><td>exact</td><td>implemented</td><td>÷2–3 nodes</td></tr>
+<tr><td>Canonical key (dead pieces, unreachable squares, 8 symmetries)</td><td>exact</td><td>implemented</td><td>÷2–4 more</td></tr>
+<tr><td>Sums of independent contested components (Conway)</td><td>exact</td><td>not yet; splits measured: only below ~30 free</td><td>the frontier (24–30)</td></tr>
+<tr><td>Tables of small contested components (1 vs 1, ≤ 8–9 squares) on the GPU</td><td>exact</td><td>not yet (the private-region tables exist)</td><td>lookups at the frontier's leaves</td></tr>
+<tr><td>Pocket certificates: a reserve proven before the region closes, valid for several replies at once (Sol)</td><td>exact</td><td>not yet</td><td>cuts higher in the tree, if pockets are frequent</td></tr>
+<tr><td>Proof-number search above the frontier, the network choosing the prover's moves</td><td>exact proofs, heuristic guide</td><td>not yet</td><td>the shape of the top of the tree</td></tr>
+<tr><td>Shaping the proof: Black narrows the board on purpose</td><td>exact proofs, heuristic guide</td><td>pilot negative; SPL1 running</td><td>the opening, the only real wall</td></tr>
+</tbody></table></div>
+</section>
+
+<section id="s8">
+<h2><span class="num">8</span>Open questions</h2>
+<div class="col">
 <ol>
-<li><strong>Two binary questions</strong>: prove or refute "black wins" (V ≥ 1), then "black at least draws" (V ≥ 0). Each is a win/loss proof, cheaper than the value.</li>
-<li><strong>A proof tree at the top</strong>, built by proof-number search (df-pn, as for checkers): at the proving side's nodes, only the moves the network likes (the MCTS policy, the dev NNUE), widened only if the proof fails; at the other side's nodes, every reply.</li>
-<li><strong>The exact solver at the frontier</strong>, around 28 to 32 free squares, in independent jobs on the cluster.</li>
-<li><strong>A store of solved positions</strong> shared by all the jobs: Yolah has many transpositions (moves commute often) and board symmetries (the four that keep the initial position) to exploit.</li>
+<li><strong>Can Black narrow the opening at all?</strong> The pilot's shaper looks one move ahead. A shaper that searches several moves for the smallest proof (for instance minimising White's moves summed over the next few turns, or the size of a minimum cut between parts of the board) might build walls. If even such a player cannot force a split before ~40 free squares without losing its advantage, the opening tree stays at ~10<sup>15</sup>.</li>
+<li><strong>Is there a structural argument for the opening?</strong> Pairing strategies, symmetry strategies (the start has four symmetries; can one side copy the other?), or a bound on how many moves a side can be forced to give up — anything exact that prunes whole sets of White replies at once.</li>
+<li><strong>Is the draw the right target?</strong> "Black at least draws" leaves Black more freedom than "Black wins" (a margin to trade for simplicity). But a draw proof must handle the mutual-block rule, which breaks pure normal play.</li>
+<li><strong>Smaller boards first.</strong> Solving 6×6 or 7×7 Yolah (with 4 pieces, or fewer) would show how the value and the proof size scale, and test every tool on something finished. It is the usual path (Othello was solved on 6×6 long before 8×8).</li>
+<li><strong>How large are the contested components on the hard branches?</strong> In real games they are the whole board until 30 free squares; on the branches a proof must cover (White's worst replies), they may stay larger still.</li>
 </ol>
-<p>The order of work: measure the growth (SG1); measure the effect of a better ordering from 26 free squares up (the NNUE or a shallow search ordering the moves); then choose the frontier and the budget, and write the df-pn part.</p>
+</div>
+</section>
+
+<section id="s9">
+<h2><span class="num">9</span>Where we are</h2>
+<div class="col">
+<p><strong>Settled:</strong> the result is a normal-play question; an exact solver built on it is six times faster at the frontier; the cost grows about four times per free square; the board stays connected until ~30 free squares; the opening (~33 White moves for ~10 turns) is the wall.</p>
+<p><strong>SPL1 (section 6):</strong> Black cannot narrow the board: the splits come at 23–27 free squares whatever Black does, White keeps ~32 moves, and shaping loses the game. Solving 8×8 is out of reach with these methods.</p>
+<p><strong>Next:</strong> a smaller board (question 4), where every tool can be tried on a finished proof and the scaling measured; or a genuinely new idea for the opening (questions 1–2).</p>
 </div>
 </section>
 
 <footer class="col" style="margin-top:56px; padding-top:14px; border-top:1px solid var(--rule); font-family:var(--font-display); font-size:13px; color:var(--ink-3)">
-Repository state: November 2026, the start of the solving project. Local measures on an i7-12700K (WSL2); cluster: the INSA CPU partition.
+Repository state: 1 December 2026. Local measures on an i7-12700K (WSL2); cluster: the INSA CPU partition.
 </footer>
 
 </main>
