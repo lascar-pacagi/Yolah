@@ -292,6 +292,20 @@ if(ENABLE_TORCH)
     target_link_libraries(split_study PRIVATE ${TORCH_LIBRARIES})
 endif()
 
+# Opening move filters for the weak solution (test/opening_filter_main.cpp, doc/solving.html):
+#   ./opening_filter ../config/search_study/dev_u29.cfg --filter AB --k 6 --games 500 --ms 50
+add_executable(opening_filter test/opening_filter_main.cpp)
+target_compile_options(opening_filter PRIVATE -Wall -march=native -mavx2 -ffast-math -funroll-loops -fopenmp)
+target_link_options(opening_filter PRIVATE -march=native -mavx2 -ffast-math -fopenmp)
+target_link_libraries(opening_filter PRIVATE game misc test player ui optimization data nnue
+    ${Boost_LIBRARIES} TBB::tbb Threads::Threads)
+if(OpenMP_CXX_FOUND)
+    target_link_libraries(opening_filter PRIVATE OpenMP::OpenMP_CXX)
+endif()
+if(ENABLE_TORCH)
+    target_link_libraries(opening_filter PRIVATE ${TORCH_LIBRARIES})
+endif()
+
 # Search benchmarks on fixed positions (test/search_bench_main.cpp):
 #   ./search_bench run --player ../config/mm_nnue_dev_player.cfg --depth 7 --positions ...
 add_executable(search_bench test/search_bench_main.cpp)
