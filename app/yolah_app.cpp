@@ -8609,7 +8609,8 @@ void puzzle_early_end(App& a) {
 // The campaign's rewards in a game of "Jouer": each finished level of the campaign
 // unlocks a power; the human uses ONE of them, once, in a game against an AI (none in
 // the campaign itself nor in the puzzles). In the order of the levels, each stronger:
-//   1 Tremblement de terre: the pieces and a third of the holes move a little at random
+//   1 Tremblement de terre: the pieces and a few holes move a little at random (holes:
+//     a third of min(holes, free squares); pieces: never through a wall)
 //     (a gamble when all looks lost); then the move.
 //   2 Saut libre: one of one's pieces jumps to any free square, over everything (the
 //     move itself: +1 point, a hole where it was).
@@ -8622,7 +8623,7 @@ void puzzle_early_end(App& a) {
 // theme (Shatter: its way of breaking; Cracks: its hole and frame colours).
 struct PowerDef { const char* name; const char* desc; const char* aim1; const char* aim2; };
 const PowerDef POWERS[6] = {
-    {POWERS_NAMES[0], "Le plateau tremble : les pi\xC3\xA8" "ces et un tiers des trous bougent un peu, au hasard. Ensuite, tu joues ton coup.", "", ""},
+    {POWERS_NAMES[0], "Le plateau tremble : les pi\xC3\xA8" "ces et quelques trous bougent un peu, au hasard. Ensuite, tu joues ton coup.", "", ""},
     {POWERS_NAMES[1], "Une de tes pi\xC3\xA8" "ces saute sur n'importe quelle case libre, par-dessus tout. C'est ton coup.", "Saut libre : choisis une de tes pi\xC3\xA8" "ces", "Saut libre : choisis la case d'arriv\xC3\xA9" "e"},
     {POWERS_NAMES[2], "Deux trous o\xC3\xB9 tu veux, sur des cases libres. Ensuite, tu joues ton coup.", "M\xC3\xA9t\xC3\xA9ores : choisis une case libre", "M\xC3\xA9t\xC3\xA9ores : choisis la deuxi\xC3\xA8me case"},
     {POWERS_NAMES[3], "Une de tes pi\xC3\xA8" "ces et une pi\xC3\xA8" "ce adverse \xC3\xA9" "changent leurs places. Ensuite, tu joues ton coup.", "\xC3\x89" "change : choisis une de tes pi\xC3\xA8" "ces", "\xC3\x89" "change : choisis une pi\xC3\xA8" "ce adverse"},
@@ -8724,17 +8725,24 @@ void power_quake(App& a) {
             for (int df = -2; df <= 2; df++)
                 for (int dr = -2; dr <= 2; dr++) {
                     const int f = sq_file(sq) + df, r = sq_rank(sq) + dr;
-                    if ((df || dr) && f >= 0 && f < 8 && r >= 0 && r < 8 && !(taken >> (r * 8 + f) & 1)) cand.push_back(r * 8 + f);
+                    if (!(df || dr) || f < 0 || f > 7 || r < 0 || r > 7 || (taken >> (r * 8 + f) & 1)) continue;
+                    // two squares only over a free square: never through a wall
+                    if ((std::abs(df) == 2 || std::abs(dr) == 2) && !(free_around(y, sq) & free_around(y, r * 8 + f) & ~taken)) continue;
+                    cand.push_back(r * 8 + f);
                 }
             if (cand.empty()) continue;
             const int to = cand[rng() % cand.size()];
             bb[side] ^= (uint64_t(1) << sq) | (uint64_t(1) << to);
             slides.push_back({sq, to, side, 0.9f + 0.6f * U(rng), (U(rng) - 0.5f) * 0.8f});
         }
-        // a third of the holes slide to a free neighbour
-        for (uint64_t b = y.empty_bitboard(); b; b &= b - 1) {
-            const int h = std::countr_zero(b);
-            if (U(rng) > 0.35f) continue;
+        // about a third of min(holes, free squares) slide to a free neighbour: a third of the holes
+        // early, but late (many holes, few free squares) not enough to reopen a lost endgame
+        std::vector<int> hs;
+        for (uint64_t b = y.empty_bitboard(); b; b &= b - 1) hs.push_back(std::countr_zero(b));
+        std::shuffle(hs.begin(), hs.end(), rng);
+        int to_move = int(0.35f * float(std::min(int(hs.size()), std::popcount(y.free_squares()))) + U(rng));
+        for (int h : hs) {
+            if (to_move <= 0) break;
             const uint64_t taken = bb[0] | bb[1] | holes;
             std::vector<int> cand;
             for (int df = -1; df <= 1; df++)
@@ -8746,6 +8754,7 @@ void power_quake(App& a) {
             const int to = cand[rng() % cand.size()];
             holes ^= (uint64_t(1) << h) | (uint64_t(1) << to);
             new_holes.push_back(to);
+            to_move--;
         }
     }
     // a slide whose start square became a hole: keep the pieces' squares free of holes
