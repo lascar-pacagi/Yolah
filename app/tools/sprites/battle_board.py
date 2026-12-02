@@ -84,7 +84,7 @@ def walnut(S=128):
     return to_rgba(c, torch.ones_like(x))
 
 
-def crater(S=128, frames=12, opening=False):
+def crater(S=128, frames=36, opening=False):
     out = []
     x, y = grid(S, S)
     u, v = (x - 0.5) * 2, (y - 0.5) * 2
@@ -101,10 +101,14 @@ def crater(S=128, frames=12, opening=False):
         c = srgb("#2a2018")[:, None, None] * (0.4 + 0.6 * depth ** 2)[None] * (0.8 + 0.4 * noise2(x * 12, y * 12, 3.0, 3))[None]
         rim = torch.exp(-((r - R) / 0.08) ** 2)
         c = c + srgb("#6a5a44")[:, None, None] * (rim * 0.8)[None]
-        ember = (noise2(u * 6 + ph, v * 6, 8.0 + ph * 2, 2) > 0.7).float() * (depth < 0.4).float() * (0.5 + 0.5 * math.sin(TAU * ph * 2))
+        # the loop joins up (t=1 = t=0): each noise is the crossfade of a sample drifting from
+        # its start and of the same sample one period behind
+        def loop(fn):
+            return (1 - ph) * fn(ph) + ph * fn(ph - 1)
+        ember = (noise2(u * 6, v * 6, 8.0, 2) > 0.7).float() * (depth < 0.4).float() * (0.5 + 0.5 * math.sin(TAU * ph * 2))
         c = c + srgb("#ff6a20")[:, None, None] * (ember * 0.8)[None]
         # smoke wisps rising over the crater
-        smoke = ((noise2(u * 3, v * 3 + ph * 3, 4.0, 3) - 0.45) * 2).clamp(0, 1) * (r < R * 0.9).float() * 0.5
+        smoke = ((loop(lambda p: noise2(u * 3, v * 3 + p * 1.5, 4.0, 3)) - 0.45) * 2).clamp(0, 1) * (r < R * 0.9).float() * 0.5
         c = c * (1 - smoke)[None] + srgb("#b8b0a4")[:, None, None] * smoke[None]
         alpha = (inside + rim * (r >= R).float() * 0.9).clamp(0, 1)
         if opening:
@@ -157,7 +161,7 @@ if __name__ == "__main__":
         write_art("generaux_sombre", "Généraux : noyer", "tile", [("idle", [walnut()])], 128)
     if "hole" in what:
         write_art("generaux_trou", "Généraux : cratère", "hole", [("idle", crater()), ("open", crater(opening=True))], 128,
-                  fps={"idle": 8, "open": 24}, loops={"idle": True, "open": False})
+                  fps={"idle": 24, "open": 24}, loops={"idle": True, "open": False})
     if "frame" in what:
         write_art("generaux_cadre", "Généraux : cadre doré", "frame", [("idle", frame_art())], 96)
     if "theme" in what:
