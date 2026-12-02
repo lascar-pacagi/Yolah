@@ -1192,6 +1192,10 @@
  "Suivant": "Next",
  "Niveau terminé !": "Level complete!",
  "Votre armure s'enrichit": "Your armour grows",
+ "Vous gardez l'armure du tonnerre": "You keep the thunder armour",
+ "Campagne terminée ! Vous gardez l'armure du tonnerre.": "Campaign complete! You keep the thunder armour.",
+ "Niveau terminé ! Vous gardez l'armure du tonnerre.": "Level complete! You keep the thunder armour.",
+ "Toute la progression sera effacée : votre figurine perd ses étoiles et la campagne reprend au niveau 1. L'armure du tonnerre reste la vôtre.": "All progress will be erased: your figurine loses its stars and the campaign starts again at level 1. The thunder armour stays yours.",
  "Toutes les IA sont battues": "Every AI is beaten",
  "Victoire !": "Victory!",
  "Handicap": "Handicap",
@@ -1273,5 +1277,8 @@
  " • nouveau record !": " • new record!",
  " • record : {}": " • record: {}",
  "{}, {} s par coup": "{}, {} s per move",
- "Exploit": "Exploit"
+ "Exploit": "Exploit",
+ "L'armure du tonnerre !": "The thunder armour!",
+ "Les IA les plus fortes sont domptées": "The strongest AIs are tamed",
+ "Votre figurine revêt l'armure du tonnerre !": "Your figurine puts on the thunder armour!"
 }

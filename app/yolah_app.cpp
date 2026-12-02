@@ -3750,6 +3750,69 @@ struct Flash : Effect {
     void draw(TextEngine&) override { draw::rect(area, hex(0xfff6dc, uint8_t(200 * (1 - t / dur) * (1 - t / dur)))); }
 };
 
+// Lightning over the window (the thunder armour, @@THUNDER): the sky darkens, then bolts
+// strike one after the other from the top, each a jagged line with branches, blue-white,
+// glowing, that flickers and fades in a moment, with a flash of the sky.
+struct Lightning : Effect {
+    struct Bolt { float start; std::vector<std::vector<V2>> lines; };   // the main line, then its branches
+    std::vector<Bolt> bolts;
+    Box area; float t = 0, dur;
+    Lightning(Box b, std::mt19937& rng, float dur) : area(b), dur(dur) {
+        std::uniform_real_distribution<float> U(0, 1);
+        // a jagged line from a towards b: midpoint displacement, `depth` halvings
+        auto jag = [&](V2 a, V2 z, float rough, int depth) {
+            std::vector<V2> pts{a, z};
+            for (int d = 0; d < depth; d++, rough *= 0.55f) {
+                std::vector<V2> next{pts[0]};
+                for (size_t i = 0; i + 1 < pts.size(); i++) {
+                    const V2 m = (pts[i] + pts[i + 1]) * 0.5f, dir = pts[i + 1] - pts[i];
+                    const V2 n{-dir.y, dir.x};
+                    next.push_back(m + n * ((U(rng) - 0.5f) * rough));
+                    next.push_back(pts[i + 1]);
+                }
+                pts = std::move(next);
+            }
+            return pts;
+        };
+        const int n = int(dur * 2.2f);
+        for (int i = 0; i < n; i++) {
+            Bolt bo;
+            bo.start = 0.3f + (dur - 1.6f) * (i + 0.4f * U(rng)) / n;
+            const V2 a{b.x + b.w * (0.1f + 0.8f * U(rng)), b.y - 10}, z{a.x + b.w * (U(rng) - 0.5f) * 0.35f, b.y + b.h * (0.55f + 0.4f * U(rng))};
+            bo.lines.push_back(jag(a, z, 0.45f, 6));
+            for (int k = 0; k < 3; k++) {   // branches off the main line
+                const auto& m = bo.lines[0];
+                const V2 from = m[size_t(m.size() * (0.2f + 0.5f * U(rng)))];
+                const V2 to = from + V2{(U(rng) - 0.5f) * b.w * 0.25f, b.h * (0.1f + 0.2f * U(rng))};
+                bo.lines.push_back(jag(from, to, 0.5f, 4));
+            }
+            bolts.push_back(std::move(bo));
+        }
+    }
+    bool update(float dt) override { t += dt; return t < dur; }
+    void draw(TextEngine&) override {
+        const float dark = clamp01(t / 0.6f) * clamp01((dur - t) / 1.2f);
+        draw::rect(area, hex(0x05081a, uint8_t(120 * dark)));   // the stormy sky
+        for (auto& bo : bolts) {
+            const float age = t - bo.start;
+            if (age < 0 || age > 0.55f) continue;
+            // a strike, a re-strike, then the fading: the brightness flickers
+            const float k = (age < 0.08f ? 1.0f : age < 0.14f ? 0.35f : age < 0.22f ? 0.9f : 0.9f * (1 - (age - 0.22f) / 0.33f));
+            if (age < 0.25f) draw::rect(area, hex(0xcfe6ff, uint8_t(70 * k)));   // the sky lights up
+            const float u = area.h / 900.0f;
+            for (size_t l = 0; l < bo.lines.size(); l++) {
+                const auto& pts = bo.lines[l];
+                const float w = (l == 0 ? 1.0f : 0.5f) * u;
+                for (size_t i = 0; i + 1 < pts.size(); i++) {
+                    draw::line(pts[i], pts[i + 1], 22 * w, with_alpha(hex(0x6ab4ff), 0.22f * k));   // the glow
+                    draw::line(pts[i], pts[i + 1], 8 * w, with_alpha(hex(0xbfe0ff), 0.85f * k));
+                    draw::line(pts[i], pts[i + 1], 3.5f * w, with_alpha(hex(0xffffff), k));          // the core
+                }
+            }
+        }
+    }
+};
+
 // A title over the window ("Niveau terminé !"): it grows in, glows, then fades.
 struct Banner : Effect {
     std::string text_, sub_; V2 c; float size, max_w; Rgba col; float t = 0, dur = 4.5f;
@@ -4910,6 +4973,13 @@ std::string seconds_text(double v) {
 }
 constexpr double CAMPAIGN_SECONDS = 2.0;    // the campaign's time per move (@@SCENE_CAMPAIGN)
 constexpr int NB_CAMP_LEVELS = 6;           // its levels (App::CAMP_LEVELS)
+// The thunder armour (@@THUNDER): a surprise, outside the campaign and never announced.
+// The human's figurine wears it (fig_human_a7) once, in games of "Jouer" without any help
+// or advantage, the player has beaten each of these AIs with Black and held each of
+// them at least to a draw with White (thunder_check). ARMOR_LEVELS: the campaign's six
+// armours and this one.
+const char* const THUNDER_AIS[2] = {"resnet", "dev"};
+constexpr int ARMOR_LEVELS = NB_CAMP_LEVELS + 1;
 // The powers the campaign's levels unlock (@@POWERS), by level.
 const char* const POWERS_NAMES[6] = {"Tremblement de terre", "Saut libre", "M\xC3\xA9t\xC3\xA9ores", "\xC3\x89" "change", "Gel", "Prison"};
 
@@ -5857,6 +5927,15 @@ struct Settings {
     // advantage): their values and what they were (the AI, the time).
     int best_exploit = 0, best_pure = 0;
     std::string best_exploit_info, best_pure_info;
+    // The thunder trial's results obtained (@@THUNDER): "<AI id>:black" (won), "<AI id>:white"
+    // (won or drawn). Kept when the campaign starts over: it is not the campaign's.
+    std::vector<std::string> thunder;
+    bool thunder_won() const {
+        for (const char* id : THUNDER_AIS)
+            for (const char* c : {":black", ":white"})
+                if (std::find(thunder.begin(), thunder.end(), std::string(id) + c) == thunder.end()) return false;
+        return true;
+    }
     double ai_seconds() const { return time_index >= 0 && time_index < int(TIMES.size()) ? TIMES[time_index] : custom_time; }
     std::vector<int> tutorial_done;           // lessons completed in this session (not saved: the tutorial starts over at each launch)
     std::vector<std::string> puzzles_done;    // puzzles solved
@@ -5870,7 +5949,7 @@ struct Settings {
                 {"bonus black", bonus[0]}, {"bonus white", bonus[1]},
                 {"campaign", {{"level", camp_level}, {"beaten", camp_beaten}, {"stars", camp_stars}}},
                 {"best exploit", best_exploit}, {"best exploit info", best_exploit_info},
-                {"best pure exploit", best_pure}, {"best pure exploit info", best_pure_info},
+                {"best pure exploit", best_pure}, {"best pure exploit info", best_pure_info}, {"thunder", thunder},
                 {"puzzles done", puzzles_done}, {"ai options", ai_options},
                 {"piece set", piece_set}, {"language", lang}};
     }
@@ -5890,6 +5969,9 @@ struct Settings {
         best_exploit_info = j.value("best exploit info", std::string());
         best_pure = std::max(0, j.value("best pure exploit", 0));
         best_pure_info = j.value("best pure exploit info", std::string());
+        if (j.contains("thunder") && j["thunder"].is_array())
+            for (auto& t : j["thunder"])
+                if (t.is_string()) thunder.push_back(t.get<std::string>());
         if (j.contains("campaign") && j["campaign"].is_object()) {
             const json& c = j["campaign"];
             camp_level = std::clamp(c.value("level", 0), 0, NB_CAMP_LEVELS);
@@ -5972,6 +6054,7 @@ struct App {
     int frame_no = 0;
     std::string debug_power;   // --power K[,SQ1[,SQ2]] (scene_game, @@POWERS)
     int powers_level = -1;     // --powers LEVEL: the powers unlocked in this run (-1: the campaign's)
+    bool thunder_test = false;   // --thunder-test: any won game wins the thunder armour
     bool no_save = false;      // a test run (--exploit: a made-up record): the settings are not written
 
     // The game scene.
@@ -6036,6 +6119,7 @@ struct App {
         bool exploit_pure = false;
         bool exploit_record = false, exploit_pure_record = false;
         std::vector<std::pair<std::string, int>> exploit_parts;   // its terms, shown on the end card
+        bool thunder_event = false;   // this game completed the thunder trial (@@THUNDER)
     } game;
 
     // The tutorial scene (@@SCENE_TUTORIAL).
@@ -6280,7 +6364,8 @@ struct App {
         return themes.front();
     }
     // The player's figurine wears the campaign's armour (armor_level, fig_human_a1..6)
-    // wherever it appears, as long as the campaign is not started over.
+    // wherever it appears, as long as the campaign is not started over; the thunder
+    // armour (7, @@THUNDER) for good once won.
     int armor_level = 0;
     const SpriteDef& sprite(const std::string& id) const {
         if (armor_level > 0 && id == "fig_human") {
@@ -6535,6 +6620,7 @@ struct App {
     //   "Victoire \xC3\xA9" "clatante !"; 4 + glitter everywhere, more of all, "Victoire l\xC3\xA9gendaire !".
     // In the campaign (no powers), the level and its events (campaign_celebrate).
     void celebrate(const AiSpec* beaten) {
+        if (game.thunder_event) { thunder_celebrate(); return; }
         if (game.campaign) { campaign_celebrate(beaten); return; }
         const Box W{0, 0, float(w), float(h)};
         static constexpr float POWER_FACTOR[7] = {1.0f, 0.8f, 0.68f, 0.58f, 0.48f, 0.38f, 0.28f};
@@ -6579,6 +6665,19 @@ struct App {
             celebration.add(std::move(b));
         }
     }
+    // The thunder trial won (@@THUNDER): the grandest of all. The sky darkens, lightning
+    // strikes again and again over the window, the flashes, blue-white rays, glitter.
+    void thunder_celebrate() {
+        const Box W{0, 0, float(w), float(h)};
+        const V2 top{w * 0.5f, h * 0.22f};
+        celebration.add(std::make_unique<Lightning>(W, rng, 10.0f));
+        celebration.add(std::make_unique<LightRays>(top, w * 0.55f, 10.0f, hex(0x7fbfff), 10));
+        celebration.add(std::make_unique<Glitter>(W, rng, 220, 10.0f));
+        celebration.add(std::make_unique<Fireworks>(W, rng, 14, 9.0f));
+        auto b = std::make_unique<Banner>(tr("L'armure du tonnerre !"), tr("Les IA les plus fortes sont dompt\xC3\xA9" "es"), top, 76 * s, w * 0.85f, hex(0xa8d8ff));
+        b->dur = 9.0f;
+        celebration.add(std::move(b));
+    }
     // The campaign's: grander with the AI, the level, and a level or the campaign finished.
     void campaign_celebrate(const AiSpec* beaten) {
         const Box W{0, 0, float(w), float(h)};
@@ -6586,7 +6685,7 @@ struct App {
         std::string title, sub;
         {
             power += 0.09f * std::min(settings.camp_level, NB_CAMP_LEVELS - 1);
-            if (game.camp_event == 1) { power += 0.5f; title = "Niveau termin\xC3\xA9 !"; sub = "Votre armure s'enrichit"; }
+            if (game.camp_event == 1) { power += 0.5f; title = "Niveau termin\xC3\xA9 !"; sub = settings.thunder_won() ? "Vous gardez l'armure du tonnerre" : "Votre armure s'enrichit"; }
             if (game.camp_event == 2) { power = 2.0f; title = "Campagne termin\xC3\xA9" "e !"; sub = "Toutes les IA sont battues"; }
         }
         if (title.empty() && power > 0.75f) title = "Victoire !";
@@ -6630,6 +6729,7 @@ struct App {
         g.exploit_pure = false;
         g.exploit_record = g.exploit_pure_record = false;
         g.exploit_parts.clear();
+        g.thunder_event = false;
         // The analysis displays come from the setup screen ("Barre d'évaluation", "Indices"),
         // the variation on the board starts off; unless the game is played again ("Rejouer"):
         // then they stay as they were changed during the game.
@@ -8943,6 +9043,46 @@ Exploit exploit_score(const App& a, int human) {
     return e;
 }
 
+// ─── @@THUNDER ──────────────────────────────────────────────────────────────
+// The thunder trial (THUNDER_AIS), a surprise: nothing announces it. A game counts when it
+// is a game of "Jouer" from the starting position (no piece shut in, no bonus point), the
+// human against one of these AIs, without hint, evaluation bar, analysis, undo or power,
+// and the AI not weakened (its Elo with the player's settings at least its roster's, no
+// extra random moves, at least 2 s per move: eff_seconds >= 2, twice the time its Elo was
+// measured at, as in the campaign). A win
+// with Black, a win or a draw with White: the result is kept (Settings::thunder); the
+// last one wins the armour (game.thunder_event: thunder_celebrate, the end card's line).
+void thunder_check(App& a) {
+    auto& g = a.game;
+    if (g.campaign || g.puzzle_mode || g.slot[0].human() == g.slot[1].human()) return;
+    const int human = g.slot[BLACK].human() ? BLACK : WHITE;
+    if (a.thunder_test) {   // --thunder-test: any game won against an AI wins the armour (not saved)
+        if (g.match.winner() != human || a.settings.thunder_won()) return;
+        for (const char* id : THUNDER_AIS)
+            for (const char* c : {":black", ":white"}) a.settings.thunder.push_back(std::string(id) + c);
+        g.thunder_event = true;
+        a.campaign_look();
+        return;
+    }
+    const Slot& ai = g.slot[1 - human];
+    if (std::find_if(std::begin(THUNDER_AIS), std::end(THUNDER_AIS), [&](const char* id) { return ai.who == id; }) == std::end(THUNDER_AIS)) return;
+    if (g.hint_moves || g.eval_moves || g.analysis_moves || g.undos || g.power_used[0] || g.power_used[1]) return;
+    const Yolah start;
+    if (g.match.start.bitboard(BLACK) != start.bitboard(BLACK) || g.match.start.bitboard(WHITE) != start.bitboard(WHITE) ||
+        g.match.start.empty_bitboard() != start.empty_bitboard() || g.match.start.score() != start.score()) return;
+    if (ai.elo < ai.spec->elo || ai.random_moves > 0 || (ai.clocked && ai.eff_seconds < 1.999)) return;
+    const int win = g.match.winner();
+    if (!(win == human || (win < 0 && human == WHITE))) return;
+    const std::string key = ai.who + (human == BLACK ? ":black" : ":white");
+    auto& st = a.settings.thunder;
+    if (std::find(st.begin(), st.end(), key) != st.end()) return;
+    const bool before = a.settings.thunder_won();
+    st.push_back(key);
+    g.thunder_event = !before && a.settings.thunder_won();
+    a.save_settings();
+    if (g.thunder_event) a.campaign_look();   // the figurine puts the armour on
+}
+
 void game_logic(App& a) {
     auto& g = a.game;
     const bool anim = g.board.animating(a.time);
@@ -9010,7 +9150,9 @@ void game_logic(App& a) {
                     a.campaign_look();   // the plate
                 }
             }
+            thunder_check(a);
             if (human_won) a.celebrate(g.slot[1 - win].spec);
+            else if (g.thunder_event) a.celebrate(nullptr);   // won by a draw with White
             else if (win >= 0 && g.slot[0].human() && g.slot[1].human()) a.celebrate(nullptr);
         }
         return;
@@ -9402,7 +9544,9 @@ void draw_game_over(App& a, Box area) {
     if (g.campaign) {   // the campaign: where it stands, then the next opponent or another try
         const bool won = win >= 0 && g.slot[win].human();
         std::string line;
-        if (g.camp_event == 2) line = "Campagne termin\xC3\xA9" "e : votre armure \xC3\xA9tincelle !";
+        if (g.camp_event && a.settings.thunder_won())   // the thunder armour stays (@@THUNDER): the campaign's does not replace it
+            line = g.camp_event == 2 ? "Campagne termin\xC3\xA9" "e ! Vous gardez l'armure du tonnerre." : "Niveau termin\xC3\xA9 ! Vous gardez l'armure du tonnerre.";
+        else if (g.camp_event == 2) line = "Campagne termin\xC3\xA9" "e : votre armure \xC3\xA9tincelle !";
         else if (g.camp_event == 1) line = trf("Niveau termin\xC3\xA9 ! Votre armure gagne {}.", tr(campaign_reward(a.settings.camp_level)));
         else if (won) line = trf("Niveau {} : {} / {} IA battues", a.settings.camp_level + 1, a.settings.camp_beaten.size(), a.campaign_ais().size());
         else line = "Il faut gagner pour passer \xC3\xA0 l'IA suivante.";
@@ -9414,7 +9558,9 @@ void draw_game_over(App& a, Box area) {
         if (a.ui.button("go_menu", {card.right() - 24 * s - bw, by, bw, 50 * s}, "Menu", Style::Ghost)) a.go(Scene::Menu);
         return;
     }
-    if (win >= 0 && g.slot[win].human() && g.power_used[win])   // a win with a power (@@POWERS) says so
+    if (g.thunder_event)   // the thunder trial won (@@THUNDER)
+        a.text.draw(Font::Bold, 15 * s, "Votre figurine rev\xC3\xAAt l'armure du tonnerre !", {card.center().x, card.y + 186 * s}, with_alpha(hex(0xa8d8ff), k), Align::Center);
+    else if (win >= 0 && g.slot[win].human() && g.power_used[win])   // a win with a power (@@POWERS) says so
         a.text.draw(Font::Bold, 15 * s, trf("Avec le pouvoir \xC2\xAB {} \xC2\xBB", tr(POWERS[g.power_used[win] - 1].name)), {card.center().x, card.y + 186 * s}, with_alpha(a.theme().accent, k), Align::Center);
     if (a.ui.button("go_again", {card.x + 24 * s, by, bw, 50 * s}, "Rejouer", Style::Primary)) a.start_game(g.match.start, true);   // the analysis displays of this game are kept
     if (a.ui.button("go_setup", {card.center().x - bw / 2, by, bw, 50 * s}, "Joueurs")) a.go(Scene::Setup);
@@ -10532,9 +10678,10 @@ void scene_tutorial(App& a) {
 // bronze, silver, gold stars, shields, swords, dazzling stars), started over at each level; the campaign won, the last level's stars. The progress is saved in
 // settings.json ("campaign"); "Recommencer la campagne" takes all of it back.
 void App::campaign_look() {
-    armor_level = std::min(settings.camp_level, NB_CAMP_LEVELS);
+    armor_level = settings.thunder_won() ? ARMOR_LEVELS : std::min(settings.camp_level, NB_CAMP_LEVELS);
     const int lv = settings.camp_level;
-    g_human_stars = lv >= NB_CAMP_LEVELS ? settings.camp_stars : int(settings.camp_beaten.size());
+    // the thunder armour's base is set with diamonds: no campaign stars on it (@@THUNDER)
+    g_human_stars = settings.thunder_won() ? 0 : lv >= NB_CAMP_LEVELS ? settings.camp_stars : int(settings.camp_beaten.size());
     g_human_badge = std::min(lv, NB_CAMP_LEVELS - 1);
     // the plate: the pure record, else (none yet) the best of all
     g_human_exploit = settings.best_pure > 0 ? settings.best_pure : settings.best_exploit;
@@ -10641,7 +10788,9 @@ void scene_campaign(App& a) {
         Box m{a.w * 0.5f - 300 * s, a.h * 0.5f - 120 * s, 600 * s, 240 * s};
         a.ui.panel(m, 20, hex(0x1a202b));
         a.text.draw(Font::Black, 24 * s, "Recommencer la campagne ?", {m.center().x, m.y + 28 * s}, pal::text, Align::Center);
-        a.text.paragraph(Font::Regular, 16 * s, "Toute la progression sera effac\xC3\xA9" "e : votre figurine perd son armure et ses \xC3\xA9toiles, et la campagne reprend au niveau 1.",
+        a.text.paragraph(Font::Regular, 16 * s, a.settings.thunder_won()   // the thunder armour is not the campaign's: it stays
+                             ? "Toute la progression sera effac\xC3\xA9" "e : votre figurine perd ses \xC3\xA9toiles et la campagne reprend au niveau 1. L'armure du tonnerre reste la v\xC3\xB4tre."
+                             : "Toute la progression sera effac\xC3\xA9" "e : votre figurine perd son armure et ses \xC3\xA9toiles, et la campagne reprend au niveau 1.",
                          {m.x + 36 * s, m.y + 76 * s, m.w - 72 * s, 80 * s}, pal::dim, 1.25f, Align::Center);
         if (a.ui.button("camp_no", {m.x + 36 * s, m.bottom() - 74 * s, 230 * s, 50 * s}, "Annuler", Style::Ghost, true, 17)) a.camp_reset_open = false;
         if (a.ui.button("camp_yes", {m.right() - 36 * s - 230 * s, m.bottom() - 74 * s, 230 * s, 50 * s}, "Recommencer", Style::Primary, true, 17)) {
@@ -13014,7 +13163,7 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[]) {
         else start_art_stream(std::move(rest));
     }
     register_art_sprites(a->sprites);
-    for (int k = 1; k <= NB_CAMP_LEVELS; k++) {   // the campaign's armour (App::sprite maps fig_human onto it)
+    for (int k = 1; k <= ARMOR_LEVELS; k++) {   // the armours (App::sprite maps fig_human onto them)
         const std::string id = "fig_human_a" + std::to_string(k);
         if (!find_art(id)) continue;
         SpriteDef sp;
@@ -13099,6 +13248,21 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[]) {
     if (!arg_value(argc, argv, "--pieces").empty()) a->settings.piece_set = arg_value(argc, argv, "--pieces");   // a set for this run
     // --exploit N: a best Exploit to show on the figurine (tests; not saved).
     if (std::string c = arg_value(argc, argv, "--exploit"); !c.empty()) { a->settings.best_exploit = std::stoi(c); a->no_save = true; a->campaign_look(); }
+    // --thunder: the thunder armour won (@@THUNDER; tests, not saved).
+    if (arg_flag(argc, argv, "--thunder")) {
+        a->settings.thunder.clear();
+        for (const char* id : THUNDER_AIS)
+            for (const char* c : {":black", ":white"}) a->settings.thunder.push_back(std::string(id) + c);
+        a->no_save = true;
+        a->campaign_look();
+    }
+    // --thunder-test: the thunder trial reset for this run, won by any game won against an AI
+    // (the celebration, the end card, the armour; nothing saved).
+    if (arg_flag(argc, argv, "--thunder-test")) {
+        a->settings.thunder.clear();
+        a->thunder_test = a->no_save = true;
+        a->campaign_look();
+    }
     // --powers LEVEL: the powers of that campaign level, for this run only (App::powers_level:
     // the settings' campaign is untouched, so the settings are still saved, records included).
     if (std::string c = arg_value(argc, argv, "--powers"); !c.empty())
@@ -13134,13 +13298,14 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[]) {
         // --powers LEVEL: the campaign level the powers count (tests; not saved);
         // --power K[,SQ1[,SQ2]]: power K used at once on those squares (0..63), for screenshots of its effect.
         a->debug_power = arg_value(argc, argv, "--power");   // used at the 3rd frame (the board laid out)
-        // --celebrate AI[,EVENT[,LEVEL]]: the celebration of a win over that AI (EVENT 1: a level, 2: the campaign)
+        // --celebrate AI[,EVENT[,LEVEL]]: the celebration of a win over that AI (EVENT 1: a level, 2: the campaign, 3: the thunder trial)
         if (std::string c = arg_value(argc, argv, "--celebrate"); !c.empty()) {
             std::string id = c.substr(0, c.find(','));
             int ev = 0, lv = 0;
             if (c.find(',') != std::string::npos) std::sscanf(c.c_str() + c.find(',') + 1, "%d,%d", &ev, &lv);
-            a->game.campaign = ev > 0 || lv > 0;
-            a->game.camp_event = ev;
+            a->game.campaign = (ev > 0 && ev < 3) || lv > 0;
+            a->game.camp_event = ev < 3 ? ev : 0;
+            a->game.thunder_event = ev == 3;   // 3: the thunder trial (@@THUNDER)
             a->settings.camp_level = lv;
             a->celebrate(a->ai(id));
         }

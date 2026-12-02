@@ -9,7 +9,7 @@ when they move left. Proportions are "chibi": big heads, so that the faces
 and the eyes read at the size of a square.
 """
 import math
-from render import (KEY, Scene, Mat, X, T, RX, RY, RZ, vec, srgb, sd_sphere, sd_ellipsoid, sd_box, sd_capsule,
+from render import (KEY, DEV, Scene, Mat, X, T, RX, RY, RZ, vec, srgb, sd_sphere, sd_ellipsoid, sd_box, sd_capsule,
                     sd_cylinder, sd_torus, sd_cone, sd_plane_cut, fbm, vnoise, length, hash3)
 import torch
 
@@ -326,6 +326,18 @@ def skin_mat(head=None, side=0):
     return Mat(SKIN, rough=0.45, sss=0.55, pattern=pat)
 
 
+def thunder_eye(gaze, k):
+    """A glowing eye (the thunder armour): pale blue, white-hot round the gaze, k: its strength."""
+    g = torch.nn.functional.normalize(vec(*gaze), dim=0)
+    blue, white = srgb("#6cc0ff"), srgb("#ffffff")
+
+    def pat(pl, pw, n):
+        ang = torch.acos((torch.nn.functional.normalize(pl, dim=-1) @ g).clamp(-1, 1))
+        core = smoothstep(0.9, 0.1, ang)
+        return {"emissive": (blue * (1.4 + 1.0 * core)[:, None] + white * (3.2 * core ** 2)[:, None]) * k}
+    return Mat("#d8efff", rough=0.1, clearcoat=1.0, pattern=pat, shadow=False)
+
+
 def eye_mat(gaze, iris="#3f7fa0", ri=0.6, rp=0.24):
     """An eyeball looking along `gaze` (local): sclera, iris with fibres, pupil."""
     g = torch.nn.functional.normalize(vec(*gaze), dim=0)
@@ -406,12 +418,17 @@ def curls(q, f=27.0):
 
 def human(anim, t, side, outfit="plain", shades=True, armor=0):       # shades: glasses with a thick black frame
     """armor: 0..6, the campaign's armour (app @@SCENE_CAMPAIGN), one look per level:
-    bronze, silver, gold, + the shield, + the sword, dazzling with sunglasses (human_armor).
+    bronze, silver, gold, + the shield, + the sword, dazzling with sunglasses (human_armor);
+    7, the thunder armour (app @@THUNDER): no glasses, the eyes glow and crackle with
+    lightning, the base set all round with diamonds (diamond_rim).
     outfit: "plain" (a plain top, black or white by side; the default),
     "coat" (a long light-grey coat open on a plain white shirt), "hoodie" (a hooded zip sweatshirt) or "legendes" (a tunic, a cloak
     held by a brooch, a leather strap: the human in the Légendes set)."""
     sc = Scene()
     base(sc, side)
+    thunder = armor >= 7
+    if thunder:
+        diamond_rim(sc, t, 1.3 if anim == "win" else 1.0)
     lip = Mat("#b08e84", rough=0.5, sss=0.2, clearcoat=0.15)
     mouth_in = Mat("#4a1418", rough=0.6)
     teeth = Mat("#f3efe6", rough=0.25, clearcoat=0.6)
@@ -554,7 +571,11 @@ def human(anim, t, side, outfit="plain", shades=True, armor=0):       # shades: 
     for sgn in (-1, 1):
         ec = head * T(0.085 * sgn, 0.032, 0.195)
         sc.add(sd_sphere(er + 0.007), skin, ec * T(0, 0.003, 0.004), op="sub", blend=0.016)
-        if happy_eyes:   # closed, curved happily
+        if thunder and thunder_surge(anim, t):   # the thunder armour's surges: the eyes glow and crackle (thunder_bolts)
+            sc.add(sd_sphere(er), thunder_eye(gaze, (1.6, 2.2, 1.2)[thunder_surge(anim, t) - 1]), ec)
+            sc.add(sd_lid(er, 0.005, lid_up), lid_mat(lid_up), ec, blend=0.005)
+            sc.add(sd_lower_lid(er, 0.006, lid_low), lid_mat(lid_low, False), ec, blend=0.006)
+        elif happy_eyes:   # closed, curved happily
             sc.add(sd_lid(er, 0.006, -0.1), skin, ec, blend=0.01)
             sc.add(sd_lower_lid(er, 0.006, 0.1), skin, ec, blend=0.01)
             sc.add(sd_capsule((-0.042, -0.005, 0), (0, 0.011, 0), 0.006), Mat("#2c1a12", rough=0.6), ec * T(0, 0, er + 0.01))
@@ -572,7 +593,7 @@ def human(anim, t, side, outfit="plain", shades=True, armor=0):       # shades: 
         for k in range(4):
             sc.add(lambda q, a_=bp[k], b_=bp[k + 1], r0=0.006 + 0.001 * k: sd_capsule(a_, b_, r0, r0 + 0.001)(q) - 0.003 * fbm(q * 400.0, 2),
                    brow, head, blend=0.003)                                       # bushy
-    if shades:   # glasses with a thick black frame (squarish, rounded corners); the lenses, clear, are not drawn
+    if shades and not thunder:   # glasses with a thick black frame (squarish, rounded corners); the lenses, clear, are not drawn
         frame = Mat("#0b0b0d", rough=0.25, clearcoat=1.0)
         for sgn in (-1, 1):
             c = head * T(0.094 * sgn, 0.03, 0.264) * RY(0.16 * sgn) * RX(-0.05)
@@ -703,18 +724,27 @@ def human_armor(sc, root, head, y0, side, level, anim, t):
     gold trims, a crest and a gem; 3 gold, engraved more finely, platinum trims, wings on
     the helmet and more gems; 4 + an oval shield; 5 + a sword on the back; 6 (the campaign
     won) a dazzling white gold with glowing trims and glints that flare over it (human()
-    also gives it sunglasses). The gems: red for Black, blue for White."""
+    also gives it sunglasses). The gems: red for Black, blue for White.
+    7, the thunder armour (app @@THUNDER, a surprise outside the campaign): the armour of a
+    storm god of the northern myths, storm silver engraved with runes glowing blue, gold
+    trims, great silver wings on the helmet, a silver shield with the player's name in gold
+    and brilliants (shield_thunder); instead of the sword, a great sword of diamond planted
+    in the base (diamond_sword), lightning that strikes it, crawls over the armour and
+    crackles from the eyes (thunder_bolts); human() adds the glowing eyes and the base set
+    with diamonds (diamond_rim)."""
     enamel_c, gem_c = ("#6a0f1c", "#ff3a2a") if side == 0 else ("#163a8a", "#4ad0ff")
-    tier = 0 if level == 1 else 1 if level == 2 else 3 if level >= 6 else 2   # bronze, silver, gold, dazzling
-    plate_c = ("#b8763a", "#d3d8df", "#e0ae40", "#ffd75e")[tier]
-    trim_c = ("#6e421d", "#e0b04a", "#f2ecdc", "#fffaf0")[tier]
-    etch_k = (0.0, 90.0, 150.0, 150.0)[tier]          # the engraved scrollwork's frequency (0: none)
+    tier = 0 if level == 1 else 1 if level == 2 else 4 if level >= 7 else 3 if level >= 6 else 2   # bronze, silver, gold, dazzling, thunder
+    if tier == 4:
+        enamel_c, gem_c = "#0e1f4a", "#9fdcff"
+    plate_c = ("#b8763a", "#d3d8df", "#e0ae40", "#ffd75e", "#aab4c2")[tier]
+    trim_c = ("#6e421d", "#e0b04a", "#f2ecdc", "#fffaf0", "#f0c048")[tier]
+    etch_k = (0.0, 90.0, 150.0, 150.0, 60.0)[tier]          # the engraved scrollwork's frequency (0: none)
     pc_ = srgb(plate_c)
     patina = srgb("#3f6a58")
 
     def plate_pat(pl, pw, n):     # polished plates; bronze: a little green patina; else an engraved scrollwork
         a = pc_ * (0.9 + 0.15 * fbm(pl * 30, 2))[:, None]
-        r = torch.full_like(a[:, 0], (0.3, 0.2, 0.18, 0.1)[tier])
+        r = torch.full_like(a[:, 0], (0.3, 0.2, 0.18, 0.1, 0.12)[tier])
         if tier == 0:
             g = smoothstep(0.68, 0.8, fbm(pl * 18, 3)) * 0.35
             a = a * (1 - g[:, None]) + patina * g[:, None]
@@ -725,15 +755,28 @@ def human_armor(sc, root, head, y0, side, level, anim, t):
             etch = smoothstep(0.82, 0.95, scroll.abs())
             a = a * (1 - 0.35 * etch)[:, None]
             r = r + 0.25 * etch
+            if tier == 4:   # the runes: the engraving glows blue, a pulse running through it
+                pulse = (0.5 + 0.5 * torch.sin(pl[:, 1] * 12 - TAU * t * (2 if win else 1))) ** 3
+                rune = smoothstep(0.9, 0.97, scroll.abs())
+                em = srgb("#5ab8ff") * (rune * pulse * 1.2 * shine)[:, None]
+                if corona:     # the surges' arcs light the silver round them (thunder_bolts fills corona)
+                    P = torch.tensor([c for c, _ in corona], dtype=torch.float32, device=pw.device)
+                    w = torch.tensor([k for _, k in corona], dtype=torch.float32, device=pw.device)
+                    g = (torch.exp(-torch.cdist(pw, P) ** 2 / 0.022 ** 2) * w[None]).sum(1).clamp(0, 2.5)
+                    em = em + srgb("#3f9dff") * g[:, None] * 1.3
+                return {"albedo": a, "rough": r, "emissive": em}
         return {"albedo": a, "rough": r}
-    plate = Mat(plate_c, metal=1.0, rough=0.2, clearcoat=(0.2, 0.4, 0.6, 1.0)[tier], pattern=plate_pat)
     win = anim == "win"
+    corona = []    # (world point, strength): where the arcs light the plates (thunder_bolts)
     shine = 1.0 + (0.8 + 0.4 * wave(t, 2) if win else 0.25 * wave(t))
+    plate = Mat(plate_c, metal=1.0, rough=0.2, clearcoat=(0.2, 0.4, 0.6, 1.0, 1.0)[tier], pattern=plate_pat)
     if tier == 3:   # the trims give light, softly pulsing
         trim = Mat(trim_c, metal=1.0, rough=0.08, clearcoat=1.0, emissive="#ffe9a8", emit=0.35 * shine)
     else:
         trim = Mat(trim_c, metal=1.0, rough=0.22 if tier else 0.4, clearcoat=0.6 if tier else 0.1)
     gem = glow(gem_c, (3.5 if tier < 3 else 6.0) * shine)
+    if tier == 4:
+        trim = Mat(trim_c, metal=1.0, rough=0.1, clearcoat=1.0)
     # the breastplate over the chest, a ridge down the middle; the gorget round the neck;
     # the pauldrons, three plates on each shoulder
     sc.add(sd_ellipsoid(0.39, 0.215, 0.238), plate, root * T(0, y0 + 0.16, 0))
@@ -789,11 +832,12 @@ def human_armor(sc, root, head, y0, side, level, anim, t):
         sc.add(sd_sphere(0.016), gem, head * T(0, 0.1, 0.262))
     if tier >= 2:
         for sgn in (-1, 1):
-            nf = 5 if tier == 2 else 7
+            nf = 5 if tier == 2 else 7 if tier == 3 else 9
+            wing = Mat("#eef2f8", metal=1.0, rough=0.14, clearcoat=1.0) if tier == 4 else trim   # the thunder armour: great silver wings
             for k in range(nf):        # the wings: broad feathers, fanned up and back
                 f = head * T(0.21 * sgn, 0.11, -0.03) * RY(-0.35 * sgn) * RZ(-(0.2 + 0.85 * k / (nf - 1)) * sgn)
-                ln = (0.11 if tier == 2 else 0.135) - 0.012 * k * 5 / (nf - 1)
-                sc.add(sd_ellipsoid(0.008, ln, 0.026), trim, f * T(0, ln * 0.82, 0))
+                ln = (0.11 if tier == 2 else 0.135 if tier == 3 else 0.2) - (0.012 if tier < 4 else 0.02) * k * 5 / (nf - 1)
+                sc.add(sd_ellipsoid(0.008 if tier < 4 else 0.016, ln, 0.026 if tier < 4 else 0.045), wing, f * T(0, ln * 0.82, 0))
             sc.add(sd_sphere(0.012), gem, head * T(0.2 * sgn, 0.1, 0.05))
     sh = root * T(0.42, y0 + 0.22, 0.2) * RY(-0.35) * RZ(-0.1) * RX(-0.15)
     if level >= 4:
@@ -802,16 +846,23 @@ def human_armor(sc, root, head, y0, side, level, anim, t):
         sc_e = srgb(enamel_c)
         enamel = Mat(enamel_c, metal=0.3, rough=0.18, clearcoat=1.0,
                      pattern=lambda pl, pw, n: {"albedo": sc_e * (0.85 + 0.3 * fbm(pl * 25, 2))[:, None]})
-        sc.add(sd_ellipsoid(0.16, 0.215, 0.03), enamel, sh)
+        if tier == 4:
+            shield_thunder(sc, sh, plate, trim, t, shine)
+        else:
+            sc.add(sd_ellipsoid(0.16, 0.215, 0.03), enamel, sh)
         sc.add(lambda q: torch.maximum(sd_ellipsoid(0.172, 0.228, 0.036)(q), -sd_ellipsoid(0.148, 0.2, 0.5)(q)), trim, sh)   # the rim: a ring
-        for k in range(4):           # the star: four bars, eight rays
-            sc.add(sd_box(0.014, 0.1 if k % 2 == 0 else 0.075, 0.008, 0.006), trim, sh * T(0, 0, 0.03) * RZ(k * math.pi / 4))
-        sc.add(sd_sphere(0.022), gem, sh * T(0, 0, 0.038))
+        if tier != 4:
+            for k in range(4):           # the star: four bars, eight rays
+                sc.add(sd_box(0.014, 0.1 if k % 2 == 0 else 0.075, 0.008, 0.006), trim, sh * T(0, 0, 0.03) * RZ(k * math.pi / 4))
+            sc.add(sd_sphere(0.022), gem, sh * T(0, 0, 0.038))
         if tier == 3:   # dazzling: a ring of small gems round the star
             for k in range(8):
                 a_ = k * math.pi / 4 + math.pi / 8
                 sc.add(sd_sphere(0.011), gem, sh * T(0.115 * math.cos(a_), 0.155 * math.sin(a_), 0.032))
-    if level >= 5:
+    if tier == 4:
+        diamond_sword(sc, root, y0, trim, anim, t)
+        thunder_bolts(sc, root, head, y0, anim, t, [(-0.085, 0.032, 0.195), (0.085, 0.032, 0.195)], corona)
+    elif level >= 5:
         # a sword planted point down in the base at the figure's left, leaning on it (the
         # shield's counterpart): a guard, a dark leather grip, a gem in the pommel, the
         # blade with a glowing rune line
@@ -827,7 +878,7 @@ def human_armor(sc, root, head, y0, side, level, anim, t):
         sc.add(sd_capsule((0, 0.34, 0), (0, 0.44, 0), 0.016), leather, sw)
         sc.add(sd_sphere(0.026), trim, sw * T(0, 0.465, 0))
         sc.add(sd_sphere(0.013), gem, sw * T(0, 0.465, 0.022))
-    if tier == 3:
+    if tier >= 3:
         # glints: small four-pointed white stars that flare one after the other over the
         # armour (each once per loop: the animation joins up)
         spots = [(root, (0.13, y0 + 0.24, 0.235)), (head, (0.1, 0.2, 0.2)), (root, (-0.29, y0 + 0.44, 0.1)),
@@ -844,6 +895,393 @@ def human_armor(sc, root, head, y0, side, level, anim, t):
             sc.add(sd_capsule((-ln, 0, 0), (ln, 0, 0), 0.006 * f + 0.002, 0.0015), g, c)
             sc.add(sd_capsule((0, -ln, 0), (0, ln, 0), 0.006 * f + 0.002, 0.0015), g, c)
             sc.add(sd_sphere(0.012 * f), g, c)
+
+
+def sd_rhombus_blade(w, d, h, tip):
+    """A blade with a rhombus cross-section (half width w, half thickness d), from y = 0
+    (the point) to y = h, narrowing to the point over its lowest `tip`."""
+    k = math.hypot(w, d)
+
+    def f(q):
+        y = q[:, 1]
+        s = (y / tip).clamp(0.02, 1.0)                 # the taper towards the point
+        ws, ds = w * s, d * s
+        rh = (q[:, 0].abs() * ds + q[:, 2].abs() * ws - ws * ds) / (k * s)
+        return torch.maximum(rh, torch.maximum(-y, y - h))
+    return f
+
+
+def sd_brilliant(r, n=8):
+    """A round brilliant cut, its girdle (radius r) in the xz plane at y = 0, the table up
+    (+y), the culet down: the crown's n bezel facets and n star facets between them
+    (planes of two slopes, the second set turned half a sector), the table, and the
+    pavilion's n main facets and n half facets. Each facet is a plane, so its normal is
+    constant over it: diamond_mat gives each one its own brilliance."""
+    hc, hp, rt = 0.36 * r, 0.44 * r, 0.56 * r
+    sec = TAU / n
+
+    def plane(x0, y0, x1, y1):             # the half plane right of the line (x0, y0) → (x1, y1), in (u, y)
+        nx, ny = y1 - y0, x0 - x1
+        k = math.hypot(nx, ny)
+        nx, ny = nx / k, ny / k
+        if nx * (0 - x0) + ny * (0 - y0) > 0:   # the axis is inside: the normal points out
+            nx, ny = -nx, -ny
+        return nx, ny, -(nx * x0 + ny * y0)
+    crown_a = plane(r, 0.0, rt, hc)                 # bezel facets
+    crown_b = plane(r * 1.01, 0.0, rt * 0.86, hc)   # star / upper girdle facets, steeper
+    pav_a = plane(r, 0.0, 0.0, -hp)
+    pav_b = plane(r * 1.01, -0.02 * r, 0.0, -hp * 0.93)
+
+    def f(q):
+        rho = torch.hypot(q[:, 0], q[:, 2])
+        a = torch.atan2(q[:, 2], q[:, 0])
+        ua = rho * torch.cos(torch.remainder(a + sec / 2, sec) - sec / 2)
+        ub = rho * torch.cos(torch.remainder(a, sec) - sec / 2)
+        y = q[:, 1]
+        d = y - hc
+        for (nx, ny, c), u in ((crown_a, ua), (crown_b, ub), (pav_a, ua), (pav_b, ub)):
+            d = torch.maximum(d, nx * u + ny * y + c)
+        return torch.maximum(d, rho - r) * 0.92
+    return f
+
+
+def sd_octahedron(r):
+    def f(q):
+        return (q.abs().sum(1) - r) * 0.57735
+    return f
+
+
+def diamond_mat(t, k=1.0, key=None, dark="#3a4c66", lo=0.15, fire_share=0.38):
+    """A diamond: no refraction in the renderer, so its look is made facet by facet, as a
+    cut stone shows it: each facet (its normal, or `key`(pl, n) for a blade) gets its own
+    brilliance, white flashes, a deep steel-blue for the facets that send back the dark,
+    and the fire (a spectral colour) on a few; the facets twinkle in turn, each once a
+    loop (the animation joins up). k: the overall sparkle (more when lightning strikes);
+    dark: the colour of the facets that send back the dark, lo..1: the brilliance's range,
+    fire_share: the share of the facets with fire."""
+    dark, white = srgb(dark), srgb("#f6fbff")
+
+    def pat(pl, pw, n):
+        kk = key(pl, n) if key is not None else torch.round(n * 5.0)
+        h, h2 = hash3(kk + 0.37), hash3(kk * 1.73 + 5.1)
+        bright = lo + (1 - lo) * smoothstep(0.25, 0.7, h)
+        a = dark * (1 - bright[:, None]) + white * bright[:, None]
+        tw = (0.5 + 0.5 * torch.sin(TAU * (t + h2))) ** 6               # the twinkle, once a loop per facet
+        hue = 0.5 + 0.5 * torch.cos(TAU * (h2[:, None] * 3 + torch.tensor([0.0, 1 / 3, 2 / 3], device=h.device)))
+        fire = ((h2 > 1 - fire_share) & (h > 0.3)).float()
+        em = white * (bright * (0.35 + 1.5 * tw) * k)[:, None] + hue * (fire * (0.3 + 1.6 * tw) * k)[:, None]
+        return {"albedo": a, "rough": 0.015 + 0.03 * (1 - bright), "emissive": em}
+    return Mat("#eef7ff", metal=1.0, rough=0.02, clearcoat=2.0, pattern=pat)
+
+
+def ring_of(fn, R, y, N, phase=0.0):
+    """N copies of fn round the vertical axis at radius R and height y, each turned to face
+    out (fn's +y along the radius): one part for all of them (the angle folded)."""
+    sec = TAU / N
+
+    def f(q):
+        a = torch.atan2(q[:, 2], q[:, 0]) - phase
+        a1 = torch.remainder(a + sec / 2, sec) - sec / 2
+        rho = torch.hypot(q[:, 0], q[:, 2])
+        return fn(torch.stack([rho * torch.sin(a1), rho * torch.cos(a1) - R, q[:, 1] - y], 1))
+    return f
+
+
+def diamond_rim(sc, t, k):
+    """The thunder armour's base set all round with diamonds: big brilliants in gold
+    bezels on the lower step's side, a row of small ones on the upper step's."""
+    gold_ = Mat("#f0c048", metal=1.0, rough=0.12, clearcoat=1.0)
+    for R, y, r, N, ph in ((0.56, 0.045, 0.026, 36, 0.0), (0.5, 0.107, 0.0125, 64, 0.05)):
+        sc.add(ring_of(sd_brilliant(r), R + 0.002, y, N, ph), diamond_mat(t, k))
+        sc.add(ring_of(sd_torus(r * 1.08, r * 0.2), R + 0.003, y, N, ph), gold_)
+    # star glints flaring on the big stones, three a frame, each stone's turn by a fixed
+    # shuffle (16 frames a loop: the animation joins up)
+    fi = int(round(t * 16)) % 16
+    for j in range(3):
+        m = (fi * 7 + j * 13) % 36
+        a_ = TAU * m / 36
+        f = 0.6 + 0.4 * ((fi + j) % 2)
+        c = T(0.595 * math.cos(a_), 0.045, 0.595 * math.sin(a_))
+        if math.sin(a_) < -0.2:                  # the back of the base: hidden
+            continue
+        g = glow("#ffffff", 10.0 * f * k)
+        ln = 0.05 * f
+        sc.add(sd_capsule((-ln, 0, 0), (ln, 0, 0), 0.004, 0.001), g, c)
+        sc.add(sd_capsule((0, -ln, 0), (0, ln, 0), 0.004, 0.001), g, c)
+        sc.add(sd_sphere(0.009 * f), g, c)
+
+
+# the lightning: jagged channels, seeded once (the same at every frame), drawn as tapered
+# tubes white at the core and blue at the edge (bloom makes their halo)
+VIEW_DIR = (0.0, math.sin(math.radians(32)), math.cos(math.radians(32)))   # towards the camera (render.ELEVATION)
+
+
+def bolt_path(a, b, rng, levels=4, disp=0.22):
+    """A jagged channel from a to b by midpoint displacement: each level halves the
+    segments and moves the new points across the segment, by half as much each time."""
+    pts = [tuple(a), tuple(b)]
+    amp = disp * math.dist(a, b)
+    for _ in range(levels):
+        out = [pts[0]]
+        for p, q in zip(pts, pts[1:]):
+            d = [q[i] - p[i] for i in range(3)]
+            dd = sum(x * x for x in d) or 1.0
+            r = [rng.gauss(0, 1) for _ in range(3)]
+            s = sum(r[i] * d[i] for i in range(3)) / dd
+            r = [r[i] - s * d[i] for i in range(3)]                         # across the segment
+            rl = math.sqrt(sum(x * x for x in r)) or 1.0
+            o = amp * (rng.random() - 0.5) * 2
+            out += [tuple((p[i] + q[i]) / 2 + r[i] / rl * o for i in range(3)), q]
+        pts = out
+        amp *= 0.5
+    return pts
+
+
+def sd_polyline(pts, r0, r1):
+    """Tapered tube along the points (radius r0 at the first, r1 at the last): every segment
+    at once."""
+    A = torch.tensor(pts[:-1], dtype=torch.float32, device=DEV)
+    B = torch.tensor(pts[1:], dtype=torch.float32, device=DEV)
+    BA = B - A
+    inv = 1.0 / (BA * BA).sum(-1).clamp_min(1e-12)
+    S = len(pts) - 1
+    ra = torch.tensor([r0 + (r1 - r0) * i / S for i in range(S)], dtype=torch.float32, device=DEV)
+    dr = torch.full((S,), (r1 - r0) / S, dtype=torch.float32, device=DEV)
+
+    def f(q):
+        pa = q[:, None, :] - A[None]
+        h = ((pa * BA[None]).sum(-1) * inv[None]).clamp(0, 1)
+        d = torch.linalg.norm(pa - BA[None] * h[..., None], dim=-1) - (ra[None] + dr[None] * h)
+        return d.min(1).values
+    return f
+
+
+def bolt_mat(k, edge="#5aaeff", core_from=0.15):
+    """Light of a bolt: white where the tube faces the camera, blue at its edges (core_from:
+    where the white starts, higher for a bluer bolt)."""
+    V = vec(*VIEW_DIR)
+    core, rim = srgb("#ffffff"), srgb(edge)
+
+    def pat(pl, pw, n):
+        w = smoothstep(core_from, 0.95, (n @ V).abs())[:, None]
+        return {"emissive": (rim * (1 - w) * 2.2 + core * w * 6.0) * k}
+    return Mat("#000000", metal=0.0, rough=0.4, pattern=pat, shadow=False)
+
+
+def lightning(sc, xf, a, b, k, rng, r=0.009, levels=4, disp=0.22, branches=3, edge="#5aaeff"):
+    """A bolt from a to b in frame xf with branches (and their own small branches), each
+    thinner, shorter, dimmer; returns the main channel's points."""
+    main = bolt_path(a, b, rng, levels, disp)
+    sc.add(sd_polyline(main, r, r * 0.55), bolt_mat(k, edge), xf)
+
+    def branch(pts, n, r_, k_, depth):
+        for _ in range(n):
+            i = rng.randrange(1, max(2, len(pts) - 3))
+            p, q = pts[i], pts[min(len(pts) - 1, i + 2)]
+            d = [q[j] - p[j] for j in range(3)]
+            dl = math.sqrt(sum(x * x for x in d)) or 1.0
+            ln = math.dist(a, b) * (0.18 + 0.2 * rng.random()) * (0.6 if depth else 1.0)
+            dirn = [d[j] / dl + rng.gauss(0, 0.8) for j in range(3)]
+            dn = math.sqrt(sum(x * x for x in dirn)) or 1.0
+            end = tuple(p[j] + dirn[j] / dn * ln for j in range(3))
+            bp = bolt_path(p, end, rng, 3, 0.3)
+            sc.add(sd_polyline(bp, r_, r_ * 0.25), bolt_mat(k_, edge), xf)
+            if depth == 0:
+                branch(bp, 1, r_ * 0.6, k_ * 0.7, 1)
+    branch(main, branches, r * 0.55, k * 0.75, 0)
+    return main
+
+
+def surface_bolt(sc, xf, c, radii, p0, p1, rng, rng_forks, k, lift=1.03):
+    """An arc crawling over an ellipsoid (centre c, radii, frame xf) from the angles p0 to p1
+    (th round the vertical from +z, ph the height): a jagged channel in angle space hugging
+    the surface (rng: the same through a surge), forks spreading from it over the surface
+    (rng_forks: new at each frame), a glowing contact at each end. Returns its points (in
+    xf) with a strength: the plates glow round them."""
+    def on(th, ph, l):
+        s_ = lift + max(-0.01, min(0.03, l * 0.25))
+        return (c[0] + radii[0] * s_ * math.cos(ph) * math.sin(th), c[1] + radii[1] * s_ * math.sin(ph),
+                c[2] + radii[2] * s_ * math.cos(ph) * math.cos(th))
+    main = bolt_path((p0[0], p0[1], 0.0), (p1[0], p1[1], 0.0), rng, 5, 0.28)
+    pts = [on(*p) for p in main]
+    sc.add(sd_polyline(pts, 0.0075, 0.005), bolt_mat(1.4 * k, core_from=0.55), xf)
+    lit = [(p, 0.5 * k) for p in pts]
+    for _ in range(4):
+        j = rng_forks.randrange(3, len(main) - 3)
+        th, ph, l = main[j]
+        a_ = rng_forks.uniform(0, TAU)
+        ln = rng_forks.uniform(0.2, 0.45)
+        fork = bolt_path((th, ph, l), (th + ln * math.cos(a_), ph + 0.7 * ln * math.sin(a_), 0.0), rng_forks, 3, 0.3)
+        fp = [on(*p) for p in fork]
+        sc.add(sd_polyline(fp, 0.0045, 0.0015), bolt_mat(1.2 * k, core_from=0.55), xf)
+        lit += [(p, 0.3 * k) for p in fp[::2]]
+        f2 = fork[len(fork) // 2]                         # and a twig off the fork
+        b_ = a_ + rng_forks.choice((-1, 1)) * rng_forks.uniform(0.5, 1.2)
+        twig = bolt_path(f2, (f2[0] + 0.5 * ln * math.cos(b_), f2[1] + 0.35 * ln * math.sin(b_), 0.0), rng_forks, 2, 0.35)
+        sc.add(sd_polyline([on(*p) for p in twig], 0.003, 0.001), bolt_mat(k, core_from=0.55), xf)
+    for p in (pts[0], pts[-1]):
+        sc.add(sd_sphere(0.014), glow("#e4f4ff", 9.0 * k), xf * T(*p))
+        lit.append((p, 1.2 * k))
+    return lit
+
+
+def shield_thunder(sc, sh, plate, trim, t, shine):
+    """The thunder armour's shield (human_armor, level 7), in its frame sh (the face +z):
+    a field of storm silver engraved with the glowing runes (the armour's plate, satin), a
+    great lightning bolt in gold with a glowing line along it and a brilliant at each of its
+    corners, a ring of brilliants in gold bezels inside the rim."""
+    def face_z(x, y):
+        return 0.03 * math.sqrt(max(0.0, 1 - (x / 0.16) ** 2 - (y / 0.215) ** 2))
+
+    def field_pat(pl, pw, n):
+        o = plate.pattern(pl, pw, n)
+        o["albedo"] = o["albedo"] * 1.12
+        o["rough"] = o["rough"] + 0.14                       # satin: the field reads silver, not a dark mirror
+        return o
+    sc.add(sd_ellipsoid(0.16, 0.215, 0.03), Mat("#aab4c2", metal=1.0, rough=0.2, clearcoat=1.0, pattern=field_pat), sh)
+    zig = [(0.05, 0.15), (-0.04, 0.02), (0.035, 0.015), (-0.055, -0.15)]
+    for (x0, y0_), (x1, y1_) in zip(zig, zig[1:]):
+        sc.add(sd_capsule((x0, y0_, 0.028), (x1, y1_, 0.028), 0.016), trim, sh)
+        sc.add(sd_capsule((x0, y0_, 0.043), (x1, y1_, 0.043), 0.004), glow("#bfe6ff", 5.0 * shine), sh)
+    dm = diamond_mat(t, 1.2 * shine)
+    stones = [(x, y, 0.016, 0.044) for x, y in zig[1:3]]
+    stones += [(0.133 * math.cos(TAU * j / 16 + 0.2), 0.183 * math.sin(TAU * j / 16 + 0.2), 0.011, None) for j in range(16)]
+    for x, y, r, z in stones:
+        st = sh * T(x, y, face_z(x, y) if z is None else z) * RX(-math.pi / 2)
+        sc.add(sd_brilliant(r), dm, st)
+        sc.add(sd_torus(r * 1.1, r * 0.22), trim, st)
+
+
+SWORD_K = 1.4      # the diamond sword's size (diamond_sword, thunder_bolts)
+
+
+def sword_frame(root, y0):
+    return root * T(-0.43, y0 + 0.0, 0.18) * RY(0.55) * RZ(-0.08)     # the point, in the base's top
+
+
+def thunder_strike(anim, t):
+    """How hard lightning strikes the sword at t (0: not now): the idle loop (16 frames)
+    has two strikes, each a first stroke and a return stroke one frame later; the win
+    four. Returns (strength, which strike, which stroke)."""
+    n = 4 if anim == "win" else 2
+    for i in range(n):
+        f = ((t - i / n) % 1.0) * 16
+        if f < 0.5 or f > 15.5:
+            return 1.0, i, 0
+        if 0.5 <= f < 1.5:
+            return 0.7, i, 1
+    return 0.0, 0, 0
+
+
+def thunder_surge(anim, t):
+    """The surges of the thunder armour (16-frame loops): 0 most of the time (the eyes are
+    the player's own), else 1 then 2 then 3, the frames of a surge: the eyes glow and
+    crackle and arcs crawl over the armour. Two surges a loop, three frames each: the eyes
+    are normal 10 frames in 16."""
+    fi = int(round(t * 16)) % 16
+    first = (1, 9) if anim == "win" else (4, 12)
+    for f0 in first:
+        if 0 <= fi - f0 < 3:
+            return fi - f0 + 1
+    return 0
+
+
+def diamond_sword(sc, root, y0, gold_mat, anim, t):
+    """The thunder armour's great sword (human_armor, level 7), planted point down in the
+    base at the figure's left: a blade of diamond with a rhombus section, cut in steps
+    (each step of each face its own brilliance), a broad gold guard with a brilliant at
+    its centre, a platinum grip wound with wire, a big brilliant held by gold claws in the pommel. When lightning strikes it,
+    the diamonds blaze."""
+    win = anim == "win"
+    s_, _, _ = thunder_strike(anim, t)
+    spark = 1.0 + (0.5 if win else 0.0) + 1.5 * s_
+
+    def blade_key(pl, n):         # the blade's facets: steps along it, on each of its four faces
+        return torch.stack([torch.sign(pl[:, 0]) * 3.1, torch.floor(pl[:, 1] * 22 + 0.5 * torch.sign(pl[:, 2])), torch.sign(pl[:, 2]) * 5.3], 1)
+    blade = diamond_mat(t, 0.55 * spark, blade_key, dark="#a9c4e0", lo=0.55, fire_share=0.15)   # an icy blade, its steps gently apart
+    gem_d = diamond_mat(t, spark)
+    plat = Mat("#e4e8ee", metal=1.0, rough=0.12, clearcoat=0.8,
+               pattern=lambda pl, pw, n: {"rough": 0.1 + 0.25 * (torch.sin(pl[:, 1] * 520) > 0.3).float()})
+    sw = sword_frame(root, y0)
+    g = SWORD_K
+    sc.add(sd_rhombus_blade(0.05 * g, 0.016 * g, 0.5 * g, 0.16 * g), blade, sw * T(0, -0.02, 0))
+    # the guard: a broad gold bar curving up at its ends, platinum caps, a brilliant at its centre
+    gy = 0.5 * g
+    sc.add(sd_box(0.13 * g, 0.018 * g, 0.028 * g, 0.01 * g), gold_mat, sw * T(0, gy, 0))
+    for e in (-1, 1):
+        sc.add(sd_capsule((0.12 * g * e, gy, 0), (0.17 * g * e, gy + 0.05 * g, 0), 0.02 * g, 0.014 * g), gold_mat, sw)
+        sc.add(sd_octahedron(0.024 * g), plat, sw * T(0.175 * g * e, gy + 0.065 * g, 0))
+    sc.add(sd_brilliant(0.03 * g), gem_d, sw * T(0, gy, 0.026 * g) * RX(math.pi / 2))   # a brilliant at the guard's centre, facing out
+    sc.add(sd_torus(0.032 * g, 0.005 * g), gold_mat, sw * T(0, gy, 0.027 * g) * RX(math.pi / 2))
+    # the grip, platinum wound with wire; the pommel: gold claws holding a big brilliant
+    sc.add(sd_capsule((0, gy + 0.02 * g, 0), (0, gy + 0.15 * g, 0), 0.019 * g), plat, sw)
+    sc.add(sd_torus(0.026 * g, 0.009 * g), gold_mat, sw * T(0, gy + 0.16 * g, 0))
+    sc.add(sd_brilliant(0.042 * g), gem_d, sw * T(0, gy + 0.2 * g, 0) * RY(0.3))
+    for k in range(4):
+        a_ = k * math.pi / 2 + 0.4
+        sc.add(sd_capsule((0.022 * g * math.cos(a_), gy + 0.165 * g, 0.022 * g * math.sin(a_)),
+                          (0.04 * g * math.cos(a_), gy + 0.2 * g, 0.04 * g * math.sin(a_)), 0.006 * g, 0.004 * g), gold_mat, sw)
+
+
+def thunder_bolts(sc, root, head, y0, anim, t, eye_pos, corona):
+    """Lightning for the thunder armour (frame by frame on the 16-frame loops, so the
+    animation joins up): strikes from the sky on the sword's pommel, a first stroke then a
+    return stroke through the same channel with new branches, the sword blazing after;
+    arcs crawling over the breastplate, the pauldrons and the helmet, along the blade;
+    small crackles from the eyes. eye_pos: the eyes' centres in the head's frame; corona:
+    filled with the arcs' points, the plates glow blue round them (human_armor)."""
+    import random
+    win = anim == "win"
+    fi = int(round(t * 16)) % 16
+    sw = sword_frame(root, y0)
+    tip = (0.0, 0.705 * SWORD_K, 0.0)        # the pommel, in the sword's frame
+    s_, i, stroke = thunder_strike(anim, t)
+    if s_ > 0:
+        rng = random.Random(17 + i)
+        top = (tip[0] + (rng.random() - 0.3) * 0.5, tip[1] + 1.1, tip[2] + (rng.random() - 0.5) * 0.3)
+        k = s_ * (1.3 if win else 1.0)
+        main = bolt_path(top, tip, rng, 5, 0.2)                          # the channel: the same for both strokes
+        sc.add(sd_polyline(main, 0.011, 0.007), bolt_mat(k), sw)
+        rb = random.Random(500 + 10 * i + stroke)                       # the branches change at the return stroke
+        for _ in range(3 + stroke):
+            j = rb.randrange(2, len(main) - 6)
+            p = main[j]
+            end = (p[0] + (rb.random() - 0.5) * 0.6, p[1] - 0.12 - 0.2 * rb.random(), p[2] + (rb.random() - 0.5) * 0.3)
+            lightning(sc, sw, p, end, k * 0.7, rb, r=0.005, levels=3, disp=0.3, branches=1)
+        sc.add(sd_sphere(0.045), glow("#e8f6ff", 9.0 * k), sw * T(*tip))   # the blaze at the pommel
+        for j in range(5):                                               # sparks thrown off the pommel
+            a_ = TAU * j / 5 + 0.7 * i
+            end = (tip[0] + 0.16 * math.cos(a_), tip[1] - 0.05 + 0.08 * rb.random(), tip[2] + 0.12 * math.sin(a_))
+            sc.add(sd_polyline(bolt_path(tip, end, rb, 2, 0.35), 0.004, 0.0015), bolt_mat(0.8 * k), sw)
+    # the surges: arcs crawling over the armour, from one contact to another (two per
+    # surge), the same channel through the surge, new forks at each frame, fading
+    surge = thunder_surge(anim, t)
+    chest = ((0.0, y0 + 0.16, 0.0), (0.39, 0.215, 0.238))
+    upper = ((0.0, y0 + 0.28, 0.0), (0.298, 0.185, 0.197))
+    helm = ((0.0, 0.06, -0.045), (0.224, 0.258, 0.285))
+    if surge:
+        sid = 0 if fi < 8 else 1
+        k = (1.0, 0.75, 0.45)[surge - 1] * (1.2 if win else 1.0)
+        arcs = ([(root, upper, (0.0, 0.55), (-1.25, 0.35)), (head, helm, (0.0, 1.0), (-0.95, 0.45))],     # sternum → left pauldron; crest → wing
+                [(root, chest, (0.15, 0.25), (1.2, 0.4)), (head, helm, (0.2, 0.95), (1.0, 0.4))])[sid]
+        for n_, (xf, (c, rad), p0, p1) in enumerate(arcs):
+            for p, w in surface_bolt(sc, xf, c, rad, p0, p1, random.Random(101 + 10 * sid + n_), random.Random(900 + fi * 4 + n_), k):
+                corona.append((xf.point(*p).tolist(), w))
+    # along the blade: a crackle from the guard down an edge, after a strike and in turn
+    if s_ > 0 or fi in (2, 10) or win:
+        rng = random.Random(300 + fi)
+        g = SWORD_K
+        e = 1 if fi % 2 else -1
+        pts = bolt_path((0.045 * g * e, 0.48 * g, 0.0), (0.02 * g * e, 0.12 * g, 0.0), rng, 4, 0.12)
+        sc.add(sd_polyline(pts, 0.004, 0.002), bolt_mat(0.9 + s_), sw)
+    # the eyes: small crackles from their outer corners during the surges
+    if surge:
+        for sgn, (ex, ey, ez) in zip((-1, 1), eye_pos):
+            rng = random.Random(700 + fi * 2 + (sgn > 0))
+            a = (ex + 0.035 * sgn, ey + 0.005, ez + 0.02)
+            for j in range(2):
+                b = (a[0] + sgn * (0.07 + 0.05 * rng.random()), a[1] + (rng.random() - 0.35) * 0.09, a[2] - 0.03 * rng.random())
+                sc.add(sd_polyline(bolt_path(a, b, rng, 3, 0.35), 0.0035, 0.001), bolt_mat(1.0), head)
 
 
 # ─── shared bits ────────────────────────────────────────────────────────────
@@ -1567,7 +2005,7 @@ MODELS = {k: scaled(k, f) for k, f in _MODELS.items()}
 def _add_legends():
     import legends
     MODELS["human_legendes"] = lambda anim, t, side: human(anim, t, side, "legendes")
-    for k in range(1, 7):        # the campaign's armour, level k (app @@SCENE_CAMPAIGN)
+    for k in range(1, 8):        # the campaign's armour, level k (app @@SCENE_CAMPAIGN); 7: the thunder armour (@@THUNDER)
         MODELS[f"human_a{k}"] = lambda anim, t, side, k=k: human(anim, t, side, armor=k)
     for k, f in legends.LEGENDS.items():
         SCALE.setdefault(k, legends.SCALE.get(k, 1.3))
