@@ -540,6 +540,9 @@ unique_ptr<Player> Player::create(const json& j) {
              options.gate_ext_min = j.value("gate ext min", options.gate_ext_min);
              options.opp_lmr = j.value("opp lmr", options.opp_lmr);
              options.opp_lmr_k = j.value("opp lmr k", options.opp_lmr_k);
+             options.of_lmr = j.value("of lmr", options.of_lmr);
+             options.of_free = j.value("of free", options.of_free);
+             options.of_take = j.value("of take", options.of_take);
              options.split_solve = j.value("split solve", options.split_solve);
              options.split_max_free = j.value("split max free", options.split_max_free);
              options.split_budget = j.value("split budget", options.split_budget);

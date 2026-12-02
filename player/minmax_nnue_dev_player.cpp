@@ -1984,6 +1984,22 @@ int MinMaxNNUE_DevPlayer::negamax(Yolah& yolah, Search& s, uint64_t hash, int al
                 if (opp_mob - after >= options.opp_lmr_k) r_fly = std::max(0, r_fly - 1);
                 else if (opp_mob == after && !(around(yolah.bitboard(opp)) & square_bb(m.to_sq()))) r_fly += 1;
             }
+            if (options.of_lmr > 0 && r_fly > 0 && std::popcount(yolah.free_squares()) >= options.of_free) {   // OF3
+                const uint8_t me = yolah.current_player(), opp = Yolah::other_player(me);
+                auto mobility = [&]() { const auto [a, b, c, d] = yolah.moves_bb(opp); return std::popcount(a) + std::popcount(b) + std::popcount(c) + std::popcount(d); };
+                if (opp_mob < 0) opp_mob = mobility();
+                yolah.play(m);
+                const int after = mobility();
+                yolah.undo(m);
+                bool own_line = false;   // F: on one of our other pieces' lines, at most two squares away
+                const uint64_t occ = yolah.occupied_squares() | square_bb(m.to_sq());
+                const int tx = int(m.to_sq()) % 8, ty = int(m.to_sq()) / 8;
+                for (uint64_t b = yolah.bitboard(me) & ~square_bb(m.from_sq()); b && !own_line; b &= b - 1) {
+                    const int sq = std::countr_zero(b);
+                    own_line = (attacks_bb(Square(sq), occ) & square_bb(m.to_sq())) && std::max(std::abs(sq % 8 - tx), std::abs(sq / 8 - ty)) <= 2;
+                }
+                if (opp_mob - after < options.of_take || own_line) r_fly += options.of_lmr;
+            }
         }
         // U4: extensions (8: the singular table move; 5b: a destroyed square that cuts the opponent off)
         int ext = 0;
@@ -3713,6 +3729,9 @@ json MinMaxNNUE_DevPlayer::config() {
     j["gate ext min"] = options.gate_ext_min;
     j["opp lmr"] = options.opp_lmr;
     j["opp lmr k"] = options.opp_lmr_k;
+    j["of lmr"] = options.of_lmr;
+    j["of free"] = options.of_free;
+    j["of take"] = options.of_take;
     j["split solve"] = options.split_solve;
     j["split max free"] = options.split_max_free;
     j["split budget"] = options.split_budget;

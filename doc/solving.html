@@ -310,7 +310,68 @@ if (!board_moves && !spend) {   // blocked
 </section>
 
 <section id="s7">
-<h2><span class="num">7</span>The ideas, and where they stand</h2>
+<h2><span class="num">7</span>Opening filters (OF1/OF2)</h2>
+<div class="col">
+<p><strong>The idea</strong> (the user's, December 2026): in the opening, the prover could restrict Black to moves passing simple structural filters, and see whether Black keeps its result. Reviews by three other models added exact variants and two measurements. The filters (<code>test/opening_filters.h</code>), on the landing square in the position after the move:</p>
+</div>
+<div class="tbl wide"><table>
+<thead><tr><th>Letter</th><th>Keeps the moves that…</th></tr></thead>
+<tbody>
+<tr><td>A, G, H</td><td>take at least 1, 2, 3 moves away from the opponent. A is the same as "lands on an enemy piece's line": the start square was occupied already, so the landing square is the only free square that disappears.</td></tr>
+<tr><td>B, E</td><td>do not land next to one of our other pieces (B), or within two squares of one (E)</td></tr>
+<tr><td>C, F</td><td>do not land on the line of one of our other pieces (C), or on such a line within two squares (F). C implies B: a neighbour is on a line.</td></tr>
+<tr><td>W</td><td>start or land next to a hole (walls of holes)</td></tr>
+<tr><td>N, M</td><td>are in the better half by the net score: opponent's moves taken − λ × our own moves taken (λ = 0.5 for N, 1 for M)</td></tr>
+<tr><td>+</td><td>add the best excluded move, chosen by a short search (an exception; how often it is played is counted)</td></tr>
+</tbody></table></div>
+<div class="col">
+<p><strong>An exact safety test first</strong> (<code>test/filter_safety_main.cpp</code>): on 245 positions of real games at 20–22 free squares, solved exactly, where the side to move does not lose, does the filter keep at least one move that keeps the result? Against chance: a random subset of the same size.</p>
+</div>
+<div class="tbl wide"><table>
+<thead><tr><th>Filter</th><th class="num-r">Safe</th><th class="num-r">Moves kept</th><th class="num-r">Random subset, same size</th></tr></thead>
+<tbody>
+<tr><td>A</td><td class="num-r">89–90 %</td><td class="num-r">42 %</td><td class="num-r">76–78 %</td></tr>
+<tr><td>A+C, A+F</td><td class="num-r">89 %</td><td class="num-r">39–40 %</td><td class="num-r">75–76 %</td></tr>
+<tr><td>N, M</td><td class="num-r">94–96 %</td><td class="num-r">52 %</td><td class="num-r">85 %</td></tr>
+<tr><td>E</td><td class="num-r">91–92 %</td><td class="num-r">66–69 %</td><td class="num-r">88–90 %</td></tr>
+<tr><td>B, C, F, W</td><td class="num-r">99–100 %</td><td class="num-r">90–100 %</td><td class="num-r">97–100 %</td></tr>
+</tbody></table></div>
+<div class="col">
+<p>The filters carry real information (well above chance), but none is safe: A loses the result once in ten positions, N once in twenty. A proof using them needs an exception, or must reopen the excluded moves when it fails.</p>
+<p><strong>The cluster campaign</strong> (<code>test/opening_filter_main.cpp</code>, <code>nnue/opening_filter.sh</code>): the dev restricted to a filter for its first K moves against the dev unrestricted, both choosing by a 50 ms search of every candidate, then playing normally; 500 random 2-ply openings, each played with both colours (1000 games per filter and K). Measured besides the Elo: White's legal moves while the filter is on (geometric mean, the quantity that sets the size of a proof for Black), and the free squares at the first split.</p>
+</div>
+<div class="tbl wide"><table>
+<thead><tr><th>Filter</th><th class="num-r">Elo, K = 4</th><th class="num-r">K = 6</th><th class="num-r">K = 8</th><th class="num-r">Moves kept</th><th class="num-r">Opponent's moves (K = 4 / 6 / 8)</th><th class="num-r">Exceptions per game</th></tr></thead>
+<tbody>
+<tr><td>none (control)</td><td class="num-r">−2</td><td class="num-r">−1</td><td class="num-r">+2</td><td class="num-r">100 %</td><td class="num-r">51.4 / 48.6 / 45.0</td><td class="num-r">—</td></tr>
+<tr><td>B</td><td class="num-r">−3</td><td class="num-r">−25</td><td class="num-r">−24</td><td class="num-r">81–83 %</td><td class="num-r">51.5 / 48.5 / 45.0</td><td class="num-r">—</td></tr>
+<tr><td>A</td><td class="num-r">−11</td><td class="num-r">−13</td><td class="num-r">−20</td><td class="num-r">70–73 %</td><td class="num-r">51.2 / 48.2 / 44.4</td><td class="num-r">—</td></tr>
+<tr><td>F</td><td class="num-r">−18</td><td class="num-r">−29</td><td class="num-r">−59</td><td class="num-r">68–70 %</td><td class="num-r">51.5 / 48.6 / 45.0</td><td class="num-r">—</td></tr>
+<tr><td>G</td><td class="num-r">−18</td><td class="num-r">−36</td><td class="num-r">−100</td><td class="num-r">46–53 %</td><td class="num-r">50.7 / 47.3 / 43.6</td><td class="num-r">—</td></tr>
+<tr><td>N</td><td class="num-r">−21</td><td class="num-r">−48</td><td class="num-r">−51</td><td class="num-r">50–51 %</td><td class="num-r">50.5 / 47.5 / 44.0</td><td class="num-r">—</td></tr>
+<tr><td>C</td><td class="num-r">−35</td><td class="num-r">−68</td><td class="num-r">−72</td><td class="num-r">51–53 %</td><td class="num-r">51.5 / 48.6 / 45.1</td><td class="num-r">—</td></tr>
+<tr><td>W</td><td class="num-r">−50</td><td class="num-r">−59</td><td class="num-r">−67</td><td class="num-r">59–71 %</td><td class="num-r">52.2 / 49.2 / 45.8</td><td class="num-r">—</td></tr>
+<tr><td>H</td><td class="num-r">−53</td><td class="num-r">−99</td><td class="num-r">−253</td><td class="num-r">29–35 %</td><td class="num-r">49.6 / 46.4 / 42.2</td><td class="num-r">—</td></tr>
+<tr><td>E</td><td class="num-r">−72</td><td class="num-r">−100</td><td class="num-r">−163</td><td class="num-r">54–56 %</td><td class="num-r">52.7 / 50.3 / 47.0</td><td class="num-r">—</td></tr>
+<tr><td>A+</td><td class="num-r">−7</td><td class="num-r">+6</td><td class="num-r">+10</td><td class="num-r">70–73 %</td><td class="num-r">51.3 / 48.4 / 44.7</td><td class="num-r">0.26 / 0.55 / 0.77</td></tr>
+<tr><td>G+</td><td class="num-r">−11</td><td class="num-r">+2</td><td class="num-r">−1</td><td class="num-r">47–54 %</td><td class="num-r">51.4 / 48.2 / 44.6</td><td class="num-r">0.72 / 1.16 / 1.82</td></tr>
+<tr><td>N+</td><td class="num-r">+4</td><td class="num-r">+5</td><td class="num-r">−17</td><td class="num-r">50–51 %</td><td class="num-r">51.2 / 48.2 / 44.6</td><td class="num-r">0.88 / 1.27 / 1.74</td></tr>
+<tr><td>G+F+</td><td class="num-r">−1</td><td class="num-r">+13</td><td class="num-r">+9</td><td class="num-r">32–38 %</td><td class="num-r">51.3 / 48.2 / 44.5</td><td class="num-r">1.20 / 1.88 / 2.69</td></tr>
+</tbody></table></div>
+<div class="col">
+<p>95 % intervals are about ±18 Elo. The combinations A+C, A+F and G+F without exception cost −2 to −148 Elo, growing with K. In the "slice of a proof" mode (Black's fixed first move, then each of White's 54 replies once), the control loses 9, 6 and 9 of 54 games as Black, A+ 3, 5 and 3, G+F+ 5, 6 and 5: within the noise of 54 games.</p>
+<p><strong>What it says.</strong></p>
+<ul>
+<li><strong>No filter narrows White.</strong> White's moves stay within 1–2 % of the control's for every filter that keeps the result; the only filters that lower them (H by 3–6 %) lose up to 250 Elo. The board still splits at 23–24 free squares. A proof for Black must answer every White reply, so the proof does not shrink: this confirms SPL1 (section 6).</li>
+<li><strong>Pure filters cost more as K grows</strong>: each excludes the best move now and then, and the losses add up.</li>
+<li><strong>With the exception they are free.</strong> G+F+ keeps a third of the moves plus the best excluded one at no measurable cost; the exception is played at about one move in three. The filters are good at guessing, not at deciding.</li>
+<li><strong>Use for solving:</strong> the prover's search at Black's nodes can examine about a third of the moves first (the filter's), then the best excluded one, and reopen the rest only when that fails. It speeds the search for Black's move; it does not reduce the number of White replies a proof must cover.</li>
+</ul>
+</div>
+</section>
+
+<section id="s8">
+<h2><span class="num">8</span>The ideas, and where they stand</h2>
 <div class="tbl wide"><table>
 <thead><tr><th>Idea</th><th>Exact?</th><th>Status</th><th>What it changes</th></tr></thead>
 <tbody>
@@ -323,12 +384,13 @@ if (!board_moves && !spend) {   // blocked
 <tr><td>Tables of small contested components (1 vs 1, ≤ 8–9 squares) on the GPU</td><td>exact</td><td>not yet (the private-region tables exist)</td><td>lookups at the frontier's leaves</td></tr>
 <tr><td>Pocket certificates: a reserve proven before the region closes, valid for several replies at once (Sol)</td><td>exact</td><td>not yet</td><td>cuts higher in the tree, if pockets are frequent</td></tr>
 <tr><td>Proof-number search above the frontier, the network choosing the prover's moves</td><td>exact proofs, heuristic guide</td><td>not yet</td><td>the shape of the top of the tree</td></tr>
-<tr><td>Shaping the proof: Black narrows the board on purpose</td><td>exact proofs, heuristic guide</td><td>pilot negative; SPL1 running</td><td>the opening, the only real wall</td></tr>
+<tr><td>Shaping the proof: Black narrows the board on purpose</td><td>exact proofs, heuristic guide</td><td>SPL1 negative (section 6)</td><td>the opening, the only real wall</td></tr>
+<tr><td>Opening filters for Black, with an exception (the user's)</td><td>exact proofs, heuristic guide</td><td>OF2: free with the exception, White not narrowed (section 7)</td><td>the prover's search at Black's nodes (about ÷3 width), not the proof's size</td></tr>
 </tbody></table></div>
 </section>
 
-<section id="s8">
-<h2><span class="num">8</span>Open questions</h2>
+<section id="s9">
+<h2><span class="num">9</span>Open questions</h2>
 <div class="col">
 <ol>
 <li><strong>Can Black narrow the opening at all?</strong> The pilot's shaper looks one move ahead. A shaper that searches several moves for the smallest proof (for instance minimising White's moves summed over the next few turns, or the size of a minimum cut between parts of the board) might build walls. If even such a player cannot force a split before ~40 free squares without losing its advantage, the opening tree stays at ~10<sup>15</sup>.</li>
@@ -340,17 +402,18 @@ if (!board_moves && !spend) {   // blocked
 </div>
 </section>
 
-<section id="s9">
-<h2><span class="num">9</span>Where we are</h2>
+<section id="s10">
+<h2><span class="num">10</span>Where we are</h2>
 <div class="col">
 <p><strong>Settled:</strong> the result is a normal-play question; an exact solver built on it is six times faster at the frontier; the cost grows about four times per free square; the board stays connected until ~30 free squares; the opening (~33 White moves for ~10 turns) is the wall.</p>
+<p><strong>OF2 (section 7):</strong> structural filters on Black's opening moves, with the best excluded move as an exception, keep a third of the moves at no cost, but White keeps all its replies: they speed the prover, they do not shrink the proof.</p>
 <p><strong>SPL1 (section 6):</strong> Black cannot narrow the board: the splits come at 23–27 free squares whatever Black does, White keeps ~32 moves, and shaping loses the game. Solving 8×8 is out of reach with these methods.</p>
-<p><strong>Next:</strong> a smaller board (question 4), where every tool can be tried on a finished proof and the scaling measured; or a genuinely new idea for the opening (questions 1–2).</p>
+<p><strong>Next:</strong> a smaller board (question 4 of section 9), where every tool can be tried on a finished proof and the scaling measured; or a genuinely new idea for the opening (questions 1–2 of section 9).</p>
 </div>
 </section>
 
 <footer class="col" style="margin-top:56px; padding-top:14px; border-top:1px solid var(--rule); font-family:var(--font-display); font-size:13px; color:var(--ink-3)">
-Repository state: 1 December 2026. Local measures on an i7-12700K (WSL2); cluster: the INSA CPU partition.
+Repository state: 2 December 2026. Local measures on an i7-12700K (WSL2); cluster: the INSA CPU partition.
 </footer>
 
 </main>

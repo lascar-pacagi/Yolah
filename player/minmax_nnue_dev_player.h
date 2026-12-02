@@ -401,6 +401,14 @@ struct MinMaxNNUE_DevOptions {
     int  gate_ext_min = 6;               // ["gate ext min"] 
     int  opp_lmr = 0;                    // ["opp lmr"] 10 opponent mobility: a late move removing >= "opp lmr k" opponent moves reduced one ply less, a passive one (none removed, not next to its pieces) one more
     int  opp_lmr_k = 3;                  // ["opp lmr k"] 
+    // OF3 (the user's opening filters, doc/solving.html section 7): in the opening (at least
+    // "of free" free squares), a late move failing the filter G+F (it takes fewer than "of take"
+    // moves from the opponent, or lands on the line of one of our other pieces at most two
+    // squares away) is reduced "of lmr" more plies. OF2: G+F keeps a third of the moves at no
+    // cost when the best excluded move is still searched.
+    int  of_lmr = 0;                     // ["of lmr"] 0: off
+    int  of_free = 40;                   // ["of free"]
+    int  of_take = 2;                    // ["of take"]
     int  split_solve = 0;                // ["split solve"] 1 once no region of free squares is reached by both sides: the exact value (each side's longest harvest, solved exactly)
     int  split_max_free = 36;            // ["split max free"] 
     int  split_budget = 200000;          // ["split budget"]   nodes per harvest problem
