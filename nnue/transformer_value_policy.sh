@@ -29,6 +29,11 @@
 #
 # Resumable: submit it again with the same WORK_DIR, it restarts at the last
 # checkpoint (every 4 chunks ≈ 16 M positions per GPU).
+# A validation that goes NaN while the training goes on (the 512x30 run, 2026-12): the
+# BatchNorm statistics of the checkpoints are poisoned; repair them (GPU, minutes), then resume:
+#     STAGE=repair ARCH=resnet_ft CHANNELS=512 BASE_DIR=$HOME/TransformerVP/ladder TAG=_c512 \
+#         sbatch -p insa-gpu --gres=gpu:1 --exclude=crn21,crn22,crn23 nnue/transformer_value_policy.sh
+#     (MODEL=transformer.e1.pt for another checkpoint of WORK_DIR)
 # Compare all of them, and the app's ResNet, on the same validation set (first 8 chunks), also
 # DURING the training (transformer_last.pt = the last checkpoint, every ~16 M positions):
 #     STAGE=eval sbatch -p insa-gpu --gres=gpu:1 --exclude=crn22,crn23 nnue/transformer_value_policy.sh
@@ -61,7 +66,7 @@ fi
 run_py() {
     singularity exec --nv "${WSL_BIND[@]}" --bind "${YOLAH_DIR}:/Yolah" --bind "${WORK_DIR}:/work" --bind "${BASE_DIR}:/base" \
         --bind "${CACHE_DIR}:/cache" \
-        --env "YOLAH_NB_EPOCHS=${YOLAH_NB_EPOCHS:-2},YOLAH_TF_LR=${YOLAH_TF_LR:-5e-4},YOLAH_TF_BATCH=${YOLAH_TF_BATCH:-1024},YOLAH_TF_ARCH=${ARCH},YOLAH_TF_CHANNELS=${CHANNELS:-256},YOLAH_TF_BLOCKS=${BLOCKS:-30},YOLAH_TF_TRAIN_POS=${TRAIN_POS:-0},YOLAH_TF_HEAD_BLOCKS=${HEAD_BLOCKS:-2}" \
+        --env "YOLAH_NB_EPOCHS=${YOLAH_NB_EPOCHS:-2},YOLAH_TF_LR=${YOLAH_TF_LR:-5e-4},YOLAH_TF_BATCH=${YOLAH_TF_BATCH:-1024},YOLAH_TF_ARCH=${ARCH},YOLAH_TF_CHANNELS=${CHANNELS:-256},YOLAH_TF_BLOCKS=${BLOCKS:-30},YOLAH_TF_TRAIN_POS=${TRAIN_POS:-0},YOLAH_TF_HEAD_BLOCKS=${HEAD_BLOCKS:-2},YOLAH_TF_SOFTCAP=${SOFTCAP:-30},YOLAH_TF_ZLOSS=${ZLOSS:-1e-4},YOLAH_TF_SPIKE=${SPIKE:-5}" \
         "${SIF}" bash -c "cd /Yolah/nnue && python3 transformer_value_policy.py $*"
 }
 
@@ -86,5 +91,10 @@ case "${STAGE}" in
         echo "── the app's ResNet (supervised, original recipe)"
         run_py eval --cache /cache --model "${RESNET_PT}" --resnet --chunks "${CHUNKS:-8}" || echo "   (eval failed: $?)"
         ;;
-    *) echo "STAGE=policies|train|eval" >&2; exit 1 ;;
+    repair)
+        # a checkpoint whose BatchNorm statistics are not finite (its validation is NaN while the
+        # training goes on): the statistics recomputed, the weights unchanged; the old file as .bak
+        run_py repair --cache /cache --model "/work/${MODEL:-transformer_last.pt}" --chunks "${CHUNKS:-8}" --batches "${BATCHES:-400}"
+        ;;
+    *) echo "STAGE=policies|train|eval|repair" >&2; exit 1 ;;
 esac

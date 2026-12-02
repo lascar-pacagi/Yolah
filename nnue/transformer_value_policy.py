@@ -40,6 +40,23 @@ Training (differences with the ResNet script, both necessary for transformers)
     Checkpoint every SAVE_CHUNKS chunks (model + optimizer + step): a stopped
     job resumes where it was, chunk-exact (time limit, scancel).
 
+Stability (2026-12-02, after the 512x30 run's validation went NaN twice while its
+training went on normally: the BatchNorm running statistics, which the gradient
+clipping does not protect and the checkpoint check did not look at, had been
+poisoned by a batch with huge activations; its policy loss had spikes of 1.9 and 14.7):
+    - the from-to policy logits soft-capped, s → c·tanh(s / c) (YOLAH_TF_SOFTCAP, 30;
+      unchanged below ~10; ResNets with the from-to head; part of the checkpoint's config,
+      0 for the older ones, and of the traced .ts);
+    - a z-loss, YOLAH_TF_ZLOSS × logsumexp(logits)² (1e-4): the logits do not drift;
+    - a batch whose loss is not finite or above YOLAH_TF_SPIKE (5) × its running mean is
+      skipped on every GPU, and the running statistics restored from the last finite copy
+      (taken every 200 steps, checked then too);
+    - a checkpoint is written only with finite parameters AND buffers;
+    - the log line shows the largest |logit| and the largest gradient norm (before clipping)
+      of the last 5000 steps.
+    `repair --model X.pt`: lists what is not finite in a checkpoint, recomputes the
+    BatchNorm statistics on training batches (the weights unchanged), evaluates, rewrites it.
+
 YOLAH_TF_ARCH = transformer (default) | resnet_ft (the ResNet 256x30 with this
 from-to policy head, to separate the head from attention) | resnet (the
 ResNet unchanged, trained with this recipe: the fair baseline). resnet_ft_cont = resnet_ft
@@ -50,6 +67,7 @@ Usage (inside the AlphaZero image; see transformer_value_policy.sh):
     python3 transformer_value_policy.py train  --cache /cache --out /work
     python3 transformer_value_policy.py eval   --cache /cache --model X.pt [--resnet] [--chunks 8]
     python3 transformer_value_policy.py export --model /work/transformer.pt   # → .ts + .test.bin
+    python3 transformer_value_policy.py repair --cache /cache --model /work/transformer_last.pt [--batches 400] [--chunks 8]
     python3 transformer_value_policy.py selftest                              # shapes, params, trace, fp16
 Environment: YOLAH_TF_DIM (512), YOLAH_TF_HEADS (8), YOLAH_TF_LAYERS (12),
 YOLAH_TF_LR (5e-4), YOLAH_NB_EPOCHS (2), YOLAH_TF_BATCH (1024 per GPU).
@@ -95,6 +113,9 @@ TRAIN_POS    = int(os.environ.get("YOLAH_TF_TRAIN_POS", "0"))
 HEAD_BLOCKS  = int(os.environ.get("YOLAH_TF_HEAD_BLOCKS", "2"))   # resnet_ft_cont: residual blocks of its policy head
 POLICY_DIM = 128
 VALUE_FC   = 256
+SOFTCAP    = float(os.environ.get("YOLAH_TF_SOFTCAP", "30"))   # from-to logits: c·tanh(s / c) (0: none)
+ZLOSS      = float(os.environ.get("YOLAH_TF_ZLOSS", "1e-4"))   # × logsumexp(logits)², averaged
+SPIKE      = float(os.environ.get("YOLAH_TF_SPIKE", "5"))      # skip a batch above this × the running loss (0: never)
 # Against memorising the games (2026-11-20: transformer val value mse 0.31 vs 0.11 in training, the
 # ResNets 0.23 / 0.22): "auto" = on for the transformer, off for the ResNets (their runs unchanged).
 def _auto(name, on, off):
@@ -189,9 +210,10 @@ class ResNetFromTo(R.Net):
     policy head from the effect of attention. GPU (.ts) only: the C++ CPU
     backend knows only the original head.
     """
-    def __init__(self, channels=256, nb_blocks=30):
+    def __init__(self, channels=256, nb_blocks=30, softcap=0.0):
         super().__init__(channels=channels, nb_blocks=nb_blocks)
-        self.config = {"arch": "resnet_ft", "channels": channels, "nb_blocks": nb_blocks}
+        self.softcap = float(softcap)
+        self.config = {"arch": "resnet_ft", "channels": channels, "nb_blocks": nb_blocks, "softcap": self.softcap}
         del self.policy_conv, self.policy_bn, self.policy_fc
         self.pol_from = nn.Conv2d(channels, POLICY_DIM, kernel_size=1)
         self.pol_to   = nn.Conv2d(channels, POLICY_DIM, kernel_size=1)
@@ -201,8 +223,11 @@ class ResNetFromTo(R.Net):
         v = torch.tanh(self.value_fc2(torch.relu(self.value_fc1(v)))).squeeze(-1)
         q = self.pol_from(x).reshape(-1, POLICY_DIM, 64)   # cell i = square 63 - i (as the planes)
         k = self.pol_to(x).reshape(-1, POLICY_DIM, 64)
-        s = q.transpose(1, 2) @ k * (1.0 / math.sqrt(POLICY_DIM))
+        s = self.cap(q.transpose(1, 2) @ k * (1.0 / math.sqrt(POLICY_DIM)))
         return v, s.flip(1).flip(2).reshape(-1, 64 * 64)
+
+    def cap(self, s):                                      # the soft cap of the logits (stability)
+        return self.softcap * torch.tanh(s / self.softcap) if self.softcap > 0 else s
 
 
 class ResNetFromToCont(ResNetFromTo):
@@ -225,9 +250,10 @@ class ResNetFromToCont(ResNetFromTo):
     """
     IN_PLANES = 5
 
-    def __init__(self, channels=256, nb_blocks=30, head_blocks=2):
-        super().__init__(channels=channels, nb_blocks=nb_blocks)
-        self.config = {"arch": "resnet_ft_cont", "channels": channels, "nb_blocks": nb_blocks, "head_blocks": head_blocks}
+    def __init__(self, channels=256, nb_blocks=30, head_blocks=2, softcap=0.0):
+        super().__init__(channels=channels, nb_blocks=nb_blocks, softcap=softcap)
+        self.config = {"arch": "resnet_ft_cont", "channels": channels, "nb_blocks": nb_blocks, "head_blocks": head_blocks,
+                       "softcap": self.softcap}
         self.last_embed  = nn.Conv2d(1, channels, kernel_size=1, bias=False)
         self.head_blocks = nn.Sequential(*[R.ResBlock(channels) for _ in range(head_blocks)])
         self.head_bn     = nn.BatchNorm2d(channels)
@@ -242,7 +268,7 @@ class ResNetFromToCont(ResNetFromTo):
         h = self.policy_trunk(t, x[:, 4:5])
         q = self.pol_from(h).reshape(-1, POLICY_DIM, 64)    # cell i = square 63 - i (as the planes)
         k = self.pol_to(h).reshape(-1, POLICY_DIM, 64)
-        s = q.transpose(1, 2) @ k * (1.0 / math.sqrt(POLICY_DIM))
+        s = self.cap(q.transpose(1, 2) @ k * (1.0 / math.sqrt(POLICY_DIM)))
         return v, s.flip(1).flip(2).reshape(-1, 64 * 64)
 
 
@@ -315,6 +341,8 @@ def make_net(cfg=None):
         base = {"channels": RES_CHANNELS, "nb_blocks": RES_BLOCKS}
         if arch == "resnet_ft_cont":
             base["head_blocks"] = HEAD_BLOCKS
+        if arch in ("resnet_ft", "resnet_ft_cont"):
+            base["softcap"] = SOFTCAP
         return classes[arch](**{**base, **cfg})
     raise ValueError(f"unknown arch {arch}")
 
@@ -322,7 +350,10 @@ def make_net(cfg=None):
 def load_net(path):
     ck = torch.load(path, map_location="cpu")
     sd = ck["model"] if "model" in ck else ck
-    net = make_net(ck.get("config") if "model" in ck else None)
+    cfg = ck.get("config") if "model" in ck else None
+    if cfg and cfg.get("arch") in ("resnet_ft", "resnet_ft_cont") and "softcap" not in cfg:
+        cfg = {**cfg, "softcap": 0.0}                      # trained before the cap: none
+    net = make_net(cfg)
     net.load_state_dict({(k[7:] if k.startswith("module.") else k): v for k, v in sd.items()})
     return net
 
@@ -424,6 +455,47 @@ def losses(v_pred, p_logits, v_t, p_t):
     return v_loss, p_loss
 
 
+def z_loss(p_logits, p_t):
+    """logsumexp(logits)² over the rows with a target: keeps the logits from drifting (PaLM)."""
+    mask = p_t != R.POLICY_IGNORE_INDEX
+    if not mask.any():
+        return p_logits.sum() * 0
+    return torch.logsumexp(p_logits.float()[mask], dim=1).pow(2).mean()
+
+
+def buffers_finite(net):
+    return all(torch.isfinite(b).all() for b in net.buffers() if b.is_floating_point())
+
+
+def not_finite(net):
+    """The names of the parameters and buffers holding a NaN or an infinity."""
+    return [n for n, t in list(net.named_parameters()) + list(net.named_buffers())
+            if t.is_floating_point() and not torch.isfinite(t).all()]
+
+
+def recalibrate_bn(net, loader, device, amp_dtype, batches):
+    """The BatchNorm running statistics recomputed from `batches` training batches (a plain
+    average, the weights unchanged), as the training sees them (with the symmetries if on)."""
+    bns = [m for m in net.modules() if isinstance(m, nn.modules.batchnorm._BatchNorm)]
+    saved = [m.momentum for m in bns]
+    for m in bns:
+        m.reset_running_stats()
+        m.momentum = None                                 # cumulative average
+    net.train()
+    with torch.no_grad():
+        for i, (X, v_t, p_t) in enumerate(loader):
+            if i >= batches:
+                break
+            X = X.to(device, non_blocking=True)
+            if AUGMENT:
+                X, _ = augment(X, p_t.to(device))
+            with torch.autocast('cuda', dtype=amp_dtype):
+                net(X.contiguous(memory_format=torch.channels_last))
+    for m, mo in zip(bns, saved):
+        m.momentum = mo
+    net.eval()
+
+
 def evaluate(model, loader, device, amp_dtype, max_batches=None):
     model.eval()
     m = Meter()
@@ -504,10 +576,13 @@ def train_worker(rank, world, args):
     def save(tag=None):
         if rank != 0:
             return
-        if not all(torch.isfinite(p).all() for p in net.parameters()):
+        if not buffers_finite(net) and bn_good is not None:   # the running statistics: the last finite copy
+            print(f"step {step:,}: running statistics not finite ({', '.join(not_finite(net)[:4])}), restored", flush=True)
+            restore_buffers()
+        if not all(torch.isfinite(p).all() for p in net.parameters()) or not buffers_finite(net):
             # never overwrite a good checkpoint with a diverged network: a resubmitted job
             # then restarts from the last finite one
-            print(f"step {step:,}: parameters not finite, checkpoint NOT written", flush=True)
+            print(f"step {step:,}: parameters or buffers not finite ({', '.join(not_finite(net)[:4])}), checkpoint NOT written", flush=True)
             return
         ck = {"model": net.state_dict(), "opt": opt.state_dict(), "step": step, "config": net.config,
               "scaler": scaler.state_dict()}
@@ -518,6 +593,24 @@ def train_worker(rank, world, args):
             torch.save({"model": net.state_dict(), "config": net.config, "step": step},
                        os.path.join(args.out, f"transformer.{tag}.pt"))
 
+    # The last finite copy of the buffers (the BatchNorm running statistics), every 200 steps.
+    bn_good = None
+
+    def snapshot_buffers():
+        nonlocal bn_good
+        if buffers_finite(net):
+            bn_good = [b.detach().clone() for b in net.buffers()]
+
+    def restore_buffers():
+        with torch.no_grad():
+            for b, g in zip(net.buffers(), bn_good):
+                b.copy_(g)
+
+    snapshot_buffers()
+    loss_mean = None                                       # running mean of the loss (the spike guard)
+    skipped = 0
+    max_logit = torch.zeros((), device=device)
+    max_gnorm = torch.zeros((), device=device)
     bpc = train_loader.batches_per_chunk
     gc.disable()
     while step < total:
@@ -537,21 +630,54 @@ def train_worker(rank, world, args):
             with torch.autocast('cuda', dtype=amp_dtype):
                 v_pred, p_logits = model(X)
             v_loss, p_loss = losses(v_pred, p_logits, v_t, p_t)
+            loss = v_loss + p_loss + (ZLOSS * z_loss(p_logits, p_t) if ZLOSS > 0 else 0)
+            # The spike guard: a batch whose loss is not finite or far above the running mean is
+            # skipped on every GPU (the same decision), its effect on the running statistics undone.
+            lv = loss.detach().float()
+            bad = (~torch.isfinite(lv)).float()
+            if SPIKE > 0 and loss_mean is not None and step >= WARMUP:
+                bad = torch.maximum(bad, (lv > SPIKE * loss_mean).float())
+            dist.all_reduce(bad, op=dist.ReduceOp.MAX)
             opt.zero_grad(set_to_none=True)
-            scaler.scale(v_loss + p_loss).backward()
+            if bad.item() > 0:
+                skipped += 1
+                if rank == 0:
+                    print(f"step {step:,}: loss {lv.item():.3f} (running mean {loss_mean or 0:.3f}), batch skipped", flush=True)
+                if bn_good is not None:
+                    restore_buffers()
+                (loss * 0).backward()                      # DDP expects a backward after each forward; no step
+                opt.zero_grad(set_to_none=True)
+                step += 1
+                if step % (bpc * SAVE_CHUNKS) == 0:
+                    save()
+                if step >= total:
+                    break
+                continue
+            loss_mean = lv.item() if loss_mean is None else 0.99 * loss_mean + 0.01 * lv.item()
+            max_logit = torch.maximum(max_logit, p_logits.detach().float().abs().max())
+            scaler.scale(loss).backward()
             scaler.unscale_(opt)                           # clip the true gradients
-            torch.nn.utils.clip_grad_norm_(net.parameters(), 1.0)
+            max_gnorm = torch.maximum(max_gnorm, torch.nn.utils.clip_grad_norm_(net.parameters(), 1.0).detach().float())
             scaler.step(opt)                               # skipped if a gradient is inf / NaN (fp16)
             scaler.update()
             step += 1
             if step % 200 == 0:
                 meter.add(v_pred.detach().float(), p_logits.detach(), v_t, p_t, v_loss.detach(), p_loss.detach())
+                if buffers_finite(net):
+                    snapshot_buffers()
+                elif bn_good is not None:
+                    if rank == 0:
+                        print(f"step {step:,}: running statistics not finite ({', '.join(not_finite(net)[:4])}), restored", flush=True)
+                    restore_buffers()
             if step % 5000 == 0 and rank == 0:
                 rate = 5000 * BATCH * world / (time.time() - t0)
                 t0 = time.time()
                 print(f"step {step:,}/{total:,} epoch {step / per_epoch:.3f} lr {lr_at(step):.2e} "
-                      f"train(sampled) {meter.text()} | {rate:,.0f} pos/s", flush=True)
+                      f"train(sampled) {meter.text()} | max |logit| {max_logit.item():.1f} max grad norm {max_gnorm.item():.2f}"
+                      f" skipped {skipped} | {rate:,.0f} pos/s", flush=True)
                 meter = Meter()
+                max_logit.zero_()
+                max_gnorm.zero_()
                 gc.collect()
             if step % (bpc * SAVE_CHUNKS) == 0:
                 save()
@@ -598,6 +724,55 @@ def cmd_eval(args):
     print(f"{os.path.basename(args.model)}: {int(m.n):,} validation positions: {m.text()}")
     # the loader's producer thread may still be filling its queue (--chunks stops early):
     # leave without tearing it down (otherwise "terminate called without an active exception")
+    sys.stdout.flush()
+    os._exit(0)
+
+
+# ── Repair of a checkpoint: the BatchNorm statistics recomputed ─────────────
+
+def cmd_repair(args):
+    """What is not finite in a checkpoint; the BatchNorm running statistics recomputed on
+    training batches (the weights unchanged); the validation before (if finite) and after;
+    the checkpoint rewritten (the old one kept as .bak). Its other keys (optimizer, step)
+    are kept: a training resumes from it."""
+    device = torch.device("cuda")
+    ck = torch.load(args.model, map_location="cpu")
+    net = load_net(args.model).to(device).to(memory_format=torch.channels_last)
+    global LAST_MOVE
+    LAST_MOVE = net.config.get("arch") == "resnet_ft_cont"
+    bad = not_finite(net)
+    print(f"{args.model}: step {ck.get('step', '?')}, {len(bad)} tensors not finite"
+          + (f": {', '.join(bad[:8])}{' …' if len(bad) > 8 else ''}" if bad else ""), flush=True)
+    if any(n in dict(net.named_parameters()) for n in bad):
+        print("parameters not finite: the weights themselves are lost, nothing to repair here", flush=True)
+        sys.stdout.flush()
+        os._exit(1)
+    with open(os.path.join(args.cache, "meta.json")) as f:
+        n_total = int(json.load(f)["n_positions"])
+    n_train = int(0.95 * n_total)
+    val = CacheLoader(args.cache, n_train, n_total, BATCH, 0, 1, chunk_size=CHUNK, shuffle=False)
+    max_b = None if args.chunks <= 0 else args.chunks * val.batches_per_chunk
+    if not bad:
+        m = evaluate(net.eval(), val, device, torch.bfloat16, max_b)
+        print(f"before: {int(m.n):,} validation positions: {m.text()}", flush=True)
+    train = CacheLoader(args.cache, 0, n_train, BATCH, 0, 1, chunk_size=CHUNK, shuffle=True)
+    recalibrate_bn(net, train, device, torch.bfloat16, args.batches)
+    m = evaluate(net, val, device, torch.bfloat16, max_b)
+    print(f"after recomputing the statistics on {args.batches} batches: {int(m.n):,} validation positions: {m.text()}", flush=True)
+    left = not_finite(net)
+    if left:
+        print(f"still not finite: {', '.join(left[:8])}; checkpoint not rewritten", flush=True)
+    else:
+        sd = {k: v.detach().cpu() for k, v in net.state_dict().items()}
+        if "model" in ck:
+            had_module = any(k.startswith("module.") for k in ck["model"])
+            ck["model"] = {("module." + k if had_module else k): v for k, v in sd.items()}
+            ck["config"] = net.config
+        else:
+            ck = sd
+        os.replace(args.model, args.model + ".bak")
+        torch.save(ck, args.model)
+        print(f"rewritten: {args.model} (the old one: {args.model}.bak)", flush=True)
     sys.stdout.flush()
     os._exit(0)
 
@@ -776,12 +951,13 @@ def cmd_selftest(args):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("cmd", choices=["train", "eval", "export", "selftest"])
+    ap.add_argument("cmd", choices=["train", "eval", "export", "selftest", "repair"])
     ap.add_argument("--cache", default=os.environ.get("YOLAH_CACHE_DIR", "/cache"))
     ap.add_argument("--out", default="/work")
     ap.add_argument("--model")
     ap.add_argument("--resnet", action="store_true", help="eval: the checkpoint is the ResNet")
-    ap.add_argument("--chunks", type=int, default=0, help="eval: only the first N chunks of the validation set (0: all)")
+    ap.add_argument("--chunks", type=int, default=0, help="eval, repair: only the first N chunks of the validation set (0: all)")
+    ap.add_argument("--batches", type=int, default=400, help="repair: training batches for the BatchNorm statistics")
     args = ap.parse_args()
     if args.cmd == "train":
         os.makedirs(args.out, exist_ok=True)
@@ -792,6 +968,8 @@ def main():
         cmd_eval(args)
     elif args.cmd == "export":
         cmd_export(args)
+    elif args.cmd == "repair":
+        cmd_repair(args)
     else:
         cmd_selftest(args)
 
