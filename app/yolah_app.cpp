@@ -6202,6 +6202,14 @@ struct App {
         float new_scroll = 0;
             std::shared_ptr<PuzzleCheck> check;   // the last "Vérifier" (running or done)
         int panel_tab = 0;                // the right panel: 0 the rules, 1 the look
+        // The guide ("Aide", F1; editor_help): its step (−1: closed), the count it waits
+        // to see change (the holes, for "dig a hole"), the boxes of the editor's parts
+        // drawn last frame (the step lights one), the guide's card (the clicks on it do
+        // not reach the editor under it).
+        int help = -1;
+        int help_base = 0;
+        std::map<std::string, Box> spots;
+        Box help_card{};
     } editor;
 
     // The workshop (@@SCENE_STUDIO): pixel drawings and board themes.
@@ -11266,6 +11274,156 @@ void file_browser(App& a) {
     }
 }
 
+// ─── The editor's guide (@@SCENE_EDITOR) ───────────────────────────────────
+// A tour of the editor like "Apprendre à jouer": each step lights one part of the
+// screen (the rest dimmed), explains it in a bubble, and some ask for a small action
+// that the code checks (a brush chosen, a hole dug, a tab opened). The editor stays
+// usable under it: one learns by doing. "Aide" or F1 opens it, Escape closes it.
+struct HelpStep {
+    enum class Check { None, ToolBlack, NewHole, TabRules, TabLook };
+    const char* title;
+    const char* text;
+    const char* spot;    // EditorState::spots ("": the whole screen)
+    const char* task;    // "": nothing to do
+    Check check = Check::None;
+};
+const std::vector<HelpStep>& editor_help_steps() {
+    using C = HelpStep::Check;
+    static const std::vector<HelpStep> S = {
+        {"Bienvenue dans l'\xC3\xA9" "diteur !",
+         "Ici, tu cr\xC3\xA9" "es tes propres puzzles : une position, un objectif, un adversaire. Ce guide te montre chaque partie de l'\xC3\xA9" "cran, et tu peux essayer au fur et \xC3\xA0 mesure : l'\xC3\xA9" "diteur reste utilisable pendant le guide.",
+         "", ""},
+        {"Niveaux et puzzles",
+         "\xC3\x80 gauche, tes niveaux et leurs puzzles. Clique sur un niveau pour le d\xC3\xA9plier, sur un puzzle pour l'ouvrir. \xC2\xAB + nouveau puzzle dans ce niveau\xE2\x80\xA6 \xC2\xBB en cr\xC3\xA9" "e un ; les puzzles qui ne sont dans aucun niveau sont rang\xC3\xA9s sous \xC2\xAB Hors niveau \xC2\xBB.",
+         "tree", ""},
+        {"Ranger ses puzzles",
+         "Fais glisser un puzzle pour le mettre dans un niveau, ou entre deux puzzles. Sur le puzzle ouvert, \xE2\x86\x91 \xE2\x86\x93 le d\xC3\xA9placent et \xC3\x97 le retire du niveau (il existe toujours). Maj + clic s\xC3\xA9lectionne plusieurs puzzles : la touche Suppr ou \xC2\xAB Supprimer (n) \xC2\xBB, en bas \xC3\xA0 droite, les supprime.",
+         "tree", ""},
+        {"Le niveau s\xC3\xA9lectionn\xC3\xA9",
+         "Son nom se modifie ici. Les fl\xC3\xA8" "ches \xE2\x86\x91 \xE2\x86\x93 sur sa ligne changent l'ordre dans lequel les niveaux se jouent. \xC2\xAB Supprimer le niveau \xC2\xBB ne supprime que le niveau : ses puzzles restent. \xC2\xAB + Nouveau niveau \xC2\xBB en cr\xC3\xA9" "e un.",
+         "levelbox", ""},
+        {"Les pinceaux",
+         "Ils peignent le plateau : Libre (une case vide), Trou, Noir et Blanc (les pions), Case (une case dessin\xC3\xA9" "e), D\xC3\xA9" "cor (un ornement pos\xC3\xA9 n'importe o\xC3\xB9), Cible. Les touches 1 \xC3\xA0 7 les choisissent aussi.",
+         "tools", "Choisis le pinceau Noir.", C::ToolBlack},
+        {"Peindre le plateau",
+         "Clique ou glisse sur le plateau pour peindre. Un clic sur ce que le pinceau pose d\xC3\xA9j\xC3\xA0 le retire, et le clic droit efface. Un pion se d\xC3\xA9place en le faisant glisser, quel que soit le pinceau.",
+         "board", "Reprends le pinceau Trou et creuse un trou.", C::NewHole},
+        {"Les pions",
+         "Chaque camp doit avoir exactement 4 pions. Avec le pinceau Noir ou Blanc, un clic pose un pion et un second clic le retire. Pour en d\xC3\xA9placer un, fais-le glisser sur une autre case ; sur un autre pion, les deux \xC3\xA9" "changent leur place.",
+         "board", ""},
+        {"Partir vite",
+         "Tout noircir remplit le plateau de trous : il ne reste qu'\xC3\xA0 sculpter les cases libres. Tout vider repart d'un plateau vide. D\xC3\xA9part remet la position de d\xC3\xA9part du jeu.",
+         "row2", ""},
+        {"Est-il jouable ?",
+         "Sous le plateau, l'\xC3\xA9tat du puzzle : les pions, les cases libres, et en rouge ce qui manque pour qu'il soit jouable. \xC2\xAB pr\xC3\xAAt \xC3\xA0 jouer \xC2\xBB, en vert : tout est bon.",
+         "status", ""},
+        {"V\xC3\xA9rifier",
+         "V\xC3\xA9rifier lance le solveur exact : il prouve que le puzzle est faisable avec le meilleur jeu, ou impossible. Sur un plateau encore tr\xC3\xA8s ouvert, il peut chercher longtemps : un second clic l'arr\xC3\xAAte. Le verdict s'affiche sous le plateau.",
+         "row2", ""},
+        {"Titre et pr\xC3\xA9sentation",
+         "Le titre du puzzle, une phrase d'introduction montr\xC3\xA9" "e avant de jouer, et la phrase d'objectif. Laiss\xC3\xA9" "e vide, celle-ci s'\xC3\xA9" "crit toute seule d'apr\xC3\xA8s les r\xC3\xA8gles ; \xC2\xAB Masquer \xC2\xBB la retire.",
+         "title", ""},
+        {"L'apparence",
+         "Le niveau du puzzle, son th\xC3\xA8me (plateau et pions), le style des trous, l'image de fond, et les pions de chaque camp.",
+         "settings", "Ouvre l'onglet Pr\xC3\xA9sentation.", C::TabLook},
+        {"Les r\xC3\xA8gles",
+         "L'IA adverse, le camp du joueur, qui commence, l'objectif (gagner, gagner de plusieurs points, prendre plus de cibles, atteindre la premi\xC3\xA8re cible), les points de bonus de d\xC3\xA9part, le temps de r\xC3\xA9" "flexion de l'IA, et quand la partie s'arr\xC3\xAAte (gagn\xC3\xA9" "e ou perdue d'avance, un camp bloqu\xC3\xA9).",
+         "settings", "Reviens \xC3\xA0 l'onglet R\xC3\xA8gles.", C::TabRules},
+        {"Les cibles",
+         "Avec un objectif \xC3\xA0 cibles, pose-les avec le pinceau Cible sur des cases libres : le joueur doit en prendre plus que l'IA, ou atteindre la premi\xC3\xA8re. Le solveur exact joue alors l'adversaire, sans erreur.",
+         "settings", ""},
+        {"Tester",
+         "\xC2\xAB Moi contre l'IA \xC2\xBB : tu joues le puzzle comme un joueur. \xC2\xAB IA contre IA \xC2\xBB : deux IA de ton choix le jouent, pour voir s'il est trop facile ou trop dur. Tester enregistre le puzzle.",
+         "tests", ""},
+        {"Enregistrer et partager",
+         "Enregistrer, Dupliquer (une copie \xC3\xA0 modifier), Exporter (un seul fichier avec ses dessins et son th\xC3\xA8me, \xC3\xA0 envoyer), Supprimer. Le puzzle s'enregistre aussi quand tu en ouvres un autre ou que tu le testes.",
+         "files", ""},
+        {"Recevoir un puzzle",
+         "\xC2\xAB Importer un puzzle\xE2\x80\xA6 \xC2\xBB ouvre un fichier re\xC3\xA7u ; tu peux aussi le faire glisser sur la fen\xC3\xAAtre.",
+         "import", ""},
+        {"\xC3\x80 toi !",
+         "Cr\xC3\xA9" "e un puzzle, v\xC3\xA9rifie-le, teste-le, puis range-le dans un niveau. Ce guide reste dans le bouton Aide.",
+         "", ""}};
+    return S;
+}
+
+void editor_help_go(App& a, int k) {
+    auto& ed = a.editor;
+    ed.help = k;
+    ed.help_base = ed.p.count('#');
+}
+
+bool editor_help_done(const App& a, const HelpStep& st) {
+    const auto& ed = a.editor;
+    using C = HelpStep::Check;
+    switch (st.check) {
+    case C::ToolBlack: return ed.tool == 2;
+    case C::NewHole: return ed.p.count('#') > ed.help_base;
+    case C::TabRules: return ed.panel_tab == 0;
+    case C::TabLook: return ed.panel_tab == 1;
+    default: return true;
+    }
+}
+
+// The guide, drawn over the editor: the lit part, the card with its bubble and buttons.
+void editor_help(App& a) {
+    auto& ed = a.editor;
+    const float s = a.s;
+    const auto& S = editor_help_steps();
+    if (ed.help < 0 || ed.help >= int(S.size())) { ed.help = -1; ed.help_card = {}; return; }
+    const HelpStep& st = S[ed.help];
+    const float pulse = 0.75f + 0.25f * float(std::sin(a.time * 4));
+    // The dim, around the lit part (all of it when the step lights nothing).
+    auto it = ed.spots.find(st.spot);
+    const bool lit = *st.spot && it != ed.spots.end();
+    const Rgba dim = hex(0x05070b, 150);
+    if (lit) {
+        const Box b = it->second.inset(-8 * s);
+        draw::rect({0, 0, float(a.w), b.y}, dim);
+        draw::rect({0, b.bottom(), float(a.w), float(a.h) - b.bottom()}, dim);
+        draw::rect({0, b.y, b.x, b.h}, dim);
+        draw::rect({b.right(), b.y, float(a.w) - b.right(), b.h}, dim);
+        draw::round_frame(b, 12 * s, 3 * s, with_alpha(a.theme().accent, pulse));
+    } else draw::rect({0, 0, float(a.w), float(a.h)}, dim);
+    // The card: on the side away from the lit part, in the middle of the height.
+    const float cw = 440 * s;
+    const bool right = !lit || it->second.center().x < a.w * 0.5f;
+    auto lines = a.text.wrap(Font::Regular, 16 * s, st.text, cw - 76 * s);
+    const float bh = lines.size() * 23 * s + 26 * s;
+    const float ch = 96 * s + bh + (*st.task ? 78 * s : 14 * s) + 66 * s;   // head, bubble, task, buttons
+    Box card{right ? a.w - cw - 40 * s : 40 * s, std::max(110 * s, (a.h - ch) * 0.5f), cw, ch};
+    if (!lit) card.x = (a.w - cw) * 0.5f;
+    ed.help_card = card;
+    a.ui.panel(card, 18, hex(0x1a202b));
+    float y = card.y + 20 * s;
+    draw_piece(a.themed_sprite("human"), BLACK, {card.x + 50 * s, y + 30 * s}, 30 * s, 0.3f, a.time, 1, true);
+    a.text.draw(Font::Bold, 13 * s, trf("Aide \xC2\xB7 {} sur {}", ed.help + 1, S.size()), {card.x + 96 * s, y + 4 * s}, a.theme().accent);
+    a.text.draw(Font::Black, 21 * s, st.title, {card.x + 96 * s, y + 24 * s}, pal::text);
+    if (a.ui.button("help_x", {card.right() - 46 * s, card.y + 12 * s, 34 * s, 34 * s}, "\xC3\x97", Style::Ghost, true, 17)) { ed.help = -1; return; }
+    y += 76 * s;
+    Box bubble{card.x + 18 * s, y, cw - 36 * s, bh};
+    draw::poly({V2{card.x + 40 * s, y + 1}, V2{card.x + 56 * s, y - 12 * s}, V2{card.x + 68 * s, y + 1}}, hex(0xf4efe6));
+    draw::round_box(bubble, 14 * s, hex(0xf8f4ec), hex(0xebe4d6));
+    float ly = bubble.y + 13 * s;
+    for (auto& ln : lines) { a.text.draw(Font::Regular, 16 * s, ln, {bubble.x + 16 * s, ly}, hex(0x2a2218)); ly += 23 * s; }
+    y = bubble.bottom() + 14 * s;
+    const bool done = editor_help_done(a, st);
+    if (*st.task) {
+        a.text.draw(Font::Black, 14 * s, "\xC3\x80 TOI !", {card.x + 22 * s, y}, a.theme().accent);
+        const Rgba tc = done ? pal::good : pal::text;
+        if (done) draw_emblem("check", {card.x + 30 * s, y + 35 * s}, 8 * s, pal::good);
+        a.text.draw(Font::Bold, 16 * s, st.task, {card.x + (done ? 46 : 22) * s, y + 25 * s}, tc);
+    }
+    const float bw = (cw - 3 * 18 * s) / 2;
+    const bool last = ed.help + 1 >= int(S.size());
+    if (a.ui.button("help_prev", {card.x + 18 * s, card.bottom() - 60 * s, bw, 44 * s}, "Pr\xC3\xA9" "c\xC3\xA9" "dent", Style::Ghost, ed.help > 0, 15)) editor_help_go(a, ed.help - 1);
+    else if (a.ui.button("help_next", {card.right() - 18 * s - bw, card.bottom() - 60 * s, bw, 44 * s}, last ? "Terminer" : (*st.task && !done ? "Passer" : "Suivant"),
+                         done || !*st.task ? Style::Primary : Style::Normal, true, 15) || (a.in.key(SDLK_RIGHT) && a.ui.focus.empty())) {
+        if (last) ed.help = -1;
+        else editor_help_go(a, ed.help + 1);
+    }
+}
+
 void scene_editor(App& a) {
     const float s = a.s;
     auto& ed = a.editor;
@@ -11281,16 +11439,34 @@ void scene_editor(App& a) {
         if (ed.saved.empty() && !a.puzzles.empty()) editor_open(a, a.puzzles.front(), "");
     }
     const bool modal = a.picker.open || ed.choose_new || a.browser.open;
+    ed.spots.clear();
+    if (ed.help >= 0 && a.in.key(SDLK_ESCAPE)) { a.in.eat(SDLK_ESCAPE); ed.help = -1; }   // Escape closes the guide first
+    if (!modal && a.ui.focus.empty() && a.in.key(SDLK_F1)) {
+        if (ed.help < 0) editor_help_go(a, 0);
+        else ed.help = -1;
+    }
+    const bool over_help = ed.help >= 0 && !modal && ed.help_card.contains(a.in.mouse);   // the guide's card takes the clicks
     draw_image_background(a, p.background, 120, true, &a.puzzle_theme(p));
     // Import, at the top (next to "Retour"): a puzzle file received from someone.
     if (!modal && a.ui.button("ed_import", {a.w - 440 * s, 40 * s, 220 * s, 50 * s}, "Importer un puzzle\xE2\x80\xA6", Style::Normal, true, 15))
         a.choose_puzzle_file(false);
+    ed.spots["import"] = {a.w - 440 * s, 40 * s, 220 * s, 50 * s};
+    if (!modal && a.ui.button("ed_help", {a.w - 560 * s, 40 * s, 106 * s, 50 * s}, "Aide", ed.help >= 0 ? Style::Primary : Style::Normal, true, 15)) {
+        if (ed.help < 0) editor_help_go(a, 0);
+        else ed.help = -1;
+    }
     a.text.draw_shadowed(Font::Title, 34 * s, "\xC3\x89" "diteur de puzzles", {40 * s, 24 * s}, pal::text, Align::Left, hex(0x000000, 120), 3 * s);
-    a.ui.blocked = modal;
+    a.ui.blocked = modal || over_help;
     if (!modal && !ed.marked.empty() && a.in.key(SDLK_ESCAPE)) {   // Escape first clears the selection
         a.in.eat(SDLK_ESCAPE);
         ed.marked.clear();
         ed.confirm_delete = false;
+    }
+    // Suppr: the selected puzzles' "Supprimer (n)", the same two steps (then "Confirmer ?").
+    bool del_key = false;
+    if (!modal && !ed.marked.empty() && a.ui.focus.empty() && a.in.key(SDLK_DELETE)) {
+        a.in.eat(SDLK_DELETE);
+        del_key = true;
     }
     if (!modal && a.ui.focus.empty() && back_button(a)) {
         if (editor_dirty(a)) editor_save(a);
@@ -11310,9 +11486,10 @@ void scene_editor(App& a) {
     const bool was_blocked = a.ui.blocked;
     if (ed.dragging) a.ui.blocked = true;   // while a puzzle is dragged, the rows' buttons and headers do not react
     a.ui.panel(tree);
+    ed.spots["tree"] = tree;
     a.text.draw(Font::Black, 18 * s, "Niveaux et puzzles", {tree.x + 16 * s, tree.y + 14 * s}, pal::text);
     if (!ed.marked.empty())
-        a.text.draw(Font::Bold, 12 * s, strf("%zu s\xC3\xA9lectionn\xC3\xA9%s \xC2\xB7 \xC3\x89" "chap", ed.marked.size(), ed.marked.size() > 1 ? "s" : ""), {tree.right() - 14 * s, tree.y + 19 * s}, pal::bad, Align::Right);
+        a.text.draw(Font::Bold, 12 * s, strf("%zu s\xC3\xA9lectionn\xC3\xA9%s \xC2\xB7 Suppr \xC2\xB7 \xC3\x89" "chap", ed.marked.size(), ed.marked.size() > 1 ? "s" : ""), {tree.right() - 14 * s, tree.y + 19 * s}, pal::bad, Align::Right);
     const bool shift = SDL_GetModState() & SDL_KMOD_SHIFT;   // shift + click: (un)select a puzzle, to delete several at once
     Box list{tree.x + 8 * s, tree.y + 48 * s, tree.w - 16 * s, tree.h - 168 * s};
     if (a.ui.hover(list)) ed.scroll = std::max(0.0f, ed.scroll - a.in.wheel * 40 * s);
@@ -11337,6 +11514,7 @@ void scene_editor(App& a) {
         if (h && a.in.pressed && shift && !on_buttons) {   // (un)selected for deletion; the puzzle is not opened
             if (!ed.marked.erase(pid)) ed.marked.insert(pid);
             ed.confirm_delete = false;
+            ed.confirm_level.clear();   // a level's deletion waiting for its second click is called off
         }
         // A press on the row (not on its buttons) may start a drag.
         else if (h && a.in.pressed && pz && !on_buttons) {
@@ -11452,11 +11630,14 @@ void scene_editor(App& a) {
     Level* lsel = nullptr;
     for (auto& l : a.levels) if (l.id == ed.level_selected) lsel = &l;
     float by = tree.bottom() - 112 * s;
+    ed.spots["levelbox"] = {tree.x, by - 22 * s, tree.w, tree.bottom() - by + 22 * s};
     if (lsel) {
-        const float dw = 104 * s;
+        // Its deletion says what it deletes, and is off while puzzles are selected: their
+        // "Supprimer (n)" is in the right panel (a level was deleted for them, 2026-12-03).
+        const float dw = 148 * s;
         if (a.ui.text_field("lv_name", {tree.x + 12 * s, by, tree.w - 32 * s - dw, 40 * s}, lsel->name, "Nom du niveau")) save_level(*lsel);
         bool confirm = ed.confirm_level == lsel->id;
-        if (a.ui.button("lv_del", {tree.right() - 12 * s - dw, by, dw, 40 * s}, confirm ? "Confirmer ?" : "Supprimer", Style::Danger, true, 13)) {
+        if (a.ui.button("lv_del", {tree.right() - 12 * s - dw, by, dw, 40 * s}, confirm ? "Confirmer ?" : "Supprimer le niveau", Style::Danger, ed.marked.empty(), 13)) {
             if (confirm) { action = "dellevel"; action_level = lsel->id; }
             else ed.confirm_level = lsel->id;
         }
@@ -11489,6 +11670,7 @@ void scene_editor(App& a) {
         }
         a.text.draw(Font::Bold, 15 * s, names[i], {r.x + 38 * s, r.center().y - 9 * s}, ed.tool == i ? hex(0x1a1206) : pal::text);
     }
+    ed.spots["tools"] = {mid.x, mid.y, mid.w, 44 * s};
     // The second row: what the brush does.
     const std::vector<float> DECOR_SIZES = {0.5f, 0.75f, 1.0f, 1.5f, 2.0f, 3.0f};
     Box row2{mid.x, mid.y + 50 * s, mid.w, 38 * s};
@@ -11505,6 +11687,7 @@ void scene_editor(App& a) {
     };
     // A dark backing: the row's labels and hints sit over the theme's background picture.
     draw::round_box({row2.x - 4 * s, row2.y - 3 * s, row2.w + 8 * s, row2.h + 6 * s}, 10 * s, hex(0x0d1118, 215));
+    ed.spots["row2"] = row2;
     // A hint on two short lines, right of the row's choices.
     auto hint2 = [&](float x, const char* l1, const char* l2) {
         a.text.draw(Font::Regular, 12 * s, l1, {x, row2.y + 3 * s}, pal::dim);
@@ -11554,9 +11737,10 @@ void scene_editor(App& a) {
     float bavail_h = mid.h - 96 * s - 40 * s - 2 * frame;
     float B = std::floor(std::min(bavail_h, mid.w - 2 * frame) / 8) * 8;
     ed.board.area = {std::floor(mid.x + (mid.w - B) / 2), std::floor(mid.y + 96 * s + frame), B, B};
+    ed.spots["board"] = ed.board.area.inset(-frame);
     // Painting: a press on the board starts it; while the button is held, the
     // brush paints every square the mouse passes over (pieces: on the press only).
-    int hover_sq = modal ? -1 : ed.board.at(a.in.mouse);
+    int hover_sq = modal || over_help ? -1 : ed.board.at(a.in.mouse);
     // The stroke's mode is decided on the press: the right button removes, and so
     // does a click on a square that already has what the brush puts there (a
     // hole with "Trou", the same drawing with "Case"): clicking twice undoes.
@@ -11718,6 +11902,7 @@ void scene_editor(App& a) {
     {   // on a dark backing: over the theme's background picture, a coloured text alone is unreadable
         const float tw = a.text.width(Font::Bold, 15 * s, status), ty = ed.board.area.bottom() + frame + 2 * s;
         draw::round_box({mid.center().x - tw / 2 - 12 * s, ty - 2 * s, tw + 24 * s, 26 * s}, 13 * s, hex(0x0d1118, 225));
+        ed.spots["status"] = {mid.center().x - tw / 2 - 12 * s, ty - 2 * s, tw + 24 * s, 26 * s};
         a.text.draw(Font::Bold, 15 * s, status, {mid.center().x, ed.board.area.bottom() + frame + 4 * s}, status_col, Align::Center);
     }
 
@@ -11752,6 +11937,8 @@ void scene_editor(App& a) {
         if (a.ui.button("ed_goal_hide", {x + w - hw, y, hw, 34 * s}, p.goal_hidden ? "Afficher" : "Masquer", Style::Ghost, true, 13)) p.goal_hidden = !p.goal_hidden;
     }
     y += 42 * s;
+    ed.spots["title"] = {x, panel.y + 10 * s, w, y - panel.y - 14 * s};
+    const float settings_y = y;
     // Two pages: the rules of the puzzle, and its presentation (level and look).
     ed.panel_tab = a.ui.segmented("ed_ptab", {x, y, w, 32 * s}, {"R\xC3\xA8gles", "Pr\xC3\xA9sentation"}, ed.panel_tab, 14);
     y += 38 * s;
@@ -11895,6 +12082,7 @@ void scene_editor(App& a) {
             a.text.draw(Font::Regular, 12 * s, id.empty() ? "par d\xC3\xA9" "faut" : cur.name, {r.x + 46 * s, r.y + 25 * s}, pal::dim);
         }
     }
+    ed.spots["settings"] = {x, settings_y, w, y - settings_y};
     y += 54 * s;
     // The workshop (Atelier) is put aside for now.
     // if (a.ui.button("ed_studio", {x, y, w, 36 * s}, "Atelier : dessiner pions, d\xC3\xA9" "cors, cases, plateaux\xE2\x80\xA6", Style::Ghost, true, 14)) {
@@ -11906,6 +12094,7 @@ void scene_editor(App& a) {
     // Tests.
     Box tb{x, panel.bottom() - 206 * s, w, 134 * s};
     draw::round_box(tb, 12 * s, hex(0x0f141c, 200));
+    ed.spots["tests"] = tb;
     a.text.draw(Font::Bold, 14 * s, "Tester ce puzzle", {tb.x + 12 * s, tb.y + 8 * s}, pal::dim);
     std::vector<std::string> me_names, me_ids;
     int me_idx = 0;
@@ -11941,6 +12130,7 @@ void scene_editor(App& a) {
     }
     // File actions.
     Box fb{x, panel.bottom() - 62 * s, w, 46 * s};
+    ed.spots["files"] = fb;
     float fw = (w - 3 * 8 * s) / 4;
     if (a.ui.button("ed_save", {fb.x, fb.y, fw, fb.h}, "Enregistrer", Style::Normal, true, 13)) { editor_save(a); a.notify(tr("Enregistr\xC3\xA9 : assets/puzzles/") + p.id + ".json"); }
     if (a.ui.button("ed_dup", {fb.x + fw + 8 * s, fb.y, fw, fb.h}, "Dupliquer", Style::Normal, true, 13)) action = "dup";
@@ -11980,11 +12170,12 @@ void scene_editor(App& a) {
     }
     // "Supprimer": the puzzles selected by shift + click if any, else the open one.
     const std::string del_label = ed.confirm_delete ? "Confirmer ?" : ed.marked.empty() ? "Supprimer" : strf("Supprimer (%zu)", ed.marked.size());
-    if (a.ui.button("ed_del", {fb.x + 3 * (fw + 8 * s), fb.y, fw, fb.h}, del_label, Style::Danger, !p.id.empty() || !ed.marked.empty(), 13)) {
+    if (a.ui.button("ed_del", {fb.x + 3 * (fw + 8 * s), fb.y, fw, fb.h}, del_label, Style::Danger, !p.id.empty() || !ed.marked.empty(), 13) || del_key) {
         if (ed.confirm_delete) action = "delete";
         else ed.confirm_delete = true;
     }
     a.ui.blocked = false;
+    if (!modal) editor_help(a);   // the guide, over the editor (@@SCENE_EDITOR)
     if (a.picker.open) sprite_picker(a);
     if (ed.choose_new) { editor_new_dialog(a); return; }
 
@@ -13338,7 +13529,11 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[]) {
             if (arg_flag(argc, argv, "--no-intro")) a->game.intro = false;
         }
     }
-    else if (scene == "editor") a->go(Scene::Editor);
+    else if (scene == "editor") {
+        a->go(Scene::Editor);
+        // --help-step K: the editor's guide open at step K (screenshots)
+        if (std::string k = arg_value(argc, argv, "--help-step"); !k.empty()) a->editor.help = std::stoi(k);
+    }
     else if (scene == "campaign") {   // --camp LEVEL,BEATEN,STARS: a state to show (tests; not saved)
         if (std::string c = arg_value(argc, argv, "--camp"); !c.empty()) {
             int lv = 0, nb = 0, st = 0;
