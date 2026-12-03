@@ -5018,6 +5018,10 @@ struct Puzzle {
     // end_win: the goal is CERTAIN (no moves of either side can prevent it);
     // end_loss: the goal is out of reach against the best defence.
     int end_win = -1, end_loss = -1;
+    // "N more targets": stop, lost, as soon as the targets still free cannot make up the
+    // lead asked for, even if the player took them all (a loss the player sees by counting;
+    // "end_loss" proves it earlier with the solver, which the player may not follow).
+    bool stop_short = false;
     // A side that can no longer move (blocked for good): stop at once rather than
     // watch the other side play alone to the end. The result is then the exact one
     // with the best play of the side that can still move (puzzle_lead).
@@ -5058,7 +5062,7 @@ json puzzle_to_json(const Puzzle& p) {
                      if (p.targets >> sq & 1) t.push_back(std::string{char('a' + sq % 8), char('1' + sq / 8)});
                  return t;
              }()},
-            {"time index", p.time_index}, {"end on win", p.end_win}, {"end on loss", p.end_loss}, {"stop when blocked", p.stop_blocked}, {"stop when ai blocked", p.stop_ai_blocked},  {"goal text", p.goal_custom}, {"hide goal", p.goal_hidden}, {"theme", p.theme}, {"hole style", p.hole_style},
+            {"time index", p.time_index}, {"end on win", p.end_win}, {"end on loss", p.end_loss}, {"stop when targets short", p.stop_short}, {"stop when blocked", p.stop_blocked}, {"stop when ai blocked", p.stop_ai_blocked},  {"goal text", p.goal_custom}, {"hide goal", p.goal_hidden}, {"theme", p.theme}, {"hole style", p.hole_style},
             {"sprite black", p.sprite_black}, {"sprite white", p.sprite_white}, {"background", p.background},
             {"tiles", [&] {
                  json t = json::object();
@@ -5087,7 +5091,7 @@ Puzzle puzzle_from_json(const json& j, const std::string& id) {
     p.to_move = jstr(j, "to move", "black") == "white" ? WHITE : BLACK;
     p.human = jstr(j, "player", "black") == "white" ? WHITE : BLACK;
     p.opponent = jstr(j, "opponent", p.opponent);
-    p.margin = std::max(1, int(jnum(j, "margin", 1)));
+    p.margin = std::max(0, int(jnum(j, "margin", 1)));   // 0: at least a draw (« Égalité », « Autant de cibles »)
     p.bonus[BLACK] = std::clamp(int(jnum(j, "bonus black", 0)), 0, MAX_BONUS);
     p.bonus[WHITE] = std::clamp(int(jnum(j, "bonus white", 0)), 0, MAX_BONUS);
     p.time_index = std::clamp(int(jnum(j, "time index", 1)), 0, int(TIMES.size()) - 1);
@@ -5103,6 +5107,7 @@ Puzzle puzzle_from_json(const json& j, const std::string& id) {
             }
     p.end_win = std::clamp(int(jnum(j, "end on win", -1)), -1, MAX_END_DELAY);
     p.end_loss = std::clamp(int(jnum(j, "end on loss", -1)), -1, MAX_END_DELAY);
+    p.stop_short = j.value("stop when targets short", false);
     p.stop_blocked = j.value("stop when blocked", false) || j.value("win when blocked", false) || j.value("lose when blocked", false);   // (older names)
     p.stop_ai_blocked = j.value("stop when ai blocked", false);
     p.goal_custom = jstr(j, "goal text");
@@ -5174,7 +5179,10 @@ int puzzle_lead(EndgameSolver& solver, const Yolah& y0, const Puzzle& p, std::ar
     if (p.goal == Puzzle::Points) {
         Yolah y = y0;
         auto [b, w] = y.score();
-        (human == BLACK ? w : b) += uint16_t(p.margin - 1);
+        // "lead ≥ margin" is "lead − (margin − 1) > 0": the shift goes to the opponent, or to
+        // the player for margin 0 (at least a draw)
+        if (p.margin >= 1) (human == BLACK ? w : b) += uint16_t(p.margin - 1);
+        else (human == BLACK ? b : w) += uint16_t(1 - p.margin);
         y.set_state(y.bitboard(BLACK), y.bitboard(WHITE), y.empty_bitboard(), b, w, y.nb_plies());
         r = solver.solve(y, true, stop);
     } else {
@@ -5361,9 +5369,11 @@ std::shared_ptr<PuzzleCheck> puzzle_check_start(const Puzzle& p, double now) {
         const bool feasible = d > 0;
         std::string t;
         if (p.goal == Puzzle::First) t = feasible ? tr("le joueur atteint une cible le premier contre toute d\xC3\xA9" "fense") : tr("la meilleure d\xC3\xA9" "fense l'en emp\xC3\xAA" "che");
-        else if (p.goal == Puzzle::Collect) t = feasible ? (margin <= 1 ? std::string(tr("le joueur prend plus de cibles contre toute d\xC3\xA9" "fense")) : strf("le joueur prend %d cibles de plus contre toute d\xC3\xA9" "fense", margin))
+        else if (p.goal == Puzzle::Collect) t = feasible ? (margin == 0 ? std::string(tr("le joueur prend au moins autant de cibles contre toute d\xC3\xA9" "fense"))
+                                                            : margin == 1 ? std::string(tr("le joueur prend plus de cibles contre toute d\xC3\xA9" "fense")) : strf("le joueur prend %d cibles de plus contre toute d\xC3\xA9" "fense", margin))
                                                          : std::string(tr("la meilleure d\xC3\xA9" "fense l'en emp\xC3\xAA" "che"));
-        else if (margin <= 1) t = feasible ? tr("le joueur gagne contre toute d\xC3\xA9" "fense") : (d == 0 ? tr("la meilleure d\xC3\xA9" "fense obtient le nul") : tr("la meilleure d\xC3\xA9" "fense gagne"));
+        else if (margin == 0) t = feasible ? tr("le joueur obtient au moins l'\xC3\xA9galit\xC3\xA9 contre toute d\xC3\xA9" "fense") : tr("la meilleure d\xC3\xA9" "fense gagne");
+        else if (margin == 1) t = feasible ? tr("le joueur gagne contre toute d\xC3\xA9" "fense") : (d == 0 ? tr("la meilleure d\xC3\xA9" "fense obtient le nul") : tr("la meilleure d\xC3\xA9" "fense gagne"));
         else t = feasible ? strf("le joueur gagne de %d ou plus contre toute d\xC3\xA9" "fense", margin) : strf("la meilleure d\xC3\xA9" "fense emp\xC3\xAA" "che de gagner de %d", margin);
         // The opponent blocked from the start: there is no defence, only a number of moves.
         if (p.goal == Puzzle::Points && reachable_free(pos, 1 - human) == 0) {
@@ -6090,6 +6100,7 @@ struct App {
         std::unique_ptr<PuzzleOutcome> outcome_job;
         int streak = 0, streak_from = 0;  // PuzzleOutcome::Win / Loss (0: none)
         int settled = 0;                  // Win / Loss when the game was stopped early
+        bool short_of_targets = false;    // stopped because the targets left could no longer make up the lead (Puzzle::stop_short)
         uint64_t blocked_checked = 0;     // the position whose "blocked" stop was tried (Puzzle::stop_blocked)
         // The puzzle's "Indice": the job on the position it was asked in, and whether it is shown.
         std::unique_ptr<PuzzleHint> hint_job;
@@ -6827,6 +6838,7 @@ struct App {
         g.over = false;
         g.outcome_job.reset();
         g.streak = g.streak_from = g.settled = 0;
+        g.short_of_targets = false;
         g.hint_on = false;
         g.blocked_checked = 0;
         g.token++;
@@ -9110,6 +9122,25 @@ void game_logic(App& a) {
                 if (sl.agent) sl.agent->cancel();
         }
     }
+    // "N more targets" settled by counting: won (always) when the player's lead stays at the
+    // goal even if the opponent took every target still free; lost (Puzzle::stop_short) when
+    // the lead plus every target still free is below the goal.
+    if (g.puzzle_mode && g.puzzle.goal == Puzzle::Collect && !g.match.over() && !g.match.history.empty()) {
+        const auto t = targets_taken(g.puzzle, g.match);
+        const int left = std::popcount(g.puzzle.targets & g.match.pos.free_squares()), lead = t[g.puzzle.human] - t[1 - g.puzzle.human];
+        if (lead - left >= g.puzzle.margin) {
+            g.settled = PuzzleOutcome::Win;
+            g.match.stopped = true;
+            for (auto& sl : g.slot)
+                if (sl.agent) sl.agent->cancel();
+        } else if (g.puzzle.stop_short && lead + left < g.puzzle.margin) {
+            g.settled = PuzzleOutcome::Loss;
+            g.short_of_targets = true;
+            g.match.stopped = true;
+            for (auto& sl : g.slot)
+                if (sl.agent) sl.agent->cancel();
+        }
+    }
     // A side blocked for good (Puzzle::stop_blocked, stop_ai_blocked): the result with
     // the best play of the other side, by the exact solver (Points: instant, the
     // regions are all private to the side that can move), within a node budget;
@@ -9450,6 +9481,20 @@ void draw_puzzle_over(App& a, Box area, float k) {
     if (p.goal == Puzzle::First)
         a.text.draw(Font::Regular, 16 * s, !g.match.stopped ? std::string(tr("Personne n'a atteint de cible.")) : strf("Les %s ont atteint une cible en premier.", side_name(g.settled == PuzzleOutcome::Win ? p.human : 1 - p.human)),
                     {card.center().x, card.y + 150 * s}, with_alpha(pal::dim, k), Align::Center);
+    else if (p.goal == Puzzle::Collect && g.match.stopped && g.settled == PuzzleOutcome::Win && !g.short_of_targets) {   // won by counting
+        const int left = std::popcount(p.targets & g.match.pos.free_squares());
+        a.text.paragraph(Font::Regular, 16 * s, left == 0 ? tr(ai_test ? "Toutes les cibles sont prises : l'objectif est atteint." : "Toutes les cibles sont prises : objectif atteint !")
+                                                          : trf(ai_test ? "Objectif atteint : m\xC3\xAAme en prenant les {} cible(s) restante(s), l'adversaire ne peut plus rattraper le joueur."
+                                                                        : "Objectif atteint : m\xC3\xAAme en prenant les {} cible(s) restante(s), l'adversaire ne peut plus te rattraper.", left),
+                         {card.x + 30 * s, card.y + 140 * s, card.w - 60 * s, 60 * s}, with_alpha(pal::dim, k), 1.25f, Align::Center);
+    }
+    else if (p.goal == Puzzle::Collect && g.short_of_targets) {   // stopped by counting (Puzzle::stop_short)
+        const int left = std::popcount(p.targets & g.match.pos.free_squares()), lead = taken[p.human] - taken[1 - p.human];
+        a.text.paragraph(Font::Regular, 16 * s, trf(ai_test ? "Il ne reste que {} cible(s) libre(s) : m\xC3\xAAme en les prenant toutes, le joueur finirait \xC3\xA0 {}, il faut {}."
+                                                         : "Il ne reste que {} cible(s) libre(s) : m\xC3\xAAme en les prenant toutes, tu finirais \xC3\xA0 {}, il faut {}.",
+                                                    left, strf("%+d", lead + left), strf("%+d", p.margin)),
+                         {card.x + 30 * s, card.y + 140 * s, card.w - 60 * s, 60 * s}, with_alpha(pal::dim, k), 1.25f, Align::Center);
+    }
     else if (p.goal == Puzzle::Collect && !g.match.stopped)
         a.text.draw(Font::Regular, 16 * s, strf("Cibles prises (Noirs \xE2\x80\x93 Blancs) \xE2\x80\xA2 objectif : %+d pour le joueur", p.margin), {card.center().x, card.y + 150 * s}, with_alpha(pal::dim, k), Align::Center);
     else if (g.match.stopped)   // stopped early: why, rather than a final lead (blocked for good: that says it all)
@@ -10841,6 +10886,7 @@ void start_puzzle(App& a, const Puzzle& p, const std::string& level, int pos, bo
     g.recorded = false;
     g.outcome_job.reset();
     g.streak = g.streak_from = g.settled = 0;
+    g.short_of_targets = false;
     g.hint_job.reset();
     g.hint_on = false;
     g.blocked_checked = 0;
@@ -10866,7 +10912,8 @@ std::string auto_goal_text(const App& a, const Puzzle& p) {
     const AiSpec* ai = a.ai(opp);
     std::string vs = ai ? tr(ai->name) : opp;
     if (p.goal == Puzzle::Collect)
-        return p.margin <= 1 ? strf("Prends plus de cibles que %s avec les %s : une cible est \xC3\xA0 celui qui s'y pose le premier.", vs.c_str(), side_name(p.human))
+        return p.margin == 0 ? strf("Prends au moins autant de cibles que %s avec les %s : une cible est \xC3\xA0 celui qui s'y pose le premier.", vs.c_str(), side_name(p.human))
+             : p.margin == 1 ? strf("Prends plus de cibles que %s avec les %s : une cible est \xC3\xA0 celui qui s'y pose le premier.", vs.c_str(), side_name(p.human))
                              : strf("Prends au moins %d cibles de plus que %s avec les %s : une cible est \xC3\xA0 celui qui s'y pose le premier.", p.margin, vs.c_str(), side_name(p.human));
     if (p.goal == Puzzle::First)
         return strf("Pose-toi sur une cible avant %s, avec les %s.", vs.c_str(), side_name(p.human));
@@ -10877,7 +10924,8 @@ std::string auto_goal_text(const App& a, const Puzzle& p) {
         if (needed <= 0) return strf("L'adversaire est bloqu\xC3\xA9 : avec les %s, tu as d\xC3\xA9j\xC3\xA0 l'avance demand\xC3\xA9" "e.", side_name(p.human));
         return strf("L'adversaire est bloqu\xC3\xA9 : joue %d coup%s avec les %s.", needed, needed > 1 ? "s" : "", side_name(p.human));
     }
-    std::string t = p.margin <= 1 ? strf("Gagne avec les %s contre %s.", side_name(p.human), vs.c_str())
+    std::string t = p.margin == 0 ? strf("Avec les %s contre %s, ne perds pas : l'\xC3\xA9galit\xC3\xA9 suffit.", side_name(p.human), vs.c_str())
+                  : p.margin == 1 ? strf("Gagne avec les %s contre %s.", side_name(p.human), vs.c_str())
                                   : strf("Gagne avec les %s contre %s, avec au moins %d points d'avance.", side_name(p.human), vs.c_str(), p.margin);
     // The starting points, as a lead: what matters is the difference.
     const int mine = p.bonus[p.human], theirs = p.bonus[1 - p.human], lead = mine - theirs;
@@ -11004,8 +11052,8 @@ void scene_puzzles(App& a) {
             a.text.draw(Font::Black, 15 * s, strf("%zu.", i + 1), {c.x + 16 * s, c.bottom() - 74 * s}, a.theme().accent);
             a.text.draw(Font::Bold, 17 * s, p->name, {c.x + 44 * s, c.bottom() - 76 * s}, pal::text);
             a.text.draw(Font::Regular, 13 * s, ok ? "r\xC3\xA9ussi" : p->goal == Puzzle::First ? std::string("premi\xC3\xA8re cible")
-                                                    : p->goal == Puzzle::Collect ? (p->margin > 1 ? strf("%d cibles de plus", p->margin) : std::string("plus de cibles"))
-                                                    : (p->margin > 1 ? strf("gagner de %d+", p->margin) : std::string("gagner")),
+                                                    : p->goal == Puzzle::Collect ? (p->margin > 1 ? strf("%d cibles de plus", p->margin) : std::string(p->margin == 1 ? "plus de cibles" : "autant de cibles"))
+                                                    : (p->margin > 1 ? strf("gagner de %d+", p->margin) : std::string(p->margin == 1 ? "gagner" : "\xC3\xA9galit\xC3\xA9")),
                         {c.x + 44 * s, c.bottom() - 50 * s}, ok ? pal::good : pal::dim);
             if (ok) draw_emblem("check", {c.right() - 30 * s, c.bottom() - 56 * s}, 12 * s, pal::good);
             if (h && a.in.released) { draw::clip(nullptr); start_puzzle(a, *p, any_order ? "" : l.id, int(i), false); return; }
@@ -11330,7 +11378,7 @@ const std::vector<HelpStep>& editor_help_steps() {
          "L'IA adverse, le camp du joueur, qui commence, l'objectif (gagner, gagner de plusieurs points, prendre plus de cibles, atteindre la premi\xC3\xA8re cible), les points de bonus de d\xC3\xA9part, le temps de r\xC3\xA9" "flexion de l'IA, et quand la partie s'arr\xC3\xAAte (gagn\xC3\xA9" "e ou perdue d'avance, un camp bloqu\xC3\xA9).",
          "settings", "Reviens \xC3\xA0 l'onglet R\xC3\xA8gles.", C::TabRules},
         {"Les cibles",
-         "Avec un objectif \xC3\xA0 cibles, pose-les avec le pinceau Cible sur des cases libres : le joueur doit en prendre plus que l'IA, ou atteindre la premi\xC3\xA8re. Le solveur exact joue alors l'adversaire, sans erreur.",
+         "Avec un objectif \xC3\xA0 cibles, pose-les avec le pinceau Cible, sur une case libre ou sur un trou (le trou dispara\xC3\xAEt) : le joueur doit en prendre plus que l'IA, ou atteindre la premi\xC3\xA8re. Le solveur exact joue alors l'adversaire, sans erreur.",
          "settings", ""},
         {"Tester",
          "\xC2\xAB Moi contre l'IA \xC2\xBB : tu joues le puzzle comme un joueur. \xC2\xAB IA contre IA \xC2\xBB : deux IA de ton choix le jouent, pour voir s'il est trop facile ou trop dur. Tester enregistre le puzzle.",
@@ -11722,7 +11770,7 @@ void scene_editor(App& a) {
         hint2(row2.x + row2.w * 0.53f, "re-clic ou", "clic droit : retirer");
         if (a.ui.button("ed_tiles_clear", {row2.right() - 120 * s, row2.y, 120 * s, row2.h}, "Tout effacer", Style::Ghost, !p.tiles.empty(), 13)) p.tiles.clear();
     } else if (ed.tool == 6) {
-        a.text.draw(Font::Regular, 14 * s, "Clic : poser ou retirer une cible (sur une case libre)", {row2.x + 8 * s, row2.y + 10 * s}, pal::dim);
+        a.text.draw(Font::Regular, 14 * s, "Clic : poser ou retirer une cible (sur un trou, le trou dispara\xC3\xAEt)", {row2.x + 8 * s, row2.y + 10 * s}, pal::dim);
         if (p.goal == Puzzle::Points) a.text.draw(Font::Regular, 12 * s, "sans effet avec l'objectif Gagner", {row2.x + row2.w * 0.62f, row2.y + 12 * s}, pal::faint);
         if (a.ui.button("ed_targets_clear", {row2.right() - 120 * s, row2.y, 120 * s, row2.h}, "Tout retirer", Style::Ghost, p.targets != 0, 13)) p.targets = 0;
     } else {
@@ -11807,7 +11855,10 @@ void scene_editor(App& a) {
         const uint64_t bit = uint64_t(1) << hover_sq;
         if (click) ed.erasing = ed.erasing || (p.targets & bit);
         if (ed.erasing) p.targets &= ~bit;
-        else if (p.cells[hover_sq] == '.') p.targets |= bit;
+        else if (p.cells[hover_sq] == '.' || p.cells[hover_sq] == '#') {   // on a hole: the hole goes, the square becomes free
+            p.cells[hover_sq] = '.';
+            p.targets |= bit;
+        }
     }
     {   // a target lives on a free square only: covered by a hole or a piece, it goes
         uint64_t free = 0;
@@ -11957,19 +12008,21 @@ void scene_editor(App& a) {
         a.text.draw(Font::Regular, 16 * s, "Commence", {x, y + 8 * s}, pal::dim);
         p.to_move = a.ui.segmented("ed_tomove", {x + w * 0.38f, y, w * 0.62f, 34 * s}, {"Noirs", "Blancs"}, p.to_move, 15);
         y += 37 * s;
-        {   // the goal: win by N points (1..MAX_MARGIN: a puzzle played alone, "make as many
-            // moves as you can", needs big ones), take N more targets (1..3), or reach a target first
+        {   // the goal: at least a draw or win by N points (0..MAX_MARGIN: a puzzle played alone,
+            // "make as many moves as you can", needs big ones), as many or N more targets (0..3),
+            // or reach a target first
             constexpr int MAX_MARGIN = 50;
             std::vector<std::string> goals;
-            for (int m = 1; m <= MAX_MARGIN; m++) goals.push_back(m == 1 ? "Gagner" : strf("Gagner de %d+", m));
-            for (int m = 1; m <= 3; m++) goals.push_back(m == 1 ? "Plus de cibles" : strf("%d cibles de plus", m));
+            // margin 0 (first of each list): at least a draw, « Égalité » / « Autant de cibles »
+            for (int m = 0; m <= MAX_MARGIN; m++) goals.push_back(m == 0 ? "\xC3\x89galit\xC3\xA9" : m == 1 ? "Gagner" : strf("Gagner de %d+", m));
+            for (int m = 0; m <= 3; m++) goals.push_back(m == 0 ? "Autant de cibles" : m == 1 ? "Plus de cibles" : strf("%d cibles de plus", m));
             goals.push_back("Premi\xC3\xA8re cible");
-            const int cur = p.goal == Puzzle::Points ? std::clamp(p.margin, 1, MAX_MARGIN) - 1
-                          : p.goal == Puzzle::Collect ? MAX_MARGIN - 1 + std::clamp(p.margin, 1, 3) : MAX_MARGIN + 3;
+            const int cur = p.goal == Puzzle::Points ? std::clamp(p.margin, 0, MAX_MARGIN)
+                          : p.goal == Puzzle::Collect ? MAX_MARGIN + 1 + std::clamp(p.margin, 0, 3) : MAX_MARGIN + 5;
             const int gi = a.ui.cycler("ed_goal", {x, y, w, 34 * s}, "Objectif", goals, cur);
             if (gi != cur) {
-                if (gi < MAX_MARGIN) { p.goal = Puzzle::Points; p.margin = gi + 1; }
-                else if (gi < MAX_MARGIN + 3) { p.goal = Puzzle::Collect; p.margin = gi - MAX_MARGIN + 1; }
+                if (gi <= MAX_MARGIN) { p.goal = Puzzle::Points; p.margin = gi; }
+                else if (gi <= MAX_MARGIN + 4) { p.goal = Puzzle::Collect; p.margin = gi - MAX_MARGIN - 1; }
                 else { p.goal = Puzzle::First; p.margin = 1; }
             }
         }
@@ -11997,7 +12050,15 @@ void scene_editor(App& a) {
                 a.text.draw(Font::Regular, 14 * s, "Premi\xC3\xA8re cible : la partie s'arr\xC3\xAAte sur la cible.", {x, y + 9 * s}, pal::faint);
             else p.end_win = a.ui.cycler("ed_end_win", {x, y, w, 34 * s}, "Si gagn\xC3\xA9" " d'avance", ends, p.end_win + 1) - 1;
             y += 37 * s;
-            p.end_loss = a.ui.cycler("ed_end_loss", {x, y, w, 34 * s}, "Si perdu d'avance", ends, p.end_loss + 1) - 1;
+            if (p.goal == Puzzle::Collect) {   // one more choice: stop when the targets left can no longer make up the lead
+                ends.push_back("cibles insuffisantes");   // the targets left cannot make up the lead (the end card says it in full)
+                const int k = a.ui.cycler("ed_end_loss", {x, y, w, 34 * s}, "Si perdu d'avance", ends, p.stop_short ? int(ends.size()) - 1 : p.end_loss + 1, 14);
+                p.stop_short = k == int(ends.size()) - 1;
+                p.end_loss = p.stop_short ? -1 : k - 1;
+            } else {
+                p.stop_short = false;
+                p.end_loss = a.ui.cycler("ed_end_loss", {x, y, w, 34 * s}, "Si perdu d'avance", ends, p.end_loss + 1) - 1;
+            }
             y += 37 * s;
         }
         {   // a side blocked for good: stop at once (the exact result) or let the other play on
