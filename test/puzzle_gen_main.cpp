@@ -3,7 +3,7 @@
 //
 //   ./puzzle_gen GAMES... [--out DIR] [--goals points,collect,first] [--free 10-20]
 //                [--positions 600] [--tries 6] [--n 20] [--threads T] [--nodes 30000000]
-//                [--min-rank 2] [--seed 1]
+//                [--min-rank 2] [--seed 1] [--block | --block-shut] [--retro K] [--walks W] [--random | --scenes]
 //
 // GAMES: game files of data/generate_games (or directories of them). From each of
 // --positions games picked at random, one position with a number of free squares
@@ -30,6 +30,18 @@
 //   in        first: the fewest player moves to force a landing (a small search
 //             up to 5 moves; 0 = not found within 5).
 //   score     3·precise + min(rank − 1, 8) (+ 2·in for first): the sort key.
+// --block (first): the key move must cut the way of at least one enemy piece that
+// threatened to land on a target within two of its moves (--block-shut: shut it in,
+// no move left), and the target must then be reached, along the main line, by
+// ANOTHER piece of the player: block first, then race.
+// --scenes (with --block): block-then-race scenes built square by square (make_scene).
+// --random: the positions come from random games (random moves from the start until the
+// number of free squares is in --free), not from GAMES: many more of them, of every shape.
+// --retro K: start from the goal and go back. Each game position drawn (its free squares in
+// --free: take positions near the end, e.g. 8-14) is the END of a line; --walks W times,
+// up to K plies are taken back at random (un-moves: a piece goes back along a free line to
+// a hole, which was its starting square), and the position reached is examined as above.
+// The puzzle then has K more free squares than the position drawn.
 // The best --n of each goal are written to DIR/gen_<goal>_<k>.json, the format of
 // app/assets/puzzles (opponent: the exact solver; the text lists the metrics and
 // the key move, to be rewritten), and a summary line each on stdout.
@@ -41,6 +53,7 @@
 #include <atomic>
 #include <bit>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -161,7 +174,250 @@ static int naive(const Yolah& y, Move m, int goal, uint64_t targets) {
     return h;
 }
 
+// The positions one ply before y: the side that just moved (not the side to move; passes
+// are not taken back) had a piece on t that came from a hole f on a queen line, every
+// square between them free. Taking it back: f holds the piece again, t is free, that
+// side's score is one less (it must be positive), the ply one less.
+static std::atomic<int> nb_bad_pred{0};   // predecessors whose move does not give the position back (a bug if any)
+static vector<Yolah> predecessors(const Yolah& y) {
+    vector<Yolah> out;
+    const uint8_t mover = Yolah::other_player(y.current_player());
+    const auto [b, w] = y.score();
+    if ((mover == Yolah::BLACK ? b : w) == 0 || y.nb_plies() == 0) return out;
+    const uint64_t holes = y.empty_bitboard(), free = y.free_squares();
+    static const int DIR[8][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {1, -1}, {-1, 1}, {-1, -1}};
+    for (uint64_t pcs = y.bitboard(mover); pcs; pcs &= pcs - 1) {
+        const int t = std::countr_zero(pcs);
+        for (const auto& d : DIR) {
+            int f = t % 8 + d[0], rk = t / 8 + d[1];
+            while (f >= 0 && f < 8 && rk >= 0 && rk < 8 && on(free, rk * 8 + f)) f += d[0], rk += d[1];
+            if (f < 0 || f > 7 || rk < 0 || rk > 7 || !on(holes, rk * 8 + f)) continue;   // the ray ends on a piece or the edge
+            const uint64_t from = uint64_t(1) << (rk * 8 + f), to = uint64_t(1) << t;
+            uint64_t nb = y.bitboard(Yolah::BLACK), nw = y.bitboard(Yolah::WHITE);
+            (mover == Yolah::BLACK ? nb : nw) ^= from | to;
+            Yolah p;
+            p.set_state(nb, nw, holes & ~from, uint16_t(b - (mover == Yolah::BLACK)), uint16_t(w - (mover == Yolah::WHITE)), uint16_t(y.nb_plies() - 1));
+            Yolah c = p;                                   // checked: the move f → t from p gives y back
+            c.play(Move(Square(rk * 8 + f), Square(t)));
+            if (c.bitboard(Yolah::BLACK) != y.bitboard(Yolah::BLACK) || c.bitboard(Yolah::WHITE) != y.bitboard(Yolah::WHITE) ||
+                c.empty_bitboard() != y.empty_bitboard() || c.score() != y.score() || c.current_player() != y.current_player()) {
+                nb_bad_pred++;
+                continue;
+            }
+            out.push_back(p);
+        }
+    }
+    return out;
+}
+
+// --scenes: a block-then-race scene built square by square (then checked like any position):
+// a target T; an enemy piece E reaching it in two moves, E → M → T; a square X on that way;
+// a piece B of the player one move from X; a racer R of the player three moves from T on a
+// way that avoids X; the other pieces (2 of the player, 3 of the opponent) at random; a few
+// more free squares at random (extra), holes everywhere else. The player is to move.
+static bool make_scene(std::mt19937_64& rng, int extra, Yolah& out) {
+    static const int DIR[8][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {1, -1}, {-1, 1}, {-1, -1}};
+    auto in = [](int f, int r) { return f >= 0 && f < 8 && r >= 0 && r < 8; };
+    // a straight leg from sq in direction d over n squares: the squares passed, the last one included
+    auto leg = [&](int sq, int d, int n, vector<int>& path) {
+        int f = sq % 8, r = sq / 8;
+        for (int i = 0; i < n; i++) {
+            f += DIR[d][0], r += DIR[d][1];
+            if (!in(f, r)) return -1;
+            path.push_back(r * 8 + f);
+        }
+        return r * 8 + f;
+    };
+    for (int attempt = 0; attempt < 200; attempt++) {
+        uint64_t free = 0, used = 0;
+        const int T = int(rng() % 64);
+        free |= uint64_t(1) << T;
+        // the enemy's way, walked back from T: T ← M ← E
+        vector<int> pe;
+        const int d1 = int(rng() % 8), M = leg(T, d1, 1 + int(rng() % 3), pe);
+        if (M < 0) continue;
+        int d2 = int(rng() % 8);
+        if (d2 == d1 || d2 == (d1 ^ 1)) continue;
+        const int E = leg(M, d2, 1 + int(rng() % 3), pe);
+        if (E < 0) continue;
+        pe.pop_back();                                            // E is a piece, not a free square
+        for (int q : pe) free |= uint64_t(1) << q;
+        // the block square X: on the enemy's way, not T
+        const int X = pe[rng() % pe.size()];
+        // the blocker B, one straight move from X
+        vector<int> pb;
+        const int B = leg(X, int(rng() % 8), 1 + int(rng() % 3), pb);
+        if (B < 0 || B == E || B == T || (on(free, B) && B != X)) continue;
+        pb.pop_back();
+        bool clash = false;
+        for (int q : pb) { if (q == E || q == T) clash = true; free |= uint64_t(1) << q; }
+        if (clash) continue;
+        // the racer R, three legs from T, not through X or B
+        vector<int> pr;
+        int at = T;
+        for (int k = 0; k < 3 && at >= 0; k++) {
+            int d = int(rng() % 8);
+            at = leg(at, d, 1 + int(rng() % 3), pr);
+        }
+        if (at < 0) continue;
+        const int R = at;
+        pr.pop_back();
+        for (int q : pr) if (q == X || q == B || q == E) clash = true;
+        if (clash || R == X || R == B || R == E || R == T) continue;
+        for (int q : pr) free |= uint64_t(1) << q;
+        free &= ~((uint64_t(1) << R) | (uint64_t(1) << B) | (uint64_t(1) << E));
+        used = (uint64_t(1) << R) | (uint64_t(1) << B) | (uint64_t(1) << E);
+        // the other pieces and the extra free squares, at random on what is left
+        vector<int> rest;
+        for (int q = 0; q < 64; q++) if (!on(free | used, q)) rest.push_back(q);
+        if (rest.size() < 5 + size_t(extra)) continue;
+        std::shuffle(rest.begin(), rest.end(), rng);
+        uint64_t mine = (uint64_t(1) << R) | (uint64_t(1) << B), theirs = uint64_t(1) << E;
+        mine |= (uint64_t(1) << rest[0]) | (uint64_t(1) << rest[1]);
+        theirs |= (uint64_t(1) << rest[2]) | (uint64_t(1) << rest[3]) | (uint64_t(1) << rest[4]);
+        for (int i = 0; i < extra; i++) free |= uint64_t(1) << rest[5 + i];
+        const uint64_t holes = ~(free | mine | theirs);
+        const bool black = rng() & 1;                              // the player's colour
+        const int nb_holes = std::popcount(holes);
+        const uint16_t ply = uint16_t(nb_holes + ((nb_holes & 1) != (black ? 0 : 1)));   // parity: the player to move
+        out.set_state(black ? mine : theirs, black ? theirs : mine, holes, 0, 0, ply);
+        if (out.game_over()) continue;
+        return true;
+    }
+    return false;
+}
+
+// The moves of the piece on square sq (its owner's moves from sq).
+static int piece_moves(const Yolah& y, int sq) {
+    const uint8_t owner = on(y.bitboard(Yolah::BLACK), sq) ? Yolah::BLACK : Yolah::WHITE;
+    Yolah::MoveList l;
+    y.moves(owner, l);
+    int n = 0;
+    for (const Move m : l)
+        if (m != Move::none() && m.from_sq() == sq) n++;
+    return n;
+}
+// Can the piece on sq land on a target within two of its own moves (the board otherwise unchanged)?
+static bool threatens(const Yolah& y0, int sq, uint64_t targets) {
+    const uint8_t owner = on(y0.bitboard(Yolah::BLACK), sq) ? Yolah::BLACK : Yolah::WHITE;
+    Yolah y = y0;                                         // the owner to move: its moves can be played
+    if (y.current_player() != owner) {
+        const auto [b, w] = y0.score();
+        y.set_state(y0.bitboard(Yolah::BLACK), y0.bitboard(Yolah::WHITE), y0.empty_bitboard(), b, w, uint16_t(y0.nb_plies() + 1));
+    }
+    Yolah::MoveList l;
+    y.moves(owner, l);
+    for (const Move m : l) {
+        if (m == Move::none() || m.from_sq() != sq) continue;
+        if (hits(m, targets)) return true;
+        Yolah c = y;
+        c.play(m);
+        Yolah::MoveList l2;
+        c.moves(owner, l2);
+        for (const Move m2 : l2)
+            if (m2 != Move::none() && m2.from_sq() == m.to_sq() && hits(m2, targets)) return true;
+    }
+    return false;
+}
+static bool block_shut = false;   // --block-shut: the threatening piece must be shut in (no move left), not only cut off
+static bool block_same = false;   // --block-same: the blocking piece may be the one that races afterwards
+// The fewest moves for the piece on sq, moving alone, to land on a target (the squares it
+// leaves become holes); max + 1 when not within max.
+static int moves_to_target(const Yolah& y, int sq, uint64_t targets, int max) {
+    vector<std::pair<uint64_t, int>> frontier{{y.empty_bitboard(), sq}};
+    const uint64_t pieces = y.bitboard(Yolah::BLACK) | y.bitboard(Yolah::WHITE);
+    static const int DIR[8][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {1, -1}, {-1, 1}, {-1, -1}};
+    for (int d = 1; d <= max; d++) {
+        vector<std::pair<uint64_t, int>> next;
+        for (const auto& [holes, s] : frontier) {
+            const uint64_t blocked = holes | (pieces & ~(uint64_t(1) << sq));
+            for (const auto& dir : DIR) {
+                int f = s % 8 + dir[0], r = s / 8 + dir[1];
+                while (f >= 0 && f < 8 && r >= 0 && r < 8 && !on(blocked, r * 8 + f) && r * 8 + f != sq) {
+                    const int t = r * 8 + f;
+                    if (on(targets, t)) return d;
+                    if (next.size() < 20000) next.push_back({holes | (uint64_t(1) << s), t});
+                    f += dir[0], r += dir[1];
+                }
+            }
+        }
+        frontier.swap(next);
+    }
+    return max + 1;
+}
+// --block: the key move shuts in a threatening enemy piece, and another piece lands.
+static std::mutex debug_mu;
+static std::atomic<int> nb_scenes{0}, nb_sq_tested{0}, nb_race_lost{0};   // --block: target squares that set up a block-then-race scene
+static std::atomic<int> nb_keyed{0}, nb_cut{0}, nb_shut{0}, nb_other{0}, why_only_blocker{0}, why_faster_blocker{0}, why_opp{0}, why_incomplete{0}, why_long{0};
+static bool block_then_race(EndgameSolver& s, const Yolah& y, Move key, uint64_t targets) {
+    const uint8_t me = y.current_player(), opp = Yolah::other_player(me);
+    Yolah after = y;
+    after.play(key);
+    bool shut = false, cut = false;
+    nb_keyed++;
+    for (uint64_t b = y.bitboard(opp); b; b &= b - 1) {
+        const int sq = std::countr_zero(b);
+        if (!threatens(y, sq, targets)) continue;
+        if (!threatens(after, sq, targets)) cut = true;                       // its way to the targets is cut
+        if (piece_moves(y, sq) > 0 && piece_moves(after, sq) == 0) shut = true;   // shut in
+    }
+    nb_cut += cut;
+    nb_shut += shut;
+    if (!(block_shut ? shut : cut)) return false;
+    // The main line until a landing: the opponent's best move (the solver's); for the
+    // player, a winning move of another piece than the blocker (one landing at once
+    // first): the blocker stays where it blocks, another piece races. Then the blocker
+    // must not be a faster racer: its fewest moves to a target (on the board after the
+    // key move, alone) must be more than the racer's moves.
+    const int blocker = key.to_sq();
+    const int blocker_dist = moves_to_target(after, blocker, targets, 4);
+    int my_moves = 0;
+    Yolah p = after;
+    for (int ply = 0; ply < 40 && !p.game_over(); ply++) {
+        Move m;
+        if (p.current_player() == me) {
+            const MoveValues mv = move_values(s, p, FIRST, targets, 0);
+            if (!mv.ok) { why_incomplete++; return false; }
+            int pick = -1;
+            for (size_t i = 0; i < mv.moves.size(); i++) {
+                const Move c = mv.moves[i];
+                if (mv.values[i] < 1 || c == Move::none() || (!block_same && int(c.from_sq()) == blocker)) continue;
+                if (pick < 0 || (hits(c, targets) && !hits(mv.moves[pick], targets))) pick = int(i);
+            }
+            if (pick < 0) {   // only the blocker's moves win
+                if (why_only_blocker++ < 3 && std::getenv("PG_DEBUG")) {
+                    std::lock_guard lk(debug_mu);
+                    std::printf("DEBUG key %s blocker %s target", move_name(key).c_str(), sq_name(blocker).c_str());
+                    for (int t = 0; t < 64; t++) if (on(targets, t)) std::printf(" %s", sq_name(t).c_str());
+                    std::printf(" | start:\n");
+                    for (int r = 7; r >= 0; r--) { std::printf("   "); for (int f = 0; f < 8; f++) { const int q = r * 8 + f; std::printf("%c", on(y.bitboard(Yolah::BLACK), q) ? 'B' : on(y.bitboard(Yolah::WHITE), q) ? 'W' : on(y.empty_bitboard(), q) ? '#' : on(targets, q) ? '*' : '.'); } std::printf("\n"); }
+                    std::printf("   %s to move; at the failing turn (ply %d) winning moves:", y.current_player() == Yolah::BLACK ? "black" : "white", ply);
+                    for (size_t i = 0; i < mv.moves.size(); i++) if (mv.values[i] >= 1) std::printf(" %s", move_name(mv.moves[i]).c_str());
+                    std::printf("\n");
+                }
+                return false;
+            }
+            m = mv.moves[pick];
+            my_moves++;
+        } else {
+            const EndgameSolver::Result r = s.solve(p, false);
+            if (!r.complete) { why_incomplete++; return false; }
+            m = r.move;
+        }
+        if (hits(m, targets)) {
+            if (p.current_player() != me) { why_opp++; return false; }
+            if (!block_same && blocker_dist <= my_moves) { why_faster_blocker++; return false; }
+            nb_other++;
+            return true;
+        }
+        p.play(m);
+    }
+    why_long++;
+    return false;
+}
+
 // The candidate of position y for a goal and its targets, if it has exactly one key move.
+static bool block_mode = false;
 static bool examine(EndgameSolver& s, const Yolah& y, int goal, uint64_t targets, int min_rank, Candidate& out) {
     const MoveValues mv = move_values(s, y, goal, targets, 0);
     if (!mv.ok || mv.moves.size() < 2) return false;
@@ -178,6 +434,7 @@ static bool examine(EndgameSolver& s, const Yolah& y, int goal, uint64_t targets
     for (int i = 0; i < n; i++)
         if (i != k && naive(y, mv.moves[i], goal, targets) >= hk) rank++;
     if (rank < min_rank) return false;
+    if (block_mode && goal == FIRST && !block_then_race(s, y, mv.moves[k], targets)) return false;
     // Precise moves along the main line.
     int precise = 1;
     {
@@ -270,7 +527,9 @@ int main(int argc, char* argv[]) {
     vector<string> inputs;
     string out_dir = "app/assets/puzzles";
     vector<int> goals = {POINTS, COLLECT, FIRST};
-    int free_lo = 10, free_hi = 20, tries = 6, n_out = 20, min_rank = 2;
+    int free_lo = 10, free_hi = 20, tries = 6, n_out = 20, min_rank = 2, retro = 0, walks = 8;
+    bool random_games = false;   // --random: positions of random games instead of real ones (no GAMES needed)
+    bool scenes = false;         // --scenes: block-then-race scenes built square by square (no GAMES needed)
     size_t nb_positions = 600;
     uint64_t node_limit = 30'000'000, seed = 1;
     int threads = std::max(1u, std::thread::hardware_concurrency() - 2);
@@ -292,10 +551,17 @@ int main(int argc, char* argv[]) {
         else if (a == "--nodes") node_limit = std::stoull(val());
         else if (a == "--min-rank") min_rank = std::stoi(val());
         else if (a == "--seed") seed = std::stoull(val());
+        else if (a == "--block") block_mode = true;
+        else if (a == "--retro") retro = std::stoi(val());
+        else if (a == "--random") random_games = true;
+        else if (a == "--scenes") scenes = true;
+        else if (a == "--walks") walks = std::stoi(val());
+        else if (a == "--block-shut") block_mode = block_shut = true;
+        else if (a == "--block-same") block_mode = block_same = true;
         else if (a.rfind("--", 0) == 0) { std::cerr << "unknown option " << a << "\n"; return 1; }
         else inputs.push_back(a);
     }
-    if (inputs.empty()) {
+    if (inputs.empty() && !random_games && !scenes) {
         std::cerr << "usage: puzzle_gen GAMES... [--out DIR] [--goals points,collect,first] [--free 10-20] [--positions N]\n"
                      "       [--tries T] [--n N] [--threads T] [--nodes N] [--min-rank R] [--seed S]\n";
         return 1;
@@ -325,16 +591,30 @@ int main(int argc, char* argv[]) {
                 y.play(Move(Square(data[i + 2 + 2 * k]), Square(data[i + 3 + 2 * k])));
             }
             if (!cands.empty()) {
-                Yolah p = cands[rng() % cands.size()];
-                const auto [b, w] = p.score();
-                const uint16_t m = std::min(b, w);
-                p.set_state(p.bitboard(Yolah::BLACK), p.bitboard(Yolah::WHITE), p.empty_bitboard(), uint16_t(b - m), uint16_t(w - m), p.nb_plies());
-                jobs.push_back({game_no, p});
+                jobs.push_back({game_no, cands[rng() % cands.size()]});   // the real scores (--retro takes moves back from them)
             }
             game_no++;
             i += 2 * nb + 4;
         }
         if (jobs.size() >= nb_positions) break;
+    }
+    if (scenes)
+        for (size_t k = 0; jobs.size() < nb_positions && k < 20 * nb_positions; k++) {
+            Yolah y;
+            const int extra = std::max(0, free_lo - 8) + int(rng() % (free_hi - free_lo + 1)) / 2;
+            if (make_scene(rng, extra, y)) jobs.push_back({game_no++, y});
+        }
+    if (random_games) {   // random moves from the start until the number of free squares is in range
+        for (size_t k = 0; jobs.size() < nb_positions && k < 50 * nb_positions; k++) {
+            Yolah y;
+            const int stop_at = free_lo + int(rng() % (free_hi - free_lo + 1));
+            while (!y.game_over() && std::popcount(y.free_squares()) > stop_at) {
+                Yolah::MoveList l;
+                y.moves(l);
+                y.play(l[rng() % l.size()]);
+            }
+            if (!y.game_over() && std::popcount(y.free_squares()) >= free_lo) jobs.push_back({game_no++, y});
+        }
     }
     std::printf("%zu positions (%d to %d free squares) from %zu games\n", jobs.size(), free_lo, free_hi, game_no);
 
@@ -344,7 +624,29 @@ int main(int argc, char* argv[]) {
     auto worker = [&](int t) {
         std::mt19937_64 r(seed * 1000003 + t);
         for (size_t j; (j = next++) < jobs.size();) {
-            const auto& [g, y] = jobs[j];
+            const auto& [g, y0] = jobs[j];
+            // The positions to examine: the one drawn, or (--retro) walks back from it.
+            vector<Yolah> starts;
+            if (retro == 0) starts.push_back(y0);
+            else
+                for (int wk = 0; wk < walks; wk++) {
+                    Yolah p = y0;
+                    const int k = 1 + int(r() % retro);
+                    bool ok = true;
+                    for (int i = 0; i < k && ok; i++) {
+                        const vector<Yolah> pred = predecessors(p);
+                        if (pred.empty()) ok = false;
+                        else p = pred[r() % pred.size()];
+                    }
+                    if (ok && !p.game_over()) starts.push_back(p);
+                }
+            for (Yolah y : starts) {
+                {   // the scores become the bonuses, the smaller one set to 0
+                    const auto [b, w] = y.score();
+                    const uint16_t m = std::min(b, w);
+                    y.set_state(y.bitboard(Yolah::BLACK), y.bitboard(Yolah::WHITE), y.empty_bitboard(), uint16_t(b - m), uint16_t(w - m), y.nb_plies());
+                }
+            bool found_any = false;
             for (int goal : goals) {
                 const int nb_tries = goal == POINTS ? 1 : tries;
                 for (int tr = 0; tr < nb_tries; tr++) {
@@ -355,6 +657,45 @@ int main(int argc, char* argv[]) {
                             if (on(y.free_squares(), sq)) free.push_back(sq);
                         std::shuffle(free.begin(), free.end(), r);
                         const int k = goal == COLLECT ? 2 + int(r() % 4) : 1 + int(r() % 3);
+                        if (goal == FIRST && block_mode) {
+                            // a race the player loses unless it blocks. The player moves first, so
+                            // its racer (d moves) beats the fastest enemy piece (e moves) when d ≤ e:
+                            // a block is needed only when d > e, and it costs a move, so after it
+                            // every enemy piece must need at least d + 1 moves; the blocking piece
+                            // (another one) must itself be slower than the racer from its new
+                            // square, or it would simply race. Distances: a piece moving alone,
+                            // the squares it leaves becoming holes; the solver checks the rest.
+                            const uint8_t me = y.current_player(), them = Yolah::other_player(me);
+                            Yolah::MoveList mine;
+                            y.moves(me, mine);
+                            for (int t : free) {
+                                const uint64_t T = uint64_t(1) << t;
+                                int dm = 9, de = 9, racer = -1;
+                                for (uint64_t b = y.bitboard(me); b; b &= b - 1) {
+                                    const int q = std::countr_zero(b), d = moves_to_target(y, q, T, 4);
+                                    if (d < dm) dm = d, racer = q;
+                                }
+                                for (uint64_t b = y.bitboard(them); b; b &= b - 1) de = std::min(de, moves_to_target(y, std::countr_zero(b), T, 4));
+                                nb_sq_tested++;
+                                if (de < 2 || dm <= de || dm > 4) continue;
+                                nb_race_lost++;
+                                bool block = false;
+                                for (const Move bm : mine) {
+                                    if (bm == Move::none() || int(bm.from_sq()) == racer || bm.to_sq() == t) continue;
+                                    Yolah a2 = y;
+                                    a2.play(bm);
+                                    int dm2 = moves_to_target(a2, racer, T, 4);    // our fastest piece after the block
+                                    const int db = moves_to_target(a2, bm.to_sq(), T, 4);
+                                    if (block_same) dm2 = std::min(dm2, db);
+                                    else if (dm2 != dm || db <= dm) continue;     // the blocker must not be a racer
+                                    int de2 = 9;
+                                    for (uint64_t b = a2.bitboard(them); b; b &= b - 1) de2 = std::min(de2, moves_to_target(a2, std::countr_zero(b), T, dm2 + 1));
+                                    if (de2 >= dm2 + 1) { block = true; break; }
+                                }
+                                if (block) { targets = T; nb_scenes++; break; }
+                            }
+                            if (!targets) break;   // no such square in this position
+                        } else
                         for (int i = 0; i < k && i < int(free.size()); i++) targets |= uint64_t(1) << free[i];
                         // first: no target reachable at once, by either side
                         if (goal == FIRST && (can_hit(y, y.current_player(), targets) || can_hit(y, Yolah::other_player(y.current_player()), targets))) continue;
@@ -372,9 +713,12 @@ int main(int argc, char* argv[]) {
                         c.game = g;
                         std::lock_guard lk(mu);
                         found[goal].push_back(c);
+                        found_any = true;
                         break;   // one candidate per position and goal
                     }
                 }
+            }
+            if (found_any) break;   // --retro: one walk of a game is enough
             }
             const size_t d = ++done;
             if (d % 50 == 0) {
@@ -388,6 +732,14 @@ int main(int argc, char* argv[]) {
     for (int t = 0; t < threads; t++) pool.emplace_back(worker, t);
     for (auto& t : pool) t.join();
 
+    if (retro) std::printf("retro: %d predecessors rejected by the check (expected 0)\n", nb_bad_pred.load());
+    if (block_mode) std::printf("block: %d target squares tested, %d where the player loses the plain race, %d scenes (a block makes it won, geometrically)\n", nb_sq_tested.load(), nb_race_lost.load(), nb_scenes.load());
+    if (block_mode)
+        std::printf("block: %d unique key moves, %d cut a threatening piece's way, %d shut one in, %d then won by the race (by another piece, unless --block-same)\n",
+                    nb_keyed.load(), nb_cut.load(), nb_shut.load(), nb_other.load());
+    if (block_mode)
+        std::printf("  rejected lines: only the blocker wins %d, the blocker is the faster racer %d, the opponent lands %d, solver budget %d, no landing in 40 plies %d\n",
+                    why_only_blocker.load(), why_faster_blocker.load(), why_opp.load(), why_incomplete.load(), why_long.load());
     fs::create_directories(out_dir);
     for (int goal : goals) {
         auto& v = found[goal];
