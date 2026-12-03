@@ -71,7 +71,20 @@ print(f'values for Black to move: +1 {v.count(1)}, 0 {v.count(0)}, -1 {v.count(-
     pending=$(squeue -u "${USER}" -n sixsix -h -t PD -r 2>/dev/null | wc -l || true)
     echo "tasks running ${running}, pending ${pending}"
     last=$(ls -t "${OUT_DIR}"/logs/run_*.out 2>/dev/null | head -1 || true)
-    [[ -n "${last}" ]] && { echo "--- the latest log (${last##*/}):"; tail -3 "${last}"; }
+    # the tasks still running: their latest progress line (written every 30 min by sixsix_solve)
+    for f in "${OUT_DIR}"/logs/run_*.out; do
+        [[ -f "${f}" ]] || continue
+        i=$(grep -o "task [0-9]*: node" "${f}" | head -1 | grep -o "[0-9]*" || true)
+        [[ -n "${i}" && ! -s "${OUT_DIR}/results/task_${i}.txt" ]] || continue
+        grep "^progress:" "${f}" | tail -1 || true
+    done | python3 -c "
+import sys, re
+rows = [l for l in sys.stdin if l.startswith('progress:')]
+if rows:
+    n = sorted(float(re.search(r'([0-9.e+]+) nodes,', l).group(1)) for l in rows)
+    h = max(float(re.search(r', ([0-9.]+) h,', l).group(1)) for l in rows)
+    print(f'running tasks with progress: {len(rows)}; nodes so far median {n[len(n)//2]:.3g}, max {n[-1]:.3g}; longest {h:.1f} h')"
+    [[ -n "${last}" ]] && { echo "--- the latest log (${last##*/}):"; grep -v "_get_joules_task" "${last}" | tail -3; }   # (that line: Slurm's energy accounting, harmless)
     exit 0
 fi
 
