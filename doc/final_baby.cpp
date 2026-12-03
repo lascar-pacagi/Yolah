@@ -1,0 +1,453 @@
+// =============================================================================
+//  FINAL_BABY — le code (voir doc/final_baby.h pour les idées)
+// =============================================================================
+//
+//  Conventions de bitboard (celles de tout le projet) : la case a1 est le bit
+//  0, b1 le bit 1, …, h1 le bit 7, a2 le bit 8, …, h8 le bit 63. Une case est
+//  donc « rangée × 8 + colonne », les deux comptées à partir de 0.
+#include "final_baby.h"
+#include <algorithm>
+#include <bit>
+#include <map>
+#include <tuple>
+
+namespace final_baby {
+
+namespace {
+
+// -----------------------------------------------------------------------------
+//  Outils de bitboard
+// -----------------------------------------------------------------------------
+
+// Les masques « tout sauf la colonne a » et « tout sauf la colonne h ». Décaler
+// un bitboard d'un bit vers la gauche (<< 1) avance chaque case d'une colonne
+// vers h, mais une case de la colonne h passerait sur la colonne a de la rangée
+// suivante : on l'efface avec NOT_A après le décalage. Même chose dans l'autre
+// sens avec NOT_H.
+constexpr uint64_t NOT_A = 0xfefefefefefefefeULL, NOT_H = 0x7f7f7f7f7f7f7f7fULL;
+
+// Un ensemble de cases et toutes leurs voisines (les 8 directions du roi).
+// D'abord la rangée : chaque case, sa voisine de gauche, sa voisine de droite.
+// Puis cette bande décalée d'une rangée vers le haut (<< 8) et vers le bas
+// (>> 8) : on obtient le carré 3 × 3 autour de chaque case. Les décalages de
+// rangée n'ont pas besoin de masque : ce qui sort du plateau disparaît.
+inline uint64_t grow(uint64_t b) {
+    const uint64_t row = b | ((b << 1) & NOT_A) | ((b >> 1) & NOT_H);
+    return row | (row << 8) | (row >> 8);
+}
+
+// Les cases libres que des pièces pourront encore atteindre un jour. Un coup
+// de dame ne traverse que des cases libres, et deux cases consécutives d'une
+// ligne sont voisines : une case est atteignable si on peut y aller de proche
+// en proche, par pas de roi, sur des cases libres. On part des cases libres
+// voisines des pièces et on grossit jusqu'à ce que plus rien ne change (un
+// « remplissage par diffusion »).
+inline uint64_t reach(uint64_t pieces, uint64_t free) {
+    uint64_t r = grow(pieces) & free, prev = 0;
+    while (r != prev) {
+        prev = r;
+        r = grow(r) & free;
+    }
+    return r;
+}
+
+// Les symétries du plateau. Trois involutions suffisent à engendrer les 8 :
+//   flip_v    : la rangée r va en 7 − r. Une rangée est un octet du mot de 64
+//               bits : inverser les rangées, c'est inverser l'ordre des octets
+//               (une seule instruction, bswap).
+//   mirror_h  : la colonne c va en 7 − c. Dans chaque octet, on inverse
+//               l'ordre des bits : on échange les bits voisins, puis les
+//               paires voisines, puis les moitiés d'octet (k1, k2, k4).
+//   transpose : (rangée, colonne) → (colonne, rangée), la réflexion par la
+//               diagonale a1-h8. La méthode classique des « échanges delta » :
+//               on échange les blocs 4 × 4 hors diagonale, puis les blocs
+//               2 × 2, puis les cases (k4, k2, k1 marquent les bits à échanger).
+inline uint64_t flip_v(uint64_t x) { return __builtin_bswap64(x); }
+inline uint64_t mirror_h(uint64_t x) {
+    constexpr uint64_t k1 = 0x5555555555555555ULL, k2 = 0x3333333333333333ULL, k4 = 0x0f0f0f0f0f0f0f0fULL;
+    x = ((x >> 1) & k1) | ((x & k1) << 1);
+    x = ((x >> 2) & k2) | ((x & k2) << 2);
+    return ((x >> 4) & k4) | ((x & k4) << 4);
+}
+inline uint64_t transpose(uint64_t x) {
+    constexpr uint64_t k1 = 0x5500550055005500ULL, k2 = 0x3333000033330000ULL, k4 = 0x0f0f0f0f00000000ULL;
+    uint64_t t = k4 & (x ^ (x << 28));
+    x ^= t ^ (t >> 28);
+    t = k2 & (x ^ (x << 14));
+    x ^= t ^ (t >> 14);
+    t = k1 & (x ^ (x << 7));
+    x ^= t ^ (t >> 7);
+    return x;
+}
+// La symétrie numéro t (0 à 7) : ses trois bits disent lesquelles des trois
+// involutions appliquer (transpose si le bit 2, puis mirror si le bit 1, puis
+// flip si le bit 0). t = 0 est l'identité ; t = 3 (mirror puis flip) est le
+// demi-tour.
+inline uint64_t symmetry(int t, uint64_t x) {
+    if (t & 4) x = transpose(x);
+    if (t & 2) x = mirror_h(x);
+    if (t & 1) x = flip_v(x);
+    return x;
+}
+
+// Un brassage de 64 bits (la finale de « splitmix64 ») : deux entrées qui
+// diffèrent d'un bit donnent deux sorties sans rapport. Sert à fabriquer la clé
+// de la table à partir des bitboards.
+inline uint64_t mix(uint64_t x) {
+    x ^= x >> 30;
+    x *= 0xbf58476d1ce4e5b9ULL;
+    x ^= x >> 27;
+    x *= 0x94d049bb133111ebULL;
+    return x ^ (x >> 31);
+}
+
+// Y a-t-il au moins un coup sur le plateau dans cette liste ? Le générateur de
+// coups du projet rend la liste { Move::none() } (un seul « coup nul », le
+// passe) quand le joueur est bloqué.
+inline bool has_board_moves(const Yolah::MoveList& ml) {
+    return !(ml.size() == 1 && ml[0] == Move::none());
+}
+
+}  // namespace
+
+// -----------------------------------------------------------------------------
+//  Le solveur
+// -----------------------------------------------------------------------------
+
+Solver::Solver(int tt_bits) {
+    // Une entrée « vide » : clé 0, encadrement [−2, 2] (rien de prouvé : les
+    // vraies valeurs sont entre −1 et 1), pas de coup. Une vraie position dont
+    // la clé vaudrait 0 serait prise pour vide : une chance sur 2^64.
+    table.assign(size_t(1) << tt_bits, Entry{0, -2, 2, 0, 0});
+    mask = table.size() - 1;
+}
+
+// Retire du plateau les régions privées et les verse au crédit.
+void Solver::take_private_regions(State& s) {
+    const uint64_t free = ~(s.black | s.white | s.holes);
+    // Test rapide avant le travail : les cases que Noir peut atteindre et celles
+    // que Blanc peut atteindre. Si ce sont exactement les mêmes, aucune case
+    // n'est privée (une case privée est atteinte par un seul camp), et on
+    // s'arrête là : c'est le cas de presque toutes les positions de l'ouverture.
+    const uint64_t rb = reach(s.black, free), rw = reach(s.white, free);
+    if ((rb ^ rw) == 0) return;
+    // Le découpage en grappes (doc/final_retro.cpp) veut une position de jeu.
+    // Le dernier argument de set_state est le numéro du demi-coup : seule sa
+    // parité compte ici (qui est au trait), d'où to_move ; les scores ne
+    // servent pas (0, 0).
+    Yolah y;
+    y.set_state(s.black, s.white, s.holes, 0, 0, uint16_t(s.to_move));
+    const final_retro::Split sp = final_retro::split(y);
+    for (int side = 0; side < 2; side++)
+        for (const final_retro::Cluster& c : sp.priv[side]) {
+            // La valeur de la grappe : combien de coups ce camp pourra y jouer.
+            const int v = regions.value(c.free, c.pieces);
+            // Le crédit est compté du point de vue de Noir.
+            s.credit += side == Yolah::BLACK ? v : -v;
+            // Les cases de la grappe deviennent des trous. Ses pièces restent
+            // où elles sont : elles n'ont plus de case libre autour d'elles (les
+            // cases voisines étaient celles de la grappe), elles ne jouent donc
+            // plus, et la clé les ignorera (pièces « mortes »).
+            s.holes |= c.free;
+        }
+}
+
+// La clé de la table : la position réduite à ce qui compte pour le résultat.
+uint64_t Solver::key(const State& s) const {
+    uint64_t free = ~(s.black | s.white | s.holes);
+    // Les pièces encore vivantes : celles qui ont au moins une case libre
+    // voisine (grow(free) : les cases libres et leurs voisines). Une pièce morte
+    // ne jouera plus jamais : elle ne compte pas plus qu'un trou.
+    const uint64_t b = s.black & grow(free), w = s.white & grow(free);
+    // Les cases libres qu'au moins un camp peut encore atteindre ; les autres
+    // ne seront jamais jouées.
+    free &= reach(b, free) | reach(w, free);
+    // Les trois bitboards de chacune des 8 images, brassés ensemble, puis le
+    // camp au trait et le crédit (décalé de 1000 pour être positif, rangé dans
+    // les 32 bits du bas, le camp au-dessus). La clé est la plus petite des 8 :
+    // deux positions symétriques l'une de l'autre ont la même clé, donc la même
+    // entrée de la table.
+    uint64_t best = ~0ULL;
+    for (int t = 0; t < 8; t++) {
+        const uint64_t k = mix(mix(mix(symmetry(t, b)) ^ symmetry(t, w)) ^ symmetry(t, free))
+                         ^ mix((uint64_t(s.to_move) << 32) ^ uint64_t(uint32_t(s.credit + 1000)));
+        best = std::min(best, k);
+    }
+    return best;
+}
+
+// Le négamax : la valeur de s pour le camp au trait, sachant qu'on ne
+// s'intéresse qu'à la fenêtre ]alpha, beta[. Si la vraie valeur est ≤ alpha,
+// le résultat rendu est seulement ≤ alpha (une borne haute) ; si elle est
+// ≥ beta, il est seulement ≥ beta (une borne basse) ; entre les deux, il est
+// exact.
+int Solver::search(State s, int alpha, int beta) {
+    ++nodes;
+    take_private_regions(s);
+
+    // 1. La table. Si la position est connue, son encadrement [lo, hi] peut
+    //    suffire : une borne basse ≥ beta coupe, une borne haute ≤ alpha aussi,
+    //    un encadrement fermé (lo == hi) est la valeur. Sinon il resserre la
+    //    fenêtre. Le coup gardé servira à ordonner les coups.
+    const uint64_t k = key(s);
+    Entry& e = table[k & mask];
+    int tt_from = -1, tt_to = -1;
+    if (e.key == k) {
+        if (e.lo >= beta) return e.lo;
+        if (e.hi <= alpha) return e.hi;
+        if (e.lo == e.hi) return e.lo;
+        alpha = std::max<int>(alpha, e.lo);
+        beta = std::min<int>(beta, e.hi);
+        if (e.from != e.to) {
+            tt_from = e.from;
+            tt_to = e.to;
+        }
+    }
+    // La fenêtre de départ, pour savoir à la fin ce que le résultat prouve.
+    const int alpha0 = alpha;
+
+    // 2. Les coups du camp au trait sur le plateau, et peut-il dépenser du
+    //    crédit (un crédit positif est à Noir, un crédit négatif à Blanc) ?
+    Yolah y;
+    y.set_state(s.black, s.white, s.holes, 0, 0, uint16_t(s.to_move));
+    Yolah::MoveList ml;
+    y.moves(ml);
+    const bool board_moves = has_board_moves(ml);
+    const bool spend = s.to_move == Yolah::BLACK ? s.credit > 0 : s.credit < 0;
+
+    // 3. Bloqué (ni coup sur le plateau, ni crédit) : la règle du « premier
+    //    bloqué » de doc/final_baby.h donne directement la valeur.
+    if (!board_moves && !spend) {
+        // Blanc bloqué au trait : Noir gagne, donc perte pour Blanc, le camp
+        // au trait.
+        if (s.to_move == Yolah::WHITE) return -1;
+        // Noir bloqué au trait : Blanc peut-il encore jouer (sur le plateau,
+        // ou grâce à son crédit) ? Oui : Blanc gagne (perte pour Noir). Non :
+        // les deux sont bloqués, scores égaux, nul.
+        Yolah::MoveList mw;
+        y.moves(Yolah::WHITE, mw);
+        const bool white_moves = has_board_moves(mw) || s.credit < 0;
+        return white_moves ? -1 : 0;
+    }
+
+    // 4. L'ordre des coups. Pour chaque coup, on compte les coups que
+    //    l'adversaire aura ensuite (moves_bb rend ses destinations, pièce par
+    //    pièce, en quatre bitboards : on compte leurs bits). On essaie d'abord
+    //    le coup de la table (compté −1 pour passer en tête), puis les coups
+    //    qui laissent le moins de réponses. Le coup de la table est rangé dans
+    //    le repère de la forme canonique : si la position revient sous une
+    //    autre image symétrique, ce n'est pas le même coup sur le plateau. Ce
+    //    n'est qu'une suggestion : au pire, il passe en tête à tort, la valeur
+    //    reste exacte.
+    Move moves[Yolah::MAX_NB_MOVES];
+    int replies[Yolah::MAX_NB_MOVES];
+    int n = 0;
+    if (board_moves)
+        for (Move m : ml) {
+            Yolah c = y;
+            c.play(m);
+            const auto [b0, b1, b2, b3] = c.moves_bb(c.current_player());
+            moves[n] = m;
+            replies[n] = std::popcount(b0) + std::popcount(b1) + std::popcount(b2) + std::popcount(b3);
+            if (int(m.from_sq()) == tt_from && int(m.to_sq()) == tt_to) replies[n] = -1;
+            n++;
+        }
+    // Un tri par insertion : peu de coups (au plus quelques dizaines), et il
+    // garde l'ordre du générateur entre coups ex aequo (le vrai solveur fait de
+    // même : même ordre, mêmes nœuds).
+    for (int i = 1; i < n; i++)
+        for (int j = i; j > 0 && replies[j - 1] > replies[j]; j--) {
+            std::swap(moves[j], moves[j - 1]);
+            std::swap(replies[j], replies[j - 1]);
+        }
+
+    // 5. Les coups, puis (i == n) la dépense d'un coup de crédit, en dernier :
+    //    jouer sur le plateau garde la réserve pour plus tard, c'est le plus
+    //    souvent le meilleur choix.
+    int best = -2;
+    Move best_move = Move::none();
+    for (int i = 0; i <= n; i++) {
+        State c = s;
+        if (i < n) {
+            Yolah yc = y;
+            yc.play(moves[i]);
+            c.black = yc.bitboard(Yolah::BLACK);
+            c.white = yc.bitboard(Yolah::WHITE);
+            c.holes = yc.empty_bitboard();   // « empty » dans le code de jeu : les trous
+        } else {
+            if (!spend) break;
+            c.credit += s.to_move == Yolah::BLACK ? -1 : 1;   // le crédit se rapproche de 0
+        }
+        c.to_move = 1 - s.to_move;
+        // Négamax : la valeur pour nous est l'opposée de celle de l'adversaire,
+        // et sa fenêtre est la nôtre retournée.
+        const int v = -search(c, -beta, -alpha);
+        if (v > best) {
+            best = v;
+            if (i < n) best_move = moves[i];
+            if (v > alpha) {
+                alpha = v;
+                if (v >= beta) break;   // coupure : l'adversaire ne nous laissera pas venir ici
+            }
+        }
+    }
+
+    // 6. Ranger ce qui est prouvé. Si le meilleur résultat dépasse la fenêtre
+    //    de départ (best > alpha0), c'est au moins une borne basse ; s'il est
+    //    sous beta, c'est une borne haute (aucun coup n'a fait mieux) ; les
+    //    deux à la fois : la valeur exacte. On relit l'entrée : la recherche
+    //    des enfants a pu y ranger une autre position (même indice, autre clé),
+    //    auquel cas on repart d'un encadrement vide [−1, 1].
+    Entry& d = table[k & mask];
+    int lo = -1, hi = 1;
+    if (d.key == k) {
+        lo = d.lo;
+        hi = d.hi;
+    }
+    if (best > alpha0) lo = std::max(lo, best);
+    if (best < beta) hi = std::min(hi, best);
+    d.key = k;
+    d.lo = int8_t(lo);
+    d.hi = int8_t(hi);
+    d.from = best_move == Move::none() ? 0 : uint8_t(best_move.from_sq());
+    d.to = best_move == Move::none() ? 0 : uint8_t(best_move.to_sq());
+    return best;
+}
+
+int Solver::solve(const Yolah& y) {
+    // Au départ, aucune région n'a encore été retirée : crédit 0. La fenêtre
+    // ]−2, 2[ contient toutes les valeurs : le résultat est exact.
+    State s{y.bitboard(Yolah::BLACK), y.bitboard(Yolah::WHITE), y.empty_bitboard(), int(y.current_player()), 0};
+    return search(s, -2, 2);
+}
+
+// -----------------------------------------------------------------------------
+//  Baby Yolah
+// -----------------------------------------------------------------------------
+
+namespace {
+
+// Le bit d'une case donnée par son nom (« b2 » : colonne b, rangée 2).
+uint64_t square(const char* name) { return uint64_t(1) << ((name[1] - '1') * 8 + (name[0] - 'a')); }
+
+// Les 4 symétries qui gardent le départ (doc/final_baby.h) : l'identité, le
+// demi-tour, la réflexion par la diagonale a1-h8, et leur composée (la
+// réflexion par l'autre diagonale). Le demi-tour envoie la case s en 63 − s.
+// Écrites case par case : elles ne servent qu'à fabriquer les 304 tâches, une
+// fois, la vitesse ne compte pas.
+uint64_t half_turn(uint64_t b) {
+    uint64_t r = 0;
+    for (; b; b &= b - 1) r |= uint64_t(1) << (63 - std::countr_zero(b));
+    return r;
+}
+uint64_t diagonal(uint64_t b) {
+    uint64_t r = 0;
+    for (; b; b &= b - 1) {
+        const int s = std::countr_zero(b);
+        r |= uint64_t(1) << ((s % 8) * 8 + s / 8);   // (rangée, colonne) → (colonne, rangée)
+    }
+    return r;
+}
+uint64_t start_symmetry(uint64_t b, int k) {
+    return k == 0 ? b : k == 1 ? half_turn(b) : k == 2 ? diagonal(b) : half_turn(diagonal(b));
+}
+
+// Une classe de positions symétriques : la plus petite des 4 images, comparée
+// comme un triplet (noires, blanches, trous). Les deux camps ne sont jamais
+// échangés : la règle du nul n'est pas symétrique entre les couleurs.
+struct ClassKey {
+    uint64_t b, w, h;
+    bool operator<(const ClassKey& o) const { return std::tie(b, w, h) < std::tie(o.b, o.w, o.h); }
+};
+ClassKey class_of(const Yolah& y) {
+    ClassKey best{~0ULL, ~0ULL, ~0ULL};
+    for (int k = 0; k < 4; k++) {
+        const ClassKey c{start_symmetry(y.bitboard(Yolah::BLACK), k), start_symmetry(y.bitboard(Yolah::WHITE), k),
+                         start_symmetry(y.empty_bitboard(), k)};
+        if (c < best) best = c;
+    }
+    return best;
+}
+
+}  // namespace
+
+Yolah start_position() {
+    // La couronne : toutes les cases de la colonne a, de la colonne h, de la
+    // rangée 1 et de la rangée 8.
+    uint64_t ring = 0;
+    for (int i = 0; i < 64; i++) {
+        const int file = i % 8, rank = i / 8;
+        if (file == 0 || file == 7 || rank == 0 || rank == 7) ring |= uint64_t(1) << i;
+    }
+    // Les pièces : celles du 8 × 8 (a1 h8 d5 e4 pour Noir, a8 h1 d4 e5 pour
+    // Blanc) avec les coins ramenés d'une case vers l'intérieur. Demi-coup 0 :
+    // Noir au trait, scores 0.
+    Yolah y;
+    y.set_state(square("b2") | square("g7") | square("e4") | square("d5"),
+                square("b7") | square("g2") | square("d4") | square("e5"), ring, 0, 0, 0);
+    return y;
+}
+
+Tree build_tree() {
+    Tree t;
+    const Yolah s = start_position();
+    Yolah::MoveList bl;
+    s.moves(bl);
+    // Le numéro de tâche de chaque classe déjà vue.
+    std::map<ClassKey, int> index;
+    for (const Move bm : bl) {
+        t.black.push_back(bm);
+        Yolah a = s;
+        a.play(bm);
+        Yolah::MoveList wl;
+        a.moves(wl);
+        t.white.emplace_back(wl.begin(), wl.end());
+        t.task.emplace_back();
+        for (const Move wm : wl) {
+            Yolah b = a;
+            b.play(wm);
+            // Une classe nouvelle devient une tâche ; une classe déjà vue
+            // renvoie à sa tâche. Le premier représentant rencontré est celui
+            // qu'on résout : peu importe lequel, ils ont tous la même valeur.
+            const ClassKey k = class_of(b);
+            auto it = index.find(k);
+            if (it == index.end()) {
+                it = index.emplace(k, int(t.tasks.size())).first;
+                t.tasks.push_back(b);
+            }
+            t.task.back().push_back(it->second);
+        }
+    }
+    return t;
+}
+
+Combined combine(const Tree& t, const std::vector<int>& values) {
+    Combined c;
+    int best = -2;           // le meilleur coup noir connu (valeur pour Noir)
+    bool all_known = true;   // tous les coups noirs sont-ils connus ?
+    for (size_t b = 0; b < t.black.size(); b++) {
+        // La valeur pour BLANC après ce coup noir : le maximum, sur les
+        // réponses dont la tâche est résolue, de l'opposé de la valeur de la
+        // tâche (la tâche est donnée pour Noir au trait, après la réponse).
+        int w = -2, missing = 0;
+        for (int i : t.task[b]) {
+            if (values[i] == 2) {
+                missing++;
+                continue;
+            }
+            w = std::max(w, -values[i]);
+        }
+        // Connue si une réponse gagne pour Blanc (Blanc la jouera, les autres
+        // n'y changeront rien) ou si toutes les réponses sont connues.
+        const bool known = w == 1 || missing == 0;
+        c.black_move.push_back(known ? -w : 2);
+        if (known) best = std::max(best, -w);
+        else all_known = false;
+    }
+    // Le départ : gagné dès qu'un coup noir gagne ; sinon connu seulement
+    // quand tous les coups noirs le sont.
+    c.start = best == 1 ? 1 : all_known ? best : 2;
+    return c;
+}
+
+}  // namespace final_baby

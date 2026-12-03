@@ -138,6 +138,16 @@ details.mobile-toc { display: none; margin: 8px 0 20px; font-family: var(--font-
 @media (max-width: 1050px) { details.mobile-toc { display: block; } }
 details.mobile-toc summary { cursor: pointer; font-weight: 700; color: var(--accent); }
 details.mobile-toc ol { columns: 1; }
+.bb-wrap { flex: 0 0 auto; }
+.bb { display: grid; grid-template-columns: repeat(8, 26px); grid-template-rows: repeat(8, 26px); gap: 2px; }
+.bb-c { border-radius: 3px; background: var(--paper); border: 1px solid var(--rule); position: relative; }
+.bb-c.bb-h, .bb-key.bb-h { background: var(--hole); border-color: var(--hole); }
+.bb-c.bb-b::after, .bb-c.bb-w::after { content: ""; position: absolute; inset: 4px; border-radius: 50%; }
+.bb-c.bb-b::after, .bb-key.bb-b { background: var(--black-pc); }
+.bb-c.bb-w::after, .bb-key.bb-w { background: var(--white-pc); }
+.bb-files { display: grid; grid-template-columns: repeat(8, 26px); gap: 2px; font-family: var(--font-mono); font-size: 11px; color: var(--ink-3); text-align: center; }
+.bb-key { display: inline-block; width: 12px; height: 12px; border-radius: 50%; vertical-align: -1px; margin-right: 6px; }
+.bb-key.bb-h { border-radius: 2px; }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 </style>
 <div class="page">
@@ -147,7 +157,7 @@ details.mobile-toc ol { columns: 1; }
 </nav>
 <main>
 <header class="hero">
-  <div class="eyebrow">Yolah · solving the game · player/endgame_solver · player/normal_play_solver · test/solve_growth_main.cpp · test/split_study_main.cpp</div>
+  <div class="eyebrow">Yolah · solving the game · player/endgame_solver · player/normal_play_solver · test/solve_growth_main.cpp · test/split_study_main.cpp · test/sixsix_solve_main.cpp</div>
   <h1>Solving Yolah</h1>
   <p class="lede">Can we know the result of perfect play from the initial position? This page gathers everything measured so far, the reasoning behind each step, the ideas proposed (by us and by two other assistants), their status, and the open questions. It is meant to be read slowly and argued with.</p>
   <div class="stat-row">
@@ -385,6 +395,7 @@ if (!board_moves && !spend) {   // blocked
 <tr><td>Pocket certificates: a reserve proven before the region closes, valid for several replies at once (Sol)</td><td>exact</td><td>not yet</td><td>cuts higher in the tree, if pockets are frequent</td></tr>
 <tr><td>Proof-number search above the frontier, the network choosing the prover's moves</td><td>exact proofs, heuristic guide</td><td>not yet</td><td>the shape of the top of the tree</td></tr>
 <tr><td>Shaping the proof: Black narrows the board on purpose</td><td>exact proofs, heuristic guide</td><td>SPL1 negative (section 6)</td><td>the opening, the only real wall</td></tr>
+<tr><td>Baby Yolah: a ring of holes around the 6×6 centre, the start reproduced (the user's)</td><td>exact</td><td>running on the cluster (section 10)</td><td>a finished proof, and the scaling to 8×8</td></tr>
 <tr><td>Opening filters for Black, with an exception (the user's)</td><td>exact proofs, heuristic guide</td><td>OF2: free with the exception, White not narrowed (section 7)</td><td>the prover's search at Black's nodes (about ÷3 width), not the proof's size</td></tr>
 </tbody></table></div>
 </section>
@@ -396,24 +407,58 @@ if (!board_moves && !spend) {   // blocked
 <li><strong>Can Black narrow the opening at all?</strong> The pilot's shaper looks one move ahead. A shaper that searches several moves for the smallest proof (for instance minimising White's moves summed over the next few turns, or the size of a minimum cut between parts of the board) might build walls. If even such a player cannot force a split before ~40 free squares without losing its advantage, the opening tree stays at ~10<sup>15</sup>.</li>
 <li><strong>Is there a structural argument for the opening?</strong> Pairing strategies, symmetry strategies (the start has four symmetries; can one side copy the other?), or a bound on how many moves a side can be forced to give up — anything exact that prunes whole sets of White replies at once.</li>
 <li><strong>Is the draw the right target?</strong> "Black at least draws" leaves Black more freedom than "Black wins" (a margin to trade for simplicity). But a draw proof must handle the mutual-block rule, which breaks pure normal play.</li>
-<li><strong>Smaller boards first.</strong> Solving 6×6 or 7×7 Yolah (with 4 pieces, or fewer) would show how the value and the proof size scale, and test every tool on something finished. It is the usual path (Othello was solved on 6×6 long before 8×8).</li>
+<li><strong>Smaller boards first</strong> (now under way: section 10). Solving 6×6 or 7×7 Yolah (with 4 pieces, or fewer) would show how the value and the proof size scale, and test every tool on something finished. It is the usual path (Othello was solved on 6×6 long before 8×8).</li>
 <li><strong>How large are the contested components on the hard branches?</strong> In real games they are the whole board until 30 free squares; on the branches a proof must cover (White's worst replies), they may stay larger still.</li>
 </ol>
 </div>
 </section>
 
 <section id="s10">
-<h2><span class="num">10</span>Where we are</h2>
+<h2><span class="num">10</span>Baby Yolah: the 6×6 board</h2>
+<div class="col">
+<p><strong>The idea</strong> (the user's, December 2026, who named it <em>Baby Yolah</em>): keep the 8×8 board, the game code and every program that plays, but put a <strong>ring of holes</strong> on the edge (files a and h, ranks 1 and 8) and reproduce the start inside: a piece of each colour in each corner of the inner square, the central square crossed, Black to move. A hole is a hole: no rule changes, and everything that plays Yolah plays Baby Yolah. 28 free squares instead of 56.</p>
+</div>
+<div class="col board-wrap">
+<div class="bb-wrap"><div class="bb"><div class="bb-c bb-h"></div><div class="bb-c bb-h"></div><div class="bb-c bb-h"></div><div class="bb-c bb-h"></div><div class="bb-c bb-h"></div><div class="bb-c bb-h"></div><div class="bb-c bb-h"></div><div class="bb-c bb-h"></div><div class="bb-c bb-h"></div><div class="bb-c bb-w"></div><div class="bb-c bb-f"></div><div class="bb-c bb-f"></div><div class="bb-c bb-f"></div><div class="bb-c bb-f"></div><div class="bb-c bb-b"></div><div class="bb-c bb-h"></div><div class="bb-c bb-h"></div><div class="bb-c bb-f"></div><div class="bb-c bb-f"></div><div class="bb-c bb-f"></div><div class="bb-c bb-f"></div><div class="bb-c bb-f"></div><div class="bb-c bb-f"></div><div class="bb-c bb-h"></div><div class="bb-c bb-h"></div><div class="bb-c bb-f"></div><div class="bb-c bb-f"></div><div class="bb-c bb-b"></div><div class="bb-c bb-w"></div><div class="bb-c bb-f"></div><div class="bb-c bb-f"></div><div class="bb-c bb-h"></div><div class="bb-c bb-h"></div><div class="bb-c bb-f"></div><div class="bb-c bb-f"></div><div class="bb-c bb-w"></div><div class="bb-c bb-b"></div><div class="bb-c bb-f"></div><div class="bb-c bb-f"></div><div class="bb-c bb-h"></div><div class="bb-c bb-h"></div><div class="bb-c bb-f"></div><div class="bb-c bb-f"></div><div class="bb-c bb-f"></div><div class="bb-c bb-f"></div><div class="bb-c bb-f"></div><div class="bb-c bb-f"></div><div class="bb-c bb-h"></div><div class="bb-c bb-h"></div><div class="bb-c bb-b"></div><div class="bb-c bb-f"></div><div class="bb-c bb-f"></div><div class="bb-c bb-f"></div><div class="bb-c bb-f"></div><div class="bb-c bb-w"></div><div class="bb-c bb-h"></div><div class="bb-c bb-h"></div><div class="bb-c bb-h"></div><div class="bb-c bb-h"></div><div class="bb-c bb-h"></div><div class="bb-c bb-h"></div><div class="bb-c bb-h"></div><div class="bb-c bb-h"></div><div class="bb-c bb-h"></div></div><div class="bb-files"><span>a</span><span>b</span><span>c</span><span>d</span><span>e</span><span>f</span><span>g</span><span>h</span></div></div>
+<div style="flex:1 1 260px">
+<p style="margin-top:0"><span class="bb-key bb-b"></span> Black: b2 g7 e4 d5<br><span class="bb-key bb-w"></span> White: b7 g2 d4 e5<br><span class="bb-key bb-h"></span> the ring of holes (28 squares)</p>
+<p>36 legal moves for Black at the start (55 on 8×8), 1212 positions after White's reply.</p>
+</div>
+</div>
+<div class="col">
+<p><strong>Why it is worth solving.</strong> It is the "smaller board first" of question 4 (section 9), with every tool of this page unchanged: the normal-play solver, the tempo credit, the canonical key. A finished proof gives the value of a real Yolah, a check of the tools on something complete, and a first point of the curve that says how the proof grows with the board.</p>
+<p><strong>The split for the cluster</strong> (<code>test/sixsix_solve_main.cpp</code>, <code>nnue/sixsix_solve.sh</code>). The start keeps four of the board's eight symmetries: the identity, the half turn and both diagonal reflections. The other four swap the colours of the corners, and colours cannot be swapped here (the draw rule is not symmetric). Two positions that are images of each other by one of the four have the same value, so the 1212 positions two plies deep fall into <strong>304 classes</strong>: one task each, 26 free squares, Black to move, solved by one core. The results go back up the tree by minimax: a Black first move is lost as soon as one White reply wins for White, and the start is won as soon as one Black move wins. Every finished task rewrites the combined tree.</p>
+</div>
+<div class="tbl"><table>
+<thead><tr><th class="num-r">Free squares</th><th class="num-r">Nodes, median</th><th class="num-r">Range (4 positions)</th><th class="num-r">Values (+1 / 0 / −1)</th></tr></thead>
+<tbody>
+<tr><td class="num-r">14</td><td class="num-r">9 k</td><td class="num-r">4 k – 23 k</td><td class="num-r">3 / 0 / 1</td></tr>
+<tr><td class="num-r">16</td><td class="num-r">230 k</td><td class="num-r">17 k – 440 k</td><td class="num-r">1 / 1 / 2</td></tr>
+<tr><td class="num-r">18</td><td class="num-r">760 k</td><td class="num-r">285 k – 1.2 M</td><td class="num-r">3 / 0 / 1</td></tr>
+<tr><td class="num-r">20</td><td class="num-r">17 M</td><td class="num-r">2.1 M – 38 M</td><td class="num-r">0 / 3 / 1</td></tr>
+<tr><td class="num-r">22</td><td class="num-r">230 M</td><td class="num-r">36 M – 730 M</td><td class="num-r">3 / 1 / 0</td></tr>
+</tbody></table></div>
+<div class="col">
+<p><strong>The cost.</strong> Local measure (one core, positions of random Baby Yolah games, Black to move): the medians grow by about ×3.6 per free square from 14 to 22. Extrapolated to 26 free squares, a task costs some 4 × 10<sup>10</sup> nodes: about 3 hours at the 3.9 M nodes per second measured locally, ten or more on the cluster's older Xeons, with a heavy tail (the range already spans a factor of 20 at 22 free squares). The first wave on the cluster agrees: no task had finished after seven hours. The table (2<sup>27</sup> entries, 2 GB) is small for 10<sup>10</sup> positions; a larger one, and the faster EPYC nodes, are the two levers if the tail is too long.</p>
+<p><strong>Following it.</strong> Each task writes its node count every 30 minutes (<code>progress:</code> lines in its log); <code>bash nnue/sixsix_solve.sh status</code> gives the tasks solved, running and pending, the values found, the progress of the running ones and the combined tree; <code>resubmit</code> sends again what failed or ran out of time. The value of the start appears in <code>~/SixSix/combined.txt</code> as soon as it is settled.</p>
+<p><strong>The code, commented</strong> (in French): <code>doc/final_baby.{h,cpp}</code> holds the whole solver (the "blocked first" rule, private regions turned into a credit, the canonical key, the three-valued alpha-beta with its table), the start, the 304 tasks and their combination. <code>test/final_baby_check.sh</code> checks it against the real code: on 140 random positions (Baby Yolah at 12–18 free squares, the 8×8 board at 14–18), the same values <em>and the same node counts</em>; symmetric positions with the same value; the tree (36 moves, 1212 leaves, 304 tasks, no two tasks symmetric); and the combination against a direct minimax.</p>
+<p><strong>Status:</strong> cluster job 812730, submitted on 3 December 2026; results to come.</p>
+</div>
+</section>
+
+<section id="s11">
+<h2><span class="num">11</span>Where we are</h2>
 <div class="col">
 <p><strong>Settled:</strong> the result is a normal-play question; an exact solver built on it is six times faster at the frontier; the cost grows about four times per free square; the board stays connected until ~30 free squares; the opening (~33 White moves for ~10 turns) is the wall.</p>
 <p><strong>OF2 (section 7):</strong> structural filters on Black's opening moves, with the best excluded move as an exception, keep a third of the moves at no cost, but White keeps all its replies: they speed the prover, they do not shrink the proof.</p>
 <p><strong>SPL1 (section 6):</strong> Black cannot narrow the board: the splits come at 23–27 free squares whatever Black does, White keeps ~32 moves, and shaping loses the game. Solving 8×8 is out of reach with these methods.</p>
-<p><strong>Next:</strong> a smaller board (question 4 of section 9), where every tool can be tried on a finished proof and the scaling measured; or a genuinely new idea for the opening (questions 1–2 of section 9).</p>
+<p><strong>Baby Yolah (section 10):</strong> the smaller board of question 4, as the user proposed it: the 8×8 board with a ring of holes, 28 free squares. Its 304 tasks are being solved on the cluster.</p>
+<p><strong>Next:</strong> the value of Baby Yolah, and how the proof's size grows from 6×6; or a genuinely new idea for the opening (questions 1–2 of section 9).</p>
 </div>
 </section>
 
 <footer class="col" style="margin-top:56px; padding-top:14px; border-top:1px solid var(--rule); font-family:var(--font-display); font-size:13px; color:var(--ink-3)">
-Repository state: 2 December 2026. Local measures on an i7-12700K (WSL2); cluster: the INSA CPU partition.
+Repository state: 3 December 2026. Local measures on an i7-12700K (WSL2); cluster: the INSA CPU partition.
 </footer>
 
 </main>
