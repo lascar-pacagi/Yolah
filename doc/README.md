@@ -33,7 +33,16 @@ symmetries that keep the start, the cache and the loader), the from-to ResNet
 (the from-to policy head, the soft cap, sizes), the training (loss with z-loss,
 AdamW recipe, the stability defences and the checkpoint repair, the size
 ladder, the export), why it no longer learns by self-play, the search, and the
-application's settings. Written by hand.
+application's settings. Written by hand. Its network explorer (section 3, a real
+position through the real resnet_ft, stage by stage) gets its data from
+`build_resnet_explorer.py` (`--ft models/resnet_ft.pt`), which writes it into the page
+(six positions of one game, every layer's 256 maps); while `resnet_explorer_server.py`
+runs (127.0.0.1:8765, the same network), the explorer's board can be edited.
+
+`puzzle_gen.html` — how to use `test/puzzle_gen_main.cpp`, the generator of
+candidate puzzles for the editor: the goals, building and running, every option,
+the ranking, the block-then-race filter (`--block`), bringing the files into the
+editor. Written by hand.
 
 `yolah_app.html` — the graphical application of `app/` (SDL3), and a
 beginner's tutorial of SDL3 through it: build, architecture and threads, the
