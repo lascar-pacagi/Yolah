@@ -8707,7 +8707,7 @@ void puzzle_early_end(App& a) {
 
 // ─── @@POWERS ───────────────────────────────────────────────────────────────
 // The campaign's rewards in a game of "Jouer": each finished level of the campaign
-// unlocks a power; the human uses ONE of them, once, in a game against an AI (none in
+// unlocks a power (the thunder armour, @@THUNDER, all of them); the human uses ONE of them, once, in a game against an AI (none in
 // the campaign itself nor in the puzzles). In the order of the levels, each stronger:
 //   1 Tremblement de terre: the pieces and a few holes move a little at random (holes:
 //     a third of min(holes, free squares); pieces: never through a wall)
@@ -8735,7 +8735,11 @@ bool powers_in_game(const App& a) {
     const auto& g = a.game;
     return !g.campaign && !g.puzzle_mode && (g.slot[0].human() || g.slot[1].human());
 }
-bool power_unlocked(const App& a, int k) { return (a.powers_level >= 0 ? a.powers_level : a.settings.camp_level) >= k; }
+// Unlocked by the campaign's levels, or all of them by the thunder armour (@@THUNDER).
+bool power_unlocked(const App& a, int k) {
+    if (a.powers_level >= 0) return a.powers_level >= k;
+    return a.settings.thunder_won() || a.settings.camp_level >= k;
+}
 // Side may still use a power in this game (its turn or not).
 bool power_ready(const App& a, int side) {
     const auto& g = a.game;
@@ -9044,7 +9048,8 @@ Exploit exploit_score(const App& a, int human) {
 }
 
 // ─── @@THUNDER ──────────────────────────────────────────────────────────────
-// The thunder trial (THUNDER_AIS), a surprise: nothing announces it. A game counts when it
+// The thunder trial (THUNDER_AIS), a surprise: nothing announces it. Won, it also unlocks
+// every power (power_unlocked). A game counts when it
 // is a game of "Jouer" from the starting position (no piece shut in, no bonus point), the
 // human against one of these AIs, without hint, evaluation bar, analysis, undo or power,
 // and the AI not weakened (its Elo with the player's settings at least its roster's, no
@@ -9558,8 +9563,10 @@ void draw_game_over(App& a, Box area) {
         if (a.ui.button("go_menu", {card.right() - 24 * s - bw, by, bw, 50 * s}, "Menu", Style::Ghost)) a.go(Scene::Menu);
         return;
     }
-    if (g.thunder_event)   // the thunder trial won (@@THUNDER)
+    if (g.thunder_event) {   // the thunder trial won (@@THUNDER): the armour, and every power
         a.text.draw(Font::Bold, 15 * s, "Votre figurine rev\xC3\xAAt l'armure du tonnerre !", {card.center().x, card.y + 186 * s}, with_alpha(hex(0xa8d8ff), k), Align::Center);
+        a.text.draw(Font::Regular, 14 * s, "Tous les pouvoirs sont d\xC3\xA9" "bloqu\xC3\xA9s.", {card.center().x, card.y + 208 * s}, with_alpha(hex(0xa8d8ff), k), Align::Center);
+    }
     else if (win >= 0 && g.slot[win].human() && g.power_used[win])   // a win with a power (@@POWERS) says so
         a.text.draw(Font::Bold, 15 * s, trf("Avec le pouvoir \xC2\xAB {} \xC2\xBB", tr(POWERS[g.power_used[win] - 1].name)), {card.center().x, card.y + 186 * s}, with_alpha(a.theme().accent, k), Align::Center);
     if (a.ui.button("go_again", {card.x + 24 * s, by, bw, 50 * s}, "Rejouer", Style::Primary)) a.start_game(g.match.start, true);   // the analysis displays of this game are kept
