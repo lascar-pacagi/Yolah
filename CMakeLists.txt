@@ -155,6 +155,21 @@ if(ENABLE_TORCH)
     target_link_libraries(endgame_truth PRIVATE ${TORCH_LIBRARIES})
 endif()
 
+# Solving Baby Yolah, the 6×6 board (a ring of holes, the start reproduced inside; test/sixsix_solve_main.cpp):
+#   ./sixsix_solve --list | --task I [--tt BITS] [--out FILE] | --combine FILE... (nnue/sixsix_solve.sh)
+add_executable(sixsix_solve test/sixsix_solve_main.cpp)
+target_compile_options(sixsix_solve PRIVATE -Wall -march=native -mavx2 -ffast-math -funroll-loops -fopenmp)
+target_link_options(sixsix_solve PRIVATE -march=native -mavx2 -ffast-math -fopenmp)
+target_include_directories(sixsix_solve PRIVATE ${Boost_INCLUDE_DIR} ${CMAKE_SOURCE_DIR}/eigen)
+target_link_libraries(sixsix_solve PRIVATE game misc test player ui optimization data nnue
+    ${Boost_LIBRARIES} TBB::tbb Threads::Threads)
+if(OpenMP_CXX_FOUND)
+    target_link_libraries(sixsix_solve PRIVATE OpenMP::OpenMP_CXX)
+endif()
+if(ENABLE_TORCH)
+    target_link_libraries(sixsix_solve PRIVATE ${TORCH_LIBRARIES})
+endif()
+
 # Candidate puzzles from real games for the app's editor (test/puzzle_gen_main.cpp):
 #   ./puzzle_gen ../data/games --out ../app/assets/puzzles [--goals points,collect,first] [--free 10-20]
 add_executable(puzzle_gen test/puzzle_gen_main.cpp)

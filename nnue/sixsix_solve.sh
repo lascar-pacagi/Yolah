@@ -1,0 +1,84 @@
+#!/bin/bash
+# ────────────────────────────────────────────────────────────────────────────
+# sixsix_solve.sh — solving Baby Yolah, Yolah on the 6×6 board (a ring of holes around b2-g7, the start
+# reproduced inside: Black b2 g7 e4 d5, White b7 g2 d4 e5; test/sixsix_solve_main.cpp).
+# The 304 tasks are the positions two plies deep (Black's move, White's reply), one per
+# class of symmetric positions, 26 free squares each, Black to move; one array task each,
+# one thread, the normal-play solver (win / draw / loss). The status combines what is
+# solved by minimax: each Black first move's value, and the start's as soon as it is known.
+#
+#     bash nnue/sixsix_solve.sh            # on the login node: submits the array
+#     bash nnue/sixsix_solve.sh status     # tasks solved, running, the values so far
+#     bash nnue/sixsix_solve.sh resubmit   # the tasks with no result and not queued (time limit, node failure)
+#
+# Estimate (local measures, 2026-12-03, one thread): median nodes 6 M at 20 free squares,
+# about 230 M at 22 (36 M to 733 M), ×6 per free square → about 10^10 nodes per task at 26,
+# an hour or so each (heavy tail); the 304 tasks, a few hundred CPU hours.
+# Results: OUT_DIR/results/task_<i>.txt ("i value nodes seconds"), logs in OUT_DIR/logs.
+# ────────────────────────────────────────────────────────────────────────────
+#SBATCH --job-name=sixsix
+set -euo pipefail
+YOLAH_DIR="${YOLAH_DIR:-${HOME}/Yolah}"
+SCRIPT="${YOLAH_DIR}/nnue/sixsix_solve.sh"
+OUT_DIR="${OUT_DIR:-${HOME}/SixSix}"
+NB_TASKS=304                    # ./sixsix_solve --list (checked by each task)
+TT_BITS="${TT_BITS:-27}"        # 2^27 entries of 16 bytes: 2 GB
+MEM="${MEM:-4G}"
+TIME="${TIME:-7-00:00:00}"
+CONCURRENT="${CONCURRENT:-200}"
+EXCLUDE="${EXCLUDE:-crn04,crn05,crn06,crn07,crn13,crn14,crn15}"   # broken for containers / no AVX2
+STAGE="${STAGE:-${1:-submit}}"
+mkdir -p "${OUT_DIR}/logs" "${OUT_DIR}/results"
+
+submit() {   # $1: the array indices
+    sbatch -p insa-cpu --exclude="${EXCLUDE}" --array="$1%${CONCURRENT}" --cpus-per-task=1 --mem="${MEM}" --time="${TIME}" \
+        --export=ALL,STAGE=run,OUT_DIR="${OUT_DIR}",TT_BITS="${TT_BITS}" \
+        --job-name=sixsix --output="${OUT_DIR}/logs/run_%A_%a.out" "${SCRIPT}"
+}
+
+if [[ "${STAGE}" == "submit" ]]; then
+    submit "0-$((NB_TASKS - 1))"
+    exit 0
+fi
+
+if [[ "${STAGE}" == "resubmit" ]]; then
+    queued=$(squeue -u "${USER}" -n sixsix -h -o "%K" 2>/dev/null | tr ',' '\n' || true)
+    todo=()
+    for i in $(seq 0 $((NB_TASKS - 1))); do
+        [[ -s "${OUT_DIR}/results/task_${i}.txt" ]] && continue
+        grep -qx "${i}" <<< "${queued}" && continue
+        todo+=("${i}")
+    done
+    if [[ ${#todo[@]} -eq 0 ]]; then echo "nothing to resubmit"; exit 0; fi
+    echo "resubmitting ${#todo[@]} tasks"
+    submit "$(IFS=,; echo "${todo[*]}")"
+    exit 0
+fi
+
+if [[ "${STAGE}" == "status" ]]; then
+    n=$(ls "${OUT_DIR}"/results/task_*.txt 2>/dev/null | wc -l)
+    echo "${n} / ${NB_TASKS} tasks solved"
+    if (( n > 0 )); then
+        cat "${OUT_DIR}"/results/task_*.txt | python3 -c "
+import sys
+rows = [l.split() for l in sys.stdin if l.strip()]
+v = [int(r[1]) for r in rows]; s = sorted(float(r[3]) for r in rows); nodes = sorted(int(r[2]) for r in rows)
+print(f'values for Black to move: +1 {v.count(1)}, 0 {v.count(0)}, -1 {v.count(-1)};'
+      f' time per task median {s[len(s)//2]/3600:.1f} h, max {s[-1]/3600:.1f} h; nodes median {nodes[len(nodes)//2]:.3g}')"
+        [[ -f "${OUT_DIR}/combined.txt" ]] && { echo "--- the tree so far (written by the last task to finish):"; tail -1 "${OUT_DIR}/combined.txt"; echo "    (every Black first move: ${OUT_DIR}/combined.txt)"; }
+    fi
+    squeue -u "${USER}" -n sixsix -o "%.18i %.10T %.10M %R" 2>/dev/null | head -20 || true
+    exit 0
+fi
+
+# ── STAGE=run (one array task): build for this CPU, solve one task ──
+export WORK_DIR="${OUT_DIR}"                     # /work in the container
+source "${YOLAH_DIR}/nnue/alphazero_common.sh"   # SIF, run, build_alphazero_learn, CPU_TAG
+i=${SLURM_ARRAY_TASK_ID:-0}
+build_alphazero_learn sixsix_solve
+run bash -c "${BUILD_DIR}/sixsix_solve --list | head -1"
+echo "[$(date '+%F %T')] task ${i}: node $(hostname), tt 2^${TT_BITS}"
+run bash -c "${BUILD_DIR}/sixsix_solve --task ${i} --tt ${TT_BITS} --out /work/results/task_${i}.tmp && mv /work/results/task_${i}.tmp /work/results/task_${i}.txt"
+cat "${OUT_DIR}/results/task_${i}.txt"
+run bash -c "${BUILD_DIR}/sixsix_solve --combine /work/results/task_*.txt > /work/combined.tmp && mv /work/combined.tmp /work/combined.txt"   # the values so far
+echo "[$(date '+%F %T')] task ${i}: done"
