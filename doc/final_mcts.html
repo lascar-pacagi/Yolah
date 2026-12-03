@@ -1,0 +1,781 @@
+<meta charset="utf-8">
+<title>MCTS ResNet Player</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700;800&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,600;1,7..72,400&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+/* Layout: a sticky table of contents on the left (wide screens), one reading column of ~70 characters,
+   code, diagrams and widgets allowed to run wider than the text column. */
+:root {
+  --paper: #f3f5f7;
+  --panel: #ffffff;
+  --ink: #17202b;
+  --ink-2: #4b5667;
+  --ink-3: #7a8494;
+  --rule: #d8dde4;
+  --accent: #2c55c9;
+  --accent-soft: #e3e9fa;
+  --black-pc: #c0701a;
+  --black-soft: #f6e3cc;
+  --white-pc: #117f74;
+  --white-soft: #cfeee9;
+  --hole: #4d5563;
+  --neutral: #b7bec9;
+  --good: #2e8a3e;
+  --bad: #c2412d;
+  --code-bg: #111821;
+  --code-ink: #dbe2ea;
+  --code-dim: #7f8b9b;
+  --code-kw: #ff9e64;
+  --code-ty: #7dcfff;
+  --code-fn: #9ece6a;
+  --code-num: #e0af68;
+  --code-str: #c3e88d;
+  --code-com: #6c7a8c;
+  --code-pre: #bb9af7;
+  --font-display: "Archivo", "Helvetica Neue", Arial, sans-serif;
+  --font-body: "Literata", Georgia, "Times New Roman", serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --measure: 70ch;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --paper: #0e1319; --panel: #151c25; --ink: #e2e7ee; --ink-2: #a2adbb; --ink-3: #758092; --rule: #273140;
+    --accent: #84a2ff; --accent-soft: #1d2a4a; --black-pc: #eaa04c; --black-soft: #3c2a15; --white-pc: #45c7b6;
+    --white-soft: #123a36; --hole: #8b94a3; --neutral: #4c5564; --good: #5cc46c; --bad: #ef6f5a;
+    --code-bg: #0a0f15; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --paper: #0e1319; --panel: #151c25; --ink: #e2e7ee; --ink-2: #a2adbb; --ink-3: #758092; --rule: #273140;
+  --accent: #84a2ff; --accent-soft: #1d2a4a; --black-pc: #eaa04c; --black-soft: #3c2a15; --white-pc: #45c7b6;
+  --white-soft: #123a36; --hole: #8b94a3; --neutral: #4c5564; --good: #5cc46c; --bad: #ef6f5a;
+  --code-bg: #0a0f15; color-scheme: dark;
+}
+*, *::before, *::after { box-sizing: border-box; }
+body {
+  background: var(--paper); color: var(--ink); font-family: var(--font-body); font-size: 17px; line-height: 1.62;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 0 64px;
+}
+.page { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 48px; max-width: 1280px; margin: 0 auto; }
+@media (max-width: 1050px) { .page { grid-template-columns: minmax(0, 1fr); gap: 0; } nav.toc { display: none; } }
+nav.toc { position: sticky; top: env(safe-area-inset-top, 0px); align-self: start; max-height: 100vh; overflow-y: auto; padding: 28px 0 40px; font-family: var(--font-display); font-size: 13.5px; }
+nav.toc .toc-title { font-weight: 800; letter-spacing: .08em; text-transform: uppercase; font-size: 11.5px; color: var(--ink-3); margin-bottom: 10px; }
+nav.toc ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+nav.toc ol ol { padding-left: 14px; margin: 2px 0 6px; }
+nav.toc a { color: var(--ink-2); text-decoration: none; display: block; padding: 2px 8px; border-left: 2px solid transparent; }
+nav.toc a:hover, nav.toc a:focus-visible { color: var(--accent); border-left-color: var(--accent); outline: none; }
+nav.toc ol ol a { font-size: 12.5px; color: var(--ink-3); }
+main { min-width: 0; padding-top: 28px; }
+.col { max-width: var(--measure); }
+.wide { max-width: 980px; }
+header.hero { padding: 24px 0 8px; border-bottom: 1px solid var(--rule); margin-bottom: 32px; }
+.eyebrow { font-family: var(--font-display); font-weight: 700; font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: var(--accent); }
+h1 { font-family: var(--font-display); font-weight: 800; font-size: clamp(34px, 5vw, 54px); line-height: 1.04; letter-spacing: -.02em; margin: 10px 0 14px; text-wrap: balance; }
+.lede { font-size: 19px; color: var(--ink-2); max-width: 62ch; margin: 0 0 20px; }
+h2 { font-family: var(--font-display); font-weight: 800; font-size: 30px; letter-spacing: -.01em; line-height: 1.15; margin: 64px 0 14px; padding-top: 18px; border-top: 3px solid var(--ink); text-wrap: balance; }
+h2 .num, h3 .num { color: var(--accent); margin-right: .4em; font-variant-numeric: tabular-nums; }
+h3 { font-family: var(--font-display); font-weight: 700; font-size: 21px; margin: 40px 0 8px; text-wrap: balance; }
+h4 { font-family: var(--font-display); font-weight: 700; font-size: 16px; margin: 24px 0 4px; color: var(--ink-2); }
+p { margin: 0 0 14px; }
+a { color: var(--accent); }
+strong { font-weight: 600; }
+code, kbd { font-family: var(--font-mono); font-size: .84em; background: var(--accent-soft); padding: .08em .32em; border-radius: 4px; }
+ul, ol { padding-left: 1.3em; margin: 0 0 14px; }
+li { margin: 3px 0; }
+.note { border-left: 3px solid var(--accent); padding: 8px 14px; background: var(--panel); margin: 18px 0; font-size: 15.5px; color: var(--ink-2); }
+.note strong { color: var(--ink); }
+table { border-collapse: collapse; font-size: 14.5px; font-variant-numeric: tabular-nums; }
+.tbl { overflow-x: auto; margin: 14px 0 20px; }
+th, td { text-align: left; padding: 6px 12px 6px 0; border-bottom: 1px solid var(--rule); vertical-align: top; }
+th { font-family: var(--font-display); font-weight: 700; font-size: 12.5px; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-3); border-bottom: 2px solid var(--ink); }
+td code { white-space: nowrap; }
+.num-r { text-align: right; padding-right: 16px; }
+.formula { font-family: var(--font-mono); font-size: 15px; background: var(--panel); border: 1px solid var(--rule); padding: 10px 14px; margin: 12px 0 18px; overflow-x: auto; white-space: pre; line-height: 1.5; }
+figure { margin: 22px 0 26px; }
+figcaption { font-family: var(--font-display); font-size: 13px; color: var(--ink-3); margin-top: 8px; }
+figure.code { margin: 16px 0 22px; max-width: 980px; }
+figure.code .code-head { font-family: var(--font-mono); font-size: 12px; color: var(--code-dim); background: var(--code-bg); padding: 8px 14px 0; border-radius: 8px 8px 0 0; }
+figure.code pre { margin: 0; background: var(--code-bg); color: var(--code-ink); padding: 10px 14px 14px; border-radius: 0 0 8px 8px; overflow-x: auto; font-family: var(--font-mono); font-size: 13px; line-height: 1.55; tab-size: 4; }
+figure.code pre code { background: none; padding: 0; font-size: inherit; color: inherit; }
+.hljs-keyword, .hljs-built_in { color: var(--code-kw); }
+.hljs-type { color: var(--code-ty); }
+.hljs-title, .hljs-title.function_ { color: var(--code-fn); }
+.hljs-number, .hljs-literal { color: var(--code-num); }
+.hljs-string { color: var(--code-str); }
+.hljs-comment { color: var(--code-com); font-style: italic; }
+.hljs-meta, .hljs-meta .hljs-keyword { color: var(--code-pre); }
+.diagram { overflow-x: auto; background: var(--panel); border: 1px solid var(--rule); border-radius: 10px; padding: 16px; margin: 18px 0 8px; }
+.diagram svg { display: block; max-width: none; }
+.diagram svg text { font-family: var(--font-display); fill: var(--ink); }
+.widget { background: var(--panel); border: 1px solid var(--rule); border-radius: 10px; padding: 16px; margin: 20px 0 8px; max-width: 980px; }
+.widget-head { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.widget-title { font-family: var(--font-display); font-weight: 700; font-size: 14px; letter-spacing: .03em; }
+.controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+button { font-family: var(--font-display); font-weight: 600; font-size: 13px; color: var(--ink); background: var(--paper); border: 1px solid var(--rule); border-radius: 6px; padding: 6px 12px; cursor: pointer; }
+button:hover { border-color: var(--accent); color: var(--accent); }
+button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button.primary { background: var(--accent); color: var(--panel); border-color: var(--accent); }
+button.primary:hover { color: var(--panel); filter: brightness(1.08); }
+label { font-family: var(--font-display); font-size: 13px; color: var(--ink-2); display: inline-flex; gap: 6px; align-items: center; }
+input[type=range] { accent-color: var(--accent); width: 150px; }
+.readout { font-family: var(--font-mono); font-size: 13px; color: var(--ink-2); background: var(--paper); border-radius: 6px; padding: 8px 12px; margin-top: 10px; white-space: pre-wrap; overflow-x: auto; }
+.log { font-family: var(--font-display); font-size: 14px; color: var(--ink); min-height: 2.8em; margin-top: 10px; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-family: var(--font-display); font-size: 12.5px; color: var(--ink-2); margin-top: 10px; }
+.sw { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -1px; margin-right: 5px; }
+.twocol { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 18px; align-items: start; }
+.twocol > * { min-width: 0; }
+.board-wrap { display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-start; }
+.board-wrap > * { min-width: 0; }
+.tag { display: inline-block; font-family: var(--font-display); font-size: 11.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; padding: 1px 7px; border-radius: 4px; background: var(--accent-soft); color: var(--accent); vertical-align: 2px; }
+.stat-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin: 18px 0 8px; max-width: 980px; }
+.stat { background: var(--panel); border: 1px solid var(--rule); border-radius: 8px; padding: 12px 14px; }
+.stat b { display: block; font-family: var(--font-display); font-size: 24px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.stat span { font-family: var(--font-display); font-size: 12.5px; color: var(--ink-3); }
+details.mobile-toc { display: none; margin: 8px 0 20px; font-family: var(--font-display); font-size: 14px; }
+@media (max-width: 1050px) { details.mobile-toc { display: block; } }
+details.mobile-toc summary { cursor: pointer; font-weight: 700; color: var(--accent); }
+details.mobile-toc ol { columns: 1; }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+<div class="page">
+<nav class="toc" aria-label="Contents">
+  <div class="toc-title">Contents</div>
+  <ol id="toc-list"></ol>
+</nav>
+<main>
+<header class="hero">
+  <div class="eyebrow">Yolah · MCTS ResNet · doc/final_mcts.{h,cpp} · nnue/transformer_value_policy.py</div>
+  <h1>The MCTS ResNet Player</h1>
+  <p class="lede">The strongest network player of Yolah as it is built today: a Monte-Carlo graph search in KataGo's form, guided by a residual network with a value head and a from-to policy head, trained by supervised learning on the games of the minimax dev player. The document follows a position from the games it comes from to the move the search plays: the data, the network, its training, why it no longer learns by self-play, the search, and how the application runs it.</p>
+  <div class="stat-row">
+    <div class="stat"><b>~988 M</b><span>training rows: ~245 M distinct game positions × 4 symmetries</span></div>
+    <div class="stat"><b>q · k</b><span>policy logit of a move: from-square vector · to-square vector</span></div>
+    <div class="stat"><b>35 → 142 M</b><span>parameters of the size ladder, 256 to 512 channels × 30 blocks</span></div>
+    <div class="stat"><b>+114</b><span>Elo of the from-to ResNet over the application's ResNet, same search</span></div>
+  </div>
+</header>
+<details class="mobile-toc"><summary>Contents</summary><ol id="toc-list-m"></ol></details>
+
+<section id="s1">
+<h2><span class="num">1</span>The player at a glance</h2>
+<div class="col">
+<p>The player has two halves. The <strong>search</strong> grows a graph of positions from the one on the board, a few thousand simulations per move, and plays the move it trusts most. The <strong>network</strong> is asked two questions about every new position the search reaches: who is winning (the value), and which moves deserve a look (the policy). The search is the one of the AlphaZero player document (<code>doc/alphazero_mcts_player.html</code>), unchanged; <code>doc/final_mcts.{h,cpp}</code> holds it as one commented program, checked move for move against the real player. What changed is everything around the network: what it is trained on, how it is trained, and the shape of its policy head.</p>
+<p>All code excerpts are the real code of the repository. When an excerpt was condensed, its title says so.</p>
+</div>
+
+<h3 id="s1-new"><span class="num">1.1</span>What is new</h3>
+<div class="tbl wide"><table>
+<thead><tr><th></th><th>The AlphaZero player (autumn 2026)</th><th>The MCTS ResNet player now</th></tr></thead>
+<tbody>
+<tr><td>Where the training positions come from</td><td>the network's own MCTS games (the AlphaZero run, then the generations loop)</td><td>the games of the minimax dev player: 4.8 M new games at 4 M nodes per move are being added to the 2025 set</td></tr>
+<tr><td>Value target</td><td>the game's result <i>z</i>, the solver's result near the end</td><td>the game's result <i>z</i> for the side to move</td></tr>
+<tr><td>Policy target</td><td>the visits of a 1600-simulation search</td><td>the move the dev player played</td></tr>
+<tr><td>Policy head</td><td>1×1 convolution to 2 channels, then a dense layer 128 → 4096</td><td>a vector per square for "from" and one for "to"; logit = dot product (the from-to head)</td></tr>
+<tr><td>Training recipe</td><td>Adam, learning rate 1e-3 → 1e-5, weight decay 1e-4</td><td>AdamW, 5e-4 with warm-up and cosine to 1 %, weight decay 0.05, soft-capped logits, z-loss, spike guard</td></tr>
+<tr><td>Size</td><td>256 channels × 30 blocks, 35.9 M parameters</td><td>the same trunk at 256, 360 and 512 channels: 35.5 M, 70.2 M, 141.8 M parameters</td></tr>
+</tbody></table></div>
+<div class="col">
+<p>The search code did not change: the exported network keeps the interface of the old one, a value and 4096 logits for a batch of positions, so the C++ player loads it as it loaded the old file.</p>
+</div>
+
+<h3 id="s1-map"><span class="num">1.2</span>The code map</h3>
+<div class="tbl wide"><table>
+<thead><tr><th>File</th><th>What it holds</th></tr></thead>
+<tbody>
+<tr><td><code>nnue/gen_dev_data.sh</code>, <code>test/selfplay_label_main.cpp</code></td><td>the new games of the dev player, one task per cluster node, resumable</td></tr>
+<tr><td><code>nnue/preprocess_nnue.py</code></td><td>the training cache: 193 bytes per position (black, white, holes, side to move) and the result <i>z</i></td></tr>
+<tr><td><code>nnue/policies_from_nnue_cache.py</code></td><td>the move played of every row, read from the row and the next one</td></tr>
+<tr><td><code>nnue/cnn_resnet_value_policy_chunked.py</code></td><td>the trunk (<code>ResBlock</code>, <code>Net</code>) and the chunked loader</td></tr>
+<tr><td><code>nnue/transformer_value_policy.{py,sh}</code></td><td>the from-to ResNet (<code>ResNetFromTo</code>), the training, the validation, the repair of a checkpoint, the export; stages <code>policies</code>, <code>train</code>, <code>eval</code>, <code>repair</code></td></tr>
+<tr><td><code>nnue/tf_match.sh</code>, <code>nnue/alphazero_match.sh</code></td><td>matches of two networks inside the same MCTS</td></tr>
+<tr><td><code>player/alphazero_mcts.{h,cpp}</code>, <code>player/alphazero_mcts_player.{h,cpp}</code>, <code>player/nn_cache.h</code></td><td>the search, the player, the network cache</td></tr>
+<tr><td><code>nnue/resnet_torch.{h,cpp}</code>, <code>nnue/batched_evaluator.{h,cpp}</code></td><td>the network through libtorch, the batching of the threads' requests</td></tr>
+<tr><td><code>doc/final_mcts.{h,cpp}</code>, <code>test/final_mcts_check.{cpp,sh}</code></td><td>the whole player as one commented program (French comments), and its check against the real one</td></tr>
+</tbody></table></div>
+
+<h3 id="s1-flow"><span class="num">1.3</span>From games to a move</h3>
+<div class="col">
+<p>Every stage of the pipeline is a separate program; the files between them are the only contract.</p>
+</div>
+<div class="diagram wide" id="d-pipe"></div>
+</section>
+
+<section id="s2">
+<h2><span class="num">2</span>Where the positions come from</h2>
+
+<h3 id="s2-games"><span class="num">2.1</span>The games of the minimax dev player</h3>
+<div class="col">
+<p>The training positions are positions of real games of the minimax dev player (<code>doc/minmax_nnue_dev_player.html</code>), the program that searches millions of positions per move with alpha-beta and a small network. Two sets exist.</p>
+<p><strong>The 2025 set.</strong> Games at 10 seconds per move on one thread, each started with 0 to 9 random plies. Only the positions where the player searched are kept, not the random plies. About 245 million distinct positions; with the four symmetries of section 2.2, about 988 million rows. It cost more than a month of cluster CPU. The network of the application was trained on it, and so was the from-to ResNet of this document.</p>
+<p><strong>The new set (December 2026).</strong> 4.8 million games of <code>dev_u9_spsa</code>, the dev player after its parameter tuning, which beats the 2025 player by 442 Elo. Each move is a search of 4 million nodes, about 2 seconds on a recent core, with a random ±10 % on the node count: with a fixed count the player is deterministic, and two games from the same start would be the same game. Game <i>g</i> starts with <i>g</i> mod 10 random plies, as in 2025, without an opening book.</p>
+</div>
+<div class="tbl"><table>
+<thead><tr><th>New set, first 91 k games</th><th>Measure</th></tr></thead>
+<tbody>
+<tr><td>positions per game</td><td>50.5 (about 242 M for the 4.8 M games)</td></tr>
+<tr><td>distinct games</td><td>all, for every number of random plies</td></tr>
+<tr><td>distinct 10-move openings without random plies</td><td>4 377 of 9 124 (2025: 439)</td></tr>
+<tr><td>distinct positions</td><td>92.8 %</td></tr>
+<tr><td>results</td><td>Black 44.7 %, draw 46.4 %, White 8.9 %</td></tr>
+<tr><td>positions with at most 22 free squares solved exactly</td><td>99.8 %, every one equal to the game's result</td></tr>
+</tbody></table></div>
+<div class="col">
+<p>Every recorded position carries more than the training uses today: the search's value and depth, the move played, the game's result, and for the positions with at most 22 free squares the exact result from the endgame solver. A record is 40 bytes; the whole set is about 10 GB. The cluster plays about 5 400 games per hour, limited by the free nodes.</p>
+</div>
+
+<h3 id="s2-sym"><span class="num">2.2</span>Four symmetries, not eight</h3>
+<div class="col">
+<p>The rules of Yolah do not change under the eight symmetries of the square. The starting position does: Black's pieces are on a1, h8, e4 and d5, White's on a8, h1, d4 and e5. Only four symmetries keep it: the identity, the half turn, and the reflections in both diagonals. The other four (the quarter turns and the mirrors in the middle lines) exchange the colours of the start, and give positions that no game ever reaches.</p>
+<p>The cache stores each position under the four symmetries that keep the start. A network trained with the eight would spend half of its augmented positions out of the domain it plays in; the transformer of section 3.8 was trained that way, and only half of its symmetries were new to it.</p>
+</div>
+
+<h3 id="s2-targets"><span class="num">2.3</span>The two targets</h3>
+<div class="col">
+<p><strong>The value target</strong> is the game's result <i>z</i> ∈ {−1, 0, +1}, seen from the side to move in the position: +1 if that side won the game. A network trained on it with a squared error learns the expected result, <i>v</i> ≈ E[<i>z</i>].</p>
+<p><strong>The policy target</strong> is the move the dev player played, as an index <code>from · 64 + to</code> (squares 0 to 63, a1 = 0); a pass, the move a1 → a1, is index 0. The cache does not store it: positions of one game are consecutive rows, so the move is read from a row and the next one. The next position has one new hole (the square the piece left) and one new piece of the side that moved (where it landed). The last row of a game has no successor; its target is −1, and the loss ignores it.</p>
+</div>
+<script type="text/x-code" data-lang="python" data-title="nnue/policies_from_nnue_cache.py · the move played, from two consecutive rows (condensed)">
+black, white, holes, turn = rows[:, 0:64], rows[:, 64:128], rows[:, 128:192], rows[:, 192]
+nblack, nwhite, nholes, nturn = nxt[:, 0:64], nxt[:, 64:128], nxt[:, 128:192], nxt[:, 192]
+new_hole = nholes & ~holes                   # exactly one cell: the from square
+mover = np.where(turn[:, None] == 0, nblack & ~black, nwhite & ~white)   # one cell: the to square
+# a pass: same board, turn flipped → index 0; anything else: the last row of a game → −1
+# cell c of the cache is square 63 − c, so the index is (63 − c_from) · 64 + (63 − c_to)
+</script>
+<div class="col">
+<p>The script was checked against a cache built by replaying the games (<code>preprocess.py</code>): on 1.23 M positions, the two give the same targets.</p>
+</div>
+
+<h3 id="s2-cache"><span class="num">2.4</span>The cache and the loader</h3>
+<div class="col">
+<p>The cache is three flat files of one row per position: <code>inputs</code> (193 bytes: three 64-cell planes for the black pieces, the white pieces and the holes, and one byte for the side to move), <code>values.i8</code> (<i>z</i>) and <code>policies.i16</code> (the move). Cell <i>c</i> of a plane is square 63 − <i>c</i>. The loader reads the rows as the four planes of the network, <code>(4, 8, 8)</code>, without copying the file.</p>
+<p>Reading random rows of a file of hundreds of gigabytes is slow on the cluster's disks. The loader reads instead <strong>chunks</strong> of 4 194 304 consecutive rows (about 80 000 games) one after the other, shuffles the rows inside a chunk, and shuffles the order of the chunks at every epoch. A batch of 1024 rows therefore mixes thousands of games. One background thread reads the next chunk and cuts it into batches while the GPU trains on the current one.</p>
+<p>The last 5 % of the rows are the validation set. They are contiguous, so they are other games than the training rows: a network that memorised the training games gains nothing on them.</p>
+</div>
+</section>
+
+<section id="s3">
+<h2><span class="num">3</span>The network</h2>
+<div class="col">
+<p>The from-to ResNet (<code>ResNetFromTo</code>, <code>YOLAH_TF_ARCH=resnet_ft</code>) is the residual network of the application with a new policy head. Trunk and value head are the old ones, layer for layer.</p>
+</div>
+<div class="diagram wide" id="d-net"></div>
+
+<h3 id="s3-in"><span class="num">3.1</span>Inputs</h3>
+<div class="col">
+<p>Four 8 × 8 planes of 0 and 1: the black pieces, the white pieces, the holes, and a constant plane for the side to move (0 for Black, 1 for White). The scores are not given; apart from the passes, they follow from the number of holes. The cells are in the cache's order, cell <i>c</i> = square 63 − <i>c</i>; the C++ encoder (<code>encode_planes</code>) writes the same order, which is all the network needs.</p>
+</div>
+
+<h3 id="s3-trunk"><span class="num">3.2</span>The trunk</h3>
+<div class="col">
+<p>A 3×3 convolution lifts the 4 planes to <i>C</i> channels, then 30 pre-activation residual blocks (batch norm, ReLU, 3×3 convolution, twice, plus the input), then a batch norm and a ReLU. After 60 convolutions of radius 1, every square has seen the whole board. <i>C</i> is 256 in the application's network; the size ladder of section 4.6 also trains 360 and 512.</p>
+</div>
+<script type="text/x-code" data-lang="python" data-title="nnue/cnn_resnet_value_policy_chunked.py · one residual block">
+class ResBlock(nn.Module):
+    def forward(self, x):
+        residual = x                                  # save the input
+        x = self.conv1(torch.relu(self.bn1(x)))       # BN → ReLU → Conv
+        x = self.conv2(torch.relu(self.bn2(x)))       # BN → ReLU → Conv
+        return x + residual                           # add the skip connection
+</script>
+
+<h3 id="s3-value"><span class="num">3.3</span>The value head</h3>
+<div class="col">
+<p>A 1×1 convolution to one channel, batch norm, ReLU, the 64 numbers flattened, a dense layer to 256, ReLU, a dense layer to 1, tanh: <i>v</i> ∈ (−1, 1) for the side to move. It is the head of AlphaZero, unchanged.</p>
+</div>
+
+<h3 id="s3-ft"><span class="num">3.4</span>The from-to policy head</h3>
+<div class="col">
+<p>A move of Yolah is a pair of squares. The old head turned the trunk into 4096 logits with a dense layer: a 1×1 convolution squeezes the <i>C</i> channels into 2 per square, the 128 numbers go through a matrix of 128 × 4096. Every move had its own row of weights, learned from the positions where that exact move was played, and the head saw the board only through 2 numbers per square.</p>
+<p>The from-to head gives every square two vectors of 128 numbers, computed from the trunk's features at that square by two 1×1 convolutions: <i>q</i>, what the square offers as a starting square, and <i>k</i>, what it offers as a landing square. The logit of the move from <i>f</i> to <i>t</i> is their dot product:</p>
+</div>
+<div class="formula">logit(f → t) = q<sub>f</sub> · k<sub>t</sub> / √128</div>
+<script type="text/x-code" data-lang="python" data-title="nnue/transformer_value_policy.py · ResNetFromTo.heads">
+def heads(self, x):                                    # x: (B, C, 8, 8), relu'd trunk
+    v = torch.relu(self.value_bn(self.value_conv(x))).flatten(1)
+    v = torch.tanh(self.value_fc2(torch.relu(self.value_fc1(v)))).squeeze(-1)
+    q = self.pol_from(x).reshape(-1, POLICY_DIM, 64)   # cell i = square 63 - i (as the planes)
+    k = self.pol_to(x).reshape(-1, POLICY_DIM, 64)
+    s = self.cap(q.transpose(1, 2) @ k * (1.0 / math.sqrt(POLICY_DIM)))
+    return v, s.flip(1).flip(2).reshape(-1, 64 * 64)
+</script>
+<div class="col">
+<p>The product gives a 64 × 64 matrix of logits per position, in the cache's cell order; the two flips put it in square order, and the flattened matrix is the old 4096-logit vector, index <code>from · 64 + to</code>. Illegal moves get logits too, as with the old head; the search takes the softmax over the legal moves only.</p>
+<p>The idea is the attention policy of Leela Chess Zero. It was first tried on a transformer (section 3.8); the from-to ResNet was trained to tell the effect of the head from the effect of attention, and the head turned out to be what mattered.</p>
+</div>
+
+<h3 id="s3-why"><span class="num">3.5</span>What the head changes</h3>
+<div class="col">
+<p><strong>The moves share what they learn.</strong> With the old head, the row of the move b2 → b7 learned only from the positions where b2 → b7 was played. With the from-to head, a good landing square raises every move that lands there, and a piece that must leave raises every move from its square; what the trunk learns about a square serves the up to 27 moves that start there and the moves that end there.</p>
+<p><strong>The head sees the whole feature map.</strong> The old head kept 2 of the <i>C</i> channels of each square; the new one keeps 128 numbers per square and per role, computed from all <i>C</i> channels.</p>
+<p><strong>It is smaller.</strong> Two 1×1 convolutions of <i>C</i> × 128 are 65 792 parameters at <i>C</i> = 256, against 528 896 for the old head. The trunk holds almost all the parameters either way.</p>
+</div>
+<div class="tbl"><table>
+<thead><tr><th>Same data, same recipe, same step (505 k)</th><th>value MSE</th><th>policy accuracy</th></tr></thead>
+<tbody>
+<tr><td>ResNet 256×30, old head</td><td>0.213</td><td>54.8 %</td></tr>
+<tr><td>ResNet 256×30, from-to head</td><td>0.206</td><td>57.1 %</td></tr>
+</tbody></table></div>
+<div class="col">
+<p>The policy accuracy is how often the network's first move is the dev player's move. The value improves too: the trunk is shared, and the policy's gradient through the new head teaches the trunk features that the value head also uses.</p>
+</div>
+
+<h3 id="s3-cap"><span class="num">3.6</span>The soft cap of the logits</h3>
+<div class="col">
+<p>Since December 2026 the logits pass through a soft cap before they leave the network:</p>
+</div>
+<div class="formula">s → 30 · tanh(s / 30)</div>
+<div class="col">
+<p>Below about 10 the cap changes nothing; above, it bends the logit towards 30 without ever reaching it. A dot product of two 128-number vectors can grow without limit, and the 512-channel run of the size ladder showed what happens then (section 4.3). The cap is part of the checkpoint's configuration (0 for the networks trained before it) and of the exported network, so the C++ player sees exactly the capped logits the training saw.</p>
+</div>
+
+<h3 id="s3-size"><span class="num">3.7</span>Size and cost</h3>
+<div class="tbl"><table>
+<thead><tr><th>Channels × blocks</th><th>Parameters</th><th>Note</th></tr></thead>
+<tbody>
+<tr><td>256 × 30</td><td>35.5 M</td><td>the size of the application's network (35.9 M with the old head)</td></tr>
+<tr><td>360 × 30</td><td>70.2 M</td><td>twice the parameters</td></tr>
+<tr><td>512 × 30</td><td>141.8 M</td><td>four times; about 4.6 GFLOP per position become about 18</td></tr>
+</tbody></table></div>
+<div class="col">
+<p>At 256 channels, one forward pass on an RTX 3080 in fp16 with a batch of 64 takes 8.1 ms with the from-to head and 7.3 ms with the old one: the 64 × 64 product costs little next to the 61 convolutions of the trunk.</p>
+</div>
+
+<h3 id="s3-other"><span class="num">3.8</span>Other networks tried on the same data</h3>
+<div class="tbl wide"><table>
+<thead><tr><th>Network</th><th>What it is</th><th>Outcome</th></tr></thead>
+<tbody>
+<tr><td>transformer</td><td>one token per square, d 512, 8 heads, 12 layers (37.9 M), a learned attention bias per pair of squares, the from-to head</td><td>first run: memorised the games (validation value MSE 0.31 against 0.11 in training); with eight symmetries, dropout and stochastic depth it no longer memorised, but in the MCTS it lost to the from-to ResNet by 88 Elo [−126, −51] (81 games, match stopped)</td></tr>
+<tr><td><code>resnet_ft_cont</code></td><td>the from-to ResNet plus the opponent's last landing square, as a fifth plane read only by the policy head (two residual blocks of its own, then the from-to product); 37.9 M</td><td>epoch 2: policy 58.96 % against 58.63 %, value 0.2076 against 0.2084: a small, stable gain, not taken into the search (the graph search shares a node between move orders, and the last move is a property of the path, not of the position)</td></tr>
+<tr><td>ResNet, old head, new recipe</td><td>the baseline of the comparison of section 3.5</td><td>stopped at step 505 k, when the from-to head was clearly ahead</td></tr>
+</tbody></table></div>
+</section>
+
+<section id="s4">
+<h2><span class="num">4</span>Training</h2>
+
+<h3 id="s4-loss"><span class="num">4.1</span>The loss</h3>
+<div class="formula">loss = (v − z)² + CE(logits, move played) + 10⁻⁴ · logsumexp(logits)²</div>
+<div class="col">
+<p>The first two terms are AlphaZero's, with equal weights: the squared error of the value against the result, and the cross-entropy of the 4096 logits against the move played (rows with target −1 ignored). The third is the z-loss of PaLM: the log of the softmax's normaliser, squared. The softmax does not change when every logit moves by the same amount, so nothing else stops the logits from drifting together; the z-loss keeps them near zero.</p>
+</div>
+<script type="text/x-code" data-lang="python" data-title="nnue/transformer_value_policy.py · losses">
+def losses(v_pred, p_logits, v_t, p_t):
+    v_loss = F.mse_loss(v_pred.float(), v_t)
+    p_loss = F.cross_entropy(p_logits.float(), p_t, ignore_index=R.POLICY_IGNORE_INDEX)
+    return v_loss, p_loss
+
+
+def z_loss(p_logits, p_t):
+    """logsumexp(logits)² over the rows with a target: keeps the logits from drifting (PaLM)."""
+    mask = p_t != R.POLICY_IGNORE_INDEX
+    if not mask.any():
+        return p_logits.sum() * 0
+    return torch.logsumexp(p_logits.float()[mask], dim=1).pow(2).mean()
+</script>
+
+<h3 id="s4-opt"><span class="num">4.2</span>Optimiser and schedule</h3>
+<div class="tbl"><table>
+<thead><tr><th>Setting</th><th>Value</th></tr></thead>
+<tbody>
+<tr><td>optimiser</td><td>AdamW, β = (0.9, 0.95); weight decay 0.05 on the matrices and convolutions only (not on biases and batch norms)</td></tr>
+<tr><td>learning rate</td><td>5·10⁻⁴; linear warm-up over 2000 steps, then a cosine to 1 % at the last step</td></tr>
+<tr><td>batch</td><td>1024 positions per GPU</td></tr>
+<tr><td>epochs</td><td>2</td></tr>
+<tr><td>gradient clipping</td><td>norm 1.0</td></tr>
+<tr><td>precision</td><td>bf16 autocast on Ampere GPUs and later; fp16 with loss scaling on older ones</td></tr>
+<tr><td>execution</td><td>one process per GPU (DistributedDataParallel), <code>torch.compile</code>, channels-last memory format</td></tr>
+<tr><td>augmentation, dropout</td><td>none for the ResNets: the cache already holds the four symmetries, and the ResNets did not memorise</td></tr>
+</tbody></table></div>
+<div class="col">
+<p>The fp16 loss scaling exists because of a failure: the first 512-channel run, on an older GPU without bf16, went to NaN near step 40 000; a step whose gradients are not finite is now skipped and the scale lowered.</p>
+</div>
+
+<h3 id="s4-stab"><span class="num">4.3</span>Keeping a large network stable</h3>
+<div class="col">
+<p>The 512-channel run of the size ladder trained normally while its validation went to NaN, twice. The cause was in the batch norms. Their running statistics, the mean and variance used at evaluation, are not weights: the gradient clipping does not protect them, and a single batch with huge activations wrote infinities into them. The training was unharmed, since training batches use their own statistics; every evaluation, and every exported network, was broken. Its policy loss had spikes before: 1.92 at step 165 000, 14.7 at step 205 000.</p>
+<p>Five defences followed (December 2026):</p>
+</div>
+<div class="tbl wide"><table>
+<thead><tr><th>Defence</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td>soft cap</td><td>the logits are bounded by 30 (section 3.6)</td></tr>
+<tr><td>z-loss</td><td>the logits do not drift together (section 4.1)</td></tr>
+<tr><td>spike guard</td><td>a batch whose loss is not finite or above 5 × the running mean of the loss is skipped on every GPU (the same decision everywhere), and the running statistics restored</td></tr>
+<tr><td>snapshots of the statistics</td><td>every 200 steps, a copy of the running statistics if they are all finite; restored when they are not</td></tr>
+<tr><td>finite checkpoints</td><td>a checkpoint is written only when every parameter and every buffer is finite</td></tr>
+</tbody></table></div>
+<script type="text/x-code" data-lang="python" data-title="nnue/transformer_value_policy.py · the spike guard (condensed)">
+lv = loss.detach().float()
+bad = (~torch.isfinite(lv)).float()
+if SPIKE > 0 and loss_mean is not None and step >= WARMUP:
+    bad = torch.maximum(bad, (lv > SPIKE * loss_mean).float())
+dist.all_reduce(bad, op=dist.ReduceOp.MAX)             # every GPU takes the same decision
+opt.zero_grad(set_to_none=True)
+if bad.item() > 0:
+    if bn_good is not None:
+        restore_buffers()                              # the statistics of the last good copy
+    (loss * 0).backward()                              # DDP expects a backward after each forward; no step
+    step += 1
+    continue
+loss_mean = lv.item() if loss_mean is None else 0.99 * loss_mean + 0.01 * lv.item()
+</script>
+<div class="col">
+<p>A checkpoint poisoned before these defences can be repaired: the stage <code>repair</code> lists what is not finite, recomputes the batch norms' statistics as a plain average over 400 training batches with the weights unchanged, evaluates, and rewrites the file (the old one is kept as <code>.bak</code>). The 512-channel checkpoint went from NaN to a value MSE of 0.2253 and a policy accuracy of 57.13 % on the validation set, and its training resumed from it.</p>
+<p>After the resume, between steps 215 000 and 295 000, the guard skipped 18 batches out of 80 000. Their losses were near 6.5 for a running mean near 1.27, just above the threshold: the tail of the loss distribution rather than isolated accidents, 13 of them inside one chunk of data. The largest gradient norms before clipping reached a few hundred, once 4 095; the clipping bounds every update, and the policy accuracy kept rising.</p>
+</div>
+
+<h3 id="s4-ckpt"><span class="num">4.4</span>Checkpoints and resuming</h3>
+<div class="col">
+<p>Every 4 chunks (about 16 M positions per GPU) the training writes <code>transformer_last.pt</code>: the weights, the optimiser, the step and the network's configuration. A job stopped by its time limit or by hand and submitted again resumes at that step, at the same chunk of the same epoch, in the same shuffled order: the order of the chunks depends only on the epoch, so the resumed run reads what the uninterrupted one would have read.</p>
+</div>
+
+<h3 id="s4-val"><span class="num">4.5</span>Measuring</h3>
+<div class="col">
+<p>The validation reads the first 8 chunks of the validation split (33.5 M positions) and reports four numbers: the value's squared error against <i>z</i>, how often the value has the sign of <i>z</i>, the policy's cross-entropy, and the policy accuracy. The stage <code>eval</code> measures every network of a directory, and the application's network, on the same rows.</p>
+<p>The cross-entropy needs care at the end of a long training: two end-of-training validations in half precision reported 873 and 2.5·10¹⁸ while the accuracy was normal and the training's cross-entropy was 1.08. A few positions with an extreme logit under fp16 dominate the average; the accuracy and the value error are the numbers to compare.</p>
+</div>
+
+<h3 id="s4-ladder"><span class="num">4.6</span>The size ladder</h3>
+<div class="col">
+<p>Before training on the whole data, the ladder measures whether a bigger network still helps: the same from-to ResNet at three widths, on the first 200 M rows of the cache, 2 epochs each, the same validation rows.</p>
+</div>
+<div class="tbl wide"><table>
+<thead><tr><th>Run</th><th>Parameters</th><th>Epoch 1: policy · value MSE</th><th>Epoch 2: policy · value MSE</th></tr></thead>
+<tbody>
+<tr><td>256 × 30</td><td>35.5 M</td><td>56.30 % · 0.2234</td><td>58.63 % · 0.2084</td></tr>
+<tr><td>360 × 30</td><td>70.2 M</td><td>56.61 % · 0.2216</td><td>58.93 % · 0.2070</td></tr>
+<tr><td>256 × 30 + last move (<code>resnet_ft_cont</code>)</td><td>37.9 M</td><td>56.62 % · 0.2224</td><td>58.96 % · 0.2076</td></tr>
+<tr><td>512 × 30</td><td>141.8 M</td><td>57.13 % · 0.2253 (after the repair, epoch 1.07)</td><td>training: 59.4 % on sampled training batches at epoch 1.53</td></tr>
+</tbody></table></div>
+<div class="col">
+<p>Doubling the parameters gave 0.30 point of policy accuracy and 0.7 % of value error at 200 M rows: a gain, but a small one for the price. With 200 M rows and 2 epochs, the larger networks may be limited by the data rather than by their size; the full data, about 2 billion rows once the new games are in the cache, is where the ladder's sizes will be compared again.</p>
+</div>
+
+<h3 id="s4-export"><span class="num">4.7</span>From PyTorch to the C++ player</h3>
+<div class="col">
+<p>The stage <code>export</code> traces the network in evaluation mode (batch norms frozen) into a TorchScript file, <code>.ts</code>: the graph and the weights, runnable without Python. It takes a batch of planes <code>(B, 4, 8, 8)</code> and returns the values <code>(B,)</code> and the logits <code>(B, 4096)</code>, exactly the interface of the old network. A <code>.test.bin</code> of 32 reference positions and their outputs comes with it, for the C++ self-check.</p>
+<p>The C++ side copies a batch to the GPU, runs one forward pass, and reads for each position the logits of its legal moves only:</p>
+</div>
+<script type="text/x-code" data-lang="cpp" data-title="doc/final_mcts.cpp · TorchNet::evaluate, the end">
+const float* v = values.data_ptr<float>();
+const float* p = logits.data_ptr<float>();
+for (int64_t i = 0; i < n; i++) {
+    const Request& rq = in[i];
+    Result& rs = out[i];
+    rs.value = v[i];
+    const float* row = p + i * NUM_ACTIONS;
+    for (uint16_t m = 0; m < rq.nb_moves; m++) rs.logits[m] = row[action_index(rq.moves[m])];
+}
+</script>
+<div class="col">
+<p>Nothing in this code knows which head produced the 4096 numbers. The from-to ResNet therefore runs in the search without any C++ change, on the GPU or, much slower, on the CPU through libtorch. The application's other CPU path, the hand-written Eigen backend (<code>nnue/resnet.cpp</code>, loading a <code>.bin</code> with the batch norms folded in), implements only the old head.</p>
+</div>
+</section>
+
+<section id="s5">
+<h2><span class="num">5</span>Why the network no longer learns by self-play</h2>
+<div class="col">
+<p>AlphaZero's network learns from its own games: the search, stronger than the network alone, provides the targets, the improved network makes the search stronger, and the loop goes on. Yolah's network went through that loop and through two variants of it. Each step below is a measured result, at 1 second per move with the balanced openings, each played with both colours.</p>
+</div>
+<div class="tbl wide"><table>
+<thead><tr><th>Stage</th><th>How the network learned</th><th>Result</th></tr></thead>
+<tbody>
+<tr><td>supervised ResNet (2025)</td><td>the 2025 dev games: result and move played</td><td>the network of the application's MCTS ResNet</td></tr>
+<tr><td>AlphaZero 256 run (2026, about four weeks of GPU)</td><td>MCTS self-play from the supervised ResNet</td><td>+17 [+5, +29] over the supervised ResNet (800 games)</td></tr>
+<tr><td>distillation loop, round 1 (November 2026)</td><td>dev player games, positions labelled by its deep searches</td><td>ResNet +22 [+7, +36] (400 games); the NNUE distilled from it −32.6; stopped after one round</td></tr>
+<tr><td>generations loop (November 2026)</td><td>MCTS self-play, 12.5 M new positions per generation with the solver's exact results, trained with 37.5 M drawn from a pool of 200 M</td><td>against generation 0, 2000 games each: +11 [+4, +17] (generation 2), +3 [−3, +10] (3), +4 [−2, +11] (4); paused on 30 November</td></tr>
+<tr><td>from-to ResNet (November 2026)</td><td>supervised again, on the 2025 dev games, with the from-to head and the new recipe</td><td>+114 [+106, +122] over the application's ResNet (1889 games: 608 wins, 1271 draws, 10 losses)</td></tr>
+</tbody></table></div>
+<div class="col">
+<p>Months of self-play moved the network by about +17 Elo; a new head and a new recipe on the old data moved it by +114. Three reasons stand out.</p>
+<p><strong>The teacher is strong.</strong> A move of the dev player is the result of an alpha-beta search of millions of positions. At the budget the cluster allows for self-play (1600 simulations for a full search, 200 for most moves), the MCTS's own games are not a better source of moves than that, and they cost a GPU per few hundred games instead of a CPU core per game.</p>
+<p><strong>The teacher keeps improving.</strong> The dev player's tuning added 442 Elo between the 2025 games and the new ones. Every gain of the minimax player becomes, through its games, a gain of the network's data.</p>
+<p><strong>The network was not limited by its targets.</strong> The from-to head gave 2.3 points of policy accuracy on the same positions; the old head was a bottleneck that no amount of self-play could widen.</p>
+<p>The search did not lose its role. It is still what turns a network into a player, and the network's quality is still measured inside it, with the same settings as in the application. The loop became a different one: the minimax player's games teach the ResNet, and the ResNet can in turn teach the minimax player's NNUE by distillation.</p>
+</div>
+</section>
+
+<section id="s6">
+<h2><span class="num">6</span>The search</h2>
+<div class="col">
+<p>The search is described with its code, diagrams and interactive figures in <code>doc/alphazero_mcts_player.html</code>, and line by line in <code>doc/final_mcts.{h,cpp}</code>. This section gives what is needed to read the player end to end.</p>
+</div>
+
+<h3 id="s6-sim"><span class="num">6.1</span>One simulation</h3>
+<div class="col">
+<p>A simulation walks down from the root, choosing at each position already in the graph the move with the best PUCT score (section 6.2), until it reaches a position never evaluated, the leaf. The network gives the leaf's value <i>v</i> and the priors <i>P</i> of its legal moves (the softmax of their logits); the leaf joins the graph with one edge per move; <i>v</i> goes back up the path, with the sign of the side to move at each position. There are no random playouts: the value replaces them, except when the walk reaches a real end of the game, which is scored exactly (section 6.6).</p>
+</div>
+
+<h3 id="s6-puct"><span class="num">6.2</span>Choosing a move: PUCT in KataGo's form</h3>
+<div class="formula">score(a) = Q(a) + c(s) · fσ(s) · P(a) · √(W(s) + 0.01) / (1 + N(a))</div>
+<div class="col">
+<p><i>Q</i>(<i>a</i>) is the mean of the values backed up through the position the move leads to; <i>P</i>(<i>a</i>) its prior; <i>N</i>(<i>a</i>) the visits of the edge; <i>W</i>(<i>s</i>) the total visits of the edges of <i>s</i>. The coefficient grows slowly with the visits, <i>c</i>(<i>s</i>) = 1.0 + 0.45 · ln((<i>W</i> + 500) / 500), and fσ scales it by how much the values below <i>s</i> disagree: fσ = 1 + 0.85 · (σ(<i>s</i>) / 0.40 − 1), σ(<i>s</i>) being their standard deviation pulled towards 0.40 by two virtual visits. Where the values agree the search exploits; where they scatter it explores.</p>
+</div>
+
+<h3 id="s6-fpu"><span class="num">6.3</span>Moves not tried yet</h3>
+<div class="col">
+<p>A move without visits has no <i>Q</i>. It gets the first-play urgency: the parent's value minus a reduction, 0.2 · √(mass of the priors already visited) (0.1 at the root). A move that the policy does not like waits until the visited moves look worse than their parent.</p>
+</div>
+
+<h3 id="s6-graph"><span class="num">6.4</span>A graph, not a tree</h3>
+<div class="col">
+<p>Every move except a pass burns a square, so a position never comes back, but the four pieces of a side can move in many orders and reach the same position. The search keeps one node per position, in a table keyed by its hash and the black score. <i>Q</i> comes from the node, shared by all the paths that reach it; the visit count in the exploration term comes from the edge, so that a position well explored through another parent does not lose its bonus here. At the next move, the part of the graph below the new position is kept.</p>
+</div>
+
+<h3 id="s6-batch"><span class="num">6.5</span>Threads, virtual loss and batches</h3>
+<div class="col">
+<p>A GPU is efficient only on large batches, while one thread cannot gather many leaves without spoiling its own search. Several threads (16 in the application) each gather up to <code>batch size</code> leaves; a descent that waits for the network counts provisionally as a loss and a visit on its path, so the next descents go elsewhere (the virtual loss). A descent that reaches a leaf already waiting in another thread's batch is a collision and is dropped.</p>
+<p>The batching evaluator merges the threads' requests into one network call of at most <code>nb threads × batch size</code> positions. A batch leaves when that many positions wait, when every thread is waiting, or after 0.5 ms; it is often smaller than the maximum, since a thread brings fewer leaves when its descents end on collisions, on positions already in the network cache, or on ends of the game. With libtorch the application uses 16 threads × 64 positions, batches of at most 1024, and the player can set the positions per batch from 8 to 128; the reference configuration of <code>doc/final_mcts</code> (<code>config/hybrid/resnet.cfg</code>) uses 16 × 16. On an RTX 3080 in fp16, the 16 × 16 setting evaluates about 7 500 to 10 000 positions per second, and the search creates about 2 500 to 2 900 new leaves per second in the middle game.</p>
+</div>
+
+<h3 id="s6-cache"><span class="num">6.6</span>The network cache and the ends of games</h3>
+<div class="col">
+<p>A 64 MB table, indexed by the position's hash, keeps the value and the priors of the positions already evaluated: a transposition met again after its node was freed, or a position of the previous move's graph, costs no network call.</p>
+<p>A real end of the game reached in the graph is scored by its final point difference <i>d</i>, with the score utility of KataGo:</p>
+</div>
+<div class="formula">value = 0.95 · sign(d) + 0.05 · tanh(d / 10)</div>
+<div class="col">
+<p>A win is worth between 0.95 and 1, more for a larger margin, and always more than a draw. Without the second term every winning line is worth the same and the search plays its endgames lazily; with it, +4 Elo. The network itself does not predict the score.</p>
+</div>
+
+<h3 id="s6-root"><span class="num">6.7</span>The move played</h3>
+<div class="col">
+<p>The most visited move is not always the best: some visits come from the exploration bonus, and visits lag behind a move found late. Two refinements correct this. Policy target pruning removes from each move the visits that PUCT would not have given it with the final values. Then a lower confidence bound, the mean minus 5 standard errors, finds the move whose value is best even in a cautious reading; if it is not the most visited move, it receives enough virtual visits to pass ahead, among the moves having at least 20 % of the leader's visits. In play there is no Dirichlet noise and no temperature: those belong to self-play, and <code>doc/final_mcts</code> leaves them out.</p>
+</div>
+
+<h3 id="s6-settings"><span class="num">6.8</span>The settings</h3>
+<div class="tbl wide"><table>
+<thead><tr><th>Key</th><th>Value</th><th>Role</th></tr></thead>
+<tbody>
+<tr><td><code>cpuct exploration</code>, <code>… log</code>, <code>… base</code></td><td>1.0, 0.45, 500</td><td>the coefficient <i>c</i>(<i>s</i>)</td></tr>
+<tr><td><code>cpuct utility stdev scale</code>, prior, prior weight</td><td>0.85, 0.40, 2</td><td>the factor fσ</td></tr>
+<tr><td><code>fpu reduction</code>, <code>root fpu reduction</code></td><td>0.2, 0.1</td><td>moves not tried yet</td></tr>
+<tr><td><code>graph search</code>, <code>reuse tree</code></td><td>on, on</td><td>one node per position, kept from move to move</td></tr>
+<tr><td><code>use lcb</code>, <code>lcb stdevs</code>, <code>min visit prop for lcb</code></td><td>on, 5, 0.2</td><td>the move played</td></tr>
+<tr><td><code>policy target pruning</code></td><td>on</td><td>exploration visits removed</td></tr>
+<tr><td><code>score utility</code>, <code>score scale</code></td><td>0.05, 10</td><td>the value of the ends of games</td></tr>
+<tr><td><code>nn cache</code></td><td>64 MB</td><td>the network cache</td></tr>
+<tr><td><code>nb threads</code> × <code>batch size</code></td><td>16 × 64 in the application (16 × 16 in the reference configuration)</td><td>the batches</td></tr>
+<tr><td><code>fp16</code>, <code>backend</code>, <code>device</code></td><td>on, torch, cuda</td><td>the network on the GPU</td></tr>
+</tbody></table></div>
+<div class="col">
+<p>The values are KataGo's, except the score utility, which is Yolah's; they were not tuned again for Yolah.</p>
+</div>
+</section>
+
+<section id="s7">
+<h2><span class="num">7</span>In the application</h2>
+
+<h3 id="s7-roster"><span class="num">7.1</span>The roster entry</h3>
+<div class="col">
+<p>The application lists the player as "MCTS ResNet" (<code>app/assets/ai_roster.json</code>, id <code>resnet</code>, roster Elo 3600). It reads the settings of <code>config/az_vs_nnue/resnet_supervised.cfg</code>, then one of two sets of overrides:</p>
+</div>
+<div class="tbl wide"><table>
+<thead><tr><th>Overrides</th><th>Backend and network</th><th>Threads × batch</th></tr></thead>
+<tbody>
+<tr><td><code>torch overrides</code> (libtorch available)</td><td>libtorch, <code>cnn_resnet_256x30_value_policy.ts</code>, fp16 on the GPU</td><td>16 × 64</td></tr>
+<tr><td><code>overrides</code> (no libtorch)</td><td>the Eigen CPU backend, <code>cnn_resnet_256x30_value_policy.bin</code>, about 150 positions per second</td><td>8 × 16</td></tr>
+</tbody></table></div>
+<div class="col">
+<p>The player can change the threads and the positions per batch in the AI's settings. The "AlphaZero" entry (roster Elo 3610) is the same search with the network of the AlphaZero 256 run. The from-to ResNet is not in the roster yet; with the old interface of its exported file, entering it is a change of weights file, on the libtorch path.</p>
+</div>
+
+<h3 id="s7-check"><span class="num">7.2</span>Checking the commented copy</h3>
+<div class="col">
+<p><code>doc/final_mcts.{h,cpp}</code> is the player stripped of what only self-play needs (Dirichlet noise, temperature sampling, forced playouts, playout cap randomization), of the pure tree mode and of the CPU backend, with every line explained. <code>test/final_mcts_check</code> runs it next to the real player on the 209 positions of <code>test/bench_positions.txt</code>, one thread, 800 simulations, fp32, and compares the move, the visits, <i>Q</i> and the play values. Last run: 209 of 209 positions identical, 411 searches (each position, then two plies later on the reused graph).</p>
+</div>
+</section>
+
+<section id="s8">
+<h2><span class="num">8</span>Strength</h2>
+<div class="tbl wide"><table>
+<thead><tr><th>Match</th><th>Elo</th><th>Setting</th></tr></thead>
+<tbody>
+<tr><td>from-to ResNet 256 × 30 against the application's ResNet</td><td>+114 [+106, +122]</td><td>same MCTS, 1 s per move, 1889 games, 67 % draws</td></tr>
+<tr><td>transformer against the from-to ResNet</td><td>−88 [−126, −51]</td><td>same MCTS, 1 s per move, 81 games (stopped)</td></tr>
+<tr><td>AlphaZero 256 against the supervised ResNet</td><td>+17 [+5, +29]</td><td>800 games</td></tr>
+<tr><td>generations loop, generation 4 against generation 0</td><td>+4 [−2, +11]</td><td>2000 games, about 81 % draws</td></tr>
+<tr><td>ranking tournament of the application's AIs</td><td>AlphaZero +1087, MCTS ResNet +1060, minimax dev +1045</td><td>21 852 games at 1 s; the three within their intervals</td></tr>
+</tbody></table></div>
+<div class="col">
+<p>The application's three strongest players were within a few tens of Elo of each other; the from-to ResNet is more than a hundred above the MCTS ResNet in the same search, which makes it the strongest player measured so far.</p>
+</div>
+</section>
+
+<footer style="margin-top:56px; padding-top:18px; border-top:1px solid var(--rule); font-family:var(--font-display); font-size:13px; color:var(--ink-3)">
+Repository state: December 2026. Validation numbers on the validation split of the 2025 cache (first 8 chunks); matches on the cluster, 95 % intervals; speeds on an RTX 3080. The 512 × 30 run of the size ladder and the generation of the new games were still running when this document was written.
+</footer>
+</main>
+</div>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" style="fill:var(--ink-3)"/></marker>
+    <marker id="arr-acc" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" style="fill:var(--accent)"/></marker>
+    <marker id="arr-good" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" style="fill:var(--good)"/></marker>
+  </defs>
+</svg>
+<style>
+.dg-box { fill: var(--paper); stroke: var(--rule); stroke-width: 1.2; }
+.dg-box.k-acc { fill: var(--accent-soft); stroke: var(--accent); }
+.dg-box.k-b { fill: var(--black-soft); stroke: var(--black-pc); }
+.dg-box.k-w { fill: var(--white-soft); stroke: var(--white-pc); }
+.dg-box.k-good { fill: var(--paper); stroke: var(--good); stroke-width: 1.6; }
+.dg-box.k-dim { fill: var(--panel); stroke: var(--rule); stroke-dasharray: 4 3; }
+.dg-t { font-size: 13px; font-weight: 700; fill: var(--ink); }
+.dg-s { font-size: 11.5px; fill: var(--ink-2); }
+.dg-m { font-family: var(--font-mono) !important; font-size: 11px; fill: var(--ink-2); }
+.dg-a { stroke: var(--ink-3); stroke-width: 1.4; fill: none; marker-end: url(#arr); }
+.dg-a.acc { stroke: var(--accent); marker-end: url(#arr-acc); }
+.dg-a.good { stroke: var(--good); marker-end: url(#arr-good); }
+.dg-a.dash { stroke-dasharray: 5 4; }
+.dg-lbl { font-size: 11px; fill: var(--ink-3); font-weight: 600; }
+.dg-ret { font-size: 11px; fill: var(--good); font-weight: 700; }
+.cells { display: grid; gap: 2px; font-family: var(--font-mono); font-size: 10.5px; margin: 4px 0 10px; }
+.cell { min-width: 22px; height: 22px; display: flex; align-items: center; justify-content: center; background: var(--paper); border: 1px solid var(--rule); border-radius: 3px; color: var(--ink); font-variant-numeric: tabular-nums; padding: 0 2px; }
+.cell.z { color: var(--ink-3); }
+.cell.hl { background: var(--accent-soft); border-color: var(--accent); }
+.cell.ok { background: var(--white-soft); border-color: var(--white-pc); }
+.cell.wt { background: var(--black-soft); border-color: var(--black-pc); }
+.reg-row { display: flex; gap: 8px; align-items: center; }
+.reg-name { font-family: var(--font-mono); font-size: 11px; color: var(--ink-2); width: 120px; flex: none; text-align: right; }
+</style>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+<script>
+(function () {
+"use strict";
+const $ = id => document.getElementById(id);
+const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+
+/* ── code blocks ─────────────────────────────────────────────────────────── */
+document.querySelectorAll('script[type="text/x-code"]').forEach(sc => {
+  const fig = document.createElement("figure");
+  fig.className = "code";
+  const head = document.createElement("div");
+  head.className = "code-head";
+  head.textContent = sc.dataset.title || "";
+  const pre = document.createElement("pre");
+  const code = document.createElement("code");
+  code.className = "language-" + (sc.dataset.lang || "cpp");
+  code.textContent = sc.textContent.replace(/^\n/, "").replace(/\s+$/, "");
+  pre.appendChild(code);
+  fig.appendChild(head);
+  fig.appendChild(pre);
+  sc.replaceWith(fig);
+  try { if (window.hljs) window.hljs.highlightElement(code); } catch (e) { /* plain text */ }
+});
+
+/* ── table of contents ───────────────────────────────────────────────────── */
+(function toc() {
+  const lists = [$("toc-list"), $("toc-list-m")];
+  const label = h => { const n = h.querySelector(".num"); return n ? n.textContent + "  " + h.textContent.slice(n.textContent.length) : h.textContent; };
+  document.querySelectorAll("main section").forEach(sec => {
+    const h2 = sec.querySelector("h2");
+    if (!h2) return;
+    lists.forEach(list => {
+      const li = document.createElement("li");
+      const a = document.createElement("a");
+      a.href = "#" + sec.id;
+      a.textContent = label(h2);
+      li.appendChild(a);
+      const subs = sec.querySelectorAll("h3[id]");
+      if (subs.length) {
+        const ol = document.createElement("ol");
+        subs.forEach(h3 => {
+          const l2 = document.createElement("li");
+          const a2 = document.createElement("a");
+          a2.href = "#" + h3.id;
+          a2.textContent = label(h3);
+          l2.appendChild(a2);
+          ol.appendChild(l2);
+        });
+        li.appendChild(ol);
+      }
+      list.appendChild(li);
+    });
+  });
+})();
+
+/* ── SVG diagram helpers ─────────────────────────────────────────────────── */
+const esc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+function B(x, y, w, h, title, sub, kind) {
+  let s = `<rect class="dg-box ${kind || ""}" x="${x}" y="${y}" width="${w}" height="${h}" rx="7"/>`;
+  const lines = sub ? (Array.isArray(sub) ? sub : [sub]) : [];
+  const total = 16 + lines.length * 14;
+  let ty = y + h / 2 - total / 2 + 12;
+  s += `<text class="dg-t" x="${x + w / 2}" y="${ty}" text-anchor="middle">${esc(title)}</text>`;
+  lines.forEach((l, i) => { s += `<text class="dg-s" x="${x + w / 2}" y="${ty + 15 + i * 14}" text-anchor="middle">${esc(l)}</text>`; });
+  return s;
+}
+function A(x1, y1, x2, y2, cls, label, lx, ly) {
+  let s = `<path class="dg-a ${cls || ""}" d="M${x1},${y1} L${x2},${y2}"/>`;
+  if (label) s += `<text class="dg-lbl" x="${lx ?? (x1 + x2) / 2 + 4}" y="${ly ?? (y1 + y2) / 2 - 4}">${esc(label)}</text>`;
+  return s;
+}
+function P(d, cls) { return `<path class="dg-a ${cls || ""}" d="${d}"/>`; }
+function T(x, y, text, cls, anchor) { return `<text class="${cls || "dg-s"}" x="${x}" y="${y}" text-anchor="${anchor || "start"}">${esc(text)}</text>`; }
+function svg(id, w, h, body, label) {
+  const el = $(id);
+  if (el) el.innerHTML = `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img" aria-label="${esc(label || id)}">${body}</svg>`;
+}
+
+/* small tree helpers */
+function C(x, y, r, kind, label) {
+  const fill = kind === "acc" ? "var(--accent-soft)" : kind === "new" ? "var(--white-soft)" : kind === "dim" ? "var(--panel)" : "var(--paper)";
+  const stroke = kind === "acc" ? "var(--accent)" : kind === "new" ? "var(--white-pc)" : "var(--ink-3)";
+  let s = `<circle cx="${x}" cy="${y}" r="${r}" style="fill:${fill};stroke:${stroke};stroke-width:1.4${kind === "dim" ? ";stroke-dasharray:3 3" : ""}"/>`;
+  if (label) s += `<text class="dg-m" x="${x}" y="${y + 4}" text-anchor="middle">${esc(label)}</text>`;
+  return s;
+}
+function L(x1, y1, x2, y2, cls) { return `<path class="dg-a ${cls || ""}" style="marker-end:none" d="M${x1},${y1} L${x2},${y2}"/>`; }
+
+
+/* 1.3 the pipeline */
+function drawPipe() {
+  let s = "";
+  const y = 30, h = 74, w = 150, gap = 26;
+  const boxes = [
+    ["dev player games", ["4 M nodes / move", "gen_dev_data.sh"], "k-b"],
+    ["training cache", ["planes, z, move", "~1–2 G rows"], ""],
+    ["training", ["from-to ResNet", "transformer_value_policy.py"], "k-acc"],
+    ["TorchScript .ts", ["v (B,), logits (B, 4096)", "export"], ""],
+    ["MCTS player", ["graph search, GPU", "player/alphazero_mcts*"], "k-w"]];
+  boxes.forEach((b, i) => {
+    const x = 10 + i * (w + gap);
+    s += B(x, y, w, h, b[0], b[1], b[2]);
+    if (i) s += A(x - gap + 2, y + h / 2, x - 3, y + h / 2, "acc");
+  });
+  s += T(10, y + h + 34, "4 symmetries that keep the start (×4 rows)", "dg-s");
+  s += T(10 + 2 * (w + gap), y + h + 34, "value: (v − z)²   policy: CE(move played)", "dg-s");
+  s += T(10 + 4 * (w + gap), y + h + 34, "app: MCTS ResNet", "dg-s");
+  svg("d-pipe", 5 * w + 4 * gap + 20, y + h + 50, s, "From the dev player's games to the MCTS player");
+}
+/* 3 the network */
+function drawNet() {
+  let s = "";
+  s += B(10, 20, 130, 60, "planes", ["(4, 8, 8)", "black, white, holes, turn"], "");
+  s += A(142, 50, 168, 50, "");
+  s += B(170, 20, 170, 60, "trunk", ["3×3 conv, 30 residual blocks", "C × 8 × 8 (C = 256, 360, 512)"], "k-acc");
+  s += A(342, 40, 372, 22, ""); s += A(342, 62, 372, 104, "");
+  s += B(374, 0, 210, 52, "value head", ["1×1 conv → 64 → 256 → 1, tanh"], "");
+  s += A(586, 26, 612, 26, "");
+  s += B(614, 0, 120, 52, "v ∈ (−1, 1)", ["side to move"], "k-good");
+  s += B(374, 78, 210, 64, "from-to head", ["q = 1×1 conv C→128 per square", "k = 1×1 conv C→128 per square"], "k-w");
+  s += A(586, 110, 612, 110, "");
+  s += B(614, 78, 120, 64, "logits", ["q_f · k_t / √128", "30·tanh(·/30), 64 × 64"], "k-good");
+  s += T(10, 170, "old head: 1×1 conv C→2 → 128 numbers → dense 128 × 4096 (528 896 parameters)", "dg-s");
+  s += T(10, 186, "from-to head: 2 × (C × 128 + 128) = 65 792 parameters at C = 256", "dg-s");
+  svg("d-net", 744, 196, s, "The from-to ResNet");
+}
+drawPipe(); drawNet();
+(window.__rerender = window.__rerender || []).push(drawPipe, drawNet);
+
+const rerender = () => (window.__rerender || []).forEach(f => { try { f(); } catch (e) { /* ignore */ } });
+try { matchMedia("(prefers-color-scheme: dark)").addEventListener("change", rerender); } catch (e) { /* old browsers */ }
+new MutationObserver(rerender).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+})();
+</script>

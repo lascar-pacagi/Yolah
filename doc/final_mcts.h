@@ -8,8 +8,7 @@
 //  À QUOI SERT CE FICHIER
 //  ----------------------
 //  Ce fichier (avec doc/final_mcts.cpp) regroupe tout le code du joueur
-//  « MCTS ResNet » de l'application Yolah, dans sa configuration réelle
-//  (config/hybrid/resnet.cfg) : une recherche Monte-Carlo à la AlphaZero
+//  « MCTS ResNet » de l'application Yolah : une recherche Monte-Carlo à la AlphaZero
 //  enrichie des améliorations de KataGo, guidée par un réseau résiduel
 //  (ResNet) à deux têtes (valeur + politique) sur GPU.
 //
@@ -76,11 +75,11 @@
 //  Il n'y a aucune partie aléatoire jusqu'au bout (« rollout ») : v la
 //  remplace, sauf quand une vraie fin de partie est atteinte dans le graphe.
 //
-//  Ordres de grandeur (app : 1 s/coup en campagne, 16 threads × 16 feuilles,
-//  RTX 3080 en fp16, mesure du 23/11/2026 campagne H2) : le GPU évalue
-//  ~7 500 à 10 000 positions/s par lots de 256 ; la recherche crée ~2 500 à
-//  2 900 nouvelles feuilles/s en milieu de partie — soit ~1 000× moins de
-//  positions que le minimax dans le même temps.
+//  Ordres de grandeur (1 s/coup, 16 threads × 16 feuilles, RTX 3080 en
+//  fp16, mesure du 23/11/2026 campagne H2) : le GPU évalue ~7 500 à
+//  10 000 positions/s par lots d'au plus 256 ; la recherche crée
+//  ~2 500 à 2 900 nouvelles feuilles/s en milieu de partie — soit ~1 000×
+//  moins de positions que le minimax dans le même temps.
 //
 //  ---------------------------------------------------------------------------
 //  GLOSSAIRE
@@ -160,7 +159,8 @@
 //      comme une visite sur son chemin, afin que les autres threads (ou les
 //      descentes suivantes du même lot) explorent d'autres coups (section 5).
 //    • Lot (« batch ») : ensemble de feuilles envoyées d'un coup au GPU ;
-//      évaluer 256 positions en une passe coûte à peine plus qu'en évaluer 1.
+//      évaluer quelques centaines de positions en une passe coûte à peine plus
+//      qu'en évaluer 1.
 //    • Elo : échelle des écarts de force cités ici. Un écart d correspond à un
 //      score moyen attendu de 1 / (1 + 10^(−d / 400)) pour le plus fort
 //      (+10 Elo ≈ 51,4 %, +100 ≈ 64 %, +400 ≈ 91 %).
@@ -241,20 +241,22 @@
 //     threads de recherche              Batcher                      TorchNet
 //     ────────────────────              ───────                      ────────
 //     thread 0  : 16 feuilles ──┐
-//     thread 1  : 16 feuilles ──┼──► file d'attente ──► lot ≤ 256 ──► GPU (1 passe)
+//     thread 1  : 16 feuilles ──┼──► file d'attente ──► lot ≤ 16×16 ─► GPU (1 passe)
 //     …                         │    (attend tous les                 (n,4,8,8) → v, logits
 //     thread 15 : 16 feuilles ──┘    threads ou 0,5 ms)  ◄── résultats redistribués
 //
 //    • TorchNet : encode dans un tampon CPU épinglé, copie sur GPU en fp16,
 //      fait une passe avant et extrait les logits des coups légaux.
-//    • Batcher  : fusionne les lots de 16 feuilles des 16 threads en un lot de
-//      256, divisant par 16 le nombre d'appels GPU.
+//    • Batcher  : fusionne les lots des 16 threads (au plus batch_size = 16
+//      feuilles chacun) en un lot d'au plus 16 × 16 = 256 positions, souvent
+//      moins (section 10 du .cpp), divisant jusqu'à 16 fois le nombre
+//      d'appels GPU.
 //    • NNCache  : mémorise (64 Mo) valeur et a priori indexés par Zobrist pour
 //      éviter de réévaluer les positions déjà vues (transpositions / coups
 //      suivants).
 //
 //  ---------------------------------------------------------------------------
-//  CONFIGURATION DE L'APP (config/hybrid/resnet.cfg)
+//  CONFIGURATION DE RÉFÉRENCE (config/hybrid/resnet.cfg)
 //  ---------------------------------------------------------------------------
 //    microseconds 1 000 000 (selon niveau)   nb threads 16   batch size 16
 //    cpuct exploration 1.0, log 0.45, base 500
@@ -265,7 +267,14 @@
 //    policy target pruning oui   score utility 0.05, score scale 10
 //    backend torch, device cuda, fp16 oui   merged batch size = 16 × 16
 //  Réglages repris de KataGo (cpp/search/searchparams.cpp), sauf l'utilité de
-//  score (spécifique à Yolah) ; non réoptimisés pour Yolah.
+//  score (spécifique à Yolah) ; non réoptimisés pour Yolah. Ce sont les
+//  valeurs par défaut de `Params` et celles de la vérification. L'app part
+//  des mêmes réglages de recherche (app/assets/ai_roster.json, config
+//  az_vs_nnue/resnet_supervised.cfg), mais avec libtorch elle prend 16 threads
+//  × 64 positions par lot (lots fusionnés d'au plus 1 024), et le joueur peut
+//  régler les positions par lot de 8 à 128 ; sans libtorch, le backend CPU
+//  (8 threads × 16, retiré ici). Tous les « 16 × 16 » et « 256 » de ces
+//  commentaires se lisent donc nb_threads × batch_size.
 //
 //  ---------------------------------------------------------------------------
 //  VÉRIFICATION
@@ -314,7 +323,8 @@ namespace final_mcts {
 //            │         • déjà dans CE lot   → la descente s'y joint ;
 //            │         • lot d'un AUTRE thread → descente annulée (collision).
 //            │    2. ÉVALUER le lot via Evaluator::evaluate (le Batcher regroupe
-//            │       jusqu'à 256 feuilles avant l'appel GPU de TorchNet).
+//            │       jusqu'à nb_threads × batch_size feuilles avant l'appel
+//            │       GPU de TorchNet).
 //            │    3. DÉVELOPPER chaque feuille, la mettre en NNCache, puis
 //            │       REMONTER chaque descente le long de son propre chemin.
 //            └─► make_result : calcule lcb, target, play_value et choisit le coup
@@ -357,7 +367,8 @@ public:
 class TorchNet final : public Evaluator {
 public:
     // device : "cuda" (repli sur "cpu" si absent) ; fp16 : demi-précision GPU ;
-    // warm_batch : plus grand lot préparé au démarrage (256 = 16 × 16) via des
+    // warm_batch : plus grand lot préparé au démarrage (nb_threads × batch_size,
+    // au moins 256) via des
     // passes à blanc de tailles 1, 8, 32, 128 et warm_batch pour cuDNN.
     TorchNet(const std::string& filename, const std::string& device, bool fp16, int64_t warm_batch);
     void evaluate(std::span<const Request> in, std::span<Result> out) override;
@@ -370,11 +381,12 @@ private:
 };
 
 // ── 10. Regroupeur inter-threads (nnue/batched_evaluator.cpp) ───────────────
-// Fusionne les petits lots (16) des threads de recherche en un gros lot (≤ 256)
+// Fusionne les petits lots (≤ batch_size) des threads de recherche en un gros
+// lot (≤ nb_threads × batch_size)
 // pour saturer le GPU :
 //
 //    thread 1  ─ evaluate(16) ─┐  file   ┌─────────────┐
-//    …                         ├───────► │ worker_loop │ ─► TorchNet (≤ 256)
+//    …                         ├───────► │ worker_loop │ ─► TorchNet (≤ 16 × 16)
 //    thread 16 ─ evaluate(16) ─┘ (FIFO)  └─────────────┘
 //          ◄── chaque thread reçoit sa tranche et est réveillé
 //
@@ -438,7 +450,8 @@ private:
     std::array<std::mutex, 256> locks;
 };
 
-// ── Réglages de la recherche (valeurs par défaut = config/hybrid/resnet.cfg) ─
+// ── Réglages de la recherche (valeurs par défaut = config/hybrid/resnet.cfg ;
+//    l'app : batch size 64 avec libtorch, voir CONFIGURATION ci-dessus) ─────
 // Les noms entre guillemets sont les clés des fichiers .cfg.
 struct Params {
     // Budgets (arrêt au premier atteint ; 0 = illimité). L'app utilise le temps
@@ -793,7 +806,7 @@ private:
 // mémoire et `Search`.
 class Player {
 public:
-    // weights : fichier .ts ; nb_threads > 1 intercale un Batcher (lots ≤ 256).
+    // weights : fichier .ts ; nb_threads > 1 intercale un Batcher (lots ≤ nb_threads × batch_size).
     Player(const std::string& weights, const Params& params, bool fp16 = true, const std::string& device = "cuda");
     ~Player();
     Move play(const Yolah& yolah);                             // lance une recherche et renvoie le coup choisi

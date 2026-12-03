@@ -27,6 +27,14 @@ node key, tree reuse), the batching of leaves and of threads, the network
 cache, the root refinements (noise, forced playouts, policy target pruning,
 LCB) and the measured strength.
 
+`final_mcts.html` — the MCTS ResNet player as it is built now, the companion of
+`final_mcts.{h,cpp}`: the dev player's games it learns from (targets, the four
+symmetries that keep the start, the cache and the loader), the from-to ResNet
+(the from-to policy head, the soft cap, sizes), the training (loss with z-loss,
+AdamW recipe, the stability defences and the checkpoint repair, the size
+ladder, the export), why it no longer learns by self-play, the search, and the
+application's settings. Written by hand.
+
 `yolah_app.html` — the graphical application of `app/` (SDL3), and a
 beginner's tutorial of SDL3 through it: build, architecture and threads, the
 SDL callbacks, one frame, vector drawing with `SDL_RenderGeometry`, text with

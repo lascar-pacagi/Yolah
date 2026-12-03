@@ -972,8 +972,8 @@ TorchNet::TorchNet(const std::string& filename, const std::string& device_name, 
       fp16(half && device.is_cuda()) {   // la demi-précision n'a de sens que sur le GPU
     // Par défaut, l'exécuteur de TorchScript « profile » le graphe et le
     // re-spécialise pour chaque nouvelle forme d'entrée (plusieurs secondes à
-    // chaque fois, et la recherche envoie des lots de toutes les tailles de 1
-    // à 256) : on prend l'exécuteur simple. Ce sont des réglages globaux du
+    // chaque fois, et la recherche envoie des lots de toutes les tailles, de 1
+    // à batch_size × nb_threads) : on prend l'exécuteur simple. Ce sont des réglages globaux du
     // processus, à faire avant le chargement.
     torch::jit::getProfilingMode() = false;
     torch::jit::setGraphExecutorOptimize(false);
@@ -1039,8 +1039,13 @@ void TorchNet::evaluate(std::span<const Request> in, std::span<Result> out) {
 // Un GPU n'est efficace que sur de gros lots, alors qu'un thread de recherche
 // ne peut pas rassembler beaucoup de feuilles à la fois sans dégrader la
 // recherche (les pertes virtuelles le poussent vers des coups de moins en
-// moins bons). Solution : 16 threads × 16 feuilles, et ce regroupeur fusionne
-// leurs demandes en un seul lot de ≤ 256 positions.
+// moins bons). Solution : plusieurs threads qui rassemblent chacun quelques
+// feuilles, et ce regroupeur qui fusionne leurs demandes en un seul lot d'au
+// plus nb_threads × batch_size positions : 16 × 16 = 256 avec les réglages de
+// référence, 16 × 64 = 1 024 dans l'app avec libtorch (réglable par le joueur).
+// Un lot est souvent plus petit : un thread rapporte moins de batch_size feuilles
+// quand ses descentes heurtent les feuilles des autres ou finissent sur une
+// fin de partie déjà connue, et un lot part aussi sans être plein (ci-dessous).
 //
 // Fonctionnement : chaque thread de recherche dépose sa demande (un `Job` sur
 // sa propre pile) dans une file et s'endort. Un thread dédié (worker_loop) se
@@ -1138,7 +1143,7 @@ void Batcher::worker_loop() {
 // =============================================================================
 //
 // Le réseau (sur le GPU, fp16), le regroupeur s'il y a plusieurs threads (un
-// lot fusionné = batch_size × nb_threads = 256 positions au plus), la
+// lot fusionné = au plus batch_size × nb_threads positions), la
 // recherche. play() lance une recherche du temps imparti et rend son coup ;
 // game_over() oublie le graphe (le cache reste).
 Player::Player(const std::string& weights, const Params& params, bool fp16, const std::string& device) {
