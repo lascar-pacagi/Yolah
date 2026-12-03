@@ -1,6 +1,7 @@
 {
   "name": "Baie de serveurs",
   "kind": "decor",
+  "theme": "Informatique",
   "size": 256,
   "smooth": true,
   "on stone": false,

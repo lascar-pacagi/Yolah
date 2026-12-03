@@ -1,6 +1,7 @@
 {
   "name": "Antenne radar",
   "kind": "decor",
+  "theme": "Espace",
   "size": 256,
   "smooth": true,
   "on stone": false,

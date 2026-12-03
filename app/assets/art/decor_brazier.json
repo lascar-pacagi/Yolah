@@ -1,6 +1,7 @@
 {
   "name": "Braséro",
   "kind": "decor",
+  "theme": "Légendes",
   "size": 256,
   "smooth": true,
   "on stone": false,

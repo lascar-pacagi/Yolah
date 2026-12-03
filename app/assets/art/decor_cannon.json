@@ -1,6 +1,7 @@
 {
   "name": "Canon",
   "kind": "decor",
+  "theme": "Généraux",
   "size": 256,
   "smooth": true,
   "on stone": false,

@@ -1,6 +1,7 @@
 {
   "name": "Statue",
   "kind": "decor",
+  "theme": "Village",
   "size": 256,
   "smooth": true,
   "on stone": false,

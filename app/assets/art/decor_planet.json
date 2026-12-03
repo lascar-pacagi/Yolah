@@ -1,6 +1,7 @@
 {
   "name": "Planète à anneaux",
   "kind": "decor",
+  "theme": "Espace",
   "size": 256,
   "smooth": true,
   "on stone": false,

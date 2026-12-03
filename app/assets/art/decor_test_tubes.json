@@ -1,6 +1,7 @@
 {
   "name": "Tubes à essai",
   "kind": "decor",
+  "theme": "Laboratoire",
   "size": 256,
   "smooth": true,
   "on stone": false,

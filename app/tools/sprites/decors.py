@@ -7,6 +7,7 @@ loop: t = 1 is t = 0). The editor draws a decoration centred in a square box of
 
     cd app/tools/sprites && python3 decors.py build [id ...]    (all when none)
     python3 decors.py preview [id ...]                          (a contact sheet in /tmp)
+    python3 decors.py json [id ...]                             (the .json files only: names, themes)
 
 The decorations (DECORS), by theme:
   Informatique   CRT monitor, 3.5" floppy disk, network cables, server rack
@@ -1204,6 +1205,32 @@ DECORS = {
 }
 
 
+# the theme of each decoration (the editor's decoration window filters by it)
+THEMES = {
+    "Informatique": "crt floppy cables server",
+    "Nature": "tree fir rock mushroom bush",
+    "Village": "fountain torch lantern chest barrel statue",
+    "Prairie": "windmill well scarecrow beehive",
+    "Légendes": "tower column banner sword_stone brazier",
+    "Généraux": "cannon tent flag palisade sandbags",
+    "Espace": "planet satellite asteroid rocket radar",
+    "Banquise": "igloo penguin iceberg crystals",
+    "Dinosaures": "fern volcano dino_egg fossil",
+    "Laboratoire": "alembic microscope test_tubes",
+    "Nuit et jade": "paper_lantern pagoda bonsai marble_column glow_crystal",
+    "Vitraux et origami": "rose_window paper_crane paper_lotus",
+}
+THEME_OF = {d: th for th, ids in THEMES.items() for d in ids.split()}
+
+
+def write_json(did):
+    name, f, n, fps, view, cy = DECORS[did]
+    j = {"name": name, "kind": "decor", "theme": THEME_OF.get(did, ""), "size": SIZE, "smooth": True, "on stone": False,
+         "animations": [{"name": "idle", "fps": fps, "loop": True, "frames": n}]}
+    with open(os.path.join(ART, "decor_" + did + ".json"), "w") as fo:
+        json.dump(j, fo, indent=2, ensure_ascii=False)
+
+
 def frames(did, size=SIZE):
     name, f, n, fps, view, cy = DECORS[did]
     return [render(f(k / n), size=size, view=view, center=(0.0, cy, 0.0), exposure=EXPOSURE) for k in range(n)]
@@ -1215,10 +1242,7 @@ def build(did):
     sheet = np.concatenate(imgs, axis=1)
     aid = "decor_" + did
     Image.fromarray(sheet).save(os.path.join(ART, aid + ".png"), optimize=True)
-    j = {"name": name, "kind": "decor", "size": SIZE, "smooth": True, "on stone": False,
-         "animations": [{"name": "idle", "fps": fps, "loop": True, "frames": n}]}
-    with open(os.path.join(ART, aid + ".json"), "w") as fo:
-        json.dump(j, fo, indent=2, ensure_ascii=False)
+    write_json(did)
     # the loop joins up: the frame at t = 1 is the one at t = 0
     a0 = imgs[0].astype(float)
     a1 = render(f(1.0), size=SIZE, view=view, center=(0.0, cy, 0.0), exposure=EXPOSURE).astype(float)
@@ -1238,6 +1262,9 @@ if __name__ == "__main__":
         out = os.environ.get("PREVIEW", "/tmp/decors.png")
         sheet.save(out)
         print(out)
+    elif cmd == "json":                               # the .json files only (names, themes), no rendering
+        for did in ids:
+            write_json(did)
     else:
         for did in ids:
             build(did)

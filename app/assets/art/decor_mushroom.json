@@ -1,6 +1,7 @@
 {
   "name": "Champignon géant",
   "kind": "decor",
+  "theme": "Nature",
   "size": 256,
   "smooth": true,
   "on stone": false,

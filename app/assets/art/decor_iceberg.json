@@ -1,6 +1,7 @@
 {
   "name": "Iceberg",
   "kind": "decor",
+  "theme": "Banquise",
   "size": 256,
   "smooth": true,
   "on stone": false,

@@ -1,6 +1,7 @@
 {
   "name": "Lotus en papier",
   "kind": "decor",
+  "theme": "Vitraux et origami",
   "size": 256,
   "smooth": true,
   "on stone": false,

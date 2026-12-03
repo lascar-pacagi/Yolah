@@ -1,6 +1,7 @@
 {
   "name": "Squelette fossile",
   "kind": "decor",
+  "theme": "Dinosaures",
   "size": 256,
   "smooth": true,
   "on stone": false,

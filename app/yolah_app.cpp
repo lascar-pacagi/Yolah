@@ -2344,6 +2344,7 @@ struct Art {
     std::string white, variant_of; // the white side's drawing; the drawing this one is a variant of
     std::string plate;             // a figurine: the name written on a plaque at the front of its base, on the board
     int stars = 0;                 // gold stars above the plaque (the Généraux: the rank in the set, 1 to 5)
+    std::string theme;             // a decoration: its theme (the editor's decoration window filters by it; "" = the workshop's)
     std::vector<ArtAnim> anims;
     SDL_Texture* tex = nullptr;    // the frames, rebuilt when `dirty`
     std::vector<SDL_Texture*> levels;   // smooth: the sheet halved 1, 2, ... times
@@ -2519,6 +2520,7 @@ bool load_art(const std::string& id, Art& out, bool lazy = false) {
     out.variant_of = jstr(j, "variant of");
     out.plate = jstr(j, "plate");
     out.stars = int(jnum(j, "stars", 0));
+    out.theme = jstr(j, "theme");
     out.lazy = lazy && out.smooth;
     int w = 0, h = 0, n = 0;
     unsigned char* px = out.lazy ? nullptr : stbi_load((art_dir() / (id + ".png")).string().c_str(), &w, &h, &n, 4);
@@ -2572,6 +2574,7 @@ bool save_art(Art& art) {
     fs::create_directories(art_dir(), ec);
     bool ok = stbi_write_png((art_dir() / (art.id + ".png")).string().c_str(), cols * art.size, rows * art.size, 4, sheet.data(), cols * art.size * 4) != 0;
     json j = {{"name", art.name}, {"kind", art.kind}, {"size", art.size}, {"on stone", art.on_stone}, {"animations", anims}};
+    if (!art.theme.empty()) j["theme"] = art.theme;
     return ok && write_file(art_dir() / (art.id + ".json"), j.dump(2));
 }
 
@@ -6209,6 +6212,10 @@ struct App {
         std::string confirm_level;        // the level whose deletion waits for a second click
         // The "new puzzle" dialog: start from the starting position or from any puzzle.
         bool choose_new = false;
+        // The decoration window ("Décor" brush): open, the theme shown ("" = all), its scroll.
+        bool choose_decor = false;
+        std::string decor_theme;
+        float decor_scroll = 0;
         std::string new_level;            // the level the new puzzle goes into
         float new_scroll = 0;
             std::shared_ptr<PuzzleCheck> check;   // the last "Vérifier" (running or done)
@@ -11322,6 +11329,89 @@ void file_browser(App& a) {
     }
 }
 
+// ─── The decoration window (@@SCENE_EDITOR) ─────────────────────────────────
+// Every decoration as an animated picture in a grid, filtered by theme (the "theme"
+// of its .json; the workshop's drawings under "Mes dessins"); hovering one shows it
+// large below, a click takes it for the "Décor" brush. Escape or "Fermer" closes.
+void decor_window(App& a) {
+    const float s = a.s;
+    auto& ed = a.editor;
+    auto list = arts_of("decor");
+    auto theme_of = [](const Art* d) { return d->theme.empty() ? std::string("Mes dessins") : d->theme; };
+    std::vector<std::string> themes;
+    for (Art* d : list)
+        if (std::find(themes.begin(), themes.end(), theme_of(d)) == themes.end()) themes.push_back(theme_of(d));
+    std::sort(themes.begin(), themes.end());
+    draw::rect({0, 0, float(a.w), float(a.h)}, hex(0x000000, 170));
+    Box p{a.w * 0.5f - 620 * s, 50 * s, 1240 * s, a.h - 100 * s};
+    a.ui.panel(p, 22, hex(0x1a202b));
+    a.text.draw(Font::Black, 26 * s, "Choisir un d\xC3\xA9" "cor", {p.x + 30 * s, p.y + 22 * s}, pal::text);
+    if (a.ui.button("dw_close", {p.right() - 170 * s, p.y + 18 * s, 140 * s, 46 * s}, "Fermer", Style::Ghost) || a.in.key(SDLK_ESCAPE)) {
+        a.in.eat(SDLK_ESCAPE);
+        ed.choose_decor = false;
+        return;
+    }
+    // the themes: "Tous" then each one, as chips over two lines at most
+    float cx = p.x + 30 * s, cy = p.y + 80 * s;
+    auto chip = [&](const std::string& label, const std::string& value) {
+        const float w = a.text.width(Font::Bold, 14 * s, label) + 30 * s;
+        if (cx + w > p.right() - 30 * s) { cx = p.x + 30 * s; cy += 40 * s; }
+        if (a.ui.button("dw_t" + label, {cx, cy, w, 34 * s}, label, ed.decor_theme == value ? Style::Primary : Style::Ghost, true, 14)) {
+            ed.decor_theme = value;
+            ed.decor_scroll = 0;
+        }
+        cx += w + 8 * s;
+    };
+    chip("Tous", "");
+    for (auto& t : themes) chip(t, t);
+    // the grid
+    Box grid{p.x + 24 * s, cy + 50 * s, p.w - 48 * s, p.bottom() - 150 * s - (cy + 50 * s)};
+    const float cell = 148 * s;
+    const int cols = std::max(1, int(grid.w / cell));
+    if (a.ui.hover(grid)) ed.decor_scroll -= a.in.wheel * cell * 0.6f;
+    float y = grid.y - ed.decor_scroll;
+    Art* hovered = nullptr;
+    std::string picked;
+    draw::clip(&grid);
+    int col = 0;
+    for (Art* d : list) {
+        if (!ed.decor_theme.empty() && theme_of(d) != ed.decor_theme) continue;
+        Box c{grid.x + col * cell, y, cell - 10 * s, cell - 10 * s};
+        const bool vis = c.bottom() > grid.y && c.y < grid.bottom();
+        const bool h = vis && a.ui.hover(c) && grid.contains(a.in.mouse);
+        if (h) { a.ui.hovering = true; hovered = d; }
+        if (vis) {
+            const float k = a.ui.anim("dw" + d->id, h);
+            const bool cur = d->id == ed.decor_art;
+            draw::round_box(c, 12 * s, with_alpha(cur ? a.theme().accent : hex(0xffffff), cur ? 0.22f : 0.04f + 0.08f * k));
+            if (cur) draw::round_frame(c, 12 * s, 2 * s, a.theme().accent);
+            const float pw = c.w - 30 * s;
+            draw_art(*d, "idle", a.time, {c.center().x - pw / 2, c.y + 4 * s, pw, pw});
+            a.text.draw(Font::Regular, 12 * s, d->name, {c.center().x, c.bottom() - 22 * s}, pal::dim, Align::Center);
+            if (h && a.in.released) picked = d->id;
+        }
+        if (++col == cols) { col = 0; y += cell; }
+    }
+    if (col) y += cell;
+    draw::clip(nullptr);
+    ed.decor_scroll = std::clamp(ed.decor_scroll, 0.0f, std::max(0.0f, y + ed.decor_scroll - grid.y - grid.h));
+    // the one under the mouse, large
+    Box info{p.x + 24 * s, p.bottom() - 136 * s, p.w - 48 * s, 116 * s};
+    draw::round_box(info, 14 * s, hex(0x0f141c, 200));
+    if (hovered) {
+        draw_art(*hovered, "idle", a.time, {info.x + 8 * s, info.y + 4 * s, info.h - 8 * s, info.h - 8 * s});
+        a.text.draw(Font::Bold, 22 * s, hovered->name, {info.x + info.h + 20 * s, info.y + 30 * s}, pal::text);
+        a.text.draw(Font::Regular, 15 * s, theme_of(hovered), {info.x + info.h + 20 * s, info.y + 64 * s}, pal::dim);
+    } else {
+        a.text.draw(Font::Regular, 16 * s, "Survolez un d\xC3\xA9" "cor pour le voir en grand ; cliquez pour le choisir.", {info.x + 24 * s, info.y + 46 * s}, pal::dim);
+    }
+    if (!picked.empty()) {
+        ed.decor_art = picked;
+        ed.tool = 5;
+        ed.choose_decor = false;
+    }
+}
+
 // ─── The editor's guide (@@SCENE_EDITOR) ───────────────────────────────────
 // A tour of the editor like "Apprendre à jouer": each step lights one part of the
 // screen (the rest dimmed), explains it in a bubble, and some ask for a small action
@@ -11486,7 +11576,7 @@ void scene_editor(App& a) {
             }
         if (ed.saved.empty() && !a.puzzles.empty()) editor_open(a, a.puzzles.front(), "");
     }
-    const bool modal = a.picker.open || ed.choose_new || a.browser.open;
+    const bool modal = a.picker.open || ed.choose_new || ed.choose_decor || a.browser.open;
     ed.spots.clear();
     if (ed.help >= 0 && a.in.key(SDLK_ESCAPE)) { a.in.eat(SDLK_ESCAPE); ed.help = -1; }   // Escape closes the guide first
     if (!modal && a.ui.focus.empty() && a.in.key(SDLK_F1)) {
@@ -11722,17 +11812,6 @@ void scene_editor(App& a) {
     // The second row: what the brush does.
     const std::vector<float> DECOR_SIZES = {0.5f, 0.75f, 1.0f, 1.5f, 2.0f, 3.0f};
     Box row2{mid.x, mid.y + 50 * s, mid.w, 38 * s};
-    auto art_choice = [&](const char* id, const char* kind, std::string& cur, Box b, const char* label) {
-        auto list = arts_of(kind);
-        if (list.empty()) {
-            a.text.draw(Font::Regular, 14 * s, strf("Aucun dessin de type \xC2\xAB %s \xC2\xBB : cr\xC3\xA9" "ez-en dans l'atelier.", art_kind(kind).label), {b.x, b.y + 10 * s}, pal::faint);
-            return;
-        }
-        std::vector<std::string> nm;
-        int idx = 0;
-        for (size_t i = 0; i < list.size(); i++) { nm.push_back(list[i]->name); if (list[i]->id == cur) idx = int(i); }
-        cur = list[a.ui.cycler(id, b, label, nm, idx, 14)]->id;
-    };
     // A dark backing: the row's labels and hints sit over the theme's background picture.
     draw::round_box({row2.x - 4 * s, row2.y - 3 * s, row2.w + 8 * s, row2.h + 6 * s}, 10 * s, hex(0x0d1118, 215));
     ed.spots["row2"] = row2;
@@ -11774,7 +11853,13 @@ void scene_editor(App& a) {
         if (p.goal == Puzzle::Points) a.text.draw(Font::Regular, 12 * s, "sans effet avec l'objectif Gagner", {row2.x + row2.w * 0.62f, row2.y + 12 * s}, pal::faint);
         if (a.ui.button("ed_targets_clear", {row2.right() - 120 * s, row2.y, 120 * s, row2.h}, "Tout retirer", Style::Ghost, p.targets != 0, 13)) p.targets = 0;
     } else {
-        art_choice("ed_decor", "decor", ed.decor_art, {row2.x, row2.y, row2.w * 0.33f, row2.h}, "D\xC3\xA9" "cor");
+        {   // the decoration: a button with its picture and name, opening the decoration window
+            const Box db{row2.x, row2.y, row2.w * 0.33f, row2.h};
+            if (a.ui.button("ed_decor", db, "", Style::Normal)) { ed.choose_decor = true; ed.decor_scroll = 0; }
+            Art* da = find_art(ed.decor_art);
+            if (da) draw_art(*da, "idle", a.time, {db.x + 6 * s, db.y + 3 * s, db.h - 6 * s, db.h - 6 * s});
+            a.text.draw(Font::Bold, 14 * s, da ? da->name : std::string("Choisir un d\xC3\xA9" "cor\xE2\x80\xA6"), {db.x + db.h + 6 * s, db.y + 10 * s}, pal::text);
+        }
         std::vector<std::string> sz;
         for (float k : DECOR_SIZES) sz.push_back(strf("%g case%s", k, k > 1 ? "s" : ""));
         ed.decor_size = a.ui.cycler("ed_dsize", {row2.x + row2.w * 0.34f, row2.y, row2.w * 0.3f, row2.h}, "Taille", sz, ed.decor_size, 14);
@@ -12239,6 +12324,7 @@ void scene_editor(App& a) {
     if (!modal) editor_help(a);   // the guide, over the editor (@@SCENE_EDITOR)
     if (a.picker.open) sprite_picker(a);
     if (ed.choose_new) { editor_new_dialog(a); return; }
+    if (ed.choose_decor) decor_window(a);
 
     // ── actions on the lists ──
     if (action == "open") {
@@ -13594,6 +13680,13 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[]) {
         a->go(Scene::Editor);
         // --help-step K: the editor's guide open at step K (screenshots)
         if (std::string k = arg_value(argc, argv, "--help-step"); !k.empty()) a->editor.help = std::stoi(k);
+        // --decor-window [THEME]: the decoration window open (screenshots)
+        if (arg_flag(argc, argv, "--decor-window") || !arg_value(argc, argv, "--decor-window").empty()) {
+            a->editor.choose_decor = true;
+            a->editor.tool = 5;
+            const std::string th = arg_value(argc, argv, "--decor-window");
+            a->editor.decor_theme = th.rfind("--", 0) == 0 ? std::string() : th;   // no value: every theme
+        }
     }
     else if (scene == "campaign") {   // --camp LEVEL,BEATEN,STARS: a state to show (tests; not saved)
         if (std::string c = arg_value(argc, argv, "--camp"); !c.empty()) {

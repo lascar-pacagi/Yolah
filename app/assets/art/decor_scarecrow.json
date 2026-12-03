@@ -1,6 +1,7 @@
 {
   "name": "Épouvantail",
   "kind": "decor",
+  "theme": "Prairie",
   "size": 256,
   "smooth": true,
   "on stone": false,

@@ -1,6 +1,7 @@
 {
   "name": "Colonne de marbre",
   "kind": "decor",
+  "theme": "Nuit et jade",
   "size": 256,
   "smooth": true,
   "on stone": false,
