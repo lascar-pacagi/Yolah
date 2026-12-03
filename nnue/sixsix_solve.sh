@@ -56,7 +56,7 @@ if [[ "${STAGE}" == "resubmit" ]]; then
 fi
 
 if [[ "${STAGE}" == "status" ]]; then
-    n=$(ls "${OUT_DIR}"/results/task_*.txt 2>/dev/null | wc -l)
+    n=$(find "${OUT_DIR}/results" -name 'task_*.txt' 2>/dev/null | wc -l)   # (ls with no match would stop the script: set -e, pipefail)
     echo "${n} / ${NB_TASKS} tasks solved"
     if (( n > 0 )); then
         cat "${OUT_DIR}"/results/task_*.txt | python3 -c "
@@ -67,7 +67,11 @@ print(f'values for Black to move: +1 {v.count(1)}, 0 {v.count(0)}, -1 {v.count(-
       f' time per task median {s[len(s)//2]/3600:.1f} h, max {s[-1]/3600:.1f} h; nodes median {nodes[len(nodes)//2]:.3g}')"
         [[ -f "${OUT_DIR}/combined.txt" ]] && { echo "--- the tree so far (written by the last task to finish):"; tail -1 "${OUT_DIR}/combined.txt"; echo "    (every Black first move: ${OUT_DIR}/combined.txt)"; }
     fi
-    squeue -u "${USER}" -n sixsix -o "%.18i %.10T %.10M %R" 2>/dev/null | head -20 || true
+    running=$(squeue -u "${USER}" -n sixsix -h -t R 2>/dev/null | wc -l || true)
+    pending=$(squeue -u "${USER}" -n sixsix -h -t PD -r 2>/dev/null | wc -l || true)
+    echo "tasks running ${running}, pending ${pending}"
+    last=$(ls -t "${OUT_DIR}"/logs/run_*.out 2>/dev/null | head -1 || true)
+    [[ -n "${last}" ]] && { echo "--- the latest log (${last##*/}):"; tail -3 "${last}"; }
     exit 0
 fi
 
