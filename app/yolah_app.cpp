@@ -4448,9 +4448,10 @@ public:
             text.draw(Font::Black, font * 1.2f * s, k ? "\xE2\x80\xBA" : "\xE2\x80\xB9", {a.center().x, a.center().y - text.line_height(Font::Black, font * 1.2f * s) * 0.5f}, pal::text, Align::Center);
             if (h && in.released) idx = (idx + (k ? 1 : int(names.size()) - 1)) % int(names.size());
         }
-        // The mouse wheel over the value scrolls the choices (long lists: the goals go up to 50).
-        if (hover(v) && in.wheel != 0 && !blocked) {
-            const int step = in.wheel > 0 ? -1 : 1, n = int(names.size());
+        // The mouse wheel anywhere over the control (label, arrows, value) steps through the
+        // choices, up like "›" (long lists: the goals go up to 50).
+        if (hover(b) && in.wheel != 0 && !blocked) {
+            const int step = in.wheel > 0 ? 1 : -1, n = int(names.size());
             idx = std::clamp(idx + step, 0, n - 1);
             in.wheel = 0;
         }
@@ -5955,6 +5956,7 @@ struct Settings {
     json ai_options = json::object();         // AI id → {setting: value} (AiParam), games only
     std::string piece_set = "auto";           // "auto": the board's set (Theme::piece_set), else a set's id
     std::string lang = "fr";                  // language of the interface (@@I18N): "fr", "en"
+    bool sound = true;                        // the sounds (@@AUDIO), the speaker button next to the language
     json to_json() const {
         return {{"theme", theme}, {"show eval", show_eval}, {"show hint", show_hint}, {"show coordinates", show_coords},
                 {"time index", time_index}, {"custom time", custom_time}, {"black", black}, {"white", white},
@@ -5964,7 +5966,7 @@ struct Settings {
                 {"best exploit", best_exploit}, {"best exploit info", best_exploit_info},
                 {"best pure exploit", best_pure}, {"best pure exploit info", best_pure_info}, {"thunder", thunder},
                 {"puzzles done", puzzles_done}, {"ai options", ai_options},
-                {"piece set", piece_set}, {"language", lang}};
+                {"piece set", piece_set}, {"language", lang}, {"sound", sound}};
     }
     void from_json(const json& j) {
         if (!j.is_object()) return;
@@ -6000,6 +6002,84 @@ struct Settings {
         piece_set = j.value("piece set", piece_set);
         lang = j.value("language", lang);
         if (lang != "en") lang = "fr";
+        sound = j.value("sound", sound);
+    }
+};
+
+// ─── @@AUDIO ────────────────────────────────────────────────────────────────
+// The sounds: few on purpose (a piece moving; later the end of a game, a record, an
+// armour). Each is a WAV of assets/sounds, computed by app/tools/sounds/sounds.py, loaded
+// once and converted to 32-bit float mono at 44.1 kHz. SDL3 plays one stream; its callback,
+// on SDL's audio thread, mixes the sounds playing (Voice) into it, so several can overlap.
+// Off (Settings::sound, the speaker button next to the language): play() does nothing.
+// No audio device, or the screenshot mode: never opened, play() does nothing either.
+struct Audio {
+    static constexpr int RATE = 44100;
+    bool on = true;
+    void open() {
+        if (stream || !SDL_InitSubSystem(SDL_INIT_AUDIO)) return;
+        const SDL_AudioSpec spec{SDL_AUDIO_F32, 1, RATE};
+        stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, &Audio::feed, this);
+        if (!stream) { SDL_Log("audio: %s", SDL_GetError()); return; }
+        std::error_code ec;
+        for (const auto& e : fs::directory_iterator(g_paths.assets / "sounds", ec))
+            if (e.path().extension() == ".wav") load(e.path());
+        SDL_ResumeAudioStreamDevice(stream);
+    }
+    void close() {
+        if (stream) SDL_DestroyAudioStream(stream);   // stops the callback first
+        stream = nullptr;
+    }
+    // Plays the sound `name` (the WAV's name without .wav) at `gain`.
+    void play(const std::string& name, float gain = 1.0f) {
+        if (!on || !stream) return;
+        auto it = clips.find(name);
+        if (it == clips.end()) return;
+        std::lock_guard lk(mu);
+        if (voices.size() < 16) voices.push_back({&it->second, 0, gain * VOLUME});
+    }
+
+private:
+    static constexpr float VOLUME = 0.55f;   // all the sounds: discreet by default
+    struct Voice { const std::vector<float>* clip; size_t pos; float gain; };
+    SDL_AudioStream* stream = nullptr;
+    std::map<std::string, std::vector<float>> clips;   // filled before the stream starts, then read only
+    std::mutex mu;                                     // voices: added by play(), read by the callback
+    std::vector<Voice> voices;
+    std::vector<float> mix;
+
+    void load(const fs::path& path) {
+        SDL_AudioSpec src{};
+        Uint8* buf = nullptr;
+        Uint32 len = 0;
+        if (!SDL_LoadWAV(path.string().c_str(), &src, &buf, &len)) return;
+        const SDL_AudioSpec dst{SDL_AUDIO_F32, 1, RATE};
+        Uint8* out = nullptr;
+        int out_len = 0;
+        if (SDL_ConvertAudioSamples(&src, buf, int(len), &dst, &out, &out_len)) {
+            const float* f = reinterpret_cast<const float*>(out);
+            clips[path.stem().string()].assign(f, f + out_len / sizeof(float));
+            SDL_free(out);
+        }
+        SDL_free(buf);
+    }
+    // SDL asks for `additional` more bytes: the sum of the voices playing, clamped to [−1, 1].
+    static void SDLCALL feed(void* self, SDL_AudioStream* st, int additional, int) {
+        Audio& au = *static_cast<Audio*>(self);
+        const size_t n = size_t(std::max(additional, 0)) / sizeof(float);
+        if (!n) return;
+        au.mix.assign(n, 0.0f);
+        {
+            std::lock_guard lk(au.mu);
+            for (auto& v : au.voices) {
+                const size_t k = std::min(n, v.clip->size() - v.pos);
+                for (size_t i = 0; i < k; i++) au.mix[i] += v.clip->at(v.pos + i) * v.gain;
+                v.pos += k;
+            }
+            std::erase_if(au.voices, [](const Voice& v) { return v.pos >= v.clip->size(); });
+        }
+        for (float& x : au.mix) x = std::clamp(x, -1.0f, 1.0f);
+        SDL_PutAudioStreamData(st, au.mix.data(), int(n * sizeof(float)));
     }
 };
 
@@ -6033,6 +6113,7 @@ struct App {
     BoardTextures board_textures;
     FxLayer fx;
     FxLayer celebration;                  // the victory celebrations (App::celebrate), over everything, any scene
+    Audio audio;                          // @@AUDIO
     std::vector<Theme> themes;
     std::vector<SpriteDef> sprites;
     std::vector<PieceSet> piece_sets;     // assets/sprites/sets.json
@@ -6818,6 +6899,7 @@ struct App {
         float power = sl.human() ? 0.6f : std::clamp((sl.spec->elo - 600) / 3000.0f, 0.0f, 1.0f);
         g.board.on_move(m, side, time, fx, game_theme(), rng, power);
         if (m != Move::none()) {
+            audio.play(side == BLACK ? "move_black" : "move_white");
             float q = g.board.sq();
             V2 c = g.board.center(m.to_sq());
             fx.add(std::make_unique<FloatText>(c + V2{0, -q * 0.3f}, "+1", side == BLACK ? hex(0xb6c2d6) : hex(0xffffff), q * 0.32f));
@@ -8455,6 +8537,50 @@ void scene_menu(App& a) {
         a.settings.lang = i18n::lang = sel == 1 ? "en" : "fr";
         a.save_settings();
     }
+    // The sound on or off (@@AUDIO): a speaker, with waves when on, crossed out when off.
+    const Box sb{a.w - 24 * s - 168 * s - 12 * s - 38 * s, 22 * s, 38 * s, 38 * s};
+    if (a.ui.button("sound", sb, "", Style::Ghost)) {
+        a.settings.sound = a.audio.on = !a.settings.sound;
+        a.save_settings();
+        a.audio.play("move_white");   // a sample of what was just switched on
+    }
+    {
+        // A speaker: a rounded body and a flared cone (lit from above), then, when on, three
+        // sound waves in the theme's accent (round ends, fainter outwards, swelling gently
+        // under the mouse); when off, a cross with round ends.
+        const bool on = a.settings.sound;
+        const float k = a.ui.anim("sound_hover", a.ui.hover(sb));
+        const V2 c = sb.center() + V2{-6 * s, 0};
+        const Rgba body_top = on ? hex(0xf4f6fa) : hex(0x8e97a6), body_bottom = on ? hex(0xc9d0dc) : hex(0x6b7381);
+        draw::round_box({c.x - 9 * s, c.y - 4.5f * s, 6 * s, 9 * s}, 1.6f * s, body_top, body_bottom);
+        draw::poly({c + V2{-3.5f * s, -4.5f * s}, c + V2{3.5f * s, -10 * s}, c + V2{3.5f * s, 10 * s}, c + V2{-3.5f * s, 4.5f * s}}, body_bottom);
+        draw::poly({c + V2{-3.5f * s, -4.5f * s}, c + V2{3.5f * s, -10 * s}, c + V2{3.5f * s, 0}, c + V2{-3.5f * s, 0}}, body_top);
+        const Rgba acc = a.theme().accent;
+        if (on) {
+            for (int w = 0; w < 3; w++) {
+                const float r = (5.5f + 5.2f * w + 0.8f * k) * s, half = 0.7f - 0.08f * w;
+                const Rgba col = with_alpha(acc, 1.0f - 0.25f * w);
+                std::vector<V2> arc;
+                for (int i = 0; i <= 12; i++) {
+                    const float t = -half + 2 * half * i / 12.0f;
+                    arc.push_back(c + V2{3.5f * s + r * std::cos(t), r * std::sin(t)});
+                }
+                draw::polyline(arc, 1.7f * s, col);
+                draw::circle(arc.front(), 0.85f * s, col);
+                draw::circle(arc.back(), 0.85f * s, col);
+            }
+        } else {
+            const Rgba col = hex(0xd06a5a);
+            const V2 x = c + V2{14 * s, 0};
+            for (const V2 d : {V2{5 * s, 5 * s}, V2{5 * s, -5 * s}}) {
+                draw::line(x - d, x + d, 2.2f * s, col);
+                draw::circle(x - d, 1.1f * s, col);
+                draw::circle(x + d, 1.1f * s, col);
+            }
+        }
+        if (a.ui.hover(sb))
+            a.text.draw(Font::Regular, 13 * s, a.settings.sound ? "Couper le son" : "Activer le son", {sb.center().x, sb.bottom() + 8 * s}, pal::dim, Align::Center);
+    }
 }
 
 // ─── @@SCENE_SETUP ──────────────────────────────────────────────────────────
@@ -9935,8 +10061,7 @@ void scene_game(App& a) {
             else if (h.keys.empty()) a.notify_at("Indice : plus aucun coup ne permet d'atteindre l'objectif.", g.board.area.center());
             else {
                 std::string list;
-                for (size_t i = 0; i < h.keys.size() && i < 5; i++) list += (i ? ", " : "") + move_name(h.keys[i]);
-                if (h.keys.size() > 5) list += ", \xE2\x80\xA6";
+                for (size_t i = 0; i < h.keys.size(); i++) list += (i ? ", " : "") + move_name(h.keys[i]);
                 a.notify_at(h.keys.size() == 1 ? strf("Indice : un seul bon coup, %s", list.c_str())
                                                : strf("Indice : %zu bons coups, %s", h.keys.size(), list.c_str()), g.board.area.center());
             }
@@ -11955,6 +12080,15 @@ void scene_editor(App& a) {
         const float q = ed.board.sq();
         Box zone = ed.board.area.inset(-frame - 10 * s);
         V2 m{(a.in.mouse.x - ed.board.area.x) / q, (a.in.mouse.y - ed.board.area.y) / q};
+        // Put down centred on the grid: a decoration of an even number of squares (2) on the
+        // nearest corner, so that it covers whole squares; any other size on the centre of
+        // its square. Shift held: anywhere.
+        const bool free_place = SDL_GetModState() & SDL_KMOD_SHIFT;
+        auto snap = [&](float v, float size) {
+            if (free_place) return v;
+            const bool even = size >= 1.5f && std::abs(size - std::round(size)) < 0.01f && int(std::round(size)) % 2 == 0;
+            return even ? std::round(v) : std::floor(v) + 0.5f;
+        };
         int hit = -1;
         for (int i = int(p.decor.size()) - 1; i >= 0 && hit < 0; i--)
             if (std::abs(m.x - p.decor[i].x) < p.decor[i].scale * 0.5f && std::abs(m.y - p.decor[i].y) < p.decor[i].scale * 0.5f) hit = i;
@@ -11968,7 +12102,8 @@ void scene_editor(App& a) {
             } else if (a.in.pressed) {
                 if (hit >= 0) ed.decor_drag = hit;
                 else if (!ed.decor_art.empty()) {
-                    p.decor.push_back({ed.decor_art, m.x, m.y, DECOR_SIZES[ed.decor_size]});
+                    const float sz = DECOR_SIZES[ed.decor_size];
+                    p.decor.push_back({ed.decor_art, snap(m.x, sz), snap(m.y, sz), sz});
                     ed.decor_drag = int(p.decor.size()) - 1;
                 }
                 ed.decor_click = ed.decor_drag;
@@ -11976,8 +12111,9 @@ void scene_editor(App& a) {
             }
         }
         if (ed.decor_drag >= 0 && ed.decor_drag < int(p.decor.size()) && a.in.down) {
-            p.decor[ed.decor_drag].x = std::clamp(m.x, -1.0f, 9.0f);
-            p.decor[ed.decor_drag].y = std::clamp(m.y, -1.0f, 9.0f);
+            const float sz = p.decor[ed.decor_drag].scale;
+            p.decor[ed.decor_drag].x = std::clamp(snap(m.x, sz), -1.0f, 9.0f);
+            p.decor[ed.decor_drag].y = std::clamp(snap(m.y, sz), -1.0f, 9.0f);
         }
         if (!a.in.down) ed.decor_drag = -1;
     }
@@ -13542,6 +13678,9 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[]) {
     a->campaign_look();
     if (!arg_value(argc, argv, "--lang").empty()) a->settings.lang = arg_value(argc, argv, "--lang");
     i18n::lang = a->settings.lang;
+    if (arg_flag(argc, argv, "--sound-off")) a->settings.sound = false;   // screenshots of the button
+    a->audio.on = a->settings.sound;
+    if (a->screenshot.empty()) a->audio.open();   // test runs are silent
     i18n_load(g_paths.assets / "i18n" / "en.json");
     a->cursor_arrow = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_DEFAULT);
     a->cursor_hand = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_POINTER);
@@ -13839,13 +13978,21 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
     if (tk < 4.0f && !a->toast.empty()) {
         float al = clamp01(std::min(tk * 5, (4.0f - tk) * 2));
         float s = a->s, fs = a->toast_size * s;
-        float w = a->text.width(Font::Bold, fs, a->toast) + 2.8f * fs, h = 2.7f * fs;
+        // On several lines when it is long (a puzzle's hint lists every good move): at most
+        // 60 % of the window wide.
+        const std::vector<std::string> lines = a->text.wrap(Font::Bold, fs, a->toast, std::min(a->w * 0.6f, 900 * s));
+        float tw = 0;
+        for (const auto& l : lines) tw = std::max(tw, a->text.width(Font::Bold, fs, l));
+        const float lh = a->text.line_height(Font::Bold, fs);
+        float w = tw + 2.8f * fs, h = 2.7f * fs + (lines.size() - 1) * lh;
         V2 c = a->toast_at.x >= 0 ? a->toast_at : V2{a->w * 0.5f, a->h - 67 * s};
         Box b{c.x - w / 2, c.y - h / 2 + (1 - al) * 20 * s, w, h};
-        draw::shadow({b.x, b.y + 6 * s, b.w, b.h}, h / 2, 20 * s, hex(0x000000, uint8_t(120 * al)));
-        draw::round_box(b, h / 2, with_alpha(hex(0x10151d), 0.95f * al));
-        draw::round_frame(b, h / 2, 1, with_alpha(pal::accent, 0.6f * al));
-        a->text.draw(Font::Bold, fs, a->toast, {b.center().x, b.center().y - a->text.line_height(Font::Bold, fs) * 0.45f}, with_alpha(pal::text, al), Align::Center);
+        const float r = std::min(h / 2, 1.35f * fs);
+        draw::shadow({b.x, b.y + 6 * s, b.w, b.h}, r, 20 * s, hex(0x000000, uint8_t(120 * al)));
+        draw::round_box(b, r, with_alpha(hex(0x10151d), 0.95f * al));
+        draw::round_frame(b, r, 1, with_alpha(pal::accent, 0.6f * al));
+        for (size_t i = 0; i < lines.size(); i++)
+            a->text.draw(Font::Bold, fs, lines[i], {b.center().x, b.center().y - lines.size() * lh / 2 + i * lh + lh * 0.05f}, with_alpha(pal::text, al), Align::Center);
     }
     // Fade-in after a scene change.
     float fade = 1 - clamp01(float(a->time - a->scene_t0) / 0.25f);
@@ -13897,6 +14044,7 @@ void SDL_AppQuit(void* appstate, SDL_AppResult) {
     App* a = static_cast<App*>(appstate);
     if (!a) return;
     if (a->screenshot.empty()) a->save_settings();   // test runs leave the user's settings alone
+    a->audio.close();
     a->leave_game();
     for (auto& sl : a->game.slot) sl.agent.reset();
     stop_art_stream();

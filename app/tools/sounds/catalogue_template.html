@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sons de Yolah</title>
+<style>
+:root {
+  --bg: #f4f5f8; --panel: #ffffff; --ink: #18202b; --ink2: #536072; --rule: #dde2e9;
+  --accent: #2c5fd6; --accent-soft: #e4ebfb; --pick: #1f8a4c; --pick-soft: #ddf3e6;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #0f141b; --panel: #171e28; --ink: #e3e8ef; --ink2: #9aa6b6; --rule: #2a3442;
+          --accent: #86a6ff; --accent-soft: #1e2b4b; --pick: #5bd08c; --pick-soft: #16382a; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 system-ui, "Segoe UI", sans-serif; padding: 0 16px 80px; }
+main { max-width: 980px; margin: 0 auto; }
+h1 { font-size: 28px; margin: 28px 0 4px; }
+.lede { color: var(--ink2); margin: 0 0 18px; max-width: 70ch; }
+section { background: var(--panel); border: 1px solid var(--rule); border-radius: 12px; padding: 16px 18px; margin: 16px 0; }
+h2 { font-size: 18px; margin: 0 0 2px; }
+.sub { color: var(--ink2); font-size: 13.5px; margin: 0 0 12px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+.item { border: 1.5px solid var(--rule); border-radius: 10px; padding: 10px 12px; cursor: pointer; transition: border-color .15s, background .15s; }
+.item:hover { border-color: var(--accent); }
+.item.picked { border-color: var(--pick); background: var(--pick-soft); }
+.item .top { display: flex; align-items: center; gap: 8px; }
+.item .name { font-weight: 650; flex: 1; }
+.item .desc { color: var(--ink2); font-size: 13px; min-height: 1.2em; margin: 2px 0 8px; }
+.item input { width: 17px; height: 17px; accent-color: var(--pick); cursor: pointer; }
+.plays { display: flex; gap: 6px; flex-wrap: wrap; }
+button { font: inherit; border-radius: 8px; border: 1px solid var(--rule); background: var(--bg); color: var(--ink); padding: 5px 12px; cursor: pointer; }
+button:hover { border-color: var(--accent); }
+button.play.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+.none { margin-top: 8px; font-size: 13.5px; color: var(--ink2); display: flex; gap: 6px; align-items: center; cursor: pointer; width: fit-content; }
+textarea { width: 100%; font: inherit; font-size: 14px; border: 1px solid var(--rule); border-radius: 8px; background: var(--bg); color: var(--ink); padding: 8px 10px; margin-top: 10px; min-height: 44px; resize: vertical; }
+.bar { position: sticky; bottom: 0; background: var(--bg); padding: 12px 0; border-top: 1px solid var(--rule); display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.bar .primary { background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 650; padding: 8px 18px; }
+#done { color: var(--pick); font-weight: 600; }
+#summary { display: none; min-height: 160px; font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
+</style>
+</head>
+<body>
+<main>
+<h1>Sons de Yolah</h1>
+<p class="lede">Écoute chaque proposition, choisis-en une par catégorie (ou « aucun son »), et écris ce que tu veux changer : plus doux, plus court, plus grave… Pour les victoires par thème, coche tous ceux qui te plaisent. Tes choix restent dans ce navigateur. À la fin, « Copier mes choix » et colle le texte à Claude.</p>
+<div id="cats"></div>
+<section>
+  <h2>Remarques générales</h2>
+  <textarea id="general" placeholder="Volume, style, ce qui manque, ce qui est de trop…"></textarea>
+</section>
+<div class="bar">
+  <button class="primary" id="copy">Copier mes choix</button>
+  <span id="done"></span>
+  <button id="reset">Tout effacer</button>
+</div>
+<textarea id="summary" readonly></textarea>
+</main>
+<script>
+const DATA = /*DATA*/null;
+const KEY = "yolah-sounds-v2";
+let state = {};
+try { state = JSON.parse(localStorage.getItem(KEY) || "{}"); } catch (e) { state = {}; }
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} };
+let current = null, currentBtn = null;
+function play(file, btn) {
+  if (current) { current.pause(); current.currentTime = 0; }
+  if (currentBtn) currentBtn.classList.remove("on");
+  current = new Audio(file); currentBtn = btn;
+  btn.classList.add("on");
+  current.onended = () => btn.classList.remove("on");
+  current.play().catch(() => btn.classList.remove("on"));
+}
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
+function render() {
+  const root = document.getElementById("cats");
+  root.innerHTML = "";
+  DATA.forEach(cat => {
+    const st = state[cat.id] || (state[cat.id] = { pick: cat.multi ? [] : null, note: "" });
+    const sec = el("section");
+    sec.appendChild(el("h2", null, cat.title));
+    if (cat.sub) sec.appendChild(el("p", "sub", cat.sub));
+    const grid = el("div", "grid");
+    cat.items.forEach(it => {
+      const picked = cat.multi ? st.pick.includes(it.id) : st.pick === it.id;
+      const card = el("div", "item" + (picked ? " picked" : ""));
+      const top = el("div", "top");
+      const box = el("input"); box.type = cat.multi ? "checkbox" : "radio"; box.name = cat.id; box.checked = picked;
+      box.setAttribute("aria-label", it.label);
+      top.appendChild(box); top.appendChild(el("span", "name", it.label));
+      card.appendChild(top);
+      card.appendChild(el("div", "desc", it.desc));
+      const plays = el("div", "plays");
+      it.files.forEach(([label, file]) => {
+        const b = el("button", "play", "▶ " + label);
+        b.onclick = e => { e.stopPropagation(); play(file, b); };
+        plays.appendChild(b);
+      });
+      card.appendChild(plays);
+      const toggle = () => {
+        if (cat.multi) { const i = st.pick.indexOf(it.id); i < 0 ? st.pick.push(it.id) : st.pick.splice(i, 1); }
+        else st.pick = st.pick === it.id ? null : it.id;
+        save(); render();
+      };
+      card.onclick = toggle;
+      box.onclick = e => { e.stopPropagation(); toggle(); };
+      grid.appendChild(card);
+    });
+    sec.appendChild(grid);
+    if (!cat.multi) {
+      const none = el("label", "none");
+      const nb = el("input"); nb.type = "radio"; nb.name = cat.id; nb.checked = st.pick === "none";
+      nb.onclick = () => { st.pick = "none"; save(); render(); };
+      none.appendChild(nb); none.appendChild(document.createTextNode("Aucun son pour cette catégorie"));
+      sec.appendChild(none);
+    }
+    const ta = el("textarea"); ta.placeholder = "Remarques sur cette catégorie (facultatif)"; ta.value = st.note || "";
+    ta.oninput = () => { st.note = ta.value; save(); };
+    sec.appendChild(ta);
+    root.appendChild(sec);
+  });
+  const g = document.getElementById("general");
+  g.value = state._general || "";
+  g.oninput = () => { state._general = g.value; save(); };
+}
+function summary() {
+  const lines = ["Mes choix de sons pour Yolah :"];
+  DATA.forEach(cat => {
+    const st = state[cat.id] || {};
+    const name = id => (cat.items.find(i => i.id === id) || {}).label || id;
+    let pick;
+    if (cat.multi) pick = (st.pick || []).length ? st.pick.map(id => `${name(id)} (${id})`).join(", ") : "aucun";
+    else pick = st.pick === "none" ? "aucun son" : st.pick ? `${name(st.pick)} (${st.pick})` : "pas choisi";
+    lines.push(`- ${cat.title} : ${pick}` + (st.note ? `\n    remarque : ${st.note.trim()}` : ""));
+  });
+  if (state._general) lines.push(`- Remarques générales : ${state._general.trim()}`);
+  return lines.join("\n");
+}
+document.getElementById("copy").onclick = async () => {
+  const text = summary(), out = document.getElementById("summary"), done = document.getElementById("done");
+  out.value = text; out.style.display = "block";
+  try { await navigator.clipboard.writeText(text); done.textContent = "Copié : colle-le à Claude."; }
+  catch (e) { out.select(); done.textContent = "Sélectionné ci-dessous : copie-le (Ctrl+C)."; }
+};
+document.getElementById("reset").onclick = () => { if (confirm("Effacer tous tes choix ?")) { state = {}; save(); render(); } };
+render();
+</script>
+</body>
+</html>

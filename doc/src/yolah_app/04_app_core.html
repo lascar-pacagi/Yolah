@@ -265,6 +265,9 @@ a.settings.time_index = a.ui.segmented("time", box, TIME_LABELS, a.settings.time
 <h3><span class="n">18.4</span>A move on screen</h3>
 <p><code>on_move</code> remembers the move and its start time, sets when the hole must appear (0.08 s later), and throws debris. While <code>now &lt; t0 + 0.34</code>, the piece is drawn between the two squares with <code>ease_in_out_cubic</code>, lifted along a sine arc (<code>lift = sin(k·π)</code>), bigger and with a longer shadow, and playing its drawing's “move” animation if it has one.</p>
 <pre data-extract="void on_move(Move m, int side, double now, FxLayer& fx, const Theme& theme, std::mt19937& rng, float power = 0.4f) {" data-file="app/yolah_app.cpp"></pre>
+<h3><span class="n">18.5</span>Sounds (<code>@@AUDIO</code>)</h3>
+<p>Few sounds, on purpose: a piece put down (“move_black”, “move_white”, a short wooden tock, the black side a little lower). They are computed by synthesis in <code>app/tools/sounds/sounds.py</code> (no recording: the contact's click, a few damped modes of the board, a low thump) and written as WAV files in <code>assets/sounds/</code>. <code>Audio</code> loads every WAV of that folder once, converted to 32-bit float mono at 44.1 kHz, and opens one SDL audio stream: its callback, on SDL's audio thread, mixes the sounds playing (several can overlap) under a mutex shared with <code>play()</code>. The speaker button next to Français / English switches them off (<code>Settings::sound</code>, saved in settings.json); the screenshot mode never opens the device.</p>
+<pre data-extract="struct Audio {" data-file="app/yolah_app.cpp"></pre>
 </section>
 
 <section id="ai">
