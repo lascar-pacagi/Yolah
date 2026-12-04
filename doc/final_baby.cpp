@@ -118,8 +118,38 @@ Solver::Solver(int tt_bits) {
     // Une entrée « vide » : clé 0, encadrement [−2, 2] (rien de prouvé : les
     // vraies valeurs sont entre −1 et 1), pas de coup. Une vraie position dont
     // la clé vaudrait 0 serait prise pour vide : une chance sur 2^64.
-    table.assign(size_t(1) << tt_bits, Entry{0, -2, 2, 0, 0});
-    mask = table.size() - 1;
+    table.assign(size_t(1) << tt_bits, Entry{0, -2, 2, 0, 0, 0});
+    // Les cases vont par deux entrées voisines : on efface le bit 0 de l'indice,
+    // la clé désigne la case, la case a deux places (indices pair et impair).
+    mask = (table.size() - 1) & ~uint64_t(1);
+}
+
+// La position de clé k dans la table : dans l'une des deux places de sa case, ou
+// absente (nullptr).
+Solver::Entry* Solver::probe(uint64_t k) {
+    Entry* b = &table[k & mask];
+    return b[0].key == k ? &b[0] : b[1].key == k ? &b[1] : nullptr;
+}
+
+// Ranger ce qu'on sait de la position k. Si elle est déjà dans la case, on met sa
+// place à jour (et si c'était la seconde place et qu'elle coûte maintenant plus
+// que la première, elles échangent). Sinon il faut évincer quelqu'un : si la
+// nouvelle a coûté au moins autant que celle de la première place, elle la prend
+// et l'ancienne descend à la seconde (qui perd son occupant) ; sinon elle prend
+// la seconde. La première place garde ainsi les recherches les plus chères, la
+// seconde suit le travail en cours.
+void Solver::store(uint64_t k, int lo, int hi, Move m, uint64_t work) {
+    Entry* b = &table[k & mask];
+    const Entry e{k, int8_t(lo), int8_t(hi), m == Move::none() ? uint8_t(0) : uint8_t(m.from_sq()),
+                  m == Move::none() ? uint8_t(0) : uint8_t(m.to_sq()), uint32_t(std::min<uint64_t>(work, UINT32_MAX))};
+    if (b[0].key == k) b[0] = e;
+    else if (b[1].key == k) {
+        b[1] = e;
+        if (b[1].work > b[0].work) std::swap(b[0], b[1]);
+    } else if (e.work >= b[0].work) {
+        b[1] = b[0];
+        b[0] = e;
+    } else b[1] = e;
 }
 
 // Retire du plateau les régions privées et les verse au crédit.
@@ -182,7 +212,9 @@ uint64_t Solver::key(const State& s) const {
 // ≥ beta, il est seulement ≥ beta (une borne basse) ; entre les deux, il est
 // exact.
 int Solver::search(State s, int alpha, int beta) {
-    ++nodes;
+    // Le compteur avant cette position : à la fin, nodes − nodes0 est le travail
+    // de sa recherche, sous-arbre compris.
+    const uint64_t nodes0 = nodes++;
     take_private_regions(s);
 
     // 1. La table. Si la position est connue, son encadrement [lo, hi] peut
@@ -190,17 +222,16 @@ int Solver::search(State s, int alpha, int beta) {
     //    un encadrement fermé (lo == hi) est la valeur. Sinon il resserre la
     //    fenêtre. Le coup gardé servira à ordonner les coups.
     const uint64_t k = key(s);
-    Entry& e = table[k & mask];
     int tt_from = -1, tt_to = -1;
-    if (e.key == k) {
-        if (e.lo >= beta) return e.lo;
-        if (e.hi <= alpha) return e.hi;
-        if (e.lo == e.hi) return e.lo;
-        alpha = std::max<int>(alpha, e.lo);
-        beta = std::min<int>(beta, e.hi);
-        if (e.from != e.to) {
-            tt_from = e.from;
-            tt_to = e.to;
+    if (const Entry* e = probe(k)) {
+        if (e->lo >= beta) return e->lo;
+        if (e->hi <= alpha) return e->hi;
+        if (e->lo == e->hi) return e->lo;
+        alpha = std::max<int>(alpha, e->lo);
+        beta = std::min<int>(beta, e->hi);
+        if (e->from != e->to) {
+            tt_from = e->from;
+            tt_to = e->to;
         }
     }
     // La fenêtre de départ, pour savoir à la fin ce que le résultat prouve.
@@ -295,22 +326,17 @@ int Solver::search(State s, int alpha, int beta) {
     // 6. Ranger ce qui est prouvé. Si le meilleur résultat dépasse la fenêtre
     //    de départ (best > alpha0), c'est au moins une borne basse ; s'il est
     //    sous beta, c'est une borne haute (aucun coup n'a fait mieux) ; les
-    //    deux à la fois : la valeur exacte. On relit l'entrée : la recherche
-    //    des enfants a pu y ranger une autre position (même indice, autre clé),
-    //    auquel cas on repart d'un encadrement vide [−1, 1].
-    Entry& d = table[k & mask];
+    //    deux à la fois : la valeur exacte. On relit la table : la recherche
+    //    des enfants a pu évincer cette position de sa case, auquel cas on
+    //    repart d'un encadrement vide [−1, 1].
     int lo = -1, hi = 1;
-    if (d.key == k) {
-        lo = d.lo;
-        hi = d.hi;
+    if (const Entry* d = probe(k)) {
+        lo = d->lo;
+        hi = d->hi;
     }
     if (best > alpha0) lo = std::max(lo, best);
     if (best < beta) hi = std::min(hi, best);
-    d.key = k;
-    d.lo = int8_t(lo);
-    d.hi = int8_t(hi);
-    d.from = best_move == Move::none() ? 0 : uint8_t(best_move.from_sq());
-    d.to = best_move == Move::none() ? 0 : uint8_t(best_move.to_sq());
+    store(k, lo, hi, best_move, nodes - nodes0);
     return best;
 }
 

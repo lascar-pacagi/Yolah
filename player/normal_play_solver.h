@@ -47,12 +47,16 @@ public:
 
 private:
     struct State { uint64_t b, w, h; int stm; int credit; };   // credit: Black's tempos − White's
-    struct Entry { uint64_t key; int8_t lo, hi; uint8_t from, to; };
+    // work: the nodes its last search took (capped), for the replacement. The table goes by
+    // buckets of two entries: the first keeps the costliest position, the second the latest.
+    struct Entry { uint64_t key; int8_t lo, hi; uint8_t from, to; uint32_t work; };
     Options opt;
     std::vector<Entry> table;
     uint64_t mask;
     solo::Solver solo;
     int search(State s, int alpha, int beta);
+    Entry* probe(uint64_t k);
+    void store(uint64_t k, int lo, int hi, Move m, uint64_t work);
     void reduce(State& s);
     uint64_t key(const State& s) const;
 };

@@ -95,7 +95,14 @@
 //  table de transposition garde, pour chaque position rencontrée, un
 //  ENCADREMENT de sa valeur [lo, hi] (ce que la recherche a prouvé, selon la
 //  fenêtre où elle a eu lieu) et le meilleur coup trouvé (une suggestion pour
-//  la prochaine fois).
+//  la prochaine fois). Elle est rangée par CASES DE DEUX ENTRÉES : la première
+//  garde la position qui a coûté le plus de nœuds à chercher (la plus chère à
+//  refaire), la seconde la plus récente. Sur le cluster, une tâche visite des
+//  centaines de positions par entrée de la table : avec une seule entrée par
+//  case, écrasée à chaque fois, la recherche coûtait ×1,6 à 2 de nœuds de plus
+//  qu'avec une table assez grande ; les deux entrées en récupèrent 10 à 20 %
+//  (mesuré à 20 cases libres, tables de 2^14 et 2^16 ; quatre entrées, en
+//  remplaçant la moins chère, font moins bien).
 //
 //  La CLÉ de la table ne retient que ce qui compte pour le résultat :
 //    • une pièce sans aucune case libre autour d'elle ne jouera plus jamais :
@@ -163,20 +170,25 @@ private:
         int credit;
     };
     // Une entrée de la table : la clé complète (pour reconnaître la position),
-    // l'encadrement prouvé de la valeur [lo, hi], et le meilleur coup (from, to ;
-    // from == to : pas de coup gardé).
+    // l'encadrement prouvé de la valeur [lo, hi], le meilleur coup (from, to ;
+    // from == to : pas de coup gardé), et le travail : le nombre de nœuds que sa
+    // dernière recherche a coûté (plafonné), qui décide de ce qu'on garde. 16
+    // octets en tout.
     struct Entry {
         uint64_t key;
         int8_t lo, hi;
         uint8_t from, to;
+        uint32_t work;
     };
     std::vector<Entry> table;
-    uint64_t mask;                 // taille de la table − 1 (l'indice : clé & mask)
+    uint64_t mask;                 // l'indice de la première entrée d'une case : clé & mask (pair)
     final_retro::Solver regions;   // la valeur des grappes privées (avec sa mémoire)
 
     void take_private_regions(State& s);
     uint64_t key(const State& s) const;
     int search(State s, int alpha, int beta);
+    Entry* probe(uint64_t k);
+    void store(uint64_t k, int lo, int hi, Move m, uint64_t work);
 };
 
 // -----------------------------------------------------------------------------
