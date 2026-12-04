@@ -360,19 +360,41 @@ def solve(pos):
 <p>Different move orders reach the same position, and positions that are images of each other by a symmetry of the board have the same value. The tree is really a graph with far fewer nodes, and the <strong>transposition table</strong> exploits it: for each position met, it keeps what was <em>proved</em> about the value (a lower bound, an upper bound, or both) and the best move found.</p>
 </div>
 <div class="diagram wide" id="d-transpo"></div>
-<script type="text/x-code" data-lang="python" data-title="pseudo code · the table: bounds in, bounds out">
+<script type="text/x-code" data-lang="python" data-title="pseudo code · the whole search: the table, the first block, the moves, the cut, the table again">
 def search(pos, alpha, beta):
+    # 1. the table: what is already proved about this position (or one of its symmetric images)
     e = table.get(key(pos))                     # key: the smallest of the symmetric images
+    best_first = None
     if e:
-        if e.lo >= beta:  return e.lo           # already proved good enough
-        if e.hi <= alpha: return e.hi           # already proved bad enough
+        if e.lo >= beta:  return e.lo           # already proved good enough: a cut
+        if e.hi <= alpha: return e.hi           # already proved bad enough: a cut
         if e.lo == e.hi:  return e.lo           # the exact value is known
-        alpha, beta = max(alpha, e.lo), min(beta, e.hi)
-    alpha0 = alpha
-    best = ...                                  # the search of section 2.3, the table's move first
+        alpha, beta = max(alpha, e.lo), min(beta, e.hi)   # what is proved narrows the window
+        best_first = e.move                     # the best move of the last search, tried first
+    alpha0 = alpha                              # the window as the search starts (for the store)
+
+    # 2. the side to move is blocked: the first block decides (section 3)
+    if blocked(pos.side_to_move):
+        if pos.side_to_move == WHITE: return -1             # White blocked first: Black wins
+        return 0 if blocked(WHITE) else -1                  # both blocked: a draw; else White wins
+
+    # 3. the moves: the table's first, then those leaving the opponent the fewest replies
+    moves = sorted(pos.moves(), key=lambda m: (m != best_first, len(pos.play(m).moves())))
+    best, best_move = -2, None
+    for m in moves:
+        v = -search(pos.play(m), -beta, -alpha)  # negamax: the opponent's value, turned over
+        if v > best:
+            best, best_move = v, m
+            if v > alpha:
+                alpha = v                       # a better move: raise what we are sure to get
+                if v >= beta:
+                    break                       # beta cut: the opponent would never let us here
+
+    # 4. store what was proved (the children may have evicted the entry: read it again)
+    e = table.get(key(pos))
     lo, hi = (e.lo, e.hi) if e else (-1, +1)
     if best > alpha0: lo = max(lo, best)        # the search proved "at least best"
-    if best < beta:   hi = min(hi, best)        # and "at most best"
+    if best < beta:   hi = min(hi, best)        # it proved "at most best" (no move did better)
     table.put(key(pos), lo, hi, best_move)
     return best
 </script>
@@ -380,6 +402,10 @@ def search(pos, alpha, beta):
 <p>The board has 8 symmetries (four rotations, four reflections) and the solver's key is the smallest of the 8 images. Colours cannot be swapped (the draw rule is Black's only). The <strong>start</strong> of Baby Yolah keeps 4 of the 8: the identity, the half turn and the two diagonal reflections. The two mirrors and the quarter turns would send a black corner piece onto a white one.</p>
 </div>
 <div class="diagram wide" id="d-babysym"></div>
+<div class="col">
+<p><strong>All eight, explicitly.</strong> The eight symmetries of a square board are the identity, three rotations (a quarter turn, a half turn, three quarters) and four reflections (in the vertical middle line, the horizontal one, and the two diagonals). Below, each is applied to the start (first row) and to the position after Black's move b2–c2 (second row). A symmetry keeps the start when the image is the start itself (✓); four of them do. The other four send a corner of one colour onto a corner of the other (✗): they would turn the start into a different position, so they cannot be used to merge positions of Baby Yolah's tree. In the second row, the four images marked ✓ are positions with the same value as b2–c2 (each is reached by a symmetric first move: b2–b3, g7–f7, g7–g6); the solver keeps one of each such group as a task.</p>
+</div>
+<div class="diagram wide" id="d-allsym"></div>
 
 <h3 id="sw-split"><span class="num">2.7</span>Splitting the work: tasks, then minimax over the results</h3>
 <div class="col">
@@ -1278,6 +1304,48 @@ const vtxt = v => v === "?" ? "?" : v > 0 ? "+1" : v < 0 ? "−1" : "0";
   panel(260, "proof 1: Black ≥ 0", { moves: [0], replies: [[0, 1], []], showMid: false, root: "≥0", caption: "one Black move (A),", caption2: "every White reply: 0 and +1, both ≥ 0", capCls: "dg-ret" }, "good");
   panel(520, "proof 2: Black ≤ 0", { moves: [0, 1], replies: [[0], [1]], showMid: false, root: "≤0", caption: "every Black move (A and B),", caption2: "one White reply each: 0 and −1, both ≤ 0", capCls: "dg-ret" }, "good");
   svg("d-twoproofs", 780, 250, s, "a draw needs two proofs");
+})();
+
+
+/* 2.6 all eight symmetries */
+(function () {
+  let s = "";
+  const N = 6, q = 13, gap = 98;
+  const start = ["W....B", "......", "..BW..", "..WB..", "......", "B....W"];
+  const after = ["W....B", "......", "..BW..", "..WB..", "......", "#B...W"];
+  // (r, c) with r counted from the top: where each symmetry sends a square
+  const T8 = [
+    ["identity", (r, c) => [r, c]],
+    ["quarter turn", (r, c) => [c, N - 1 - r]],
+    ["half turn", (r, c) => [N - 1 - r, N - 1 - c]],
+    ["three quarters", (r, c) => [N - 1 - c, r]],
+    ["mirror |", (r, c) => [r, N - 1 - c]],
+    ["mirror —", (r, c) => [N - 1 - r, c]],
+    ["diagonal /", (r, c) => [N - 1 - c, N - 1 - r]],
+    ["diagonal \\", (r, c) => [c, r]],
+  ];
+  const image = (rows, f) => {
+    const out = Array.from({ length: N }, () => Array(N).fill("."));
+    rows.forEach((row, r) => row.split("").forEach((ch, c) => { const [rr, cc] = f(r, c); out[rr][cc] = ch; }));
+    return out.map(r => r.join(""));
+  };
+  const board = (ox, oy, rows, ok) => {
+    rows.forEach((row, r) => row.split("").forEach((ch, c) => {
+      s += `<rect class="${ch === "#" ? "pt-h" : "pt-sq"}" x="${ox + c * q}" y="${oy + r * q}" width="${q - 1}" height="${q - 1}" rx="2"/>`;
+      if (ch === "B" || ch === "W") s += `<circle class="${ch === "B" ? "pt-b" : "pt-w"}" cx="${ox + c * q + q / 2 - 0.5}" cy="${oy + r * q + q / 2 - 0.5}" r="${q / 2 - 2}"/>`;
+    }));
+    s += `<rect x="${ox - 3}" y="${oy - 3}" width="${N * q + 5}" height="${N * q + 5}" rx="5" style="fill:none;stroke:${ok ? "var(--good)" : "var(--bad)"};stroke-width:2"/>`;
+  };
+  s += T(4, 62, "the start", "dg-lbl"); s += T(4, 172, "after b2–c2", "dg-lbl");
+  T8.forEach(([name, f], k) => {
+    const ox = 92 + k * gap;
+    const imgStart = image(start, f), keeps = imgStart.join("") === start.join("");
+    s += T(ox + N * q / 2, 16, name, "dg-lbl", "middle");
+    board(ox, 26, imgStart, keeps);
+    board(ox, 136, image(after, f), keeps);
+    s += T(ox + N * q / 2, 124, keeps ? "✓ keeps the start" : "✗ swaps colours", keeps ? "dg-ret" : "dg-s", "middle");
+  });
+  svg("d-allsym", 92 + 8 * gap, 230, s, "the eight symmetries of the board");
 })();
 
 const rerender = () => (window.__rerender || []).forEach(f => { try { f(); } catch (e) { /* ignore */ } });
