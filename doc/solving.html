@@ -215,7 +215,40 @@ details.mobile-toc ol { columns: 1; }
 <div class="diagram wide" id="d-proof"></div>
 <div class="col">
 <p>With a uniform width b and depth d, the whole tree has b<sup>d</sup> leaves and a proof only b<sup>⌊d/2⌋</sup>: only the opponent's levels branch. This is the square-root saving of alpha-beta (Knuth and Moore 1975), and it is why weak solving is possible at all when strong solving is not. What decides the size is therefore the <strong>opponent's width</strong> along the proof: in 8×8 Yolah White keeps ~33 replies for about ten turns (sections 7–8), hence ~10<sup>15</sup> leaves; on Baby Yolah White has 1212 / 36 ≈ 34 replies after the first move, but the game is half as long (28 moves at most).</p>
-<p><strong>A draw needs two proofs.</strong> "The value is 0" means Black can get at least 0 (a proof where Black's nodes are OR) <em>and</em> White can get at least 0 (a proof where White's nodes are OR). A win needs only the first, with "at least +1". This is why the solver below asks yes/no questions, each answered by one proof.</p>
+<p><strong>A draw needs two proofs.</strong> A proof tree, as above, proves a <em>bound</em>, not a value: “Black gets <strong>at least</strong> v”. It keeps one Black move at each of Black's nodes, every White reply at each of White's nodes, and every leaf it reaches is worth v or more. The mirror image proves “Black gets <strong>at most</strong> v”, that is, White holds Black to v: now White's nodes keep one reply each (White chooses), every Black move must be covered at Black's nodes (Black may try anything), and every leaf is worth v or less. The roles of OR and AND are swapped.</p>
+<p>A value is known when both bounds meet. Take a small tree whose value is 0. Black has two moves; after A, White's best reply holds Black to 0; after B, White wins (−1). Black plays A:</p>
+</div>
+<div class="diagram wide" id="d-twoproofs"></div>
+<div class="col">
+<p>The left proof says “at least 0”: Black's move A, then <em>both</em> White replies, each leading to 0 or more. It says nothing about whether Black could do better. The right proof says “at most 0”: <em>both</em> Black moves must be answered, and for each White shows <em>one</em> reply that keeps Black at 0 or below (0 after A, −1 after B). Together: exactly 0. Neither proof alone is enough, and they are different trees, so a draw costs two proofs.</p>
+<p>A win and a loss need only one each, because a bound at the end of the scale needs no partner: “at least +1” is a win (nothing is above +1), “at most −1” is a loss (nothing is below −1).</p>
+</div>
+<div class="tbl wide"><table>
+<thead><tr><th>The value</th><th>What must be proved</th><th>Proofs</th><th>Shape of the proof (Black's nodes / White's nodes)</th></tr></thead>
+<tbody>
+<tr><td>+1, Black wins</td><td>Black ≥ +1</td><td class="num-r">1</td><td>one move / every reply</td></tr>
+<tr><td>0, a draw</td><td>Black ≥ 0, and Black ≤ 0</td><td class="num-r">2</td><td>one move / every reply, then every move / one reply</td></tr>
+<tr><td>−1, White wins</td><td>Black ≤ −1</td><td class="num-r">1</td><td>every move / one reply</td></tr>
+</tbody></table></div>
+<div class="col">
+<p><strong>How the questions produce them.</strong> A yes/no search returns one of the two kinds of proof, depending on its answer. “Does Black win?” (is the value ≥ +1?) answered <em>yes</em> builds the proof “Black ≥ +1”; answered <em>no</em> it builds the opposite one, “Black ≤ 0” (White holds the draw). So, from the start of a position whose value is unknown:</p>
+<ul>
+<li>a <strong>win</strong>: the first question says yes, with its proof: one search, done;</li>
+<li>a <strong>draw</strong>: the first question says no and leaves the proof “Black ≤ 0”; the second, “does Black at least draw?” (≥ 0?), says yes with the proof “Black ≥ 0”: the two proofs of the diagram, one per question;</li>
+<li>a <strong>loss</strong>: the first says no (“Black ≤ 0”), the second says no too, with the proof “Black ≤ −1”. That second proof says more than the first (“at most −1” implies “at most 0”): the first search was wasted. Could the first search settle the loss by itself? The search is <em>fail-soft</em>: below α it returns a true upper bound, so a result of −1 to “win?” would already prove the loss. In practice it does not happen: White's nodes stop at the first reply that holds Black to 0 (that is all the question needs), so the bound that comes back is 0, not −1. On 60 positions at 18 free squares, 7 of them lost, the first search never returned −1.</li>
+</ul>
+<p><strong>The order of the questions decides which end is wasted.</strong> Each order is perfect at one end of the scale and pays one useless search at the other:</p>
+</div>
+<div class="tbl wide"><table>
+<thead><tr><th>The value</th><th>“Win?” first, then “draw?”</th><th>“Draw?” first, then “win?”</th></tr></thead>
+<tbody>
+<tr><td>+1</td><td><strong>1 search</strong>: “win?” yes (Black ≥ +1), done</td><td>2 searches: “draw?” yes (Black ≥ 0), then “win?” yes (Black ≥ +1); the first proof is contained in the second: wasted</td></tr>
+<tr><td>0</td><td>2 searches, 2 useful proofs (Black ≤ 0, then Black ≥ 0)</td><td>2 searches, 2 useful proofs (Black ≥ 0, then Black ≤ 0)</td></tr>
+<tr><td>−1</td><td>2 searches: “win?” no (Black ≤ 0), then “draw?” no (Black ≤ −1); the first proof is contained in the second: wasted</td><td><strong>1 search</strong>: “draw?” no (Black ≤ −1), done</td></tr>
+</tbody></table></div>
+<div class="col">
+<p>This is what the measures of section 2.4 show: on the lost positions, asking “draw?” first was cheaper (0.69 against 0.87 at 20 free squares, 0.76 against 0.95 at 22), and on the won ones “win?” first was cheaper. Since most Baby Yolah positions are won for the side to move, “win?” goes first.</p>
+<p>The search with the window ]−1, 1[ (section 2.3) builds the same proofs, mixed in one pass. The yes/no questions (section 2.4) cost less on wins because they build only the one proof needed, and cut wherever it is complete.</p>
 </div>
 <div class="tbl"><table>
 <thead><tr><th></th><th class="num-r">Free squares</th><th class="num-r">Black's first moves</th><th class="num-r">Positions after White's reply</th><th class="num-r">Up to the symmetries</th></tr></thead>
@@ -230,8 +263,12 @@ details.mobile-toc ol { columns: 1; }
 </div>
 <script type="text/x-code" data-lang="python" data-title="pseudo code · negamax alpha-beta on the values −1, 0, +1 (for the side to move)">
 def search(pos, alpha, beta):
-    if blocked(pos.side_to_move):
-        return result_of_first_block(pos)       # section 3: +1, 0 or -1, without searching
+    if blocked(pos.side_to_move):               # the first block decides (section 3), no search needed:
+        if pos.side_to_move == WHITE:
+            return -1                           # White blocked first: Black leads by one and wins
+        if blocked(WHITE):
+            return 0                            # both blocked at Black's turn: equal scores, a draw
+        return -1                               # Black blocked, White plays on: White wins
     best = -2
     for move in ordered(pos.moves()):           # good moves first: more cuts
         v = -search(pos.play(move), -beta, -alpha)
@@ -245,7 +282,7 @@ def search(pos, alpha, beta):
 </script>
 <div class="col">
 <p><strong>The questions are null windows.</strong> "Does Black win?" is <code>search(start, 0, 1)</code>: a result of +1 proves it, 0 or less refutes it. "Does Black at least draw?" is <code>search(start, −1, 0)</code>. Each question is answered by one proof (section 2.2), and a narrow window cuts more than a wide one: how much, and why, is the subject of the next section.</p>
-<p><strong>Ordering</strong> is everything: alpha-beta reaches the minimal tree only if the best move is tried first at every node. The solver tries the move kept in the table first, then the moves that leave the opponent the fewest replies (a cramped opponent is blocked sooner).</p>
+<p><strong>Ordering</strong> is everything: alpha-beta reaches the minimal tree only if the best move is tried first at every node. The solver first tries the best move found the last time it met this position, kept in its <strong>transposition table</strong> (a memory of the positions already searched, section 2.6); then the moves that leave the opponent the fewest replies (a cramped opponent is blocked sooner).</p>
 </div>
 
 <h3 id="sw-question"><span class="num">2.4</span>Asking the right question: windows and yes/no tests</h3>
@@ -278,14 +315,17 @@ def solve(pos):
 <p><strong>Measured</strong> on 24 positions of random Baby Yolah games at 20 free squares (one core, a table of 2<sup>22</sup> entries; the four methods always gave the same value):</p>
 </div>
 <div class="tbl wide"><table>
-<thead><tr><th>Positions</th><th class="num-r">]−2, 2[</th><th class="num-r">]−1, 1[</th><th class="num-r">win? then draw?</th><th class="num-r">draw? then win?</th></tr></thead>
+<thead><tr><th>Positions (and what is counted)</th><th class="num-r">]−2, 2[ (the old one)</th><th class="num-r">]−1, 1[</th><th class="num-r">“win?” then “draw?” (the new one)</th><th class="num-r">“draw?” then “win?”</th></tr></thead>
 <tbody>
-<tr><td>19 won by the side to move: total nodes</td><td class="num-r">2.82 × 10<sup>8</sup></td><td class="num-r">0.60</td><td class="num-r"><strong>0.51</strong></td><td class="num-r">0.60</td></tr>
-<tr><td>the same, per position (geometric mean)</td><td class="num-r">1</td><td class="num-r">0.39</td><td class="num-r"><strong>0.32</strong></td><td class="num-r">0.38</td></tr>
-<tr><td>4 draws: total nodes</td><td class="num-r">3.76 × 10<sup>7</sup></td><td class="num-r">0.88</td><td class="num-r">0.88</td><td class="num-r">0.85</td></tr>
-<tr><td>1 loss</td><td class="num-r">1.90 × 10<sup>6</sup></td><td class="num-r">0.82</td><td class="num-r">0.87</td><td class="num-r">0.69</td></tr>
-<tr><td><strong>all 24</strong>: total nodes · time</td><td class="num-r">3.21 × 10<sup>8</sup> · 93 s</td><td class="num-r">0.64 · 59 s</td><td class="num-r"><strong>0.56 · 51 s</strong></td><td class="num-r">0.63 · 58 s</td></tr>
+<tr><td>the 19 won ones: nodes, all added</td><td class="num-r">2.82 × 10<sup>8</sup></td><td class="num-r">1.69 × 10<sup>8</sup> (×0.60)</td><td class="num-r"><strong>1.44 × 10<sup>8</sup> (×0.51)</strong></td><td class="num-r">1.68 × 10<sup>8</sup> (×0.60)</td></tr>
+<tr><td>the 19 won ones: the typical position</td><td class="num-r">×1</td><td class="num-r">×0.39</td><td class="num-r"><strong>×0.32</strong></td><td class="num-r">×0.38</td></tr>
+<tr><td>the 4 draws: nodes, all added</td><td class="num-r">3.76 × 10<sup>7</sup></td><td class="num-r">3.31 × 10<sup>7</sup> (×0.88)</td><td class="num-r">3.30 × 10<sup>7</sup> (×0.88)</td><td class="num-r">3.21 × 10<sup>7</sup> (×0.85)</td></tr>
+<tr><td>the 1 loss: nodes</td><td class="num-r">1.90 × 10<sup>6</sup></td><td class="num-r">1.56 × 10<sup>6</sup> (×0.82)</td><td class="num-r">1.66 × 10<sup>6</sup> (×0.87)</td><td class="num-r">1.32 × 10<sup>6</sup> (×0.69)</td></tr>
+<tr><td><strong>all 24</strong>: nodes, and time</td><td class="num-r">3.21 × 10<sup>8</sup>, 93 s</td><td class="num-r">2.04 × 10<sup>8</sup> (×0.64), 59 s</td><td class="num-r"><strong>1.79 × 10<sup>8</sup> (×0.56), 51 s</strong></td><td class="num-r">2.02 × 10<sup>8</sup> (×0.63), 58 s</td></tr>
 </tbody></table></div>
+<div class="col">
+<p>How to read it: each cell is the number of nodes (positions visited) that a method needed, and in brackets the same divided by what the old method ]−2, 2[ needed on the same positions: ×0.51 means 51 % of the nodes, that is, almost half. Lower is better. The row “the typical position” does not add the positions up (a sum is dominated by the few hardest ones) but takes, for each position, its own ratio (new nodes / old nodes), then the geometric mean of these 19 ratios: on a typical won position, the new method needs a third of the nodes (×0.32).</p>
+</div>
 <div class="col">
 <p>At 22 free squares (4 positions) the same pattern: the two won positions went from 1.04 × 10<sup>8</sup> to 5.3 × 10<sup>6</sup> nodes (20 times fewer) and from 1.25 × 10<sup>8</sup> to 2.9 × 10<sup>7</sup> (4.4 times fewer), the drawn one from 3.42 × 10<sup>8</sup> to 3.20 × 10<sup>8</sup> (0.94), the lost one from 5.43 × 10<sup>8</sup> to 5.16 × 10<sup>8</sup> (0.95; 0.76 with the draw question first). On positions of real 8×8 games (<code>test/normal_play_check</code>, 100 positions each), the two questions take 44 % fewer nodes than ]−2, 2[ at 20 free squares and 56 % fewer at 16.</p>
 <p><strong>Why wins gain and draws do not.</strong> A win is settled by one proof (section 2.2), and the first question asks exactly for it, cutting at every node where one winning move is found. A draw needs two proofs, “Black gets at least 0” and “White gets at least 0”, whatever the method: the full window ]−1, 1[ builds both at once, the two questions build them one after the other. The work is the same; only the order changes. Two yes/no searches are often quoted as several times faster than one ternary search; on these positions that holds for wins only, because the ternary search ]−1, 1[ is already almost two null windows when there are only three values.</p>
@@ -1201,6 +1241,40 @@ const vtxt = v => v === "?" ? "?" : v > 0 ? "+1" : v < 0 ? "−1" : "0";
   s += T(530, 168, "the new position takes it only if it cost", "dg-s");
   s += T(530, 186, "at least as much, and the old one moves down", "dg-s");
   svg("d-bucket", 830, 222, s, "one entry per slot or a bucket of two");
+})();
+
+
+/* 2.2 a draw needs two proofs */
+(function () {
+  let s = "";
+  // the tree: root (Black), moves A and B (White's nodes), two replies each
+  const leaves = [["0", 0], ["+1", 1], ["+1", 1], ["−1", -1]];
+  const panel = (ox, title, keep, colour) => {
+    s += T(ox + 120, 16, title, "dg-lbl", "middle");
+    const rx = ox + 120, ry = 46;
+    const mids = [[ox + 60, "A", "0"], [ox + 180, "B", "−1"]];
+    mids.forEach(([mx, name, val], i) => {
+      const on = keep.moves.includes(i);
+      s += `<path class="dg-a ${on ? colour : ""}" style="marker-end:none;${on ? "stroke-width:2.4" : "opacity:.3"}" d="M${rx},${ry + 15} L${mx},${106}"/>`;
+      s += T((rx + mx) / 2 + (i ? 8 : -14), 82, name, "dg-m", "middle");
+      [-26, 26].forEach((dx, j) => {
+        const k = i * 2 + j, lon = on && keep.replies[i].includes(j);
+        const lx = mx + dx;
+        s += `<path class="dg-a ${lon ? colour : ""}" style="marker-end:none;${lon ? "stroke-width:2.4" : "opacity:.3"}" d="M${mx},${134} L${lx},${176}"/>`;
+        s += `<rect class="dg-box ${lon ? "k-good" : "k-dim"}" x="${lx - 15}" y="176" width="30" height="24" rx="5" style="${lon ? "" : "opacity:.45"}"/>`;
+        s += T(lx, 193, leaves[k][0], "dg-t", "middle");
+      });
+      s += `<rect class="dg-box k-w" x="${mx - 20}" y="106" width="40" height="28" rx="6" style="${on ? "" : "opacity:.45"}"/>`;
+      s += T(mx, 125, keep.showMid ? val : "", "dg-t", "middle");
+    });
+    s += `<circle class="dg-box k-b" cx="${rx}" cy="${ry}" r="16"/>` + T(rx, ry + 5, keep.root, "dg-t", "middle");
+    s += T(ox + 120, 222, keep.caption, keep.capCls || "dg-s", "middle");
+    s += T(ox + 120, 238, keep.caption2 || "", "dg-s", "middle");
+  };
+  panel(0, "the tree (values for Black)", { moves: [0, 1], replies: [[0, 1], [0, 1]], showMid: true, root: "0", caption: "A: White's best reply gives 0", caption2: "B: White wins (−1); Black plays A" }, "");
+  panel(260, "proof 1: Black ≥ 0", { moves: [0], replies: [[0, 1], []], showMid: false, root: "≥0", caption: "one Black move (A),", caption2: "every White reply: 0 and +1, both ≥ 0", capCls: "dg-ret" }, "good");
+  panel(520, "proof 2: Black ≤ 0", { moves: [0, 1], replies: [[0], [1]], showMid: false, root: "≤0", caption: "every Black move (A and B),", caption2: "one White reply each: 0 and −1, both ≤ 0", capCls: "dg-ret" }, "good");
+  svg("d-twoproofs", 780, 250, s, "a draw needs two proofs");
 })();
 
 const rerender = () => (window.__rerender || []).forEach(f => { try { f(); } catch (e) { /* ignore */ } });
