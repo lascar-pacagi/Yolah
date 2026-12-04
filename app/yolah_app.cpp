@@ -9307,7 +9307,10 @@ void game_logic(App& a) {
                     a.settings.puzzles_done.push_back(g.puzzle.id);
                     a.save_settings();
                 }
-                if (ok) a.fx.add(std::make_unique<Confetti>(Box{0, 0, float(a.w), float(a.h)}, a.rng));
+                if (ok) {
+                    a.fx.add(std::make_unique<Confetti>(Box{0, 0, float(a.w), float(a.h)}, a.rng));
+                    a.audio.play("win");   // the puzzle solved: the victory's fanfare (@@AUDIO)
+                } else a.audio.play("lose");   // failed: the defeat's falling scale
                 return;
             }
             int win = g.match.winner();

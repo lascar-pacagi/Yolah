@@ -341,12 +341,15 @@ def solve(pos):
 <p>The table now goes by buckets of two entries. Each entry remembers how many nodes its last search cost (its <em>work</em>). The first entry keeps the costliest position, the one that is most expensive to recompute; the second always takes the newest, which keeps the current work close at hand. Same memory, 16 bytes per entry.</p>
 </div>
 <div class="tbl wide"><table>
-<thead><tr><th>Table (20 free squares, 6 positions)</th><th class="num-r">Nodes per entry</th><th class="num-r">One entry, always replaced</th><th class="num-r">Two entries per bucket</th><th class="num-r">Four, the cheapest replaced</th></tr></thead>
+<thead><tr><th>Size of the table</th><th class="num-r">Positions visited per entry (the pressure)</th><th class="num-r">One entry per slot, always overwritten (the old way)</th><th class="num-r">Two entries per slot (the new way)</th><th class="num-r">Four entries, the cheapest overwritten</th></tr></thead>
 <tbody>
-<tr><td>2<sup>14</sup> entries</td><td class="num-r">~350–7 000</td><td class="num-r">1</td><td class="num-r"><strong>0.80–0.93</strong></td><td class="num-r">0.86–1.02</td></tr>
-<tr><td>2<sup>16</sup> entries</td><td class="num-r">~70–1 100</td><td class="num-r">1</td><td class="num-r"><strong>0.80–0.94</strong></td><td class="num-r">0.86–0.99</td></tr>
-<tr><td>2<sup>22</sup> entries (large enough)</td><td class="num-r">~1–10</td><td class="num-r">1</td><td class="num-r">0.97–0.99</td><td class="num-r">—</td></tr>
+<tr><td>2<sup>14</sup> = 16 384 entries (very small)</td><td class="num-r">350 to 7 000</td><td class="num-r">100 %</td><td class="num-r"><strong>87 %</strong> (80 to 93)</td><td class="num-r">95 % (86 to 102)</td></tr>
+<tr><td>2<sup>16</sup> = 65 536 entries (small)</td><td class="num-r">70 to 1 100</td><td class="num-r">100 %</td><td class="num-r"><strong>86 %</strong> (80 to 94)</td><td class="num-r">92 % (86 to 99)</td></tr>
+<tr><td>2<sup>22</sup> = 4.2 million entries (large enough)</td><td class="num-r">1 to 10</td><td class="num-r">100 %</td><td class="num-r">99 % (97 to 99)</td><td class="num-r">—</td></tr>
 </tbody></table></div>
+<div class="col">
+<p>How to read it: the same 6 positions (Baby Yolah, 20 free squares) are solved with tables of three sizes. The second column says how crowded the table is: the number of positions the search visits divided by the number of entries; a Baby Yolah task on the cluster is at several hundred, like the first two rows (tiny tables on small positions reproduce the cluster's pressure on a laptop). The last three columns compare the work. Each of the 6 positions is solved once with each way of keeping positions, and we count the nodes. Example, the first position with the smallest table: the old way needs 6.22 million nodes, the new way 5.77 million, that is 93 % of the old count (7 % less work). Doing this for the 6 positions gives 6 percentages; the table shows their average and, in brackets, the smallest and the largest. So “87 % (80 to 93)” reads: on average the new way needs 87 % of the nodes (13 % less work), 80 % on the position where it helps most, 93 % where it helps least. Lower is better; 100 % is the old way, the reference. When the table is large enough (last row), every position fits and the way of keeping them hardly matters.</p>
+</div>
 <div class="col">
 <p>A modest gain (10 to 20 % at the cluster's pressure, where one entry per slot cost 1.6 to 2 times the nodes of a table large enough), but free. Four entries do worse: the search keeps more expensive positions but loses the recent ones it is about to revisit.</p>
 <p><strong>For the cluster.</strong> The first finished task took 1.12 × 10<sup>11</sup> nodes and 21 hours on an old Xeon, with the first version. The tasks started after these two changes should need roughly half the nodes: about 0.56 for the questions, times 0.85 to 0.9 for the table.</p>
