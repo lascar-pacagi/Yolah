@@ -148,6 +148,21 @@ details.mobile-toc ol { columns: 1; }
 .bb-files { display: grid; grid-template-columns: repeat(8, 26px); gap: 2px; font-family: var(--font-mono); font-size: 11px; color: var(--ink-3); text-align: center; }
 .bb-key { display: inline-block; width: 12px; height: 12px; border-radius: 50%; vertical-align: -1px; margin-right: 6px; }
 .bb-key.bb-h { border-radius: 2px; }
+.pt-sq { fill: var(--paper); stroke: var(--rule); stroke-width: 1; }
+.pt-h { fill: var(--hole); }
+.pt-b { fill: var(--black-pc); }
+.pt-w { fill: var(--white-pc); }
+.pt-wrap { display: flex; flex-direction: column; gap: 14px; }
+.pt-tree { overflow-x: auto; min-width: 0; }
+.pt-tree svg { display: block; max-width: none; }
+.pt-tree svg text, .diagram svg text { font-family: var(--font-display); }
+.pt-node { cursor: pointer; }
+.pt-node:focus { outline: none; }
+.pt-node:focus-visible rect.dg-box { stroke: var(--accent); stroke-width: 3; }
+.pt-detail { display: flex; flex-wrap: wrap; gap: 8px 22px; align-items: flex-start; font-family: var(--font-display); font-size: 14px; }
+.pt-detail #pt-text { flex: 1 1 240px; }
+.pt-detail p { margin: 6px 0; }
+.pt-hint { color: var(--ink-3); font-size: 12.5px; }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 </style>
 <div class="page">
@@ -178,8 +193,185 @@ details.mobile-toc ol { columns: 1; }
 </div>
 </section>
 
+<section id="sweak">
+<h2><span class="num">2</span>How a game is weakly solved</h2>
+<div class="col">
+<p>This section is the method, from the definitions to a finished proof, with Baby Yolah (the 6×6 board of section 11) as the running example. Everything here is standard (Allis 1994, Schaeffer et al. 2007 for checkers, Takizawa 2023 for Othello); what is specific to Yolah is pointed out as it comes.</p>
+</div>
+
+<h3 id="sw-levels"><span class="num">2.1</span>One tree, three levels of solution</h3>
+<div class="col">
+<p>A game is a tree: the start at the root, one child per legal move, the finished games at the leaves, each with its result. With perfect play every node has a <strong>value</strong>, computed from the leaves up by <strong>minimax</strong>: at Black's nodes the best child for Black, at White's nodes the best for White. In Yolah's "blocked first" form (section 3) a value is +1, 0 or −1, here always counted for Black.</p>
+</div>
+<div class="diagram wide" id="d-levels"></div>
+<div class="col">
+<p>The three levels say how much of this tree is known. <strong>Ultra-weakly</strong> solved: the value of the root, nothing else (it can even come from a non-constructive argument: in Hex, a strategy-stealing argument proves the first player wins without saying how). <strong>Weakly</strong> solved: the root's value <em>and</em> a strategy that achieves it against every defence, which is a subtree, the proof tree, in green. <strong>Strongly</strong> solved: the value of every node, so the best move from any position, even after mistakes.</p>
+</div>
+
+<h3 id="sw-proof"><span class="num">2.2</span>The proof tree: one move for the prover, every reply for the opponent</h3>
+<div class="col">
+<p>To prove "Black wins", Black needs <strong>one</strong> winning move at each of its nodes, while White's nodes must be answered for <strong>every</strong> reply: White may choose any of them. In the language of proof search, Black's nodes are <strong>OR</strong> nodes (one child suffices) and White's are <strong>AND</strong> nodes (all children are needed). The proof tree keeps one child at each OR node and all of them at each AND node:</p>
+</div>
+<div class="diagram wide" id="d-proof"></div>
+<div class="col">
+<p>With a uniform width b and depth d, the whole tree has b<sup>d</sup> leaves and a proof only b<sup>⌊d/2⌋</sup>: only the opponent's levels branch. This is the square-root saving of alpha-beta (Knuth and Moore 1975), and it is why weak solving is possible at all when strong solving is not. What decides the size is therefore the <strong>opponent's width</strong> along the proof: in 8×8 Yolah White keeps ~33 replies for about ten turns (sections 7–8), hence ~10<sup>15</sup> leaves; on Baby Yolah White has 1212 / 36 ≈ 34 replies after the first move, but the game is half as long (28 moves at most).</p>
+<p><strong>A draw needs two proofs.</strong> "The value is 0" means Black can get at least 0 (a proof where Black's nodes are OR) <em>and</em> White can get at least 0 (a proof where White's nodes are OR). A win needs only the first, with "at least +1". This is why the solver below asks yes/no questions, each answered by one proof.</p>
+</div>
+<div class="tbl"><table>
+<thead><tr><th></th><th class="num-r">Free squares</th><th class="num-r">Black's first moves</th><th class="num-r">Positions after White's reply</th><th class="num-r">Up to the symmetries</th></tr></thead>
+<tbody>
+<tr><td>Baby Yolah (6×6)</td><td class="num-r">28</td><td class="num-r" id="bp-black">36</td><td class="num-r">1 212</td><td class="num-r" id="bp-tasks">304</td></tr>
+<tr><td>Yolah (8×8)</td><td class="num-r">56</td><td class="num-r">56</td><td class="num-r">2 988</td><td class="num-r">752</td></tr>
+</tbody></table></div>
+
+<h3 id="sw-search"><span class="num">2.3</span>Finding the proof: alpha-beta on three values</h3>
+<div class="col">
+<p>The proof is not written down first and checked afterwards: it is found by a search that computes values and skips what cannot change them. <strong>Negamax</strong> writes minimax with one rule, the value for the side to move is the best of the opposites of its children's values, and <strong>alpha-beta</strong> carries a window ]α, β[: once a move reaches β the node is settled (the opponent will not allow it) and the remaining moves are skipped. With three values only, the windows are tiny and the cuts frequent.</p>
+</div>
+<script type="text/x-code" data-lang="python" data-title="pseudo code · negamax alpha-beta on the values −1, 0, +1 (for the side to move)">
+def search(pos, alpha, beta):
+    if blocked(pos.side_to_move):
+        return result_of_first_block(pos)       # section 3: +1, 0 or -1, without searching
+    best = -2
+    for move in ordered(pos.moves()):           # good moves first: more cuts
+        v = -search(pos.play(move), -beta, -alpha)
+        if v > best:
+            best = v
+            if v > alpha:
+                alpha = v
+                if v >= beta:
+                    break                       # a cut: the opponent avoids this node
+    return best                                 # exact inside ]alpha, beta[, a bound outside
+</script>
+<div class="col">
+<p><strong>The questions are null windows.</strong> "Does Black win?" is <code>search(start, 0, 1)</code>: a result of +1 proves it, 0 or less refutes it. "Does Black at least draw?" is <code>search(start, −1, 0)</code>. Each question is answered by one proof (section 2.2), and a narrow window cuts more than a wide one. The Baby Yolah tasks use the full window ]−2, 2[, to get win, draw or loss in one run.</p>
+<p><strong>Ordering</strong> is everything: alpha-beta reaches the minimal tree only if the best move is tried first at every node. The solver tries the move kept in the table first, then the moves that leave the opponent the fewest replies (a cramped opponent is blocked sooner).</p>
+</div>
+
+<h3 id="sw-graph"><span class="num">2.4</span>A graph, not a tree: transpositions and symmetries</h3>
+<div class="col">
+<p>Different move orders reach the same position, and positions that are images of each other by a symmetry of the board have the same value. The tree is really a graph with far fewer nodes, and the <strong>transposition table</strong> exploits it: for each position met, it keeps what was <em>proved</em> about the value (a lower bound, an upper bound, or both) and the best move found.</p>
+</div>
+<div class="diagram wide" id="d-transpo"></div>
+<script type="text/x-code" data-lang="python" data-title="pseudo code · the table: bounds in, bounds out">
+def search(pos, alpha, beta):
+    e = table.get(key(pos))                     # key: the smallest of the symmetric images
+    if e:
+        if e.lo >= beta:  return e.lo           # already proved good enough
+        if e.hi <= alpha: return e.hi           # already proved bad enough
+        if e.lo == e.hi:  return e.lo           # the exact value is known
+        alpha, beta = max(alpha, e.lo), min(beta, e.hi)
+    alpha0 = alpha
+    best = ...                                  # the search of section 2.3, the table's move first
+    lo, hi = (e.lo, e.hi) if e else (-1, +1)
+    if best > alpha0: lo = max(lo, best)        # the search proved "at least best"
+    if best < beta:   hi = min(hi, best)        # and "at most best"
+    table.put(key(pos), lo, hi, best_move)
+    return best
+</script>
+<div class="col">
+<p>The board has 8 symmetries (four rotations, four reflections) and the solver's key is the smallest of the 8 images. Colours cannot be swapped (the draw rule is Black's only). The <strong>start</strong> of Baby Yolah keeps 4 of the 8: the identity, the half turn and the two diagonal reflections. The two mirrors and the quarter turns would send a black corner piece onto a white one.</p>
+</div>
+<div class="diagram wide" id="d-babysym"></div>
+
+<h3 id="sw-split"><span class="num">2.5</span>Splitting the work: tasks, then minimax over the results</h3>
+<div class="col">
+<p>A proof of this size does not fit one computer's day, but its top is tiny. Cut the tree at a fixed depth, solve each position there independently (a <strong>task</strong>, on its own core, with its own table), and combine the results by minimax. For Baby Yolah the cut is two plies deep:</p>
+</div>
+<div class="diagram wide" id="d-split"></div>
+<script type="text/x-code" data-lang="python" data-title="pseudo code · combining the tasks (test/sixsix_solve_main.cpp --combine; doc/final_baby.cpp combine)">
+def combine(tree, value):                        # value[task]: for Black to move, or UNKNOWN
+    start = -2; all_known = True
+    for b in tree.black_moves:
+        w = -2; missing = 0                      # White's best after b, from White's side
+        for task in tree.replies[b]:
+            if value[task] is UNKNOWN: missing += 1
+            else: w = max(w, -value[task])
+        if w == +1 or missing == 0:              # White wins on one reply, or all replies known
+            start = max(start, -w)
+        else:
+            all_known = False
+    if start == +1: return WIN                   # one Black move wins: the rest is not needed
+    return start if all_known else UNKNOWN
+</script>
+<div class="col">
+<p><strong>Early stops.</strong> A Black first move is <em>lost</em> as soon as one of its replies is a White win; the start is <em>won</em> as soon as one Black move has all its replies won. If Black wins, the solution needs only one Black move's ~34 tasks, solved to the end, plus nothing else; proving a draw or a loss needs every Black move. A smarter scheduler would solve the most promising Black move's tasks first; the current array simply runs them all.</p>
+</div>
+
+<h3 id="sw-strategy"><span class="num">2.6</span>From the value to the strategy, and checking it</h3>
+<div class="col">
+<p>The cluster job gives the value of the start and of each first move: an <strong>ultra-weak</strong> solution, plus the top of the strategy. To make it <strong>weak</strong>, the winning moves below the tasks are needed too. Two ways:</p>
+<ul>
+<li><strong>store the proof</strong>: re-run each needed task with the proof's moves written out (at Black's nodes the move that achieved the value, at White's nodes every reply), as large as the proof tree itself (not known yet);</li>
+<li><strong>an oracle</strong>: store nothing, and recompute Black's move whenever it is needed. At 26 free squares that takes hours, but each move makes the next position cheaper (×3.6 per free square), so playing out a whole game against any defence costs about as much as the first move.</li>
+</ul>
+<p>Either way the proof must be <strong>checked by a separate program</strong>: one that walks the stored tree, verifies that every White reply is present at White's nodes, that Black's move is legal, and that every leaf is a first block in Black's favour. The checker is simple; the solver, with its credit, canonical keys and table, is not. That is how checkers and Othello were certified.</p>
+</div>
+<script type="text/x-code" data-lang="python" data-title="pseudo code · writing the proof out, and checking it">
+def proof(pos):                                  # pos: Black to move or White to move, Black wins
+    if blocked(pos.side_to_move): return Leaf(pos)
+    if pos.side_to_move == BLACK:
+        m = first(move for move in pos.moves() if solve(pos.play(move)) == BLACK_WINS)
+        return Or(pos, m, proof(pos.play(m)))    # one move
+    return And(pos, [proof(pos.play(r)) for r in pos.moves()])   # every reply
+
+def check(node):                                 # independent of the solver
+    if node is Leaf: return node.pos.side_to_move == WHITE and blocked(node.pos, WHITE)
+    if node is Or:   return node.move in node.pos.moves() and check(node.child)
+    return set(node.replies) == set(node.pos.moves()) and all(check(c) for c in node.children)
+</script>
+
+<h3 id="sw-pns"><span class="num">2.7</span>Proof-number search, the other classical tool</h3>
+<div class="col">
+<p>Alpha-beta explores depth first with a fixed order. <strong>Proof-number search</strong> (Allis 1994) grows the tree best first: each node carries the number of leaves that would still have to be proved to prove it (its proof number) and to disprove it (its disproof number). At an OR node the proof number is the <em>minimum</em> over the children (one is enough) and the disproof number the <em>sum</em> (all must fail); at an AND node the reverse. The search always expands the <strong>most-proving node</strong>, reached by following the smallest numbers from the root: it goes where the proof is cheapest, which pays off in irregular trees, where some branches end very early (a quick block in Yolah). Its depth-first variant df-pn uses little memory; the checkers proof used proof numbers to decide which positions to hand to its alpha-beta solvers. It is not used yet for Yolah: with three values and a good move ordering, alpha-beta with a table is already close to the minimal tree on the measured positions.</p>
+</div>
+<script type="text/x-code" data-lang="python" data-title="pseudo code · proof numbers">
+def update(n):                                   # leaves: proved (0, inf), disproved (inf, 0), unknown (1, 1)
+    if n.is_or:  n.pn, n.dn = min(c.pn for c in n.kids), sum(c.dn for c in n.kids)
+    else:        n.pn, n.dn = sum(c.pn for c in n.kids), min(c.dn for c in n.kids)
+
+def pns(root):
+    while root.pn != 0 and root.dn != 0:
+        n = root
+        while n.kids:                            # the most-proving node
+            n = min(n.kids, key=lambda c: c.pn if n.is_or else c.dn)
+        expand(n)                                # its children, evaluated as leaves
+        for a in reversed(path_to(n)): update(a)
+    return root.pn == 0                          # proved
+</script>
+
+<h3 id="sw-example"><span class="num">2.8</span>A real proof on Baby Yolah</h3>
+<div class="col">
+<p>A position of a random Baby Yolah game at 8 free squares, Black to move (<code>doc/build_baby_proof.cpp</code>). Black has 8 moves and only one wins. The whole game tree below it has <b id="bp-full"></b> positions; a minimax that stops at the first winning move visits <b id="bp-mm"></b>; the proof keeps <b id="bp-proof"></b>. Click a position to see it. Orange frames are Black's nodes (one move kept), teal frames White's (every reply), green ones the leaves, where White is blocked first.</p>
+</div>
+<div class="widget pt-wrap">
+  <div id="d-ptree" class="pt-tree"></div>
+  <div class="pt-detail"><div id="pt-board"></div><div id="pt-text"></div></div>
+</div>
+</section>
+
+<!-- BABY-PROOF: written by doc/build_baby_proof.cpp -->
+<script type="application/json" id="baby-proof">
+{"root":0,"proof":14,"full":33980,"minimax":10763,"start":{"black":36,"black_classes":10,"leaves":1212,"tasks":304},"nodes":[
+{"id":3,"move":"e7-f6","kind":"leaf","note":"White is blocked first: Black wins","free":5,"board":["#W####","###WB#","#W###.","######","B#..BW","#B..##"],"kids":[]},
+{"id":2,"move":"c6-c7","kind":"or","note":"8 moves, 8 winning; the proof keeps one","free":6,"board":["#W#B##","###W.#","#W###.","######","B#..BW","#B..##"],"kids":[3]},
+{"id":9,"move":"e2-d3","kind":"leaf","note":"White is blocked first: Black wins","free":1,"board":["#W#B##","######","#W###W","######","B#B.BW","######"],"kids":[]},
+{"id":8,"move":"f6-g5","kind":"or","note":"4 moves, 4 winning; the proof keeps one","free":2,"board":["#W#B##","######","#W###W","######","B#..BW","###B##"],"kids":[9]},
+{"id":7,"move":"d2-e2","kind":"and","note":"1 reply","free":3,"board":["#W#B##","####W#","#W###.","######","B#..BW","###B##"],"kids":[8]},
+{"id":6,"move":"c6-c7","kind":"or","note":"6 moves, 6 winning; the proof keeps one","free":4,"board":["#W#B##","####W#","#W###.","######","B#..BW","##B.##"],"kids":[7]},
+{"id":13,"move":"e2-d3","kind":"leaf","note":"White is blocked first: Black wins","free":1,"board":["#W#B##","######","#W###W","######","B#B.BW","######"],"kids":[]},
+{"id":12,"move":"c6-c7","kind":"or","note":"4 moves, 4 winning; the proof keeps one","free":2,"board":["#W#B##","######","#W###W","######","B#..BW","###B##"],"kids":[13]},
+{"id":11,"move":"d2-e2","kind":"and","note":"1 reply","free":3,"board":["#.#B##","#W####","#W###W","######","B#..BW","###B##"],"kids":[12]},
+{"id":10,"move":"f6-g5","kind":"or","note":"6 moves, 6 winning; the proof keeps one","free":4,"board":["#.#B##","#W####","#W###W","######","B#..BW","##B.##"],"kids":[11]},
+{"id":5,"move":"c2-d2","kind":"and","note":"2 replies: the proof answers each","free":5,"board":["#.#B##","#W##W#","#W###.","######","B#..BW","##B.##"],"kids":[6,10]},
+{"id":4,"move":"e6-f6","kind":"or","note":"6 moves, 6 winning; the proof keeps one","free":6,"board":["#.#B##","#W##W#","#W###.","######","B#..BW","#B..##"],"kids":[5]},
+{"id":1,"move":"g4-f3","kind":"and","note":"2 replies: the proof answers each","free":7,"board":["#.#B##","#W#W.#","#W###.","######","B#..BW","#B..##"],"kids":[2,4]},
+{"id":0,"move":"","kind":"or","note":"8 moves, 1 winning; the proof keeps one","free":8,"board":["#.#B##","#W#W.#","#W###.","#####B","B#...W","#B..##"],"kids":[1]}]}
+</script>
+<!-- /BABY-PROOF -->
+
 <section id="s2">
-<h2><span class="num">2</span>The result is "who is blocked first"</h2>
+<h2><span class="num">3</span>The result is "who is blocked first"</h2>
 <div class="col">
 <p>The key observation of this project (made by both assistants consulted, checked here). Each move scores one point, a blocked player stays blocked (holes never disappear), and Black moves first. Before the first pass, the scores are therefore <strong>equal at Black's turn</strong> and <strong>Black leads by one at White's turn</strong>. The first pass decides everything:</p>
 </div>
@@ -203,10 +395,10 @@ details.mobile-toc ol { columns: 1; }
 </section>
 
 <section id="s3">
-<h2><span class="num">3</span>The two exact solvers</h2>
+<h2><span class="num">4</span>The two exact solvers</h2>
 <div class="col">
 <p><strong>The endgame solver</strong> (<code>player/endgame_solver.cpp</code>, also the puzzle editor's "Vérifier") computes the rest of the margin with a fail-soft alpha-beta, a table of bounds, null windows for win / draw / loss, the pass rule as a bound, the private regions as exact reserves (<code>player/solo_region.h</code>), one private move for all the private clusters together, bounds from the regions while some are contested, and YBWC threads. Already tried with little gain: ETC and ordering by short searches (+5 %), Lazy SMP.</p>
-<p><strong>The normal-play solver</strong> (<code>player/normal_play_solver.cpp</code>, December 2026) uses section 2: values −1 / 0 / +1 for the side to move, no score at all, and</p>
+<p><strong>The normal-play solver</strong> (<code>player/normal_play_solver.cpp</code>, December 2026) uses section 3: values −1 / 0 / +1 for the side to move, no score at all, and</p>
 <ul>
 <li>private regions taken off the board into a <strong>signed tempo credit</strong>; the side with a positive credit may "spend" one as a move;</li>
 <li>a <strong>canonical key</strong> for the table: dead pieces (no free neighbour) and free squares nobody reaches count as holes; the smallest of the 8 symmetric images.</li>
@@ -236,7 +428,7 @@ if (!board_moves && !spend) {   // blocked
 </section>
 
 <section id="s4">
-<h2><span class="num">4</span>How fast the cost grows</h2>
+<h2><span class="num">5</span>How fast the cost grows</h2>
 <div class="col">
 <p>Campaign SG1 (<code>nnue/solve_growth.sh</code>): positions of real games, the endgame solver in win / draw / loss mode, one core per position, 6 hours at most. Stopped on 1 December 2026; the last two rows hold only the positions finished first, the easier ones.</p>
 </div>
@@ -268,9 +460,9 @@ if (!board_moves && !spend) {   // blocked
 </section>
 
 <section id="s5">
-<h2><span class="num">5</span>Where the board splits</h2>
+<h2><span class="num">6</span>Where the board splits</h2>
 <div class="col">
-<p>Exact decompositions (section 2) only help once the board is cut into independent parts. In 20 000 games of the dev player: the contested components are the free regions linked by the pieces that touch several of them, kept when both sides reach them.</p>
+<p>Exact decompositions (section 3) only help once the board is cut into independent parts. In 20 000 games of the dev player: the contested components are the free regions linked by the pieces that touch several of them, kept when both sides reach them.</p>
 </div>
 <div class="tbl wide"><table>
 <thead><tr><th class="num-r">Free squares</th><th class="num-r">50–42</th><th class="num-r">40</th><th class="num-r">36</th><th class="num-r">32</th><th class="num-r">30</th><th class="num-r">28</th><th class="num-r">26</th><th class="num-r">24</th><th class="num-r">22</th><th class="num-r">20</th></tr></thead>
@@ -284,7 +476,7 @@ if (!board_moves && !spend) {   // blocked
 </section>
 
 <section id="s6">
-<h2><span class="num">6</span>The real wall: the opening</h2>
+<h2><span class="num">7</span>The real wall: the opening</h2>
 <div class="col">
 <p>Suppose a miracle frontier: every position at 36 free squares solved in a second. Between 56 and 36 free squares White still plays about ten moves, with about 33 legal moves each in real games. A proof must answer every one of them: about 33<sup>10</sup> ≈ 10<sup>15</sup> leaves. Transpositions and symmetries divide this, by perhaps a thousand; it remains far beyond reach. Yolah is the reverse of Othello, whose first moves have few options (about 4 at the start): here the widest part of the tree is the beginning.</p>
 <p><strong>The only lever:</strong> Black chooses the proof. A weak solution does not need Black's best margin, only a strategy that keeps the result. If Black could, from the opening, shut White pieces in or cut the board with walls of holes, White's options and the tree would shrink. Gemini's estimate: 14 White moves over 7 turns before a split would give 14<sup>7</sup> ≈ 10<sup>8</sup> leaves, within reach of the cluster.</p>
@@ -320,7 +512,7 @@ if (!board_moves && !spend) {   // blocked
 </section>
 
 <section id="s7">
-<h2><span class="num">7</span>Opening filters (OF1/OF2)</h2>
+<h2><span class="num">8</span>Opening filters (OF1/OF2)</h2>
 <div class="col">
 <p><strong>The idea</strong> (the user's, December 2026): in the opening, the prover could restrict Black to moves passing simple structural filters, and see whether Black keeps its result. Reviews by three other models added exact variants and two measurements. The filters (<code>test/opening_filters.h</code>), on the landing square in the position after the move:</p>
 </div>
@@ -372,7 +564,7 @@ if (!board_moves && !spend) {   // blocked
 <p>95 % intervals are about ±18 Elo. The combinations A+C, A+F and G+F without exception cost −2 to −148 Elo, growing with K. In the "slice of a proof" mode (Black's fixed first move, then each of White's 54 replies once), the control loses 9, 6 and 9 of 54 games as Black, A+ 3, 5 and 3, G+F+ 5, 6 and 5: within the noise of 54 games.</p>
 <p><strong>What it says.</strong></p>
 <ul>
-<li><strong>No filter narrows White.</strong> White's moves stay within 1–2 % of the control's for every filter that keeps the result; the only filters that lower them (H by 3–6 %) lose up to 250 Elo. The board still splits at 23–24 free squares. A proof for Black must answer every White reply, so the proof does not shrink: this confirms SPL1 (section 6).</li>
+<li><strong>No filter narrows White.</strong> White's moves stay within 1–2 % of the control's for every filter that keeps the result; the only filters that lower them (H by 3–6 %) lose up to 250 Elo. The board still splits at 23–24 free squares. A proof for Black must answer every White reply, so the proof does not shrink: this confirms SPL1 (section 7).</li>
 <li><strong>Pure filters cost more as K grows</strong>: each excludes the best move now and then, and the losses add up.</li>
 <li><strong>With the exception they are free.</strong> G+F+ keeps a third of the moves plus the best excluded one at no measurable cost; the exception is played at about one move in three. The filters are good at guessing, not at deciding.</li>
 <li><strong>Use for solving:</strong> the prover's search at Black's nodes can examine about a third of the moves first (the filter's), then the best excluded one, and reopen the rest only when that fails. It speeds the search for Black's move; it does not reduce the number of White replies a proof must cover.</li>
@@ -381,7 +573,7 @@ if (!board_moves && !spend) {   // blocked
 </section>
 
 <section id="s8">
-<h2><span class="num">8</span>The ideas, and where they stand</h2>
+<h2><span class="num">9</span>The ideas, and where they stand</h2>
 <div class="tbl wide"><table>
 <thead><tr><th>Idea</th><th>Exact?</th><th>Status</th><th>What it changes</th></tr></thead>
 <tbody>
@@ -394,27 +586,27 @@ if (!board_moves && !spend) {   // blocked
 <tr><td>Tables of small contested components (1 vs 1, ≤ 8–9 squares) on the GPU</td><td>exact</td><td>not yet (the private-region tables exist)</td><td>lookups at the frontier's leaves</td></tr>
 <tr><td>Pocket certificates: a reserve proven before the region closes, valid for several replies at once (Sol)</td><td>exact</td><td>not yet</td><td>cuts higher in the tree, if pockets are frequent</td></tr>
 <tr><td>Proof-number search above the frontier, the network choosing the prover's moves</td><td>exact proofs, heuristic guide</td><td>not yet</td><td>the shape of the top of the tree</td></tr>
-<tr><td>Shaping the proof: Black narrows the board on purpose</td><td>exact proofs, heuristic guide</td><td>SPL1 negative (section 6)</td><td>the opening, the only real wall</td></tr>
-<tr><td>Baby Yolah: a ring of holes around the 6×6 centre, the start reproduced (the user's)</td><td>exact</td><td>running on the cluster (section 10)</td><td>a finished proof, and the scaling to 8×8</td></tr>
-<tr><td>Opening filters for Black, with an exception (the user's)</td><td>exact proofs, heuristic guide</td><td>OF2: free with the exception, White not narrowed (section 7)</td><td>the prover's search at Black's nodes (about ÷3 width), not the proof's size</td></tr>
+<tr><td>Shaping the proof: Black narrows the board on purpose</td><td>exact proofs, heuristic guide</td><td>SPL1 negative (section 7)</td><td>the opening, the only real wall</td></tr>
+<tr><td>Baby Yolah: a ring of holes around the 6×6 centre, the start reproduced (the user's)</td><td>exact</td><td>running on the cluster (section 11)</td><td>a finished proof, and the scaling to 8×8</td></tr>
+<tr><td>Opening filters for Black, with an exception (the user's)</td><td>exact proofs, heuristic guide</td><td>OF2: free with the exception, White not narrowed (section 8)</td><td>the prover's search at Black's nodes (about ÷3 width), not the proof's size</td></tr>
 </tbody></table></div>
 </section>
 
 <section id="s9">
-<h2><span class="num">9</span>Open questions</h2>
+<h2><span class="num">10</span>Open questions</h2>
 <div class="col">
 <ol>
 <li><strong>Can Black narrow the opening at all?</strong> The pilot's shaper looks one move ahead. A shaper that searches several moves for the smallest proof (for instance minimising White's moves summed over the next few turns, or the size of a minimum cut between parts of the board) might build walls. If even such a player cannot force a split before ~40 free squares without losing its advantage, the opening tree stays at ~10<sup>15</sup>.</li>
 <li><strong>Is there a structural argument for the opening?</strong> Pairing strategies, symmetry strategies (the start has four symmetries; can one side copy the other?), or a bound on how many moves a side can be forced to give up — anything exact that prunes whole sets of White replies at once.</li>
 <li><strong>Is the draw the right target?</strong> "Black at least draws" leaves Black more freedom than "Black wins" (a margin to trade for simplicity). But a draw proof must handle the mutual-block rule, which breaks pure normal play.</li>
-<li><strong>Smaller boards first</strong> (now under way: section 10). Solving 6×6 or 7×7 Yolah (with 4 pieces, or fewer) would show how the value and the proof size scale, and test every tool on something finished. It is the usual path (Othello was solved on 6×6 long before 8×8).</li>
+<li><strong>Smaller boards first</strong> (now under way: section 11). Solving 6×6 or 7×7 Yolah (with 4 pieces, or fewer) would show how the value and the proof size scale, and test every tool on something finished. It is the usual path (Othello was solved on 6×6 long before 8×8).</li>
 <li><strong>How large are the contested components on the hard branches?</strong> In real games they are the whole board until 30 free squares; on the branches a proof must cover (White's worst replies), they may stay larger still.</li>
 </ol>
 </div>
 </section>
 
 <section id="s10">
-<h2><span class="num">10</span>Baby Yolah: the 6×6 board</h2>
+<h2><span class="num">11</span>Baby Yolah: the 6×6 board</h2>
 <div class="col">
 <p><strong>The idea</strong> (the user's, December 2026, who named it <em>Baby Yolah</em>): keep the 8×8 board, the game code and every program that plays, but put a <strong>ring of holes</strong> on the edge (files a and h, ranks 1 and 8) and reproduce the start inside: a piece of each colour in each corner of the inner square, the central square crossed, Black to move. A hole is a hole: no rule changes, and everything that plays Yolah plays Baby Yolah. 28 free squares instead of 56.</p>
 </div>
@@ -422,11 +614,11 @@ if (!board_moves && !spend) {   // blocked
 <div class="bb-wrap"><div class="bb"><div class="bb-c bb-h"></div><div class="bb-c bb-h"></div><div class="bb-c bb-h"></div><div class="bb-c bb-h"></div><div class="bb-c bb-h"></div><div class="bb-c bb-h"></div><div class="bb-c bb-h"></div><div class="bb-c bb-h"></div><div class="bb-c bb-h"></div><div class="bb-c bb-w"></div><div class="bb-c bb-f"></div><div class="bb-c bb-f"></div><div class="bb-c bb-f"></div><div class="bb-c bb-f"></div><div class="bb-c bb-b"></div><div class="bb-c bb-h"></div><div class="bb-c bb-h"></div><div class="bb-c bb-f"></div><div class="bb-c bb-f"></div><div class="bb-c bb-f"></div><div class="bb-c bb-f"></div><div class="bb-c bb-f"></div><div class="bb-c bb-f"></div><div class="bb-c bb-h"></div><div class="bb-c bb-h"></div><div class="bb-c bb-f"></div><div class="bb-c bb-f"></div><div class="bb-c bb-b"></div><div class="bb-c bb-w"></div><div class="bb-c bb-f"></div><div class="bb-c bb-f"></div><div class="bb-c bb-h"></div><div class="bb-c bb-h"></div><div class="bb-c bb-f"></div><div class="bb-c bb-f"></div><div class="bb-c bb-w"></div><div class="bb-c bb-b"></div><div class="bb-c bb-f"></div><div class="bb-c bb-f"></div><div class="bb-c bb-h"></div><div class="bb-c bb-h"></div><div class="bb-c bb-f"></div><div class="bb-c bb-f"></div><div class="bb-c bb-f"></div><div class="bb-c bb-f"></div><div class="bb-c bb-f"></div><div class="bb-c bb-f"></div><div class="bb-c bb-h"></div><div class="bb-c bb-h"></div><div class="bb-c bb-b"></div><div class="bb-c bb-f"></div><div class="bb-c bb-f"></div><div class="bb-c bb-f"></div><div class="bb-c bb-f"></div><div class="bb-c bb-w"></div><div class="bb-c bb-h"></div><div class="bb-c bb-h"></div><div class="bb-c bb-h"></div><div class="bb-c bb-h"></div><div class="bb-c bb-h"></div><div class="bb-c bb-h"></div><div class="bb-c bb-h"></div><div class="bb-c bb-h"></div><div class="bb-c bb-h"></div></div><div class="bb-files"><span>a</span><span>b</span><span>c</span><span>d</span><span>e</span><span>f</span><span>g</span><span>h</span></div></div>
 <div style="flex:1 1 260px">
 <p style="margin-top:0"><span class="bb-key bb-b"></span> Black: b2 g7 e4 d5<br><span class="bb-key bb-w"></span> White: b7 g2 d4 e5<br><span class="bb-key bb-h"></span> the ring of holes (28 squares)</p>
-<p>36 legal moves for Black at the start (55 on 8×8), 1212 positions after White's reply.</p>
+<p>36 legal moves for Black at the start (56 on 8×8), 1212 positions after White's reply.</p>
 </div>
 </div>
 <div class="col">
-<p><strong>Why it is worth solving.</strong> It is the "smaller board first" of question 4 (section 9), with every tool of this page unchanged: the normal-play solver, the tempo credit, the canonical key. A finished proof gives the value of a real Yolah, a check of the tools on something complete, and a first point of the curve that says how the proof grows with the board.</p>
+<p><strong>Why it is worth solving.</strong> It is the "smaller board first" of question 4 (section 10), with every tool of this page unchanged: the normal-play solver, the tempo credit, the canonical key. A finished proof gives the value of a real Yolah, a check of the tools on something complete, and a first point of the curve that says how the proof grows with the board.</p>
 <p><strong>The split for the cluster</strong> (<code>test/sixsix_solve_main.cpp</code>, <code>nnue/sixsix_solve.sh</code>). The start keeps four of the board's eight symmetries: the identity, the half turn and both diagonal reflections. The other four swap the colours of the corners, and colours cannot be swapped here (the draw rule is not symmetric). Two positions that are images of each other by one of the four have the same value, so the 1212 positions two plies deep fall into <strong>304 classes</strong>: one task each, 26 free squares, Black to move, solved by one core. The results go back up the tree by minimax: a Black first move is lost as soon as one White reply wins for White, and the start is won as soon as one Black move wins. Every finished task rewrites the combined tree.</p>
 </div>
 <div class="tbl"><table>
@@ -447,13 +639,13 @@ if (!board_moves && !spend) {   // blocked
 </section>
 
 <section id="s11">
-<h2><span class="num">11</span>Where we are</h2>
+<h2><span class="num">12</span>Where we are</h2>
 <div class="col">
 <p><strong>Settled:</strong> the result is a normal-play question; an exact solver built on it is six times faster at the frontier; the cost grows about four times per free square; the board stays connected until ~30 free squares; the opening (~33 White moves for ~10 turns) is the wall.</p>
-<p><strong>OF2 (section 7):</strong> structural filters on Black's opening moves, with the best excluded move as an exception, keep a third of the moves at no cost, but White keeps all its replies: they speed the prover, they do not shrink the proof.</p>
-<p><strong>SPL1 (section 6):</strong> Black cannot narrow the board: the splits come at 23–27 free squares whatever Black does, White keeps ~32 moves, and shaping loses the game. Solving 8×8 is out of reach with these methods.</p>
-<p><strong>Baby Yolah (section 10):</strong> the smaller board of question 4, as the user proposed it: the 8×8 board with a ring of holes, 28 free squares. Its 304 tasks are being solved on the cluster.</p>
-<p><strong>Next:</strong> the value of Baby Yolah, and how the proof's size grows from 6×6; or a genuinely new idea for the opening (questions 1–2 of section 9).</p>
+<p><strong>OF2 (section 8):</strong> structural filters on Black's opening moves, with the best excluded move as an exception, keep a third of the moves at no cost, but White keeps all its replies: they speed the prover, they do not shrink the proof.</p>
+<p><strong>SPL1 (section 7):</strong> Black cannot narrow the board: the splits come at 23–27 free squares whatever Black does, White keeps ~32 moves, and shaping loses the game. Solving 8×8 is out of reach with these methods.</p>
+<p><strong>Baby Yolah (section 11):</strong> the smaller board of question 4, as the user proposed it: the 8×8 board with a ring of holes, 28 free squares. Its 304 tasks are being solved on the cluster.</p>
+<p><strong>Next:</strong> the value of Baby Yolah, and how the proof's size grows from 6×6; or a genuinely new idea for the opening (questions 1–2 of section 10).</p>
 </div>
 </section>
 
@@ -621,6 +813,213 @@ function svg(id, w, h, body, label) {
   s += B(480, 10, 230, 70, "ascent 1 → N (GPU)", ["1 thread per state: max over moves", "of 1 + value(child) (binary search)"], "k-acc");
   s += T(220, 104, "layer n only needs the layers below: a move fills one square", "dg-lbl");
   svg("d-gpu", 720, 115, s, "the GPU table");
+})();
+
+
+/* ── section 2: how a game is weakly solved ─────────────────────────────── */
+const vtxt = v => v === "?" ? "?" : v > 0 ? "+1" : v < 0 ? "−1" : "0";
+/* 2.1 three levels on one tree */
+(function () {
+  let s = "";
+  const kids = [[1, -1], [1, 1], [0, 1]], mid = [-1, 1, 0];
+  const titles = ["ultra-weak: the root's value", "weak: + a strategy (the proof)", "strong: every value"];
+  for (let p = 0; p < 3; p++) {
+    const ox = p * 245;
+    const show = (lvl, i, j) => p === 2 || (lvl === 0) || (p === 1 && ((lvl === 1 && i === 1) || (lvl === 2 && i === 1)));
+    const proof = (lvl, i) => p === 1 && (lvl === 0 || i === 1);
+    const rx = ox + 120, ry = 46;
+    s += T(ox + 120, 18, titles[p], "dg-lbl", "middle");
+    [42, 120, 198].forEach((cx, i) => {
+      const cy = 118;
+      s += `<path class="dg-a ${proof(1, i) ? "good" : "dash"}" style="marker-end:none" d="M${rx},${ry + 14} L${ox + cx - 120 + 120},${cy - 14}"/>`;
+      [-19, 19].forEach((dx, j) => {
+        const lx = ox + cx + dx, ly = 190;
+        s += `<path class="dg-a ${proof(2, i) ? "good" : "dash"}" style="marker-end:none" d="M${ox + cx},${cy + 14} L${lx},${ly - 11}"/>`;
+        s += `<rect class="dg-box ${proof(2, i) ? "k-good" : ""}" x="${lx - 12}" y="${ly - 11}" width="24" height="22" rx="4"/>`;
+        s += T(lx, ly + 4, show(2, i, j) ? vtxt(kids[i][j]) : "?", "dg-m", "middle");
+      });
+      s += `<rect class="dg-box k-w ${proof(1, i) ? "k-good" : ""}" x="${ox + cx - 16}" y="${cy - 14}" width="32" height="28" rx="6"/>`;
+      s += T(ox + cx, cy + 4, show(1, i) ? vtxt(mid[i]) : "?", "dg-t", "middle");
+    });
+    s += `<circle class="dg-box k-b" cx="${rx}" cy="${ry}" r="15"/>`;
+    s += T(rx, ry + 5, "+1", "dg-t", "middle");
+  }
+  s += T(10, 228, "circles: Black to move (takes the max)   squares: White to move (takes the min)   values for Black; green: the proof tree", "dg-s");
+  svg("d-levels", 735, 240, s, "ultra-weak, weak and strong solutions of one tree");
+})();
+
+/* 2.2 the proof tree inside the full tree */
+(function () {
+  let s = "";
+  const W = 720, levels = 5, y0 = 24, dy = 46;
+  const xs = l => { const n = 3 ** l, w = W - 230; return Array.from({ length: n }, (_, i) => 20 + (i + 0.5) * w / n); };
+  // in the proof: OR levels (0, 2) keep their first child, AND levels (1, 3) keep all
+  const inProof = (l, i) => {
+    let idx = i;
+    for (let k = l; k > 0; k--) { const parent = Math.floor(idx / 3), pos = idx % 3, plvl = k - 1; if (plvl % 2 === 0 && pos !== 0) return false; idx = parent; }
+    return true;
+  };
+  for (let l = 1; l < levels; l++) {
+    const px = xs(l - 1), cx = xs(l);
+    cx.forEach((x, i) => {
+      const p = Math.floor(i / 3), ok = inProof(l, i);
+      s += `<path class="dg-a ${ok ? "good" : ""}" style="marker-end:none;${ok ? "stroke-width:2" : "opacity:.35"}" d="M${px[p]},${y0 + (l - 1) * dy} L${x},${y0 + l * dy}"/>`;
+    });
+  }
+  for (let l = 0; l < levels; l++)
+    xs(l).forEach((x, i) => {
+      const ok = inProof(l, i), r = l === 4 ? 2.6 : 5;
+      s += `<circle class="dg-box ${ok ? (l === 4 ? "k-good" : l % 2 ? "k-w" : "k-b") : "k-dim"}" cx="${x}" cy="${y0 + l * dy}" r="${r}"/>`;
+    });
+  ["Black: OR (one move)", "White: AND (every reply)", "Black: OR", "White: AND", "leaves"].forEach((t, l) => s += T(W - 196, y0 + l * dy + 4, t, "dg-lbl", "start"));
+  s += T(20, y0 + 4 * dy + 30, "b = 3, d = 4: the tree has 81 leaves (b^d), the proof 9 (b^⌊d/2⌋): 17 of its 121 nodes", "dg-ret");
+  svg("d-proof", W, 245, s, "a proof tree inside the full tree");
+})();
+
+/* 2.4 transpositions */
+(function () {
+  let s = "";
+  s += B(10, 70, 110, 44, "position P", ["Black to move"], "k-b");
+  const a = ["b2–c3", "g2–f2", "g7–f6"], b = ["g7–f6", "g2–f2", "b2–c3"];
+  [a, b].forEach((path, r) => {
+    const y = r ? 132 : 12;
+    let x = 150;
+    s += P(`M120,${92} L${x},${y + 22}`, "");
+    path.forEach((m, i) => {
+      s += B(x, y, 92, 44, (i % 2 ? "White " : "Black ") + m, [], i % 2 ? "k-w" : "k-b");
+      if (i < 2) s += A(x + 92, y + 22, x + 112, y + 22);
+      x += 112;
+    });
+    s += P(`M${x - 20},${y + 22} L${x + 18},92`, "acc");
+  });
+  s += B(498, 66, 130, 52, "the same position", ["one table entry"], "k-acc");
+  s += B(650, 66, 150, 52, "its half-turn image", ["same key: same entry"], "k-dim");
+  s += P("M650,92 L628,92", "dash");
+  svg("d-transpo", 810, 200, s, "two move orders reach the same position");
+})();
+
+/* 2.4 the start's symmetries */
+(function () {
+  let s = "";
+  const q = 26;
+  const draw = (ox, oy, rows, title, sub) => {
+    rows.forEach((r, j) => r.split("").forEach((c, i) => {
+      s += `<rect class="pt-sq" x="${ox + i * q}" y="${oy + j * q}" width="${q - 2}" height="${q - 2}" rx="3"/>`;
+      if (c !== ".") s += `<circle class="${c === "B" ? "pt-b" : "pt-w"}" cx="${ox + i * q + q / 2 - 1}" cy="${oy + j * q + q / 2 - 1}" r="${q / 2 - 5}"/>`;
+    }));
+    s += T(ox + 3 * q, oy + 6 * q + 18, title, "dg-lbl", "middle");
+    s += T(ox + 3 * q, oy + 6 * q + 33, sub, "dg-s", "middle");
+  };
+  const start = ["W....B", "......", "..BW..", "..WB..", "......", "B....W"];
+  draw(20, 14, start, "the start (inner 6×6)", "kept by 4 symmetries");
+  const L = 20, R = 20 + 6 * q - 2, Tp = 14, Bt = 14 + 6 * q - 2;
+  s += `<path class="dg-a acc dash" style="marker-end:none" d="M${L},${Bt} L${R},${Tp}"/>`;
+  s += `<path class="dg-a acc dash" style="marker-end:none" d="M${L},${Tp} L${R},${Bt}"/>`;
+  s += `<circle cx="${20 + 3 * q - 1}" cy="${14 + 3 * q - 1}" r="5" style="fill:var(--accent)"/>`;
+  s += T(220, 40, "kept: identity · half turn (the dot) · the two diagonals (dashed)", "dg-s");
+  s += T(220, 58, "a class of positions = up to 4 positions with the same value", "dg-s");
+  s += T(220, 76, "36 Black first moves fall into 10 classes; 1 212 positions into 304", "dg-ret");
+  const mirror = start.map(r => r.split("").reverse().join(""));
+  draw(600, 14, mirror, "the left-right mirror", "a black corner lands on a white one");
+  s += T(220, 120, "not kept: the mirrors and the quarter turns", "dg-s");
+  s += T(220, 138, "(they swap corners of different colours)", "dg-s");
+  s += A(540, 100, 590, 100, "dash");
+  svg("d-babysym", 770, 220, s, "the symmetries of the Baby Yolah start");
+})();
+
+/* 2.5 the split */
+(function () {
+  let s = "";
+  s += B(4, 30, 104, 56, "start", ["28 free", "Black to move"], "k-b");
+  s += A(108, 58, 124, 58);
+  s += B(124, 30, 116, 56, "36 Black moves", ["10 classes"], "k-b");
+  s += A(240, 58, 256, 58);
+  s += B(256, 30, 120, 56, "1 212 positions", ["after White's reply"], "k-w");
+  s += A(376, 58, 392, 58, "", "÷ symmetries", 350, 104);
+  s += B(392, 30, 116, 56, "304 tasks", ["26 free, Black", "to move"], "k-acc");
+  s += A(508, 58, 524, 58);
+  s += B(524, 30, 100, 56, "the cluster", ["one core each"], "");
+  s += A(624, 58, 640, 58);
+  s += B(640, 30, 88, 56, "values", ["+1 / 0 / −1"], "k-good");
+  s += P("M684,86 C684,150 70,150 56,92", "good");
+  s += T(370, 158, "minimax back up: each Black move, then the start", "dg-ret", "middle");
+  s += T(370, 180, "a Black move is lost as soon as one reply wins for White · the start is won as soon as one Black move wins", "dg-s", "middle");
+  svg("d-split", 735, 192, s, "the split of Baby Yolah into tasks");
+})();
+
+/* 2.8 the real proof */
+(function () {
+  const el = document.getElementById("baby-proof");
+  if (!el) return;
+  const D = JSON.parse(el.textContent);
+  const N = new Map(D.nodes.map(n => [n.id, n]));
+  $("bp-full").textContent = D.full.toLocaleString("en");
+  $("bp-mm").textContent = D.minimax.toLocaleString("en");
+  $("bp-proof").textContent = D.proof;
+  // layout: depth along x, leaves stacked along y, a parent centred on its children
+  let row = 0;
+  const pos = new Map();
+  const place = (id, depth) => {
+    const n = N.get(id);
+    let y;
+    if (!n.kids.length) y = row++;
+    else { const ys = n.kids.map(k => place(k, depth + 1)); y = (Math.min(...ys) + Math.max(...ys)) / 2; }
+    pos.set(id, { x: depth, y, parent: null });
+    n.kids.forEach(k => pos.get(k).parent = id);
+    return y;
+  };
+  place(D.root, 0);
+  const cell = 9, bw = 6 * cell, gx = 104, gy = 82;
+  const depth = Math.max(...[...pos.values()].map(p => p.x));
+  const W = 30 + (depth + 1) * gx, H = 30 + row * gy;
+  let selected = D.root;
+  const fromTo = mv => {
+    if (!mv) return [];
+    const sq = t => ({ r: 7 - (t.charCodeAt(1) - 49), c: t.charCodeAt(0) - 98 });
+    return mv.split("-").map(sq);
+  };
+  const mini = (n, x, y, c) => {
+    let s = "";
+    n.board.forEach((r, j) => r.split("").forEach((ch, i) => {
+      const cls = ch === "#" ? "pt-h" : "pt-sq";
+      s += `<rect class="${cls}" x="${x + i * c}" y="${y + j * c}" width="${c - 1}" height="${c - 1}"/>`;
+      if (ch === "B" || ch === "W") s += `<circle class="${ch === "B" ? "pt-b" : "pt-w"}" cx="${x + i * c + c / 2 - 0.5}" cy="${y + j * c + c / 2 - 0.5}" r="${c / 2 - 1}"/>`;
+    }));
+    return s;
+  };
+  const render = () => {
+    let s = "";
+    const at = id => { const p = pos.get(id); return { x: 15 + p.x * gx, y: 15 + p.y * gy }; };
+    pos.forEach((p, id) => {
+      if (p.parent === null) return;
+      const a = at(p.parent), b = at(id);
+      s += `<path class="dg-a good" style="marker-end:none" d="M${a.x + bw + 4},${a.y + bw / 2} C${a.x + bw + 30},${a.y + bw / 2} ${b.x - 30},${b.y + bw / 2} ${b.x - 4},${b.y + bw / 2}"/>`;
+      s += T(b.x - 4, b.y - 6, N.get(id).move, "dg-m", "start");
+    });
+    pos.forEach((p, id) => {
+      const n = N.get(id), { x, y } = at(id);
+      const k = n.kind === "or" ? "k-b" : n.kind === "and" ? "k-w" : "k-good";
+      s += `<g class="pt-node" data-id="${id}" tabindex="0" role="button" aria-label="${esc(n.move || "the root")}">`;
+      s += `<rect class="dg-box ${k}" x="${x - 4}" y="${y - 4}" width="${bw + 8}" height="${bw + 8}" rx="5" style="${id === selected ? "stroke-width:3" : ""}"/>`;
+      s += mini(n, x, y, cell) + "</g>";
+    });
+    svg("d-ptree", W, H, s, "the proof tree");
+    document.querySelectorAll("#d-ptree .pt-node").forEach(g => {
+      const pick = () => { selected = +g.dataset.id; render(); };
+      g.addEventListener("click", pick);
+      g.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(); } });
+    });
+    // the detail
+    const n = N.get(selected), c = 30;
+    let b = mini(n, 4, 4, c);
+    fromTo(n.move).forEach((q, i) => { b += `<rect x="${4 + q.c * c + 1}" y="${4 + q.r * c + 1}" width="${c - 3}" height="${c - 3}" rx="3" style="fill:none;stroke:var(--accent);stroke-width:2.5;${i ? "" : "stroke-dasharray:4 3"}"/>`; });
+    $("pt-board").innerHTML = `<svg width="${6 * c + 8}" height="${6 * c + 8}" viewBox="0 0 ${6 * c + 8} ${6 * c + 8}" role="img" aria-label="the position">${b}</svg>`;
+    const who = n.kind === "or" ? "Black to move: an OR node" : n.kind === "and" ? "White to move: an AND node" : "a leaf";
+    $("pt-text").innerHTML = `<p><strong>${n.move ? "after " + esc(n.move) : "the position to prove"}</strong> · ${n.free} free squares</p><p>${esc(who)}. ${esc(n.note)}.</p>` +
+      (n.move ? `<p class="pt-hint">The move: from the dashed square (now a hole) to the framed one.</p>` : "") +
+      `<p class="pt-hint">The board is the inner 6×6 (b2 to g7); grey squares are holes.</p>`;
+  };
+  render();
 })();
 
 const rerender = () => (window.__rerender || []).forEach(f => { try { f(); } catch (e) { /* ignore */ } });

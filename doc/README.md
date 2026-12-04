@@ -93,7 +93,7 @@ commented line by line in French, each checked against the real code by
 (the private regions and their table), `final_retro_gpu.cu` (the same table on
 the GPU, with an introduction to CUDA) and `final_baby` (solving Baby Yolah, the
 6×6 board: the "blocked first" solver, the 304 cluster tasks and their combination;
-doc/solving.html section 10).
+doc/solving.html sections 2 and 11).
 
 ## Rendering
 

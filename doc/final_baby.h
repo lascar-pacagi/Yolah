@@ -22,14 +22,14 @@
 //  EXACTEMENT ce que rend le vrai : mêmes valeurs, et même nombre de nœuds
 //  (donc la même recherche, coup pour coup).
 //
-//  La page doc/solving.html (section 10) raconte le projet en anglais :
+//  La page doc/solving.html (section 11 ; la méthode générale : section 2) raconte le projet en anglais :
 //  pourquoi un plus petit plateau, les mesures, l'état du calcul.
 //
 //  ---------------------------------------------------------------------------
 //  BABY YOLAH
 //  ---------------------------------------------------------------------------
-//  Résoudre le Yolah 8 × 8 est hors de portée (doc/solving.html, sections 4 à
-//  7) : l'ouverture est trop large, avec ~33 coups blancs par tour pendant une
+//  Résoudre le Yolah 8 × 8 est hors de portée (doc/solving.html, sections 5 à
+//  8) : l'ouverture est trop large, avec ~33 coups blancs par tour pendant une
 //  dizaine de tours avant que le plateau ne se découpe. L'idée de
 //  l'utilisateur : garder le vrai plateau, le vrai code de jeu et les vraies
 //  IA, mais poser une COURONNE DE TROUS sur le pourtour (colonnes a et h,
