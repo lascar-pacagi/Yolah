@@ -244,11 +244,75 @@ def search(pos, alpha, beta):
     return best                                 # exact inside ]alpha, beta[, a bound outside
 </script>
 <div class="col">
-<p><strong>The questions are null windows.</strong> "Does Black win?" is <code>search(start, 0, 1)</code>: a result of +1 proves it, 0 or less refutes it. "Does Black at least draw?" is <code>search(start, −1, 0)</code>. Each question is answered by one proof (section 2.2), and a narrow window cuts more than a wide one. The Baby Yolah tasks use the full window ]−2, 2[, to get win, draw or loss in one run.</p>
+<p><strong>The questions are null windows.</strong> "Does Black win?" is <code>search(start, 0, 1)</code>: a result of +1 proves it, 0 or less refutes it. "Does Black at least draw?" is <code>search(start, −1, 0)</code>. Each question is answered by one proof (section 2.2), and a narrow window cuts more than a wide one: how much, and why, is the subject of the next section.</p>
 <p><strong>Ordering</strong> is everything: alpha-beta reaches the minimal tree only if the best move is tried first at every node. The solver tries the move kept in the table first, then the moves that leave the opponent the fewest replies (a cramped opponent is blocked sooner).</p>
 </div>
 
-<h3 id="sw-graph"><span class="num">2.4</span>A graph, not a tree: transpositions and symmetries</h3>
+<h3 id="sw-question"><span class="num">2.4</span>Asking the right question: windows and yes/no tests</h3>
+<div class="col">
+<p>Alpha-beta never computes a value from nothing: it answers a question posed by its window ]α, β[. A result strictly inside the window is exact; a result at β or above only says “at least this”, one at α or below only “at most this”. The choice of the window is therefore the choice of the question, and some questions are much cheaper than others. Here are the four questions we measured on Baby Yolah, the values being −1, 0 and +1:</p>
+</div>
+<div class="diagram wide" id="d-windows"></div>
+<div class="col">
+<p><strong>The waste of ]−2, 2[.</strong> The first version of the solver asked the widest question, “what is the exact value?”, with α = −2 and β = 2, a window that contains every value. It looks harmless. But a cut happens only when a move reaches β, and +1 never reaches 2: after finding a <em>winning</em> move, the search went on examining every other move of the node, to learn nothing (nothing is better than a win).</p>
+</div>
+<div class="diagram wide" id="d-nocut"></div>
+<div class="col">
+<p>Worse, the waste is not only at that node. Once α has risen to +1, each remaining move is searched with the window ]1, 2[, a question (“is this better than a win?”) that the search cannot answer without exploring: it does not know that +1 is the maximum. Each of those moves still costs a sub-tree. With β = 1 the first winning move ends the node at once.</p>
+<p><strong>Null windows cut even more.</strong> A window ]α, α + 1[ contains no value at all: the answer is only “at least α + 1” or “at most α”, yes or no. The search then cuts as soon as one move answers the question either way. The difference shows at the opponent's nodes. Asking “does Black win?” (]0, 1[), a White reply that merely <em>holds the draw</em> is enough to say no: White stops there. With the window ]−1, 1[, the same draw is inside the window, so White goes on looking for a reply that wins:</p>
+</div>
+<div class="diagram wide" id="d-drawcut"></div>
+<div class="col">
+<p><strong>Two questions instead of one.</strong> The value then comes from at most two yes/no searches, sharing one transposition table, so the second starts with everything the first proved:</p>
+</div>
+<div class="diagram wide" id="d-twoq"></div>
+<script type="text/x-code" data-lang="python" data-title="pseudo code · the value from two yes/no searches (player/normal_play_solver.cpp, solve)">
+def solve(pos):
+    if search(pos, 0, 1) >= 1:      # "does the side to move win?"  (]0, 1[: yes = at least +1)
+        return +1                   # one search only: the usual case in Baby Yolah
+    if search(pos, -1, 0) >= 0:     # "does it at least draw?"      (]-1, 0[: yes = at least 0)
+        return 0
+    return -1
+</script>
+<div class="col">
+<p><strong>Measured</strong> on 24 positions of random Baby Yolah games at 20 free squares (one core, a table of 2<sup>22</sup> entries; the four methods always gave the same value):</p>
+</div>
+<div class="tbl wide"><table>
+<thead><tr><th>Positions</th><th class="num-r">]−2, 2[</th><th class="num-r">]−1, 1[</th><th class="num-r">win? then draw?</th><th class="num-r">draw? then win?</th></tr></thead>
+<tbody>
+<tr><td>19 won by the side to move: total nodes</td><td class="num-r">2.82 × 10<sup>8</sup></td><td class="num-r">0.60</td><td class="num-r"><strong>0.51</strong></td><td class="num-r">0.60</td></tr>
+<tr><td>the same, per position (geometric mean)</td><td class="num-r">1</td><td class="num-r">0.39</td><td class="num-r"><strong>0.32</strong></td><td class="num-r">0.38</td></tr>
+<tr><td>4 draws: total nodes</td><td class="num-r">3.76 × 10<sup>7</sup></td><td class="num-r">0.88</td><td class="num-r">0.88</td><td class="num-r">0.85</td></tr>
+<tr><td>1 loss</td><td class="num-r">1.90 × 10<sup>6</sup></td><td class="num-r">0.82</td><td class="num-r">0.87</td><td class="num-r">0.69</td></tr>
+<tr><td><strong>all 24</strong>: total nodes · time</td><td class="num-r">3.21 × 10<sup>8</sup> · 93 s</td><td class="num-r">0.64 · 59 s</td><td class="num-r"><strong>0.56 · 51 s</strong></td><td class="num-r">0.63 · 58 s</td></tr>
+</tbody></table></div>
+<div class="col">
+<p>At 22 free squares (4 positions) the same pattern: the two won positions went from 1.04 × 10<sup>8</sup> to 5.3 × 10<sup>6</sup> nodes (20 times fewer) and from 1.25 × 10<sup>8</sup> to 2.9 × 10<sup>7</sup> (4.4 times fewer), the drawn one from 3.42 × 10<sup>8</sup> to 3.20 × 10<sup>8</sup> (0.94), the lost one from 5.43 × 10<sup>8</sup> to 5.16 × 10<sup>8</sup> (0.95; 0.76 with the draw question first). On positions of real 8×8 games (<code>test/normal_play_check</code>, 100 positions each), the two questions take 44 % fewer nodes than ]−2, 2[ at 20 free squares and 56 % fewer at 16.</p>
+<p><strong>Why wins gain and draws do not.</strong> A win is settled by one proof (section 2.2), and the first question asks exactly for it, cutting at every node where one winning move is found. A draw needs two proofs, “Black gets at least 0” and “White gets at least 0”, whatever the method: the full window ]−1, 1[ builds both at once, the two questions build them one after the other. The work is the same; only the order changes. Two yes/no searches are often quoted as several times faster than one ternary search; on these positions that holds for wins only, because the ternary search ]−1, 1[ is already almost two null windows when there are only three values.</p>
+<p><strong>Which question first?</strong> Most Baby Yolah positions are won for the side to move (19 of 24 here, and the first task finished on the cluster), so “win?” first usually settles everything in one search. Asking “draw?” first wins only on the rare losses.</p>
+</div>
+
+<h3 id="sw-bucket"><span class="num">2.5</span>Keeping the right positions: a table under pressure</h3>
+<div class="col">
+<p>A Baby Yolah task visits about 10<sup>11</sup> positions; its table holds 2<sup>27</sup> ≈ 1.3 × 10<sup>8</sup> entries (2 GB). Hundreds of positions compete for each entry, and what is kept decides what has to be searched again. The first version kept one entry per slot and always replaced it: a position whose proof had cost millions of nodes was evicted by the next leaf that landed on the same slot.</p>
+</div>
+<div class="diagram wide" id="d-bucket"></div>
+<div class="col">
+<p>The table now goes by buckets of two entries. Each entry remembers how many nodes its last search cost (its <em>work</em>). The first entry keeps the costliest position, the one that is most expensive to recompute; the second always takes the newest, which keeps the current work close at hand. Same memory, 16 bytes per entry.</p>
+</div>
+<div class="tbl wide"><table>
+<thead><tr><th>Table (20 free squares, 6 positions)</th><th class="num-r">Nodes per entry</th><th class="num-r">One entry, always replaced</th><th class="num-r">Two entries per bucket</th><th class="num-r">Four, the cheapest replaced</th></tr></thead>
+<tbody>
+<tr><td>2<sup>14</sup> entries</td><td class="num-r">~350–7 000</td><td class="num-r">1</td><td class="num-r"><strong>0.80–0.93</strong></td><td class="num-r">0.86–1.02</td></tr>
+<tr><td>2<sup>16</sup> entries</td><td class="num-r">~70–1 100</td><td class="num-r">1</td><td class="num-r"><strong>0.80–0.94</strong></td><td class="num-r">0.86–0.99</td></tr>
+<tr><td>2<sup>22</sup> entries (large enough)</td><td class="num-r">~1–10</td><td class="num-r">1</td><td class="num-r">0.97–0.99</td><td class="num-r">—</td></tr>
+</tbody></table></div>
+<div class="col">
+<p>A modest gain (10 to 20 % at the cluster's pressure, where one entry per slot cost 1.6 to 2 times the nodes of a table large enough), but free. Four entries do worse: the search keeps more expensive positions but loses the recent ones it is about to revisit.</p>
+<p><strong>For the cluster.</strong> The first finished task took 1.12 × 10<sup>11</sup> nodes and 21 hours on an old Xeon, with the first version. The tasks started after these two changes should need roughly half the nodes: about 0.56 for the questions, times 0.85 to 0.9 for the table.</p>
+</div>
+
+<h3 id="sw-graph"><span class="num">2.6</span>A graph, not a tree: transpositions and symmetries</h3>
 <div class="col">
 <p>Different move orders reach the same position, and positions that are images of each other by a symmetry of the board have the same value. The tree is really a graph with far fewer nodes, and the <strong>transposition table</strong> exploits it: for each position met, it keeps what was <em>proved</em> about the value (a lower bound, an upper bound, or both) and the best move found.</p>
 </div>
@@ -274,7 +338,7 @@ def search(pos, alpha, beta):
 </div>
 <div class="diagram wide" id="d-babysym"></div>
 
-<h3 id="sw-split"><span class="num">2.5</span>Splitting the work: tasks, then minimax over the results</h3>
+<h3 id="sw-split"><span class="num">2.7</span>Splitting the work: tasks, then minimax over the results</h3>
 <div class="col">
 <p>A proof of this size does not fit one computer's day, but its top is tiny. Cut the tree at a fixed depth, solve each position there independently (a <strong>task</strong>, on its own core, with its own table), and combine the results by minimax. For Baby Yolah the cut is two plies deep:</p>
 </div>
@@ -298,7 +362,7 @@ def combine(tree, value):                        # value[task]: for Black to mov
 <p><strong>Early stops.</strong> A Black first move is <em>lost</em> as soon as one of its replies is a White win; the start is <em>won</em> as soon as one Black move has all its replies won. If Black wins, the solution needs only one Black move's ~34 tasks, solved to the end, plus nothing else; proving a draw or a loss needs every Black move. A smarter scheduler would solve the most promising Black move's tasks first; the current array simply runs them all.</p>
 </div>
 
-<h3 id="sw-strategy"><span class="num">2.6</span>From the value to the strategy, and checking it</h3>
+<h3 id="sw-strategy"><span class="num">2.8</span>From the value to the strategy, and checking it</h3>
 <div class="col">
 <p>The cluster job gives the value of the start and of each first move: an <strong>ultra-weak</strong> solution, plus the top of the strategy. To make it <strong>weak</strong>, the winning moves below the tasks are needed too. Two ways:</p>
 <ul>
@@ -321,7 +385,7 @@ def check(node):                                 # independent of the solver
     return set(node.replies) == set(node.pos.moves()) and all(check(c) for c in node.children)
 </script>
 
-<h3 id="sw-pns"><span class="num">2.7</span>Proof-number search, the other classical tool</h3>
+<h3 id="sw-pns"><span class="num">2.9</span>Proof-number search, the other classical tool</h3>
 <div class="col">
 <p>Alpha-beta explores depth first with a fixed order. <strong>Proof-number search</strong> (Allis 1994) grows the tree best first: each node carries the number of leaves that would still have to be proved to prove it (its proof number) and to disprove it (its disproof number). At an OR node the proof number is the <em>minimum</em> over the children (one is enough) and the disproof number the <em>sum</em> (all must fail); at an AND node the reverse. The search always expands the <strong>most-proving node</strong>, reached by following the smallest numbers from the root: it goes where the proof is cheapest, which pays off in irregular trees, where some branches end very early (a quick block in Yolah). Its depth-first variant df-pn uses little memory; the checkers proof used proof numbers to decide which positions to hand to its alpha-beta solvers. It is not used yet for Yolah: with three values and a good move ordering, alpha-beta with a table is already close to the minimal tree on the measured positions.</p>
 </div>
@@ -340,7 +404,7 @@ def pns(root):
     return root.pn == 0                          # proved
 </script>
 
-<h3 id="sw-example"><span class="num">2.8</span>A real proof on Baby Yolah</h3>
+<h3 id="sw-example"><span class="num">2.10</span>A real proof on Baby Yolah</h3>
 <div class="col">
 <p>A position of a random Baby Yolah game at 8 free squares, Black to move (<code>doc/build_baby_proof.cpp</code>). Black has 8 moves and only one wins. The whole game tree below it has <b id="bp-full"></b> positions; a minimax that stops at the first winning move visits <b id="bp-mm"></b>; the proof keeps <b id="bp-proof"></b>. Click a position to see it. Orange frames are Black's nodes (one move kept), teal frames White's (every reply), green ones the leaves, where White is blocked first.</p>
 </div>
@@ -634,7 +698,7 @@ if (!board_moves && !spend) {   // blocked
 <p><strong>The cost.</strong> Local measure (one core, positions of random Baby Yolah games, Black to move): the medians grow by about ×3.6 per free square from 14 to 22. Extrapolated to 26 free squares, a task costs some 4 × 10<sup>10</sup> nodes: about 3 hours at the 3.9 M nodes per second measured locally, ten or more on the cluster's older Xeons, with a heavy tail (the range already spans a factor of 20 at 22 free squares). The first wave on the cluster agrees: no task had finished after seven hours. The table (2<sup>27</sup> entries, 2 GB) is small for 10<sup>10</sup> positions; a larger one, and the faster EPYC nodes, are the two levers if the tail is too long.</p>
 <p><strong>Following it.</strong> Each task writes its node count every 30 minutes (<code>progress:</code> lines in its log); <code>bash nnue/sixsix_solve.sh status</code> gives the tasks solved, running and pending, the values found, the progress of the running ones and the combined tree; <code>resubmit</code> sends again what failed or ran out of time. The value of the start appears in <code>~/SixSix/combined.txt</code> as soon as it is settled.</p>
 <p><strong>The code, commented</strong> (in French): <code>doc/final_baby.{h,cpp}</code> holds the whole solver (the "blocked first" rule, private regions turned into a credit, the canonical key, the three-valued alpha-beta with its table), the start, the 304 tasks and their combination. <code>test/final_baby_check.sh</code> checks it against the real code: on 140 random positions (Baby Yolah at 12–18 free squares, the 8×8 board at 14–18), the same values <em>and the same node counts</em>; symmetric positions with the same value; the tree (36 moves, 1212 leaves, 304 tasks, no two tasks symmetric); and the combination against a direct minimax.</p>
-<p><strong>Status:</strong> cluster job 812730, submitted on 3 December 2026; results to come.</p>
+<p><strong>Status</strong> (4 December 2026): cluster job 812730, submitted on 3 December. The first task finished after 21.2 hours on an old Xeon (crn02), 1.12 × 10<sup>11</sup> nodes: a win for Black to move, so that White reply loses (it says nothing yet about the start, which needs every reply to some Black move). That is about twice the estimate above: on the cluster's older nodes the 304 tasks would take some 6 500 CPU hours with the first version of the solver. Two changes followed for the tasks not yet started (section 2.4 and 2.5): the value from two yes/no questions (about 0.56 of the nodes) and a table of two-entry buckets (0.85 to 0.9), roughly halving the cost of each remaining task.</p>
 </div>
 </section>
 
@@ -1020,6 +1084,123 @@ const vtxt = v => v === "?" ? "?" : v > 0 ? "+1" : v < 0 ? "−1" : "0";
       `<p class="pt-hint">The board is the inner 6×6 (b2 to g7); grey squares are holes.</p>`;
   };
   render();
+})();
+
+
+/* 2.4 the four questions on the line of values */
+(function () {
+  let s = "";
+  const X = v => 250 + v * 120, y0 = 30;
+  const rows = [
+    ["]−2, 2[", -2, 2, "the exact value; never cuts on a win (+1 < 2)", ""],
+    ["]−1, 1[", -1, 1, "the exact value too: −1 and +1 are bounds, but nothing lies beyond", ""],
+    ["]0, 1[", 0, 1, "“does it win?”: ≥ 1 yes, ≤ 0 no", "k-good"],
+    ["]−1, 0[", -1, 0, "“does it at least draw?”: ≥ 0 yes, ≤ −1 no", "k-good"],
+  ];
+  [-1, 0, 1].forEach(v => {
+    s += `<line x1="${X(v)}" y1="${y0 - 6}" x2="${X(v)}" y2="${y0 + 4 * 46}" style="stroke:var(--rule);stroke-dasharray:3 3"/>`;
+    s += T(X(v), y0 - 12, v > 0 ? "+1" : v < 0 ? "−1" : "0", "dg-t", "middle");
+  });
+  rows.forEach(([name, a, b, what, k], i) => {
+    const y = y0 + 16 + i * 46;
+    s += T(20, y + 5, name, "dg-m");
+    const xa = Math.max(X(a), 90), xb = Math.min(X(b), 470);
+    s += `<rect class="dg-box ${k}" x="${xa}" y="${y - 9}" width="${xb - xa}" height="18" rx="9" style="${k ? "" : "fill:var(--accent-soft);stroke:var(--accent)"}"/>`;
+    [a, b].forEach(v => { if (v >= -1 && v <= 1) s += `<circle cx="${X(v)}" cy="${y}" r="5" style="fill:var(--panel);stroke:var(--ink-2);stroke-width:1.5"/>`; });
+    [-1, 0, 1].forEach(v => { if (v > a && v < b) s += `<circle cx="${X(v)}" cy="${y}" r="4.5" style="fill:var(--accent)"/>`; });
+    s += T(490, y + 4, what, "dg-s");
+  });
+  s += T(20, y0 + 4 * 46 + 20, "filled dots: values inside the window (found exactly) · hollow ends: open bounds · green: a null window, no value inside", "dg-lbl");
+  svg("d-windows", 900, y0 + 4 * 46 + 30, s, "the four windows on the values -1, 0, +1");
+})();
+
+/* 2.4 no cut on a win with beta = 2 */
+(function () {
+  let s = "";
+  const panel = (ox, title, beta, cut) => {
+    s += T(ox + 170, 18, title, "dg-lbl", "middle");
+    s += `<circle class="dg-box k-b" cx="${ox + 170}" cy="52" r="17"/>` + T(ox + 170, 57, "+1", "dg-t", "middle");
+    s += T(ox + 196, 46, `β = ${beta}`, "dg-m");
+    [70, 170, 270].forEach((cx, i) => {
+      const x = ox + cx, done = i === 0 || !cut;
+      s += `<path class="dg-a ${i === 0 ? "good" : done ? "" : "dash"}" style="marker-end:none;${done ? "" : "opacity:.45"}" d="M${ox + 170},69 L${x},118"/>`;
+      s += `<rect class="dg-box k-w ${i === 0 ? "k-good" : ""}" x="${x - 30}" y="118" width="60" height="30" rx="6" style="${done ? "" : "opacity:.4"}"/>`;
+      if (done) s += T(x, 138, i === 0 ? "+1" : "searched", i === 0 ? "dg-t" : "dg-s", "middle");
+      else s += T(x, 166, "skipped", "dg-s", "middle");
+      if (done && i > 0) {   // its sub-tree, searched for nothing
+        s += `<path d="M${x - 22},${152} L${x + 22},${152} L${x},${200} Z" style="fill:var(--bad);opacity:.18;stroke:var(--bad)"/>`;
+        s += T(x, 214, "window ]1, 2[", "dg-m", "middle");
+      }
+      if (!done) s += `<path d="M${x - 9},${124} L${x + 9},${142} M${x + 9},${124} L${x - 9},${142}" style="stroke:var(--bad);stroke-width:2"/>`;
+    });
+    s += T(ox + 170, 236, cut ? "+1 ≥ β: cut after the first move" : "+1 < β: every other move searched anyway", cut ? "dg-ret" : "dg-s", "middle");
+  };
+  panel(0, "the full window ]−2, 2[ at a Black node", 2, false);
+  panel(380, "β = 1 (the window ]−1, 1[ or ]0, 1[)", 1, true);
+  svg("d-nocut", 760, 250, s, "a winning move does not cut when beta is 2");
+})();
+
+/* 2.4 at White's node, a draw is enough to say no */
+(function () {
+  let s = "";
+  const panel = (ox, title, cut) => {
+    s += T(ox + 170, 18, title, "dg-lbl", "middle");
+    s += `<rect class="dg-box k-w" x="${ox + 140}" y="36" width="60" height="32" rx="6"/>` + T(ox + 170, 57, "White", "dg-t", "middle");
+    const vals = ["0", cut ? "" : "0", cut ? "" : "−1"];
+    [70, 170, 270].forEach((cx, i) => {
+      const x = ox + cx, done = i === 0 || !cut;
+      s += `<path class="dg-a ${i === 0 ? "good" : ""}" style="marker-end:none;${done ? "" : "opacity:.45"}" d="M${ox + 170},68 L${x},116"/>`;
+      s += `<circle class="dg-box k-b ${i === 0 ? "k-good" : ""}" cx="${x}" cy="132" r="16" style="${done ? "" : "opacity:.4"}"/>`;
+      s += T(x, 137, done ? vals[i] : "", "dg-t", "middle");
+      if (!done) s += `<path d="M${x - 9},${123} L${x + 9},${141} M${x + 9},${123} L${x - 9},${141}" style="stroke:var(--bad);stroke-width:2"/>`;
+      if (done && i > 0) s += `<path d="M${x - 20},${152} L${x + 20},${152} L${x},${196} Z" style="fill:var(--bad);opacity:.18;stroke:var(--bad)"/>`;
+    });
+    s += T(ox + 170, 222, cut ? "the first reply holds the draw: the answer is no, White stops" : "0 is inside the window: White looks on for a win (−1)", cut ? "dg-ret" : "dg-s", "middle");
+  };
+  panel(0, "“what is the value?” ]−1, 1[ (values for Black)", false);
+  panel(380, "“does Black win?” ]0, 1[", true);
+  svg("d-drawcut", 760, 236, s, "a draw refutes a win at once in a null window");
+})();
+
+/* 2.4 two questions */
+(function () {
+  let s = "";
+  s += B(10, 40, 150, 50, "the position", ["side to move"], "k-b");
+  s += A(160, 65, 200, 65);
+  s += B(200, 32, 190, 66, "win?", ["search ]0, 1["], "k-acc");
+  s += A(390, 52, 450, 30, "good", "yes", 404, 26);
+  s += B(450, 8, 110, 44, "+1", ["one search"], "k-good");
+  s += A(295, 98, 295, 130, "", "no", 302, 120);
+  s += B(200, 130, 190, 66, "at least a draw?", ["search ]−1, 0[", "(the same table)"], "k-acc");
+  s += A(390, 150, 450, 130, "good", "yes", 404, 126);
+  s += B(450, 108, 110, 44, "0", [], "k-good");
+  s += A(390, 178, 450, 196, "", "no", 404, 208);
+  s += B(450, 174, 110, 44, "−1", [], "k-dim");
+  s += T(590, 40, "a win: one proof, one search", "dg-s");
+  s += T(590, 130, "a draw: two proofs, two searches", "dg-s");
+  s += T(590, 196, "a loss: two searches", "dg-s");
+  svg("d-twoq", 820, 228, s, "the value from two yes/no searches");
+})();
+
+/* 2.5 one entry per slot or a bucket of two */
+(function () {
+  let s = "";
+  const slot = (x, y, w, label, sub, k) => s += B(x, y, w, 44, label, sub ? [sub] : [], k);
+  s += T(10, 18, "one entry, always replaced", "dg-lbl");
+  slot(10, 30, 210, "P: proof of 4 M nodes", "", "k-acc");
+  s += A(228, 52, 276, 52);
+  s += T(252, 24, "a leaf lands here", "dg-lbl", "middle");
+  slot(280, 30, 210, "leaf: 1 node", "P is lost: 4 M nodes to redo", "k-dim");
+  s += T(10, 108, "a bucket of two: the costliest, and the newest", "dg-lbl");
+  slot(10, 120, 210, "P: 4 M nodes (first)", "", "k-acc");
+  slot(10, 168, 210, "Q: 300 nodes (second)", "", "");
+  s += A(228, 166, 276, 166);
+  slot(280, 120, 210, "P: 4 M nodes (first)", "kept", "k-good");
+  slot(280, 168, 210, "leaf: 1 node (second)", "replaces Q", "");
+  s += T(530, 150, "the first entry goes to whoever cost more:", "dg-s");
+  s += T(530, 168, "the new position takes it only if it cost", "dg-s");
+  s += T(530, 186, "at least as much, and the old one moves down", "dg-s");
+  svg("d-bucket", 830, 222, s, "one entry per slot or a bucket of two");
 })();
 
 const rerender = () => (window.__rerender || []).forEach(f => { try { f(); } catch (e) { /* ignore */ } });
