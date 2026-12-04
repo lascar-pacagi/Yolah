@@ -6899,12 +6899,13 @@ struct App {
         float power = sl.human() ? 0.6f : std::clamp((sl.spec->elo - 600) / 3000.0f, 0.0f, 1.0f);
         g.board.on_move(m, side, time, fx, game_theme(), rng, power);
         if (m != Move::none()) {
-            audio.play(side == BLACK ? "move_black" : "move_white");
+            audio.play("move");
             float q = g.board.sq();
             V2 c = g.board.center(m.to_sq());
             fx.add(std::make_unique<FloatText>(c + V2{0, -q * 0.3f}, "+1", side == BLACK ? hex(0xb6c2d6) : hex(0xffffff), q * 0.32f));
             fx.add(std::make_unique<Ripple>(c, q * 0.35f, q * 0.62f, game_theme().accent));
         } else if (first_pass) {   // told once; then the other side plays on without waiting
+            audio.play("pass");
             notify_at(strf("%s ne peuvent plus bouger : ils passent.", side_name(side)), g.board.area.center());
         }
         g.token++;
@@ -9328,6 +9329,15 @@ void game_logic(App& a) {
                 }
             }
             thunder_check(a);
+            {   // the sound of the end (@@AUDIO), the rarest event first; a missing WAV plays nothing
+                const bool vs_ai = g.slot[0].human() != g.slot[1].human();
+                const int human = g.slot[BLACK].human() ? BLACK : WHITE;
+                if (g.thunder_event) a.audio.play("thunder");
+                else if (g.campaign && g.camp_event) a.audio.play("armour");
+                else if (g.exploit_record || g.exploit_pure_record) a.audio.play("record");
+                else if (vs_ai) a.audio.play(win < 0 ? "draw" : win == human ? "win" : "lose");
+                else if (g.slot[0].human()) a.audio.play(win < 0 ? "draw" : "win");   // two humans
+            }
             if (human_won) a.celebrate(g.slot[1 - win].spec);
             else if (g.thunder_event) a.celebrate(nullptr);   // won by a draw with White
             else if (win >= 0 && g.slot[0].human() && g.slot[1].human()) a.celebrate(nullptr);

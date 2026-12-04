@@ -1,2 +1,4 @@
-catalogue/
 __pycache__/
+catalogue/
+recorded/
+roles/

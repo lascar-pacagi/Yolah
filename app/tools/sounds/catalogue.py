@@ -12,56 +12,43 @@ import base64
 import html
 import json
 import os
+import sys
 import wave
 
 import numpy as np
 
-from synth import (RATE, T, bp, bell, tail, room, modal, wood_modes, thunder2, ensemble, brown, brass, bubble, chime, chirp, drum, env, finish, flute, gong, hp, hz, koto, lp, marimba,
+from synth import (RATE, T, bp, bell, tail, room, thunder_physical, modal, wood_modes, thunder2, ensemble, brown, choir, tubular, kalimba,
+                   strings, echo, stab, brass, bubble, chime, chirp, drum, env, finish, flute, gong, hp, hz, koto, lp, marimba,
                    mixdown, noise, organ, pluck, reverb, saw_sweep, shimmer, snare, square)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "catalogue")
 
 
-def arp(inst, notes, step, gain=1.0, **kw):
-    return [(i * step, inst(hz(n), **kw), gain) for i, n in enumerate(notes)]
+# ── round 3 (2026-12-04), after the user's second choices ─────────────────────
+# Asked for: moves around "felted wood", the pass around the low bloop, something else for
+# the defeat, the common victory and the draw, the record around snare and fanfare, the
+# thunder between "close" and "distant rumble", the armour around the synth, no puzzle
+# sound, and three choices for the victory of every theme.
+
+def R(x, seconds=1.6, mix=0.28, bright=0.5, seed=0):
+    return finish(room(x, seconds, mix, bright, seed=seed))
 
 
-# ── round 2 (2026-12-04), after the user's first choices ─────────────────────
-# Round 1 kept: the victories of Néon nuit, Généraux and Vitraux. Asked for: moves between
-# wood and felt, variants around "bloop" and the glissando, a grander roll-and-fanfare, a
-# real rumble of thunder; nothing kept for the common victory, the draw, the armour, the
-# puzzle (new tries below). The synthesis now has a convolution room (no metallic ring),
-# modal impacts, ensembles of slightly detuned voices.
-
-def th_nuit():
-    ev = [(i * 0.11, saw_sweep(hz(n), 0.3, 400, 5000), 0.8) for i, n in enumerate([57, 60, 64, 69, 72, 76])]
-    return finish(reverb(mixdown(ev), 0.3, 1.2))
-
-
-def th_generaux():
-    ev = [(i * 0.07, snare(0.12, i), 0.3 + 0.05 * i) for i in range(5)]
-    ev += [(0.35, brass(hz(67), 0.14), 0.8), (0.5, brass(hz(67), 0.14), 0.8), (0.65, brass(hz(72), 0.8), 0.9), (0.65, drum(70, 0.5), 0.7)]
-    return finish(reverb(mixdown(ev), 0.22))
-
-
-def th_vitraux():
-    ev = [(0, organ(hz(n), 2.0), 0.5) for n in [48, 60, 64, 67]] + [(0.1 + i * 0.3, bell(hz(n), 2.2, 0.8), 0.6) for i, n in enumerate([79, 76, 72])]
-    return finish(reverb(mixdown(ev), 0.45, 1.6))
-
-
-# moves: a small wooden piece on a board, from hard to felted (f0: its first mode,
-# damping: how fast it dies, contact: how soft the touch)
-def move_variant(f0, damping, contact, thump, noise_amt):
+# moves: variations on "feutre boisé" (f0 450, damping 3, contact 2.2 ms)
+def move_variant(f0, damping, contact, thump, noise_amt, brush=0.0):
     def make(p):
         x = modal(wood_modes(f0 * p, damping, seed=int(f0)), 0.22, contact, seed=int(f0), noise_amt=noise_amt)
         t = T(0.22)
         x += thump * np.sin(2 * np.pi * 140 * p * t) * env(t, 0.002, 0.03)
+        if brush:   # the felt rubbing as the piece settles
+            x += brush * bp(noise(0.22, int(f0) + 1), 600, 3000) * env(t, 0.004, 0.018)
         return finish(room(x, 0.25, 0.06, 0.0, seed=1), -6, fade_out=0.05)
     return make
 
 
-def bloop(f0, f1, d, harm=0.15, vib=0.0, attack=0.012, seed=0):
+# the pass: variations on the low bloop
+def bloop(f0, f1, d, harm=0.15, vib=0.0, attack=0.012):
     t = T(d)
     f = f1 + (f0 - f1) * np.exp(-t / (d / 3))
     f = f * (1 + vib * np.sin(2 * np.pi * 6 * t) * np.clip(t / d, 0, 1))
@@ -69,62 +56,7 @@ def bloop(f0, f1, d, harm=0.15, vib=0.0, attack=0.012, seed=0):
     return (np.sin(ph) + harm * np.sin(2 * ph)) * env(t, attack, d / 3.5)
 
 
-def pass_soft():
-    return finish(room(bloop(560, 330, 0.3), 0.6, 0.18, seed=2))
-
-
-def pass_low():
-    return finish(room(bloop(380, 210, 0.35, 0.25), 0.6, 0.18, seed=2))
-
-
-def pass_double():
-    return finish(room(mixdown([(0, bloop(560, 400, 0.18), 1), (0.17, bloop(420, 280, 0.26), 0.9)]), 0.6, 0.18, seed=2))
-
-
-def pass_drop():
-    t = T(0.22)
-    f = 700 + 900 * (t / 0.22) ** 2
-    x = np.sin(2 * np.pi * np.cumsum(f) / RATE) * env(t, 0.004, 0.05)
-    return finish(room(x + 0.5 * bloop(520, 300, 0.22), 0.7, 0.22, seed=3))
-
-
-def pass_round():
-    return finish(room(bloop(520, 300, 0.32, 0.05, vib=0.02, attack=0.025), 0.6, 0.2, seed=2))
-
-
-def glide(f0, semis, d, timbre="sine", trem=0.0, seed=0):
-    t = T(d)
-    f = f0 * 2 ** (-semis / 12 * np.clip(t / (0.8 * d), 0, 1) ** 1.3)
-    ph = 2 * np.pi * np.cumsum(f) / RATE
-    if timbre == "sine":
-        x = np.sin(ph) + 0.2 * np.sin(2 * ph) + 0.06 * np.sin(3 * ph)
-    else:   # a soft sawtooth, darker as it falls
-        x = sum(np.sin(k * ph) / k * np.exp(-k * (0.25 + 0.6 * t / d)) for k in range(1, 10))
-    x *= 1 + trem * np.sin(2 * np.pi * 5 * t)
-    return x * env(t, 0.03, 1e9, 1.0, release_at=d - 0.3, release=0.12)
-
-
-def lose_glide_soft():
-    return finish(room(ensemble(lambda f, **k: glide(f, 7, 1.1), 392, 3, 0.004), 1.4, 0.3, seed=4))
-
-
-def lose_glide_synth():
-    return finish(room(ensemble(lambda f, **k: glide(f, 7, 1.2, "saw"), 392, 3, 0.005), 1.4, 0.3, seed=4))
-
-
-def lose_glide_steps():
-    return finish(room(mixdown([(0, glide(392, 0.01, 0.3), 0.9), (0.28, glide(349, 8, 1.0), 1)]), 1.4, 0.3, seed=4))
-
-
-def lose_glide_deep():
-    return finish(room(ensemble(lambda f, **k: glide(f, 12, 1.6), 330, 3, 0.004), 1.6, 0.3, seed=4))
-
-
-def lose_glide_veiled():
-    return finish(room(lp(ensemble(lambda f, **k: glide(f, 7, 1.3, trem=0.25), 392, 3, 0.004), 1800), 1.6, 0.35, seed=4))
-
-
-# grand moments: timpani, cymbal, brass ensembles, a big room
+# grand moments
 def timpani(f, d=1.6, seed=0):
     t = T(d)
     rng = np.random.default_rng(seed)
@@ -136,12 +68,11 @@ def timpani(f, d=1.6, seed=0):
 def cymbal(d=3.0, swell=0.0, seed=0):
     t = T(d)
     rng = np.random.default_rng(seed)
-    # a bright short wash over a darker long one, and a few metallic partials
     bright = bp(noise(d, seed), 5000, 12000) * np.exp(-t / (d / 9))
     dark = bp(noise(d, seed + 1), 2200, 6000) * np.exp(-t / (d / 4.5))
     metal = sum(0.03 * np.sin(2 * np.pi * rng.uniform(2500, 8000) * t + rng.uniform(0, 6.3)) for _ in range(30)) * np.exp(-t / (d / 4))
     x = 0.35 * bright + 0.3 * dark + metal
-    if swell:   # a roll on the cymbal: rises, then rings
+    if swell:
         x = (0.3 * bp(noise(d, seed + 2), 2500, 9000) + metal) * np.clip(t / swell, 0, 1) ** 2 * np.exp(-np.maximum(t - swell, 0) / (d / 6))
     return tail(x, 0.1)
 
@@ -150,167 +81,238 @@ def brass_chord(notes, d, bright=1.0, seed=0):
     return mixdown([(0, ensemble(lambda f, **k: brass(f, d, bright), hz(n), 3, 0.004, seed + i), 1) for i, n in enumerate(notes)])
 
 
-def record_roll_a():
-    roll = [(i * 0.055, timpani(hz(43), 0.8, i), 0.25 + 0.75 * (i / 22) ** 2) for i in range(22)]
-    ev = roll + [(0.0, cymbal(1.4, 1.2, 1), 0.5), (1.21, cymbal(3.5, 0, 2), 0.7), (1.21, timpani(hz(43), 2.0, 99), 1.2),
-                 (1.21, brass_chord([55, 60, 64, 67, 72], 2.2, 1.0), 1.1)]
-    return finish(room(mixdown(ev), 2.4, 0.3, seed=5), -2)
+def snare_roll(n, step, start=0.15, end=0.75, seed=0):
+    return [(i * step, snare(0.12, seed + i), start + (end - start) * (i / max(1, n - 1)) ** 2) for i in range(n)]
 
 
-def record_roll_b():
-    roll = [(i * 0.045, snare(0.12, i), 0.15 + 0.6 * (i / 24) ** 2) for i in range(24)]
-    fan = [(1.1, brass_chord([67], 0.2), 1), (1.3, brass_chord([72], 0.2), 1), (1.5, brass_chord([76], 0.2), 1),
-           (1.7, brass_chord([60, 67, 72, 79], 2.0), 1.1), (1.7, cymbal(3.5, 0, 3), 0.6), (1.7, timpani(hz(48), 2.0, 5), 1)]
-    return finish(room(mixdown(roll + fan), 2.4, 0.3, seed=5), -2)
+def thunder_mix(crack, roll_d, far_lp, seed):
+    """The crack of a close strike, then the long roll of a distant one."""
+    near = thunder2(1.6, crack, seed=seed)
+    far = lp(thunder2(roll_d, 0.25, seed=seed + 10), far_lp)
+    t = T(far.size / RATE)
+    return mixdown([(0, near, 1.0), (0.25, far * np.clip(t / 0.6, 0, 1), 1.1)])
 
 
-def record_roll_c():
-    roll = [(i * 0.055, timpani(hz(43), 0.8, i), 0.25 + 0.75 * (i / 20) ** 2) for i in range(20)]
-    ev = roll + [(1.1, brass_chord([55, 62, 67, 71, 74], 2.4), 1), (1.1, cymbal(4, 0, 4), 0.6),
-                 (1.15, bell(hz(86), 3.0), 0.5), (1.35, bell(hz(91), 3.0), 0.4)]
-    return finish(room(mixdown(ev), 2.8, 0.32, seed=6), -2)
+# ── the common moments ───────────────────────────────────────────────────────
 
 
-def thunder_near():
-    return finish(room(thunder2(6.5, 0.95, seed=1), 3.0, 0.3, 0.3, seed=7), -1)
+def record_snare(n, step, melody, chord_notes, crash=True, timp=True):
+    ev = snare_roll(n, step)
+    t0 = n * step + 0.05
+    for k, m in enumerate(melody):
+        ev.append((t0 + k * 0.18, brass_chord([m], 0.2), 1))
+    tc = t0 + len(melody) * 0.18
+    ev.append((tc, brass_chord(chord_notes, 2.2), 1.1))
+    if crash:
+        ev.append((tc, cymbal(3.5, 0, 3), 0.55))
+    if timp:
+        ev.append((tc, timpani(hz(chord_notes[0] - 12), 2.0, 5), 1))
+    return R(mixdown(ev), 2.4, 0.3, seed=5)
 
 
-def thunder_mid():
-    return finish(room(thunder2(7.0, 0.6, seed=2), 3.5, 0.35, 0.2, seed=7), -1)
+def armour_synth_rise():
+    rise = ensemble(lambda f, **k: saw_sweep(f, 1.2, 300, 9000), hz(48), 3, 0.006)
+    ev = [(0, rise, 0.6), (1.15, stab([60, 67, 72, 76], 1.6, 8000, 1200), 1.1), (1.15, shimmer(1.2, 4000, 10000, 2), 0.35)]
+    return R(mixdown(ev), 2.2, 0.32, 0.6)
 
 
-def thunder_far():
-    return finish(room(lp(thunder2(7.5, 0.25, seed=3), 1200), 4.0, 0.4, 0.1, seed=7), -1)
+# ── round 5 (2026-12-04) ─────────────────────────────────────────────────────
+# Chosen: the move "grave et plus net" (its black version, for both sides), the pass, the
+# record, the new armour (CHOSEN below). Asked for: a defeat that sounds more like one, a
+# more flamboyant victory around the concluding cadence, other draws, the thunder as the
+# close strike and the long rumble together.
 
 
-# new tries, in the styles kept (synth, brass, organ and bells)
-def win_neon():
-    ev = [(i * 0.1, ensemble(lambda f, **k: saw_sweep(f, 0.35, 500, 6000), hz(n), 2, 0.004, i), 0.8) for i, n in enumerate([60, 64, 67, 71, 72])]
-    ev.append((0.5, ensemble(lambda f, **k: saw_sweep(f, 1.4, 6000, 900), hz(76), 3, 0.005, 9), 0.8))
-    return finish(room(mixdown(ev), 1.8, 0.3, 0.6, seed=8))
+def thunder_combined(strike, rumble_d, near_gain, seed):
+    """The close strike (the physical model's crack and first second) and the long
+    rumble of the earlier model, which the user liked."""
+    near = thunder_physical(strike, 3.0, seed=seed)
+    t = T(3.0)
+    near *= np.clip(1 - (t - 1.2) / 1.8, 0, 1)   # its own roll fades out under the long rumble
+    far = thunder_mix(0.85, rumble_d, 1000, seed + 2)
+    x = mixdown([(0, near / (np.max(np.abs(near)) + 1e-9), near_gain), (0.15, far / (np.max(np.abs(far)) + 1e-9), 1.0)])
+    return finish(room(x, 4.0, 0.35, 0.15, seed=7), -1)
 
 
-def win_brass2():
-    ev = [(0, brass_chord([60], 0.18), 1), (0.2, brass_chord([64], 0.18), 1), (0.4, brass_chord([60, 64, 67, 72], 1.4), 1),
-          (0.4, timpani(hz(48), 1.5), 0.7), (0.4, cymbal(2.5, 0, 1), 0.3)]
-    return finish(room(mixdown(ev), 2.0, 0.28, seed=9))
+# ── round 7 (2026-12-04): the victory "arpège puis deux accords" chosen; the draw keeps the
+# melody of "bof" and the defeat that of the "game over" (a falling chromatic scale), both
+# in another timbre than 8 bits.
 
 
-def win_organ_bells():
-    ev = [(0, organ(hz(n), 2.0), 0.4) for n in [48, 60, 64, 67, 72]] + [(0.15 + 0.2 * i, bell(hz(n), 2.5, 0.7), 0.5) for i, n in enumerate([72, 76, 79, 84])]
-    return finish(room(mixdown(ev), 2.6, 0.35, seed=10))
+# ── round 8 (2026-12-04): "nothing pleases me but the moves": the victory, the defeat
+# and the draw again, with many choices: a few typical tunes of each, each played by
+# several instruments. A tune is a list of (start, notes, length): a note or a chord.
+
+def voice(timbre, f, d, seed=0):
+    """One note of `timbre`, `d` seconds (the instruments that ring keep ringing)."""
+    if timbre == "synth":
+        return ensemble(lambda ff, **k: saw_sweep(ff, d + 0.1, 3500, 900), f, 2, 0.004, seed)
+    if timbre == "brass":
+        return ensemble(lambda ff, **k: brass(ff, d + 0.05, 0.8, d > 0.5), f, 3, 0.004, seed)
+    if timbre == "strings":
+        return strings(f, d + 0.4, seed)
+    if timbre == "choir":
+        return choir(f, d + 0.5, "a", seed)
+    if timbre == "bells":
+        return bell(f, max(d, 1.6), 0.6)
+    if timbre == "tubular":
+        return tubular(f, 2.6)
+    if timbre == "marimba":
+        return marimba(f, max(d, 0.6) + 0.3)
+    if timbre == "harp":
+        return pluck(f, max(d, 0.8) + 0.6, 0.5, seed=seed)
+    if timbre == "organ":
+        return organ(f, d + 0.3)
+    if timbre == "kalimba":
+        return kalimba(f, 1.0)
+    if timbre == "flute":
+        return flute(f, d + 0.05, seed)
+    raise ValueError(timbre)
 
 
-def draw_neon():
-    ev = [(0, ensemble(lambda f, **k: saw_sweep(f, 1.4, 900, 2500), hz(n), 2, 0.004, n), 0.6) for n in [60, 65, 67]]
-    return finish(room(mixdown(ev), 1.8, 0.3, seed=11))
+def play(tune, timbre, extra=(), seconds=1.8, mix=0.28, bright=0.5):
+    ev = []
+    for k, (t0, notes, d) in enumerate(tune):
+        notes = notes if isinstance(notes, (list, tuple)) else [notes]
+        for n in notes:
+            ev.append((t0, voice(timbre, hz(n), d, k * 7 + n), 0.9 / max(1, len(notes)) ** 0.5))
+    ev += list(extra)
+    return R(mixdown(ev), seconds, mix, bright)
 
 
-def draw_bells_even():
-    ev = [(0, bell(hz(67), 2.4, 0.6), 1), (0.35, bell(hz(67), 2.4, 0.6), 0.8), (0.0, organ(hz(55), 1.6), 0.25)]
-    return finish(room(mixdown(ev), 2.2, 0.35, seed=12))
+def orchestral_end(t_end, root):
+    """A timpani stroke and a cymbal on the last chord."""
+    return [(t_end, timpani(hz(root - 24), 1.8), 0.8), (t_end, cymbal(3.0, 0, root), 0.35)]
 
 
-def armour_brass():
-    ev = [(0, cymbal(1.0, 0.9, 1), 0.4), (0.9, brass_chord([55, 62, 67, 74], 2.0, 1.0), 1), (0.9, timpani(hz(43), 2.0), 0.9),
-          (0.9, cymbal(3.0, 0, 2), 0.5), (1.1, bell(hz(91), 2.5), 0.35)]
-    return finish(room(mixdown(ev), 2.6, 0.32, seed=13))
+# the tunes (C major for the victories, A minor for the defeats)
+WIN = {
+    "arp": ("Arpège qui monte", [(0, 60, 0.12), (0.12, 64, 0.12), (0.24, 67, 0.12), (0.36, [60, 64, 67, 72], 1.2)]),
+    "fanfare": ("Fanfare", [(0, 67, 0.12), (0.15, 67, 0.12), (0.3, 67, 0.12), (0.45, 72, 0.5), (0.75, 76, 0.2), (0.95, [60, 64, 67, 72, 76], 1.3)]),
+    "tada": ("« Ta-da ! »", [(0, [55, 59, 62, 65], 0.14), (0.18, [60, 64, 67, 72], 1.4)]),
+    "run": ("Gamme qui monte puis accord", [(0.06 * k, n, 0.07) for k, n in enumerate([60, 62, 64, 65, 67, 69, 71])] + [(0.45, [60, 64, 67, 72, 76], 1.3)]),
+    "triplet": ("Triolet et note tenue", [(0, 67, 0.1), (0.11, 67, 0.1), (0.22, 67, 0.1), (0.36, [64, 67, 72], 1.3)]),
+    "cadence": ("Cadence", [(0, [65, 69, 72], 0.3), (0.32, [67, 71, 74], 0.3), (0.64, [60, 64, 67, 72], 1.3)]),
+}
+LOSE = {
+    "arp_down": ("Arpège mineur qui descend", [(0, 76, 0.2), (0.22, 72, 0.2), (0.44, 69, 0.2), (0.66, [57, 60, 64], 1.2)]),
+    "chromatic": ("Chute par demi-tons", [(0, 67, 0.3), (0.32, 66, 0.3), (0.64, 65, 0.3), (0.96, 64, 1.1)]),
+    "womp": ("« Womp womp »", [(0, 64, 0.35), (0.42, 59, 1.0)]),
+    "minor_cadence": ("Cadence mineure", [(0, [62, 65, 69], 0.4), (0.45, [57, 60, 64], 1.3)]),
+    "scale_down": ("Gamme mineure qui descend", [(0.12 * k, n, 0.12) for k, n in enumerate([69, 67, 65, 64, 62, 60, 59])] + [(0.84, [45, 57], 1.2)]),
+}
+DRAW = {
+    "sus": ("Accord suspendu", [(0, [60, 65, 67], 0.3), (0.35, [60, 65, 67, 72], 1.2)]),
+    "updown": ("Aller-retour", [(0, 67, 0.2), (0.22, 72, 0.2), (0.44, 67, 0.9)]),
+    "even": ("Deux notes égales", [(0, 67, 0.2), (0.3, 67, 0.9)]),
+    "shrug": ("« Bof »", [(0, 64, 0.14), (0.15, 67, 0.14), (0.30, 65, 0.9)]),
+    "whole": ("Ton entier, sans conclure", [(0, 60, 0.18), (0.2, 62, 0.18), (0.4, 64, 0.18), (0.6, [60, 64, 66], 1.0)]),
+}
+
+# which instruments for which tune (a selection, not every pair)
+WIN_PLAN = [("arp", "synth"), ("arp", "harp"), ("arp", "kalimba"), ("arp", "bells"),
+            ("fanfare", "brass"), ("fanfare", "synth"), ("tada", "brass"), ("tada", "synth"), ("tada", "organ"),
+            ("run", "marimba"), ("run", "harp"), ("run", "strings"), ("triplet", "brass"), ("triplet", "synth"),
+            ("cadence", "choir"), ("cadence", "organ"), ("cadence", "strings")]
+LOSE_PLAN = [("arp_down", "synth"), ("arp_down", "harp"), ("arp_down", "strings"), ("arp_down", "bells"),
+             ("chromatic", "brass"), ("chromatic", "synth"), ("chromatic", "strings"), ("womp", "brass"), ("womp", "synth"),
+             ("minor_cadence", "choir"), ("minor_cadence", "organ"), ("minor_cadence", "strings"), ("scale_down", "marimba"), ("scale_down", "harp")]
+DRAW_PLAN = [("sus", "synth"), ("sus", "strings"), ("sus", "harp"), ("sus", "organ"), ("updown", "marimba"), ("updown", "kalimba"),
+             ("updown", "flute"), ("even", "bells"), ("even", "tubular"), ("even", "synth"), ("shrug", "harp"), ("shrug", "marimba"),
+             ("shrug", "flute"), ("whole", "synth"), ("whole", "harp")]
+# earlier favourites, rebuilt: the arpeggio then two chords (victory), the 8-bit game over
+# (defeat) and "bof" (draw)
+def synth_arp(notes, step, d=0.3, f0=500, f1=6000, voices=2, gain=0.8):
+    return mixdown([(i * step, ensemble(lambda f, **k: saw_sweep(f, d, f0, f1), hz(n), voices, 0.004, i), gain) for i, n in enumerate(notes)])
 
 
-def armour_organ():
-    ev = [(0, organ(hz(n), 2.6), 0.4) for n in [43, 55, 62, 67, 71, 74]] + [(0.6, shimmer(1.4, 3000, 9000, 4), 0.35), (0.6, bell(hz(86), 3.0), 0.45)]
-    return finish(room(mixdown(ev), 3.0, 0.4, seed=14))
+def win_rise_double():
+    rise = synth_arp([48, 52, 55, 60, 64, 67, 72, 76, 79], 0.045, 0.2, 1500, 9000, 2, 0.6)
+    end = mixdown([(0, stab([60, 64, 67, 72], 0.18, 8000, 1500), 1), (0.2, stab([72, 76, 79, 84], 2.0, 9000, 1000), 1.2),
+                   (0.2, cymbal(3.0, 0, 4), 0.4), (0.2, timpani(hz(48), 1.6), 0.8)])
+    return R(mixdown([(0, rise, 1), (0.42, end, 1)]), 2.2, 0.28, 0.6)
 
 
-def armour_neon():
-    t = T(1.0)
-    rise = ensemble(lambda f, **k: saw_sweep(f, 1.0, 300, 8000), hz(48), 3, 0.006)
-    ev = [(0, rise, 0.6)] + [(0.95, ensemble(lambda f, **k: saw_sweep(f, 1.6, 7000, 1200), hz(n), 2, 0.004, n), 0.5) for n in [60, 67, 72, 76]]
-    return finish(room(mixdown(ev), 2.2, 0.35, 0.6, seed=15))
+def chip_tune(notes, step, last=0.8, duty=0.5):
+    return finish(mixdown([(k * step, square(hz(n), step if k < len(notes) - 1 else last, duty, 0.25 if k < len(notes) - 1 else 0.6), 1)
+                           for k, n in enumerate(notes)]), -6)
 
 
-def puzzle_ok_neon():
-    ev = [(0, saw_sweep(hz(76), 0.18, 1500, 7000), 0.8), (0.12, saw_sweep(hz(83), 0.6, 7000, 1500), 0.9)]
-    return finish(room(mixdown(ev), 1.2, 0.3, 0.6, seed=16))
+LOSE["fall"] = ("Gamme du « game over »", [(0.15 * k, 67 - k, 0.15) for k in range(7)] + [(1.05, 60, 1.0)])
+LOSE_PLAN += [("fall", "synth"), ("fall", "marimba"), ("fall", "brass"), ("fall", "harp")]
+
+TIMBRE_NAMES = {"synth": "synthé", "brass": "cuivres", "strings": "cordes", "choir": "chœur", "bells": "cloches", "tubular": "cloches tubulaires",
+                "marimba": "marimba", "harp": "harpe", "organ": "orgue", "kalimba": "kalimba", "flute": "flûte"}
 
 
-def puzzle_ok_bells():
-    return finish(room(mixdown([(0, bell(hz(79), 1.8, 0.6), 1), (0.13, bell(hz(84), 2.2, 0.6), 1)]), 1.6, 0.3, seed=17))
+def candidate(tunes, key, timbre, orchestral=False):
+    name, tune = tunes[key]
+    t_end = tune[-1][0]
+    last = tune[-1][1] if isinstance(tune[-1][1], int) else tune[-1][1][0]
+    extra = orchestral_end(t_end, last) if orchestral else ()
+    return f"{name} — {TIMBRE_NAMES[timbre]}", lambda: play(tune, timbre, extra)
 
 
-def puzzle_fail_soft():
-    return finish(room(glide(262, 3, 0.45), 1.0, 0.25, seed=18))
+def plan_items(prefix, tunes, plan):
+    items = []
+    for key, timbre in plan:
+        label, fn = candidate(tunes, key, timbre, orchestral=prefix == "win" and timbre in ("brass", "strings", "choir"))
+        items.append((f"{prefix}_{key}_{timbre}", label, "", None, fn))
+    return items
 
 
-def puzzle_fail_thud():
-    t = T(0.4)
-    x = timpani(hz(40), 0.4) * 0.8 + modal(wood_modes(180, 2.5, seed=4), 0.4, 0.003)
-    return finish(room(x, 0.8, 0.2, seed=19))
+def role_sections():
+    """Every candidate for the end of a game, by tune, for the role page (V, D, N)."""
+    secs = []
+    for prefix, tunes, plan in [("win", WIN, WIN_PLAN), ("lose", LOSE, LOSE_PLAN), ("draw", DRAW, DRAW_PLAN)]:
+        for key, (name, tune) in tunes.items():
+            items = [(f"{prefix}_{key}_{t}", TIMBRE_NAMES[t], fn) for (k, t) in plan if k == key
+                     for _, fn in [candidate(tunes, key, t, orchestral=prefix == "win" and t in ("brass", "strings", "choir"))]]
+            if items:
+                secs.append((name, items))
+    secs.append(("Anciennes favorites", [("win_rise_double", "arpège puis deux accords (synthé)", win_rise_double),
+                                         ("lose_game_over", "game over (8 bits)", lambda: chip_tune([67, 66, 65, 64, 63, 62, 61, 60], 0.14)),
+                                         ("draw_chip_shrug", "« bof » (8 bits)", lambda: chip_tune([64, 67, 65], 0.14, 0.6)),
+                                         ("win_chip_full", "victoire tout en 8 bits", lambda: chip_tune([60, 64, 67, 72, 76, 79, 84, 88], 0.07, 0.8, 0.25))]))
+    return secs
+
+
+def roles_page():
+    import recorded
+    out = os.path.join(HERE, "roles")
+    os.makedirs(out, exist_ok=True)
+    data = []
+    for name, items in role_sections():
+        its = []
+        for sid, label, fn in items:
+            write_wav(os.path.join(out, sid + ".wav"), level(fn(), -18))
+            its.append({"id": sid, "label": label, "file": sid + ".wav"})
+        data.append({"title": name, "sub": "", "roles": ["v", "d", "n"], "items": its})
+    recorded.write_page(os.path.join(out, "index.html"), data, "Victoire, défaite, nul", "yolah-roles-v1",
+                        "Tous mes sons pour la fin d'une partie, rangés par air. Sous chaque son, clique <b>V</b> (victoire), <b>D</b> (défaite) ou "
+                        "<b>N</b> (nul) : un seul son par moment, cliquer ailleurs déplace le choix. Puis « Copier mes choix » et colle le texte à Claude.")
+    print(os.path.join(out, "index.html"), sum(len(c["items"]) for c in data), "sounds")
 
 
 PAIR = "pair"   # a move sound: black and white versions
 CATEGORIES = [
-    ("moves", "Déplacement d'une pièce", "Entre bois et feutre, comme demandé. Chaque son a une version Noir (un peu plus grave) et Blanc.", [
-        ("move_felted", "Bois feutré", "un pion de bois, plateau posé sur feutre", PAIR, move_variant(420, 1.6, 0.0012, 0.35, 0.15)),
-        ("move_box", "Buis sur feutre", "plus petit et plus clair, très amorti", PAIR, move_variant(620, 2.2, 0.0008, 0.2, 0.1)),
-        ("move_matte", "Bois mat", "sourd, un peu de corps", PAIR, move_variant(340, 2.5, 0.0015, 0.5, 0.1)),
-        ("move_warm", "Bois chaud", "plus de résonance grave", PAIR, move_variant(300, 1.3, 0.0011, 0.6, 0.12)),
-        ("move_ebony", "Ébène", "bois dur et dense, net", PAIR, move_variant(760, 1.8, 0.0006, 0.25, 0.2)),
-        ("move_feltwood", "Feutre boisé", "surtout feutre, une pointe de bois", PAIR, move_variant(450, 3.0, 0.0022, 0.45, 0.05)),
-    ]),
-    ("pass", "Un camp est bloqué (passe)", "Autour de « bloop ».", [
-        ("pass_soft", "Bloop doux", "", None, pass_soft),
-        ("pass_low", "Bloop grave", "", None, pass_low),
-        ("pass_double", "Double bloop", "deux bloops qui descendent", None, pass_double),
-        ("pass_drop", "Goutte", "une goutte qui tombe, puis le bloop", None, pass_drop),
-        ("pass_round", "Bloop rond", "attaque plus douce, petit vibrato", None, pass_round),
-    ]),
-    ("lose", "Défaite", "Autour du glissando.", [
-        ("lose_glide_soft", "Glissando doux", "trois voix, une quinte vers le bas", None, lose_glide_soft),
-        ("lose_glide_synth", "Glissando synthé", "timbre plus riche qui s'assombrit", None, lose_glide_synth),
-        ("lose_glide_steps", "En deux temps", "une note, puis la glissade", None, lose_glide_steps),
-        ("lose_glide_deep", "Glissando lent", "une octave, plus long", None, lose_glide_deep),
-        ("lose_glide_veiled", "Glissando voilé", "feutré, avec un léger tremblement", None, lose_glide_veiled),
-    ]),
-    ("record", "Record battu", "Plus grandiose, autour du roulement et de la fanfare.", [
-        ("record_roll_a", "Timbales et accord", "roulement de timbales qui enfle, cymbale, accord de cuivres", None, record_roll_a),
-        ("record_roll_b", "Caisse claire et fanfare", "roulement, trois notes de clairon, accord final", None, record_roll_b),
-        ("record_roll_c", "Timbales, cuivres et cloches", "le roulement, l'accord, deux cloches", None, record_roll_c),
-    ]),
-    ("thunder", "Armure du tonnerre", "Un vrai grondement : craquement, puis le roulement qui s'éloigne.", [
-        ("thunder_near", "Tout proche", "craquement violent, roulement", None, thunder_near),
-        ("thunder_mid", "Proche", "moins de craquement, plus de roulement", None, thunder_mid),
-        ("thunder_far", "Grondement lointain", "presque que du roulement", None, thunder_far),
-    ]),
-    ("win", "Victoire (son commun)", "Nouveaux essais, dans les styles que tu as gardés.", [
-        ("win_neon", "Synthé néon", "arpège qui monte et s'ouvre", None, win_neon),
-        ("win_brass2", "Cuivres et timbale", "deux notes, accord", None, win_brass2),
-        ("win_organ_bells", "Orgue et cloches", "", None, win_organ_bells),
-    ]),
-    ("draw", "Match nul", "Nouveaux essais.", [
-        ("draw_neon", "Accord synthé suspendu", "", None, draw_neon),
-        ("draw_bells_even", "Deux cloches et orgue", "", None, draw_bells_even),
-    ]),
-    ("armour", "Nouvelle armure (niveau de campagne)", "Nouveaux essais.", [
-        ("armour_brass", "Cymbale et cuivres", "une cymbale qui monte, l'accord, une cloche", None, armour_brass),
-        ("armour_organ", "Orgue et éclat", "grand accord d'orgue, scintillement", None, armour_organ),
-        ("armour_neon", "Synthé qui s'élève", "une montée, puis l'accord", None, armour_neon),
-    ]),
-    ("puzzle", "Puzzle", "Nouveaux essais (réussi, puis raté).", [
-        ("puzzle_ok_neon", "Réussi : synthé", "", None, puzzle_ok_neon),
-        ("puzzle_ok_bells", "Réussi : deux cloches", "", None, puzzle_ok_bells),
-        ("puzzle_fail_soft", "Raté : petite glissade", "", None, puzzle_fail_soft),
-        ("puzzle_fail_thud", "Raté : coup sourd", "", None, puzzle_fail_thud),
-    ]),
-    ("themes", "Victoires de thème gardées", "Celles que tu as choisies, refaites avec le nouvel écho : compare avec la première version.", [
-        ("th_nuit", "Néon nuit (1re version)", "", None, th_nuit),
-        ("th_nuit2", "Néon nuit (nouvel écho)", "", None, lambda: finish(room(th_nuit(), 1.6, 0.25, 0.6, seed=20))),
-        ("th_generaux", "Généraux (1re version)", "", None, th_generaux),
-        ("th_generaux2", "Généraux (nouvel écho)", "", None, lambda: finish(room(th_generaux(), 1.6, 0.25, seed=21))),
-        ("th_vitraux", "Vitraux (1re version)", "", None, th_vitraux),
-        ("th_vitraux2", "Vitraux (nouvel écho)", "", None, lambda: finish(room(th_vitraux(), 2.8, 0.3, seed=22))),
-    ]),
+    ("win", "Victoire", "Six airs, chacun dans plusieurs instruments (cuivres, cordes et chœur avec timbale et cymbale).", plan_items("win", WIN, WIN_PLAN)),
+    ("lose", "Défaite", "Cinq airs en la mineur, dans plusieurs instruments.", plan_items("lose", LOSE, LOSE_PLAN)),
+    ("draw", "Match nul", "Cinq airs qui ne concluent pas, dans plusieurs instruments.", plan_items("draw", DRAW, DRAW_PLAN)),
 ]
+
+
+# The sounds chosen for the app (written by sounds.py into app/assets/sounds).
+CHOSEN = {
+    "win": candidate(WIN, "fanfare", "synth")[1],
+    "lose": candidate(LOSE, "fall", "marimba")[1],
+    "draw": candidate(DRAW, "updown", "marimba")[1],
+    "thunder": lambda: thunder_combined(350, 8.5, 0.9, 1),
+    "move": lambda: move_variant(390, 2.7, 0.002, 0.5, 0.06)(0.88),   # "grave et plus net", its black version, for both sides
+    "pass": lambda: R(bloop(320, 175, 0.4, 0.25), 0.6, 0.18),
+    "record": lambda: record_snare(24, 0.045, [67, 67, 72, 76, 79], [60, 67, 72, 76, 79]),
+    "armour": armour_synth_rise,
+}
 
 
 def level(x, target_db):
@@ -368,4 +370,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    roles_page() if sys.argv[1:] == ["roles"] else main()

@@ -355,3 +355,107 @@ def ensemble(inst, f, voices=3, spread=0.007, seed=0, **kw):
     rng = np.random.default_rng(seed)
     ev = [(rng.uniform(0, 0.012), inst(f * (1 + rng.uniform(-spread, spread)), **kw), 1.0 / voices) for _ in range(voices)]
     return mixdown(ev)
+
+
+# ── third generation (2026-12-04): voices, tubes, kalimba, strings, echoes ──
+
+def choir(f, d=1.6, vowel="a", seed=0):
+    """A sung 'aah' (or 'oh'): a buzzing source (a sawtooth with vibrato) through the
+    resonances of the vowel (formants), so it sounds voiced rather than electronic."""
+    t = T(d)
+    rng = np.random.default_rng(seed)
+    v = 1 + 0.005 * np.sin(2 * np.pi * rng.uniform(4.5, 5.5) * t + rng.uniform(0, 6)) * np.clip(t / 0.4, 0, 1)
+    ph = np.cumsum(f * v) / RATE
+    src = 2 * (ph % 1) - 1
+    forms = {"a": [(800, 1.0, 80), (1150, 0.5, 90), (2900, 0.25, 120)], "o": [(450, 1.0, 70), (800, 0.45, 80), (2830, 0.12, 100)]}[vowel]
+    x = sum(a * bp(src, fc - bw, fc + bw) for fc, a, bw in forms)
+    e = env(t, 0.18, 1e9, 1.0, release_at=d - 0.35, release=0.15)
+    return x * e * 2.5
+
+
+def tubular(f, d=3.0):
+    """A tubular bell: the partials of a struck tube (its strike note sits between them)."""
+    t = T(d)
+    x = sum(a * np.sin(2 * np.pi * f * r * t) * env(t, 0.001, dec * d / 3) for r, a, dec in
+            [(1.0, 0.5, 1.6), (2.0, 1.0, 1.4), (3.0, 0.7, 1.0), (4.16, 0.45, 0.7), (5.43, 0.3, 0.45), (6.79, 0.15, 0.3)])
+    return x / 2.2
+
+
+def kalimba(f, d=1.0):
+    """A thumb piano: a bright tine (its strong 6th partial dies fast) and a woody body."""
+    t = T(d)
+    return (np.sin(2 * np.pi * f * t) * env(t, 0.003, 0.35 * d) + 0.4 * np.sin(2 * np.pi * 5.95 * f * t) * env(t, 0.001, 0.03)
+            + 0.15 * np.sin(2 * np.pi * 2.01 * f * t) * env(t, 0.002, 0.12))
+
+
+def strings(f, d=2.0, seed=0):
+    """A soft string section: detuned sawtooths, a slow bow attack, darkened."""
+    t = T(d)
+    rng = np.random.default_rng(seed)
+    x = np.zeros_like(t)
+    for k in range(5):
+        ff = f * (1 + rng.uniform(-0.006, 0.006))
+        v = 1 + 0.004 * np.sin(2 * np.pi * rng.uniform(4.5, 6) * t + rng.uniform(0, 6))
+        x += 2 * ((np.cumsum(ff * v) / RATE) % 1) - 1
+    return lp(x / 5, 2500) * env(t, 0.25, 1e9, 1.0, release_at=d - 0.4, release=0.18)
+
+
+def echo(x, delay=0.25, feedback=0.45, n=5, damp=3000):
+    """Repeats that fade and darken (a tape echo)."""
+    out = np.concatenate([x, np.zeros(int(delay * n * RATE))])
+    rep = np.array(x, dtype=float)
+    for k in range(1, n + 1):
+        rep = lp(rep, damp) * feedback
+        i = int(k * delay * RATE)
+        out[i:i + rep.size] += rep
+    return out
+
+
+def stab(notes, d=0.5, f0=6000, f1=600):
+    """A synth chord whose filter closes fast: the 'stab' of dance music."""
+    return mixdown([(0, saw_sweep(hz(n), d, f0, f1), 1 / len(notes)) for n in notes])
+
+
+def thunder_physical(strike=500.0, d=9.0, segments=900, seed=0):
+    """Thunder from the physics of a lightning channel (after Few, 1969): the channel is a
+    tortuous path from the ground strike, `strike` metres away, up to the cloud (4 km);
+    each short segment emits an N-wave (a sharp pressure jump and its ramp back, a few
+    milliseconds long), which reaches the listener after distance / 343 s, weaker as 1/r and
+    duller with distance (the air absorbs the highs). The many arrivals, clustered where the
+    channel turns towards or away from the listener, make the crack of the near part and the
+    long rolling rumble of the far ones."""
+    rng = np.random.default_rng(seed)
+    # a 3-D random walk from the strike point (x = strike, y = 0, z = 0) up to 4 km
+    p = np.array([strike, 0.0, 0.0])
+    pts = [p.copy()]
+    direction = np.array([0.0, 0.0, 1.0])
+    seg_len = 4000 / segments * 1.6
+    for _ in range(segments):
+        direction = direction + rng.normal(0, 0.55, 3)
+        direction[2] = abs(direction[2]) * 0.6 + 0.25   # mostly upwards
+        direction /= np.linalg.norm(direction)
+        p = p + direction * seg_len
+        pts.append(p.copy())
+        if p[2] > 4000:
+            break
+    pts = np.array(pts)
+    r = np.linalg.norm(pts, axis=1)
+    t0 = (r - r.min()) / 343.0
+    n = int(d * RATE)
+    out = np.zeros(n)
+    for ri, ti in zip(r, t0):
+        i = int(ti * RATE)
+        if i >= n - 10:
+            continue
+        tau = 0.0015 + 0.004 * rng.uniform(0.5, 1.5) * (ri / 1000) ** 0.25   # the N-wave's length
+        m = max(4, int(tau * RATE))
+        nw = np.linspace(1, -1, m) * rng.uniform(0.6, 1.4)                   # the N-wave
+        fc = 150 + 12000 * np.exp(-ri / 700)                                  # air absorption
+        pulse = lp(np.concatenate([nw, np.zeros(int(0.06 * RATE))]), min(fc, 16000), 2)
+        pulse *= 300.0 / ri
+        k = min(pulse.size, n - i)
+        out[i:i + k] += pulse[:k]
+    # the ground's echo and the long tail of the landscape
+    gd = int(0.012 * RATE)
+    out[gd:] += 0.5 * out[:-gd]
+    return tail(out, 1.0)
