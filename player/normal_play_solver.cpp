@@ -192,7 +192,14 @@ int NormalPlaySolver::search(State s, int alpha, int beta) {
     return best;
 }
 
+// Two yes/no questions with the same table rather than one search of the full window:
+// "does the side to move win?" (window ]0, 1[), and only if not, "does it at least draw?"
+// (]−1, 0[). A null window cuts as soon as a move answers the question (a draw is enough to
+// refute a win, a win settles at once), where the full window ]−2, 2[ never cut on a win
+// (+1 never reaches 2). Measured on 24 Baby Yolah positions at 20 free squares: −44 % nodes
+// against ]−2, 2[, −12 % against ]−1, 1[; asking for the draw first is no better (doc/solving.html).
 int NormalPlaySolver::solve(const Yolah& y) {
-    State s{y.bitboard(Yolah::BLACK), y.bitboard(Yolah::WHITE), y.empty_bitboard(), int(y.current_player()), 0};
-    return search(s, -2, 2);
+    const State s{y.bitboard(Yolah::BLACK), y.bitboard(Yolah::WHITE), y.empty_bitboard(), int(y.current_player()), 0};
+    if (search(s, 0, 1) >= 1) return 1;
+    return search(s, -1, 0) >= 0 ? 0 : -1;
 }

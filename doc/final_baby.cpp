@@ -341,10 +341,25 @@ int Solver::search(State s, int alpha, int beta) {
 }
 
 int Solver::solve(const Yolah& y) {
-    // Au départ, aucune région n'a encore été retirée : crédit 0. La fenêtre
-    // ]−2, 2[ contient toutes les valeurs : le résultat est exact.
-    State s{y.bitboard(Yolah::BLACK), y.bitboard(Yolah::WHITE), y.empty_bitboard(), int(y.current_player()), 0};
-    return search(s, -2, 2);
+    // Au départ, aucune région n'a encore été retirée : crédit 0.
+    const State s{y.bitboard(Yolah::BLACK), y.bitboard(Yolah::WHITE), y.empty_bitboard(), int(y.current_player()), 0};
+    // Deux questions à réponse oui / non, avec la même table, plutôt qu'une seule
+    // recherche qui calcule la valeur exacte :
+    //   1. « le camp au trait gagne-t-il ? » : la fenêtre ]0, 1[ ne contient aucune
+    //      valeur ; le résultat est ≥ 1 (oui, gain) ou ≤ 0 (non) ;
+    //   2. seulement si non : « fait-il au moins nul ? » : la fenêtre ]−1, 0[ ;
+    //      ≥ 0 : nul (on sait déjà que ce n'est pas un gain), ≤ −1 : perte.
+    // Pourquoi c'est plus rapide : dans une fenêtre nulle, chaque nœud coupe dès
+    // qu'un coup répond à la question. Pour la question 1, l'adversaire n'a besoin
+    // que d'un coup qui tient le nul pour réfuter, il ne cherche pas à gagner ; un
+    // gain trouvé coupe aussitôt. L'ancienne fenêtre ]−2, 2[ ne coupait jamais sur
+    // un gain (+1 n'atteint jamais 2) : après avoir trouvé un coup gagnant, la
+    // recherche examinait encore tous les autres. Mesuré sur 24 positions de Baby
+    // Yolah à 20 cases libres : −44 % de nœuds. Le deuxième passage profite de la
+    // table remplie par le premier. Poser d'abord la question du nul ne fait pas
+    // mieux : Baby Yolah est surtout gagnant pour le camp au trait.
+    if (search(s, 0, 1) >= 1) return 1;
+    return search(s, -1, 0) >= 0 ? 0 : -1;
 }
 
 // -----------------------------------------------------------------------------
