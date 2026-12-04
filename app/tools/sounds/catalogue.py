@@ -17,7 +17,7 @@ import wave
 
 import numpy as np
 
-from synth import (RATE, T, bp, bell, tail, room, thunder_physical, modal, wood_modes, thunder2, ensemble, brown, choir, tubular, kalimba,
+from synth import (RATE, T, bp, bell, tail, room, thunder_physical, whoosh, glide_tone, metal_hit, rattle, modal, wood_modes, thunder2, ensemble, brown, choir, tubular, kalimba,
                    strings, echo, stab, brass, bubble, chime, chirp, drum, env, finish, flute, gong, hp, hz, koto, lp, marimba,
                    mixdown, noise, organ, pluck, reverb, saw_sweep, shimmer, snare, square)
 
@@ -253,14 +253,6 @@ def candidate(tunes, key, timbre, orchestral=False):
     return f"{name} — {TIMBRE_NAMES[timbre]}", lambda: play(tune, timbre, extra)
 
 
-def plan_items(prefix, tunes, plan):
-    items = []
-    for key, timbre in plan:
-        label, fn = candidate(tunes, key, timbre, orchestral=prefix == "win" and timbre in ("brass", "strings", "choir"))
-        items.append((f"{prefix}_{key}_{timbre}", label, "", None, fn))
-    return items
-
-
 def role_sections():
     """Every candidate for the end of a game, by tune, for the role page (V, D, N)."""
     secs = []
@@ -294,16 +286,116 @@ def roles_page():
     print(os.path.join(out, "index.html"), sum(len(c["items"]) for c in data), "sounds")
 
 
+# ── round 9 (2026-12-04): the powers, four proposals each ─────────────────────
+def chord(inst, notes, **kw):
+    return mixdown([(0, inst(hz(n), **kw), 1 / len(notes)) for n in notes])
+
+
+def boom(d=1.2, cutoff=180, seed=0):
+    t = T(d)
+    return lp(noise(d, seed), cutoff, 3) * env(t, 0.004, 0.25) * 3 + drum(48, d, seed) * 0.7
+
+
+def P(x, seconds=1.4, mix=0.25, bright=0.5):
+    return R(x, seconds, mix, bright)
+
+
+def freeze_wind():
+    t = T(1.4)
+    wind = bp(noise(1.4, 7), 500, 2500) * np.sin(np.pi * t / 1.4) ** 2 * 0.4
+    return P(mixdown([(0, wind, 1), (0.2, shimmer(1.0, 7000, 3000, 9), 0.5), (0.7, chime(hz(91), 1.2), 0.7)]), 2.0, 0.4)
+
+
+# ── round 10 (2026-12-04): the powers chosen, timed on their animations (yolah_app.cpp,
+# @@POWERS): the leap takes off at 0.21 s and lands at 1.07 s; the meteors hit at 0.5 and
+# 0.75 s; the swap's morph lasts 1.6 s; the cage's bars fall from 0.3 to about 0.9 s, the
+# holes open at 0.9 s. The quake "more pronounced", the prison's lock "more marked": three
+# variants of each.
+MOVE = move_variant(390, 2.7, 0.002, 0.5, 0.06)
+
+
+def jump_timed():
+    return P(mixdown([(0.21, whoosh(0.86, 500, 3500, seed=1), 1), (1.07, MOVE(0.88), 0.9)]), 1.2, 0.2)
+
+
+def meteors_timed():
+    t = T(0.5)
+    fire = lp(noise(0.5, 3), 1500) * np.clip(t / 0.5, 0, 1) ** 2
+    ev = [(0, fire, 0.7), (0.25, fire, 0.6), (0.5, boom(1.2, 250, 4), 1), (0.5, rattle(0.6, 60, 1000, 5000, 5), 0.4), (0.75, boom(1.0, 220, 6), 0.9),
+          (0.75, rattle(0.5, 50, 1000, 5000, 6), 0.3)]
+    return P(mixdown(ev), 1.8, 0.3)
+
+
+def swap_timed():
+    return P(mixdown([(0, whoosh(0.85, 700, 3200, seed=4), 0.8), (0.75, whoosh(0.85, 3200, 700, seed=5), 0.8)]))
+
+
+# ── round 11: the quake "plus fort et plus grave" more distinct and punchy; the prison anew
+def jolt(seed, gain=1.0):
+    """One distinct blow of the ground: a deep thump with a short crunch of earth."""
+    t = T(0.6)
+    thump = np.sin(2 * np.pi * np.cumsum(55 * (1 + 1.2 * np.exp(-t / 0.04))) / RATE) * env(t, 0.002, 0.12)
+    crunch = bp(noise(0.6, seed), 150, 900) * env(t, 0.001, 0.05)
+    return gain * (1.6 * thump + 0.8 * crunch)
+
+
+def scrape(d, seed=0):
+    """Metal dragged on metal: stick-slip noise through a few resonances."""
+    t = T(d)
+    rng = np.random.default_rng(seed)
+    stick = (1 + np.sign(np.sin(2 * np.pi * np.cumsum(rng.uniform(25, 45, t.size)) / RATE))) / 2
+    x = bp(noise(d, seed), 900, 4000) * (0.3 + 0.7 * stick)
+    for f in [820, 1530, 2900]:
+        x += 0.3 * bp(noise(d, seed + 1), f * 0.97, f * 1.03)
+    return x * np.sin(np.pi * np.clip(t / d, 0, 1)) ** 0.7
+
+
+def prison_slam():
+    """A cell door slides along its rail and slams; a key turns (ratchet clicks)."""
+    clicks = [(1.0 + 0.045 * k, modal([(2600 + 300 * k, 1, 0.012), (4800, 0.5, 0.008)], 0.06, 0.0002), 0.9) for k in range(4)]
+    return R(mixdown([(0.05, scrape(0.55, 3), 0.6), (0.6, metal_hit(110, 2.2, 7), 1.2), (0.6, boom(0.6, 160, 8), 0.7)] + clicks), 2.6, 0.38, 0.3)
+
+
+def deep_roar(d, drive, cutoff, swells, seed=0):
+    """A dull roar that small speakers can still play: a very low rumble (brown noise under
+    90 Hz, rolling in slow swells), driven into a soft saturation that adds its harmonics
+    (100 to 400 Hz: the ear hears them as the missing low end), then darkened."""
+    t = T(d)
+    low = lp(brown(t.size, seed), 90, 4)
+    low /= np.max(np.abs(low)) + 1e-9
+    roll = 0.6 + 0.4 * np.sin(2 * np.pi * swells * t + 1.0) ** 2
+    x = np.tanh(drive * low * roll)
+    x = lp(x, cutoff, 4) * env(t, 0.05, 1e9, 1.0, release_at=d - 0.5, release=0.18)
+    return x
+
+
+def quake_deep(drive, cutoff, d, swells, rattle_gain=0.0, seed=21):
+    ev = [(0, jolt(seed, 1.0), 1), (0.02, deep_roar(d, drive, cutoff, swells, seed) * 1.4, 1)]
+    if rattle_gain:   # far away, the windows and the dishes
+        ev.append((0.15, rattle(d - 0.4, 40, 1500, 5000, seed + 3, 0.004) * np.linspace(1, 0.2, int((d - 0.4) * RATE)), rattle_gain))
+    return R(mixdown(ev), 1.4, 0.18, 0.3)
+
+
 PAIR = "pair"   # a move sound: black and white versions
 CATEGORIES = [
-    ("win", "Victoire", "Six airs, chacun dans plusieurs instruments (cuivres, cordes et chœur avec timbale et cymbale).", plan_items("win", WIN, WIN_PLAN)),
-    ("lose", "Défaite", "Cinq airs en la mineur, dans plusieurs instruments.", plan_items("lose", LOSE, LOSE_PLAN)),
-    ("draw", "Match nul", "Cinq airs qui ne concluent pas, dans plusieurs instruments.", plan_items("draw", DRAW, DRAW_PLAN)),
+    ("quake", "Tremblement de terre", "Le choc, puis un grondement sourd : très grave, mais saturé doucement pour que ses harmoniques (100 à 400 Hz) s'entendent même sur de petits haut-parleurs, et étouffé au-dessus.", [
+        ("quake_d1", "Sourd, court", "", None, lambda: quake_deep(3.0, 350, 1.6, 0.8)),
+        ("quake_d2", "Sourd, plus présent", "un peu plus saturé", None, lambda: quake_deep(5.0, 400, 1.8, 0.8)),
+        ("quake_d3", "Sourd et long, en vagues", "", None, lambda: quake_deep(4.0, 380, 2.4, 1.2)),
+        ("quake_d4", "Sourd, avec des vitres qui vibrent au loin", "", None, lambda: quake_deep(4.0, 380, 1.8, 0.8, 0.25)),
+        ("quake_d5", "Sourd et très présent", "saturé plus fort : s'entend le mieux sur un portable", None, lambda: quake_deep(12.0, 480, 1.8, 0.8)),
+    ]),
 ]
 
 
 # The sounds chosen for the app (written by sounds.py into app/assets/sounds).
 CHOSEN = {
+    "power_quake": lambda: quake_deep(4.0, 380, 1.8, 0.8, 0.25),   # the shock, a dull roar, windows rattling far away
+    "power_leap": jump_timed,
+    "power_meteors": meteors_timed,
+    "power_swap": swap_timed,
+    "power_freeze": freeze_wind,
+    "power_prison": prison_slam,   # provisional among the variants
     "win": candidate(WIN, "fanfare", "synth")[1],
     "lose": candidate(LOSE, "fall", "marimba")[1],
     "draw": candidate(DRAW, "updown", "marimba")[1],

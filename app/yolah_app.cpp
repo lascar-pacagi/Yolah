@@ -3637,6 +3637,24 @@ struct FloatText : Effect {
     }
 };
 
+// A new record (@@EXPLOIT): "Nouveau record !" and the Exploit, golden, growing little by
+// little while the record's fanfare plays, then held, then fading.
+struct RecordTitle : Effect {
+    V2 p; std::string title, line; float s, grow, t = 0;
+    RecordTitle(V2 p, std::string title, std::string line, float s, float grow) : p(p), title(std::move(title)), line(std::move(line)), s(s), grow(grow) {}
+    float dur() const { return grow + 2.0f; }
+    bool update(float dt) override { t += dt; return t < dur(); }
+    void draw(TextEngine& text) override {
+        const float k = ease_in_out_cubic(clamp01(t / grow));
+        const float fade = clamp01((dur() - t) / 0.8f) * clamp01(t / 0.25f);
+        const float size = (18 + 52 * k) * s;
+        const float pulse = 0.5f + 0.5f * std::sin(t * 6.0f);
+        draw::circle({p.x, p.y + size * 0.6f}, size * 3.2f, with_alpha(hex(0xffd75a), (0.10f + 0.06f * pulse) * fade), with_alpha(hex(0xffd75a), 0), 0);
+        text.draw_shadowed(Font::Black, size, title, p, with_alpha(hex(0xffd75a), fade), Align::Center, hex(0x000000, uint8_t(150 * fade)), size * 0.06f);
+        text.draw_shadowed(Font::Bold, size * 0.42f, line, {p.x, p.y + size * 1.15f}, with_alpha(hex(0xffffff), fade), Align::Center, hex(0x000000, uint8_t(150 * fade)), size * 0.03f);
+    }
+};
+
 // A ring that grows where a piece lands.
 struct Ripple : Effect {
     V2 c; float r0, r1, t = 0, dur = 0.45f; Rgba col;
@@ -6030,18 +6048,23 @@ struct Audio {
         if (stream) SDL_DestroyAudioStream(stream);   // stops the callback first
         stream = nullptr;
     }
-    // Plays the sound `name` (the WAV's name without .wav) at `gain`.
-    void play(const std::string& name, float gain = 1.0f) {
+    // Plays the sound `name` (the WAV's name without .wav) at `gain`, `delay` seconds from now.
+    void play(const std::string& name, float gain = 1.0f, float delay = 0.0f) {
         if (!on || !stream) return;
         auto it = clips.find(name);
         if (it == clips.end()) return;
         std::lock_guard lk(mu);
-        if (voices.size() < 16) voices.push_back({&it->second, 0, gain * VOLUME});
+        if (voices.size() < 16) voices.push_back({&it->second, -int64_t(std::max(0.0f, delay) * RATE), gain * VOLUME});
+    }
+    // The length of a sound in seconds (0 if there is none).
+    float length(const std::string& name) const {
+        auto it = clips.find(name);
+        return it == clips.end() ? 0.0f : float(it->second.size()) / RATE;
     }
 
 private:
     static constexpr float VOLUME = 0.55f;   // all the sounds: discreet by default
-    struct Voice { const std::vector<float>* clip; size_t pos; float gain; };
+    struct Voice { const std::vector<float>* clip; int64_t pos; float gain; };   // pos < 0: not started yet
     SDL_AudioStream* stream = nullptr;
     std::map<std::string, std::vector<float>> clips;   // filled before the stream starts, then read only
     std::mutex mu;                                     // voices: added by play(), read by the callback
@@ -6072,11 +6095,14 @@ private:
         {
             std::lock_guard lk(au.mu);
             for (auto& v : au.voices) {
-                const size_t k = std::min(n, v.clip->size() - v.pos);
-                for (size_t i = 0; i < k; i++) au.mix[i] += v.clip->at(v.pos + i) * v.gain;
-                v.pos += k;
+                const int64_t size = int64_t(v.clip->size());
+                for (size_t i = 0; i < n; i++) {
+                    const int64_t at = v.pos + int64_t(i);
+                    if (at >= 0 && at < size) au.mix[i] += (*v.clip)[size_t(at)] * v.gain;
+                }
+                v.pos += int64_t(n);
             }
-            std::erase_if(au.voices, [](const Voice& v) { return v.pos >= v.clip->size(); });
+            std::erase_if(au.voices, [](const Voice& v) { return v.pos >= int64_t(v.clip->size()); });
         }
         for (float& x : au.mix) x = std::clamp(x, -1.0f, 1.0f);
         SDL_PutAudioStreamData(st, au.mix.data(), int(n * sizeof(float)));
@@ -6114,6 +6140,7 @@ struct App {
     FxLayer fx;
     FxLayer celebration;                  // the victory celebrations (App::celebrate), over everything, any scene
     Audio audio;                          // @@AUDIO
+    bool mute_move = false;               // play_move without its sound (the leap plays its own)
     std::vector<Theme> themes;
     std::vector<SpriteDef> sprites;
     std::vector<PieceSet> piece_sets;     // assets/sprites/sets.json
@@ -6192,14 +6219,13 @@ struct App {
         // The powers (@@POWERS): the one each side used (1..6, 0: none, one per game), the
         // one being aimed and its first chosen square, the turns each side still passes
         // (Gel), the first move an undo may take back (none before a power), the quake's
-        // shaking, a pass the blocked human confirmed (he could have used a power).
+        // shaking.
         int power_used[2] = {0, 0};
         int power_aim = 0;
         int power_pick = -1;
         int frozen[2] = {0, 0};
         size_t undo_floor = 0;
         double shake_t0 = -10;
-        bool pass_ok = false;
         bool forced_pass = false;
         // The helps the human used in this game (the Exploit: exploit_score): during the
         // human's turn, whether each was shown (turn_*); at each of his moves against an AI,
@@ -6827,7 +6853,7 @@ struct App {
         g.frozen[0] = g.frozen[1] = 0;
         g.undo_floor = 0;
         g.shake_t0 = -10;
-        g.pass_ok = g.forced_pass = false;
+        g.forced_pass = false;
         g.turn_hint = g.turn_eval = g.turn_analysis = false;
         g.hint_moves = g.eval_moves = g.analysis_moves = g.human_moves = 0;
         g.undos = 0;
@@ -6899,7 +6925,7 @@ struct App {
         float power = sl.human() ? 0.6f : std::clamp((sl.spec->elo - 600) / 3000.0f, 0.0f, 1.0f);
         g.board.on_move(m, side, time, fx, game_theme(), rng, power);
         if (m != Move::none()) {
-            audio.play("move");
+            if (!mute_move) audio.play("move");
             float q = g.board.sq();
             V2 c = g.board.center(m.to_sq());
             fx.add(std::make_unique<FloatText>(c + V2{0, -q * 0.3f}, "+1", side == BLACK ? hex(0xb6c2d6) : hex(0xffffff), q * 0.32f));
@@ -8546,38 +8572,27 @@ void scene_menu(App& a) {
         a.audio.play("move_white");   // a sample of what was just switched on
     }
     {
-        // A speaker: a rounded body and a flared cone (lit from above), then, when on, three
-        // sound waves in the theme's accent (round ends, fainter outwards, swelling gently
-        // under the mouse); when off, a cross with round ends.
+        // A speaker: a rounded body and a flared cone (lit from above) and three sound
+        // waves of the same colour (round ends, fainter outwards, swelling gently under the
+        // mouse); the sound off: the same drawing, greyed.
         const bool on = a.settings.sound;
         const float k = a.ui.anim("sound_hover", a.ui.hover(sb));
         const V2 c = sb.center() + V2{-6 * s, 0};
-        const Rgba body_top = on ? hex(0xf4f6fa) : hex(0x8e97a6), body_bottom = on ? hex(0xc9d0dc) : hex(0x6b7381);
+        const Rgba body_top = on ? hex(0xf4f6fa) : hex(0x7d8592), body_bottom = on ? hex(0xc9d0dc) : hex(0x5f6672);
         draw::round_box({c.x - 9 * s, c.y - 4.5f * s, 6 * s, 9 * s}, 1.6f * s, body_top, body_bottom);
         draw::poly({c + V2{-3.5f * s, -4.5f * s}, c + V2{3.5f * s, -10 * s}, c + V2{3.5f * s, 10 * s}, c + V2{-3.5f * s, 4.5f * s}}, body_bottom);
         draw::poly({c + V2{-3.5f * s, -4.5f * s}, c + V2{3.5f * s, -10 * s}, c + V2{3.5f * s, 0}, c + V2{-3.5f * s, 0}}, body_top);
-        const Rgba acc = a.theme().accent;
-        if (on) {
-            for (int w = 0; w < 3; w++) {
-                const float r = (5.5f + 5.2f * w + 0.8f * k) * s, half = 0.7f - 0.08f * w;
-                const Rgba col = with_alpha(acc, 1.0f - 0.25f * w);
-                std::vector<V2> arc;
-                for (int i = 0; i <= 12; i++) {
-                    const float t = -half + 2 * half * i / 12.0f;
-                    arc.push_back(c + V2{3.5f * s + r * std::cos(t), r * std::sin(t)});
-                }
-                draw::polyline(arc, 1.7f * s, col);
-                draw::circle(arc.front(), 0.85f * s, col);
-                draw::circle(arc.back(), 0.85f * s, col);
+        for (int w = 0; w < 3; w++) {
+            const float r = (5.5f + 5.2f * w + 0.8f * k) * s, half = 0.7f - 0.08f * w;
+            const Rgba col = with_alpha(body_top, (1.0f - 0.25f * w) * (on ? 1.0f : 0.55f));
+            std::vector<V2> arc;
+            for (int i = 0; i <= 12; i++) {
+                const float t = -half + 2 * half * i / 12.0f;
+                arc.push_back(c + V2{3.5f * s + r * std::cos(t), r * std::sin(t)});
             }
-        } else {
-            const Rgba col = hex(0xd06a5a);
-            const V2 x = c + V2{14 * s, 0};
-            for (const V2 d : {V2{5 * s, 5 * s}, V2{5 * s, -5 * s}}) {
-                draw::line(x - d, x + d, 2.2f * s, col);
-                draw::circle(x - d, 1.1f * s, col);
-                draw::circle(x + d, 1.1f * s, col);
-            }
+            draw::polyline(arc, 1.7f * s, col);
+            draw::circle(arc.front(), 0.85f * s, col);
+            draw::circle(arc.back(), 0.85f * s, col);
         }
         if (a.ui.hover(sb))
             a.text.draw(Font::Regular, 13 * s, a.settings.sound ? "Couper le son" : "Activer le son", {sb.center().x, sb.bottom() + 8 * s}, pal::dim, Align::Center);
@@ -8947,7 +8962,6 @@ void power_done(App& a, int k) {
     g.power_free[g.match.to_move()] = std::popcount(g.match.pos.free_squares());
     g.power_aim = 0;
     g.power_pick = -1;
-    g.pass_ok = false;
     g.board.selected = -1;
     g.undo_floor = g.match.history.size();
     a.notify_at(POWERS[k - 1].name, {g.board.area.center().x, g.board.area.y + g.board.sq() * 0.4f});   // at the top: not over the effect
@@ -9021,6 +9035,7 @@ void power_quake(App& a) {
     const double now = a.time;
     const Theme& th = a.game_theme();
     g.shake_t0 = now;
+    a.audio.play("power_quake");
     g.board.set_slides(slides, now + 0.35, 0.75);
     for (int h : new_holes) g.board.hole_since[h] = now + 0.6;
     g.board.ground_fx.add(std::make_unique<Cracks>(g.board.area, mix(th.hole, hex(0x05060a), 0.6f), mix(th.light, hex(0xffffff), 0.35f), rng));   // in the ground, under the pieces
@@ -9034,7 +9049,10 @@ void power_leap(App& a, int from, int to) {
     const Move m{Square(from), Square(to)};
     const float q = g.board.sq();
     power_done(a, 2);
+    a.mute_move = true;   // its sound is the leap's, whose landing is at 1.07 s, not the move's at the take-off
     a.play_move(m);   // the move itself (its hole, its point)
+    a.mute_move = false;
+    a.audio.play("power_leap");
     // a real leap (BoardView: crouch, flight 2.2 squares high, landing): 1.3 s
     g.board.anim.dur = 1.3;
     g.board.anim.height = 2.2f;
@@ -9052,6 +9070,7 @@ void power_meteors(App& a, int s1, int s2) {
     const float q = g.board.sq();
     const Theme& th = a.game_theme();
     const Rgba fire = mix(hex(0xff8a3a), th.accent, 0.35f);
+    a.audio.play("power_meteors");   // its impacts at 0.5 and 0.75 s, as below
     int i = 0;
     for (int sq : {s1, s2}) {
         const float d = 0.25f * i++;
@@ -9076,6 +9095,7 @@ void power_swap(App& a, int mine, int his) {
     const float q = g.board.sq();
     // a teleporter: both pieces turn into each other where they stand, in beams of light
     g.board.set_morph(mine, his, now, 1.6);
+    a.audio.play("power_swap");
     const Rgba beam = mix(hex(0x9ad8ff), a.game_theme().accent, 0.3f);
     for (int sq : {mine, his}) {
         a.fx.add(std::make_unique<Transporter>(g.board.center(sq), q, 1.9f, beam, power_rng()));
@@ -9091,6 +9111,7 @@ void power_freeze(App& a) {
     for (uint64_t b = g.match.pos.bitboard(1 - me); b; b &= b - 1)
         a.fx.add(std::make_unique<FrostBurst>(g.board.center(std::countr_zero(b)), q, power_rng()));
     a.fx.add(std::make_unique<Flash>(Box{0, 0, float(a.w), float(a.h)}));
+    a.audio.play("power_freeze");
     power_done(a, 5);
 }
 // The thaw: the ice breaks off the side's pieces.
@@ -9110,6 +9131,7 @@ void power_prison(App& a, int his) {
     const float q = g.board.sq();
     const Theme& th = a.game_theme();
     a.fx.add(std::make_unique<Cage>(g.board.center(his), q, mix(hex(0xffd75a), th.accent, 0.35f)));
+    a.audio.play("power_prison");   // the door as the bars land, the lock as the holes open
     int i = 0;
     for (uint64_t b = ring; b; b &= b - 1, i++) {
         const int sq = std::countr_zero(b);
@@ -9337,7 +9359,14 @@ void game_logic(App& a) {
                 const int human = g.slot[BLACK].human() ? BLACK : WHITE;
                 if (g.thunder_event) a.audio.play("thunder");
                 else if (g.campaign && g.camp_event) a.audio.play("armour");
-                else if (g.exploit_record || g.exploit_pure_record) a.audio.play("record");
+                else if (g.exploit_record || g.exploit_pure_record) {   // the victory's fanfare, then the record's as it ends, with its title
+                    const float at = std::max(0.0f, a.audio.length("win") - 0.4f);
+                    a.audio.play("win");
+                    a.audio.play("record", 1.0f, at);
+                    const std::string what = trf(g.exploit_pure ? "Exploit pur : {}" : "Exploit : {}", g.exploit);
+                    a.celebration.add(std::make_unique<Delayed>(at, std::make_unique<RecordTitle>(V2{a.w * 0.5f, a.h * 0.8f}, tr("Nouveau record !"), what, a.s,
+                                                                                                  std::max(4.0f, a.audio.length("record")))));
+                }
                 else if (vs_ai) a.audio.play(win < 0 ? "draw" : win == human ? "win" : "lose");
                 else if (g.slot[0].human()) a.audio.play(win < 0 ? "draw" : "win");   // two humans
             }
@@ -9364,8 +9393,6 @@ void game_logic(App& a) {
         }
         return;
     }
-    // A blocked human who still has a power: he chooses (a power, or "Passer").
-    if (must_pass(g.match.pos) && sl.human() && power_ready(a, side) && !g.pass_ok) return;
     if (must_pass(g.match.pos)) {
         // the first pass waits a moment (the message); the next ones are immediate
         // The first pass waits for its message; none (no wait) for a puzzle side blocked from the start.
@@ -9373,7 +9400,6 @@ void game_logic(App& a) {
         if (g.pass_at < 0) g.pass_at = a.time + (g.match.has_passed(side) || silent ? 0.0 : 0.8);
         if (a.time >= g.pass_at) {
             g.pass_at = -1;
-            g.pass_ok = false;
             a.play_move(Move::none());
         }
         return;
@@ -9854,7 +9880,8 @@ void draw_padlock(V2 c, float r, Rgba col) {
 // The powers' bar beside the board: six medallions in the colours of the campaign's
 // badges. Locked: grey with a padlock (finish level k to unlock it); ready: lit, pulsing
 // at the player's turn, a click starts it; the one used: a tick, the others dimmed.
-// When the blocked player could still use one, a "Passer" button lets him pass instead.
+// A blocked player passes at once, like any blocked player: the pass is forced, a power
+// can only be used on a turn where one can move.
 void draw_power_bar(App& a, Box area) {
     auto& g = a.game;
     const float s = a.s;
@@ -9893,12 +9920,6 @@ void draw_power_bar(App& a, Box area) {
             if (aimed) { g.power_aim = 0; g.power_pick = -1; }   // a second click takes it back
             else power_start(a, k);
         }
-    }
-    // "Passer": the blocked player may keep his power and pass.
-    if (must_pass(g.match.pos) && g.match.to_move() == side && power_ready(a, side) && !g.pass_ok && !g.match.over()) {
-        const Box pb{x - std::min(area.w * 0.45f, 60 * s), y0 + (NB_POWERS - 1) * step + r + 18 * s, std::min(area.w * 0.9f, 120 * s), 40 * s};
-        if (a.ui.button("pw_pass", pb, "Passer", Style::Primary, true, 15)) g.pass_ok = true;
-        a.text.paragraph(Font::Regular, 12 * s, "Bloqu\xC3\xA9 : un pouvoir peut te sauver.", {pb.x - 30 * s, pb.bottom() + 6 * s, pb.w + 60 * s, 40 * s}, pal::dim, 1.15f, Align::Center);
     }
     // The hovered power: its name and what it does, or how to unlock it.
     if (hovered) {

@@ -459,3 +459,49 @@ def thunder_physical(strike=500.0, d=9.0, segments=900, seed=0):
     gd = int(0.012 * RATE)
     out[gd:] += 0.5 * out[:-gd]
     return tail(out, 1.0)
+
+
+# ── sound effects for the powers (2026-12-04) ──
+
+def whoosh(d, f0, f1, width=0.6, seed=0):
+    """Air rushing past: noise through a band whose centre glides from f0 to f1 (a
+    crossfade over a few fixed bands, so the glide is smooth), loudest in the middle."""
+    t = T(d)
+    n = noise(d, seed)
+    out = np.zeros_like(t)
+    k = 10
+    pos = np.linspace(0, k - 1, t.size)
+    for i in range(k):
+        fc = f0 * (f1 / f0) ** (i / (k - 1))
+        w = np.clip(1 - np.abs(pos - i), 0, 1)
+        out += w * bp(n, fc * (1 - width / 2), fc * (1 + width / 2))
+    return out * np.sin(np.pi * np.clip(t / d, 0, 1)) ** 1.5
+
+
+def glide_tone(f0, f1, d, harm=0.2):
+    t = T(d)
+    f = f0 * (f1 / f0) ** (t / d)
+    ph = 2 * np.pi * np.cumsum(f) / RATE
+    return (np.sin(ph) + harm * np.sin(2 * ph)) * env(t, 0.01, 1e9, 1.0, release_at=d - 0.08, release=0.03)
+
+
+def metal_hit(f=420, d=2.0, seed=0):
+    """A heavy piece of metal struck (a gate, a bar): inharmonic modes ringing long."""
+    rng = np.random.default_rng(seed)
+    modes = [(f * r * rng.uniform(0.98, 1.02), a, dec) for r, a, dec in
+             [(1, 1, 0.9), (2.32, 0.7, 0.6), (3.9, 0.5, 0.45), (5.2, 0.35, 0.3), (7.1, 0.25, 0.2), (9.6, 0.15, 0.12)]]
+    t = T(d)
+    x = sum(a * np.sin(2 * np.pi * ff * t + rng.uniform(0, 6)) * env(t, 0.0005, dec * d / 2) for ff, a, dec in modes)
+    return x + 0.5 * hp(noise(d, seed), 2000) * env(t, 0.0003, 0.01)
+
+
+def rattle(d, rate, lo, hi, seed=0, decay=0.006):
+    """Many small hard things knocking (pebbles, chain links, ice): short bursts at random times."""
+    rng = np.random.default_rng(seed)
+    out = np.zeros(int(d * RATE))
+    for _ in range(int(rate * d)):
+        i = int(rng.uniform(0, d - 0.03) * RATE)
+        m = int(0.03 * RATE)
+        burst = bp(rng.standard_normal(m), lo, hi) * np.exp(-np.arange(m) / RATE / (decay * rng.uniform(0.5, 1.5)))
+        out[i:i + m] += burst * rng.uniform(0.3, 1.0)
+    return out

@@ -20,6 +20,8 @@ The sounds, kept few on purpose (the user's choice, 2026-12-04):
   draw                     a drawn game: a marimba going up and back (no conclusion)
   lose                     a game lost: the falling chromatic scale of a "game over", on marimba
   thunder                  the thunder armour won: a close strike, then a long rumble
+  power_quake, power_leap, power_meteors, power_swap, power_freeze, power_prison
+                           the six powers (@@POWERS), each timed on its animation
 The ones chosen among the candidates come from catalogue.py (CHOSEN), at the levels the
 user heard there.
 """
