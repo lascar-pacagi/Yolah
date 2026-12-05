@@ -43,6 +43,12 @@ public:
     explicit NormalPlaySolver(const Options& o);
     // +1 / 0 / −1 for the side to move of y (a real game position: no pass yet).
     int solve(const Yolah& y);
+    // Does the side to move of y get at least t (−1, 0 or +1)? A null-window search that
+    // reuses the table: right after solve(), the positions of its proof answer at once.
+    bool at_least(const Yolah& y, int t);
+    // The table's best move for y, mapped back from the table's canonical frame to y's;
+    // Move::none() if the table has none (a hint only: check it with at_least).
+    Move hint(const Yolah& y);
     uint64_t nodes = 0;
 
 private:
@@ -58,7 +64,7 @@ private:
     Entry* probe(uint64_t k);
     void store(uint64_t k, int lo, int hi, Move m, uint64_t work);
     void reduce(State& s);
-    uint64_t key(const State& s) const;
+    uint64_t key(const State& s, int* sym_used = nullptr) const;
 };
 
 #endif

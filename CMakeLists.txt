@@ -156,7 +156,7 @@ if(ENABLE_TORCH)
 endif()
 
 # Solving Baby Yolah, the 6×6 board (a ring of holes, the start reproduced inside; test/sixsix_solve_main.cpp):
-#   ./sixsix_solve --list | --task I [--tt BITS] [--out FILE] | --combine FILE... (nnue/sixsix_solve.sh)
+#   ./sixsix_solve --list | --task I [--tt BITS] [--out FILE] [--strategy FILE] [--stop N] | --combine FILE... (nnue/sixsix_solve.sh)
 add_executable(sixsix_solve test/sixsix_solve_main.cpp)
 target_compile_options(sixsix_solve PRIVATE -Wall -march=native -mavx2 -ffast-math -funroll-loops -fopenmp)
 target_link_options(sixsix_solve PRIVATE -march=native -mavx2 -ffast-math -fopenmp)

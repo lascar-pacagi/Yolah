@@ -15,6 +15,9 @@
 # about 230 M at 22 (36 M to 733 M), ×6 per free square → about 10^10 nodes per task at 26,
 # an hour or so each (heavy tail); the 304 tasks, a few hundred CPU hours.
 # Results: OUT_DIR/results/task_<i>.txt ("i value nodes seconds"), logs in OUT_DIR/logs.
+# Each task then writes its strategy, OUT_DIR/results/strategy_<i>.bin (the proof tree down to
+# 16 free squares: test/sixsix_solve_main.cpp, Strategy); the tasks solved before 2026-12-05
+# have none (their table is gone): to be extracted again, along the winning strategy only.
 # ────────────────────────────────────────────────────────────────────────────
 #SBATCH --job-name=sixsix
 set -euo pipefail

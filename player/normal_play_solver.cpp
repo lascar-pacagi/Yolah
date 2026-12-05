@@ -39,6 +39,13 @@ inline uint64_t sym(int t, uint64_t x) {
     if (t & 1) x = flip_v(x);
     return x;
 }
+// The inverse of sym(t): the same three steps in the reverse order (each is its own inverse).
+inline uint64_t unsym(int t, uint64_t x) {
+    if (t & 1) x = flip_v(x);
+    if (t & 2) x = mirror_h(x);
+    if (t & 4) x = transpose(x);
+    return x;
+}
 inline uint64_t mix(uint64_t x) {   // splitmix64's finaliser
     x ^= x >> 30; x *= 0xbf58476d1ce4e5b9ULL;
     x ^= x >> 27; x *= 0x94d049bb133111ebULL;
@@ -97,7 +104,7 @@ void NormalPlaySolver::reduce(State& s) {
 // The table's key: the position as far as the result goes. Dead pieces (no free square
 // around) and free squares nobody reaches are like holes; the smallest of the 8
 // symmetric images (with `canonical`).
-uint64_t NormalPlaySolver::key(const State& s) const {
+uint64_t NormalPlaySolver::key(const State& s, int* sym_used) const {
     uint64_t free = ~(s.b | s.w | s.h), b = s.b, w = s.w;
     if (opt.canonical) {
         const uint64_t live_b = b & grow(free), live_w = w & grow(free);   // a piece with a free neighbour
@@ -108,7 +115,10 @@ uint64_t NormalPlaySolver::key(const State& s) const {
     uint64_t best = ~0ULL;
     for (int t = 0; t < (opt.canonical ? 8 : 1); t++) {
         const uint64_t k = mix(mix(mix(sym(t, b)) ^ sym(t, w)) ^ sym(t, free)) ^ mix(uint64_t(s.stm) << 32 ^ uint64_t(uint32_t(s.credit + 1000)));
-        best = std::min(best, k);
+        if (k < best) {
+            best = k;
+            if (sym_used) *sym_used = t;
+        }
     }
     return best;
 }
@@ -202,4 +212,22 @@ int NormalPlaySolver::solve(const Yolah& y) {
     const State s{y.bitboard(Yolah::BLACK), y.bitboard(Yolah::WHITE), y.empty_bitboard(), int(y.current_player()), 0};
     if (search(s, 0, 1) >= 1) return 1;
     return search(s, -1, 0) >= 0 ? 0 : -1;
+}
+
+bool NormalPlaySolver::at_least(const Yolah& y, int t) {
+    if (t <= -1) return true;
+    if (t > 1) return false;
+    const State s{y.bitboard(Yolah::BLACK), y.bitboard(Yolah::WHITE), y.empty_bitboard(), int(y.current_player()), 0};
+    return search(s, t - 1, t) >= t;
+}
+
+Move NormalPlaySolver::hint(const Yolah& y) {
+    State s{y.bitboard(Yolah::BLACK), y.bitboard(Yolah::WHITE), y.empty_bitboard(), int(y.current_player()), 0};
+    reduce(s);
+    int t = 0;
+    const Entry* e = probe(key(s, &t));
+    if (!e || e->from == e->to) return Move::none();
+    const int from = std::countr_zero(unsym(t, uint64_t(1) << e->from));
+    const int to = std::countr_zero(unsym(t, uint64_t(1) << e->to));
+    return Move(Square(from), Square(to));
 }
