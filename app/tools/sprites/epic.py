@@ -672,13 +672,123 @@ def dragon(anim, t, side):
     return sc
 
 
+# ─── the Baby Yolah solver: the phoenix chick ───────────────────────────────
+def down(k_emit, dim=0.0):
+    """A phoenix chick's down: gold on the head, orange, red at the tail (by height),
+    soft and fluffy (fine noise), glowing from inside like embers; dim: the fire
+    gone grey (blocked)."""
+    def pat(pl, pw, n):
+        h = torch.clamp((pw[:, 1] - BASE_TOP - 0.2) / 0.35, 0, 1)[:, None] ** 1.3
+        a = srgb("#c8281a") * (1 - h) ** 2 + srgb("#ff7a1e") * 2 * h * (1 - h) + srgb("#ffd04a") * h ** 2
+        a = a * (0.8 + 0.35 * fbm(pl * 180, 2))[:, None]
+        grey = srgb("#6a625c") * (0.8 + 0.3 * fbm(pl * 180, 2))[:, None]
+        a = a * (1 - dim) + grey * dim
+        return {"albedo": a, "emissive": a * k_emit * (1 - dim) * (0.6 + 0.6 * fbm(pl * 40 + 3.0, 2))[:, None]}
+    return Mat("#ff8a2a", rough=0.9, sss=0.5, pattern=pat)
+
+
+def flame_tongue(L, r):
+    """One tongue of flame: a cone drawn out, its tip bent (the caller's frame)."""
+    return sd_cone(L, r, 0.002, 0.002)
+
+
+def phoenix_chick(anim, t, side):
+    """The young phoenix: a fluffy chick of fire on a nest of embers in the ashes of
+    the bird it once was; powerful (it is the phoenix, it will be reborn forever),
+    peaceful (a chick, big round eyes, a tuft of flame on its head). idle: it
+    breathes, its crest flickers, embers rise from the nest; move: a hop; win: it
+    opens its little wings, the crest and the tail flare up, a ring of fire rises;
+    blocked: the fire goes grey, smoke, it hunches."""
+    sc = Scene()
+    base(sc, side)
+    win, blk = anim == "win", anim == "blocked"
+    hop = 0.06 * abs(math.sin(TAU * t)) if anim == "move" else 0.0
+    shake = 0.15 * math.sin(TAU * 4 * t) if blk else 0.0
+    root = RY(HEAD + 0.35 + shake) * T(0, BASE_TOP, 0)
+    flick = 0.5 + 0.5 * math.sin(TAU * 3 * t)
+    k_emit = 0.25 if blk else (1.0 if win else 0.55 + 0.1 * flick)
+    dn = down(k_emit, 0.9 if blk else 0.0)
+    # the nest: grey ash, a ring of charred twigs, glowing coals between them
+    sc.add(sd_plane_cut(sd_ellipsoid(0.27, 0.05, 0.27), (0, -1, 0), 0.0), Mat("#3a3634", rough=1.0, pattern=lambda pl, pw, n: {
+        "albedo": srgb("#3a3634") * (0.5 + 0.7 * fbm(pl * 90, 3))[:, None]}), root)
+    char = Mat("#2a2220", rough=0.85, pattern=lambda pl, pw, n: {"albedo": srgb("#2a2220") * (0.7 + 0.5 * fbm(pw * 80, 2))[:, None],
+                                                                 "emissive": srgb("#ff5a10") * (0.0 if blk else 2.5) * (fbm(pw * 50, 3) > 0.64).float()[:, None]})
+    for k in range(18):
+        a = TAU * k / 18 + 0.11 * (k % 3)
+        da = 0.7 if k % 2 else -0.6
+        r0, r1 = 0.22 - 0.02 * (k % 3), 0.15
+        y = 0.03 + 0.02 * (k % 2)
+        sc.add(sd_capsule((r0 * math.cos(a), y, r0 * math.sin(a)), (r1 * math.cos(a + da), y + 0.015, r1 * math.sin(a + da)), 0.011), char, root)
+    for k in range(7):
+        a = TAU * k / 7 + 0.4
+        sc.add(sd_sphere(0.022), glow("#ff6a1a" if not blk else "#5a2a1a", 3.0 if not blk else 0.5),
+               root * T(0.17 * math.cos(a), 0.045, 0.17 * math.sin(a)))
+    B = root * T(0, 0.17 + hop, 0)
+    hunch = 0.03 if blk else 0.0
+    breath = 0.006 * math.sin(TAU * 2 * t)
+    # the body: a ball of down, the head a smaller ball on it
+    sc.add(sd_ellipsoid(0.13 + breath, 0.12 + breath, 0.13 + breath), dn, B * T(0, 0.0, -0.01))
+    H = B * T(0, 0.15 - hunch, 0.04 + hunch) * RX(0.3 if blk else (-0.2 if win else 0.0))
+    sc.add(sd_sphere(0.095), dn, H, blend=0.05)
+    for k in range(10):   # tufts of down sticking out
+        a, e = TAU * k * 0.618, (k * 0.37) % 1.0
+        d = (0.14 * math.cos(a) * math.cos(e - 0.3), 0.12 * math.sin(e * 2 - 0.4), 0.13 * math.sin(a) * math.cos(e - 0.3))
+        sc.add(sd_sphere(0.03), dn, B * T(*d), blend=0.03)
+    # the face: big dark eyes with a catchlight, a little gold beak
+    for sx in (-1, 1):
+        E = H * T(sx * 0.045, 0.015, 0.075)
+        if blk:
+            sc.add(sd_ellipsoid(0.02, 0.005, 0.01), Mat("#1a1010", rough=0.4), E)
+        else:
+            sc.add(sd_sphere(0.024), Mat("#120806", rough=0.08, clearcoat=1.0), E)
+            sc.add(sd_sphere(0.007), glow("#ffffff", 3.0), E * T(sx * 0.006, 0.01, 0.019))
+            sc.add(sd_sphere(0.0045), glow("#ffd890", 2.0), E * T(-sx * 0.005, -0.009, 0.02))
+    sc.add(sd_cone(0.04, 0.02, 0.003, 0.003), gold(), H * T(0, -0.022, 0.088) * RX(math.pi / 2 - 0.25) * T(0, -0.005, 0))
+    # the crest: three tongues of flame, flickering
+    col = "#7a706a" if blk else "#ffb02a"
+    for k in range(3):
+        a = (k - 1) * 0.45
+        L = (0.09 + 0.02 * k % 2) * (1.6 if win else 1.0) * (0.85 + 0.25 * math.sin(TAU * (3 * t + k / 3)))
+        sc.add(flame_tongue(L, 0.022), glow(col, 4.0 if not blk else 0.4), H * T(0.0, 0.075, -0.01 - 0.015 * k) * RZ(a) * RX(-0.35 - 0.15 * k))
+    # the wings: little stubs of down, opened wide on a win (two beats per loop)
+    for sx in (-1, 1):
+        open_ = (0.9 + 0.35 * math.sin(TAU * 2 * t)) if win else 0.08 * math.sin(TAU * t)
+        W = B * T(sx * 0.12, 0.03, -0.01) * RZ(sx * (0.25 + open_)) * RX(0.2)
+        sc.add(sd_ellipsoid(0.03, 0.08, 0.06), dn, W * T(sx * 0.01, -0.035, 0), blend=0.02)
+        if win:
+            for k in range(3):
+                sc.add(flame_tongue(0.09, 0.016), glow("#ff8a1a", 4.0), W * T(sx * 0.01, -0.06 - 0.01 * k, -0.02 + 0.025 * k) * RZ(sx * (2.2 + 0.25 * k)))
+    # the tail: three long feathers ending in an eye of flame
+    for k in range(3):
+        a = (k - 1) * 0.4
+        sway = 0.12 * math.sin(TAU * (t + k / 3))
+        pts = bezier((0, 0.0, -0.1), (0.04 * (k - 1), 0.04, -0.22), (0.12 * (k - 1) + sway * 0.4, 0.14, -0.3), (0.16 * (k - 1) + sway, 0.26 + (0.08 if win else 0.0), -0.3), 6)
+        chain(sc, pts, [0.018, 0.014, 0.011, 0.009, 0.007, 0.006], glow(col, 3.0 if not blk else 0.3), B, blend=0.01)
+        sc.add(sd_ellipsoid(0.03, 0.04, 0.012), glow("#ff4a1a" if not blk else "#4a4240", 5.0 if not blk else 0.3), B * T(*pts[-1]) * RY(a))
+        sc.add(sd_sphere(0.012), glow("#ffe88a" if not blk else "#7a7470", 7.0 if not blk else 0.3), B * T(*pts[-1]) * T(0, 0, 0.01))
+    # embers rising from the nest (or smoke); a ring of fire on a win
+    for k in range(6):
+        u = (t + k / 6) % 1.0
+        a = TAU * (k * 0.618 + 0.3 * u)
+        r = 0.12 + 0.1 * (k % 2)
+        if blk:
+            sc.add(sd_sphere(0.02 + 0.03 * u), Mat("#7a7470", rough=1.0), root * T(r * math.cos(a), 0.15 + 0.55 * u, r * math.sin(a)))
+        else:
+            sc.add(sd_sphere(0.008 * (1 - u) + 0.003), glow("#ffb02a", 8.0), root * T(r * math.cos(a), 0.08 + 0.6 * u, r * math.sin(a)))
+    if win:
+        u = t % 0.5 * 2
+        sc.add(sd_torus(0.2 + 0.12 * u, 0.008 * (1 - u) + 0.002), glow("#ff8a2a", 6.0 * (1 - u)), root * T(0, 0.06 + 0.5 * u, 0))
+    return sc
+
+
 SCALE = {"random": 1.4, "beginner": 1.3, "monte_carlo": 1.25, "basic_minmax": 1.3, "mcts": 1.25, "minmax": 1.3, "features": 1.3, "mcts_nnue": 1.3,
-         "nnue193": 1.3, "resnet": 1.25, "dev": 1.25, "alphazero": 1.15}
+         "nnue193": 1.3, "resnet": 1.25, "dev": 1.25, "alphazero": 1.15, "baby": 1.45}
 CAST = {"random": ("Gobelin chapardeur", goblin), "beginner": ("Orque éclaireur", orc_scout),
         "monte_carlo": ("Rôdeuse elfe", elf_ranger), "basic_minmax": ("Guerrier orque", orc_warrior),
         "mcts": ("Troll des collines", hill_troll), "minmax": ("Guerrier nain", dwarf_warrior), "features": ("Chaman orque", orc_shaman),
         "mcts_nnue": ("Chevalier elfe", elf_knight),
         "nnue193": ("Seigneur de guerre orque", orc_warlord), "dev": ("Troll de guerre", war_troll),
-        "resnet": ("Archimage elfe", archmage), "alphazero": ("Dragon ancien", dragon)}
+        "resnet": ("Archimage elfe", archmage), "alphazero": ("Dragon ancien", dragon),
+        "baby": ("Poussin de phénix", phoenix_chick)}
 EPIC = {"leg_" + k: f for k, (_, f) in CAST.items()}
 NAMES = {"leg_" + k: n for k, (n, _) in CAST.items()}

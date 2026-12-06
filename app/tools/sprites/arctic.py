@@ -72,7 +72,7 @@ def root_of(anim, t, lift=0.0):
 
 
 # ─── a quadruped (fox, wolf, bear, mammoth) ─────────────────────────────────
-def quadruped(sc, anim, t, fm, bm, s=1.0, leg=1.0, bulk=1.0, snout=1.0, ears=1.0, ear_round=False, neck=1.0):
+def quadruped(sc, anim, t, fm, bm, s=1.0, leg=1.0, bulk=1.0, snout=1.0, ears=1.0, ear_round=False, neck=1.0, draw_head=True):
     gait = TAU * t * (2 if anim == "move" else 0.5)
     lift = 0.03 * s * abs(math.sin(gait)) if anim == "move" else 0.0
     if anim == "idle":     # breathing: the body rises and sinks a little
@@ -100,6 +100,8 @@ def quadruped(sc, anim, t, fm, bm, s=1.0, leg=1.0, bulk=1.0, snout=1.0, ears=1.0
     pitch = {"win": -0.25 - 0.5 * r, "blocked": 0.15, "idle": 0.1 * math.sin(TAU * t)}.get(anim, 0.0)   # idle: a slow nod
     head = nk * T(0, 0.1 * s * neck, 0.07 * s) * RX(pitch)
     sc.add(sd_capsule((0, 0, 0), (0, 0.09 * s * neck, 0.06 * s), 0.062 * s * bulk, 0.05 * s), fm, nk, blend=0.03 * s)
+    if not draw_head:   # the caller draws its own head on `head` (shonen.wolf_head)
+        return root, head
     sc.add(sd_ellipsoid(0.06 * s, 0.056 * s, 0.066 * s), fm, head)
     sc.add(sd_capsule((0, -0.01 * s, 0.03 * s), (0, -0.025 * s, 0.13 * s * snout), 0.036 * s, 0.02 * s), fm, head, blend=0.02 * s)
     sc.add(sd_sphere(0.014 * s), NOSE, head * T(0, -0.02 * s, 0.134 * s * snout + 0.012 * s))
@@ -914,12 +916,186 @@ def narwhal(anim, t, side):
     return sc
 
 
+# ─── 13 · Baleineau bleu (the Baby Yolah solver) ────────────────────────────
+def whale_skin(u0, u1, half):
+    """A blue whale's skin: blue-grey mottled with pale spots on the back, the
+    throat pale with its grooves (the pattern runs along the body, u0..u1)."""
+    def pat(pl, pw, n):
+        up = torch.clamp((n[:, 1] + 0.55) / 0.35, 0, 1)[:, None]
+        back = srgb("#3e5c78") * (0.8 + 0.3 * fbm(pl * 60, 2))[:, None]
+        sp = ((fbm(pl * 70 + 7.0, 3) - 0.6) / 0.12).clamp(0, 1)[:, None] * 0.25   # pale mottling, soft-edged
+        back = back * (1 - sp) + srgb("#8aa4b8") * sp
+        throat = srgb("#c8d8e0") * (0.85 + 0.15 * torch.sin(pl[:, 0] * 220))[:, None]   # the grooves
+        return {"albedo": back * up + throat * (1 - up)}
+    return Mat("#3e5c78", rough=0.5, clearcoat=0.15, sss=0.1, pattern=pat)
+
+
+def sd_fluke(span, chord, th):
+    """A whale's flukes: two swept lobes in the plane y = 0, the notch at the middle,
+    the trailing edge at z < 0."""
+    def f(p):
+        x = p[:, 0].abs()
+        u = (x / span).clamp(0, 1)
+        lead = 0.25 * chord * (1 - u ** 2) - 0.35 * chord * u ** 2          # the leading edge, swept back
+        trail = -chord * (0.55 - 0.3 * u) + 0.12 * chord * torch.exp(-(x / (0.12 * span)) ** 2) - 0.45 * chord * u ** 3
+        dz = torch.maximum(p[:, 2] - lead, trail - p[:, 2])
+        dx = x - span
+        thick = th * (1 - 0.7 * u)
+        d = torch.maximum(torch.maximum(dz, dx), p[:, 1].abs() - thick)
+        return torch.maximum(d * 0.6, torch.linalg.norm(p, dim=-1) - span * 1.1)
+    return f
+
+
+# The calf's body, after photographs and drawings of blue whales (a calf: rounder):
+# its half-width and half-height along the body, from the tip of the snout (s = 0)
+# to the notch of the flukes (s = 1). The head flat and broad (U-shaped from above),
+# the girth greatest a third of the way, then the long taper to the tail stock.
+WHALE_S = [0.0, 0.05, 0.13, 0.24, 0.36, 0.5, 0.64, 0.78, 0.9, 1.0]
+WHALE_W = [0.022, 0.05, 0.068, 0.08, 0.084, 0.078, 0.062, 0.04, 0.022, 0.014]
+WHALE_H = [0.012, 0.03, 0.05, 0.066, 0.074, 0.07, 0.058, 0.04, 0.026, 0.016]
+
+
+def _interp(s, xs, ys):
+    xs_t = torch.tensor(xs, device=s.device, dtype=s.dtype)
+    ys_t = torch.tensor(ys, device=s.device, dtype=s.dtype)
+    k = torch.clamp(torch.bucketize(s, xs_t) - 1, 0, len(xs) - 2)
+    x0, x1, y0, y1 = xs_t[k], xs_t[k + 1], ys_t[k], ys_t[k + 1]
+    return y0 + (y1 - y0) * ((s - x0) / (x1 - x0)).clamp(0, 1)
+
+
+def sd_whale_body(L, yc, g=1.0):
+    """The body along z (the snout at z = +L/2, the flukes' notch at −L/2): at each
+    s an ellipse of WHALE_W × WHALE_H centred at height yc(s) (the swimming wave).
+    A distance bound: the ellipse's normalised radius, scaled by its smaller axis."""
+    def f(p):
+        z = p[:, 2]
+        s = ((L / 2 - z) / L).clamp(0, 1)
+        w, h = g * _interp(s, WHALE_S, WHALE_W), g * _interp(s, WHALE_S, WHALE_H)
+        y0 = yc(s)
+        q = torch.sqrt((p[:, 0] / w) ** 2 + ((p[:, 1] - y0) / h) ** 2)
+        d = (q - 1) * torch.minimum(w, h)
+        dz = torch.maximum(z - L / 2, -L / 2 - z).clamp(min=0)
+        return torch.where(dz > 0, torch.sqrt(d.clamp(min=0) ** 2 + dz ** 2), d) * 0.7
+    return f
+
+
+def calf_skin(L, G, yc):
+    """The calf's skin in its body frame (z along the body, the snout at +L/2, y up; yc(s)
+    the centre line): blue-grey mottled with pale spots on the back and sides, the throat
+    and belly pale with the long grooves (ventral pleats) running along the body."""
+    def pat(pl, pw, n):
+        s = ((L / 2 - pl[:, 2]) / L).clamp(0, 1)
+        h = G * _interp(s, WHALE_S, WHALE_H)
+        belly = ((yc(s) - pl[:, 1] - 0.45 * h) / (0.2 * h + 1e-4)).clamp(0, 1)[:, None]   # 1 on the throat and belly
+        back = srgb("#34506c") * (0.8 + 0.3 * fbm(pl * 55, 2))[:, None]
+        sp = ((fbm(pl * 150 + 7.0, 3) - 0.66) / 0.08).clamp(0, 1)[:, None] * 0.22          # pale mottling, small, soft-edged
+        back = back * (1 - sp) + srgb("#a8bccb") * sp
+        pleat = 0.82 + 0.18 * torch.sin(pl[:, 0] * 260)[:, None]                         # the grooves along the body
+        throat = srgb("#dfe8ec") * pleat
+        return {"albedo": back * (1 - belly) + throat * belly}
+    return Mat("#34506c", rough=0.4, clearcoat=0.3, sss=0.15, pattern=pat)
+
+
+def whale_calf(anim, t, side):
+    """A blue whale calf, the young of the largest animal that ever lived (2.5 t at
+    birth, some 400 litres of milk a day), playing at the surface of a hole in the
+    ice: the middle of its body in the water, the head raised on one side and the
+    flukes on the other, seen in three-quarter profile. The broad flat head with the
+    ridge to the blowholes, the long mouth line curving up at its corner, the small
+    eye by it, the pale throat with its long grooves, the long slender flippers,
+    the tiny dorsal fin, mottled blue-grey. idle: it rocks, the flukes beat, one blow
+    per loop; move: it surges; win: head and flukes high, a tall blow; blocked: it
+    sinks, the head down, no blow."""
+    sc = Scene()
+    base(sc, side)
+    win, blk = anim == "win", anim == "blocked"
+    ph = TAU * t
+    # the hole: dark water, slabs of broken ice round it (black ice for Black)
+    sc.add(sd_cylinder(0.005, 0.36, 0.004), Mat("#0a1622", rough=0.04, clearcoat=1.0), T(0, BASE_TOP + 0.004, 0))
+    slab = ICE if side else Mat("#1c2a3a", rough=0.08, clearcoat=1.0, sss=0.2)
+    for k in range(8):
+        a = TAU * k / 8 + 0.1
+        rr = 0.41 + 0.015 * math.sin(k * 2.3)
+        pts = [(math.cos(a + d) * (rr + e), 0.0, math.sin(a + d) * (rr + e)) for d, e in ((-0.26, -0.05), (0.24, -0.04), (0.22, 0.04), (-0.2, 0.05))]
+        sc.add(sheet([(x * 0.85, y, z * 0.85) for x, y, z in pts], 0.01 + 0.004 * (k % 3)), slab,
+               T(0, BASE_TOP + 0.02, 0) * RZ(0.05 * math.sin(k * 1.7)) * RX(0.04 * math.cos(k * 2.9)))
+    # the pose: a U along the body, the head (s = 0) and the flukes (s = 1) raised, the
+    # middle at the waterline; how high each end rises, per animation
+    head_h = {"idle": 0.15 + 0.015 * math.sin(ph), "move": 0.14, "win": 0.2 + 0.03 * math.sin(ph), "blocked": 0.06 + 0.01 * math.sin(ph)}[anim]
+    tail_h = {"idle": 0.17 + 0.03 * math.sin(ph - 1.2), "move": 0.14, "win": 0.23 + 0.04 * math.sin(ph - 1.2), "blocked": 0.08 + 0.02 * math.sin(ph)}[anim]
+    sink = {"blocked": 0.035, "move": -0.01 * math.sin(math.pi * t)}.get(anim, 0.008 * math.sin(ph))
+    surge = 0.05 * math.sin(math.pi * t) if anim == "move" else 0.0
+    L, G = 0.6, 1.3                                                      # a calf: short and chubby
+
+    def yc(s):   # the centre line (torch or float s)
+        u = 2 * s - 1
+        return head_h * (1 - s) ** 2.2 + tail_h * s ** 3 - 0.012 * (1 - u * u) - sink
+
+    W = RY(YAW + 0.1 * math.sin(ph) * (anim == "idle")) * T(0, BASE_TOP, surge)
+    whale = sd_whale_body(L, yc, G)
+    skin_ = calf_skin(L, G, yc)
+    sc.add(lambda p: torch.maximum(whale(p), -p[:, 1] - 0.006), skin_, W)   # (nothing under the water)
+
+    def at(s, x=0.0, dy=0.0):   # a point of the body: s from the snout (0) to the flukes (1), x across, dy above the centre line
+        return (x * G, yc(s) + dy * G, L / 2 - s * L)
+    dark = Mat("#16222e", rough=0.4)
+    # the head: the ridge from the snout to the splash guard, the blowholes
+    sc.add(sd_capsule(at(0.03, 0, 0.012), at(0.15, 0, 0.042), 0.008, 0.012), skin_, W, blend=0.02)
+    sc.add(sd_ellipsoid(0.026, 0.014, 0.022), skin_, W * T(*at(0.17, 0, 0.05)), blend=0.02)               # the splash guard
+    for sgn in (-1, 1):
+        sc.add(sd_ellipsoid(0.006, 0.004, 0.014), dark, W * T(*at(0.19, 0.009 * sgn, 0.057)) * RY(0.25 * sgn))   # the blowholes
+        # the eye: low by the corner of the mouth, a calf's (a little large), with its light
+        e = at(0.2, 0.072 * sgn, -0.004)
+        sc.add(sd_ellipsoid(0.013, 0.013, 0.015), EYE, W * T(*e))
+        sc.add(sd_sphere(0.0045), glow("#ffffff", 2.2), W * T(e[0] + 0.009 * sgn, e[1] + 0.004, e[2] + 0.004))
+        # the long mouth line, curving up at its corner (the whale's smile)
+        mouth = [at(s_, sgn * w_, dy_) for s_, w_, dy_ in ((0.015, 0.026, -0.002), (0.06, 0.055, -0.009), (0.12, 0.07, -0.013), (0.17, 0.075, -0.011), (0.2, 0.076, 0.002))]
+        chain(sc, mouth, [0.0042] * 5, dark, W)
+        # the flipper: long and slender, held out from the side, paddling
+        paddle = {"win": 0.45 + 0.3 * math.sin(2 * ph), "blocked": -0.2}.get(anim, 0.25 + 0.2 * math.sin(ph + 0.5))
+        root = at(0.33, 0.078 * sgn, -0.012)
+        sc.add(sd_ellipsoid(0.026, 0.009, 0.085), skin_, W * T(*root) * RY(0.75 * sgn) * RZ(sgn * (0.15 + 0.4 * paddle)) * T(0.045 * sgn, 0, -0.04), blend=0.01)
+    # the dorsal fin: tiny, far back; the flukes at the end of the raised tail stock
+    sc.add(sd_ellipsoid(0.005, 0.02, 0.022), skin_, W * T(*at(0.72, 0, 0.034)) * RX(-0.7) * T(0, 0.008, 0), blend=0.008)
+    slope = math.atan2(yc(1.0) - yc(0.92), 0.08 * L)
+    beat = {"blocked": 0.0}.get(anim, 0.25 * math.sin(ph - 1.6))
+    fl = Mat("#34506c", rough=0.4, clearcoat=0.3, pattern=lambda pl, pw, n: {"albedo": srgb("#34506c") * (0.8 + 0.3 * fbm(pl * 55, 2))[:, None]})
+    sc.add(sd_fluke(0.13, 0.08, 0.009), fl, W * T(*at(1.0, 0, 0.0)) * RX(-slope * 0.6 + beat) * T(0, 0, -0.012), blend=0.012)
+    # the water: foam where the body meets it, ripples spreading (one per third of the loop),
+    # water running off the flukes and the head
+    foam = Mat("#f4f8fc", rough=0.6, sss=0.5)
+    sc.add(lambda q: sd_ellipsoid(0.12, 0.008, L * 0.36)(q) - 0.01 * fbm(q * 40, 2), foam, W * T(0, 0.004, -0.01))
+    water = Mat("#eef8ff", rough=0.12, clearcoat=1.0, sss=0.8, emissive="#dff2ff", emit=0.08)
+    for k in range(3):
+        u = (t + k / 3) % 1.0
+        sc.add(sd_torus(0.2 + 0.14 * u, 0.006 * (1 - u) + 0.001), water, W * T(0, 0.004, -0.01))
+    if not blk:
+        fx, fy, fz = at(1.0, 0, 0.0)
+        for k in range(6):
+            u = (t * (2 if win else 1) + k / 6) % 1.0
+            sc.add(sd_sphere(0.006), water, W * T((k - 2.5) * 0.03, fy * (1 - u), fz - 0.04 - 0.02 * u))
+    # the blow: a column of mist from the blowholes (once per loop, tall on a win)
+    if not blk:
+        u = (t * (2 if win else 1)) % 1.0
+        u = (u - 0.35) / 0.65 if not win else u
+        hgt = (0.36 if win else 0.24) * min(1.0, max(u, 0.0) * 2.5)
+        mist = Mat("#ffffff", rough=1.0, emissive="#f4fbff", emit=0.5)
+        fade = (1.0 - max(0.0, u - 0.6) / 0.4) if u > 0 else 0.0
+        bh = at(0.19, 0, 0.06)
+        for k in range(7):
+            v = k / 6
+            r = (0.014 + 0.036 * v) * fade
+            if r > 0.004:
+                sc.add(sd_sphere(r), mist, W * T(bh[0] + 0.025 * math.sin(k * 2.1) * v, bh[1] + 0.01 + hgt * v, bh[2] + 0.02 * math.cos(k * 1.7) * v), blend=0.02)
+    return sc
+
+
 SCALE = {"random": 1.4, "beginner": 1.3, "monte_carlo": 1.45, "basic_minmax": 1.4, "mcts": 1.35, "minmax": 1.4, "features": 1.45, "mcts_nnue": 1.4,
-         "nnue193": 1.4, "dev": 1.45, "resnet": 1.5, "alphazero": 1.45}
+         "nnue193": 1.4, "dev": 1.45, "resnet": 1.5, "alphazero": 1.45, "baby": 1.45}
 CAST = {"random": ("Phoque gris", seal), "beginner": ("Manchot empereur", penguin), "monte_carlo": ("Renard polaire", arctic_fox),
         "basic_minmax": ("Harfang des neiges", snowy_owl), "mcts": ("Morse", walrus), "minmax": ("Renne", reindeer), "features": ("Narval", narwhal),
         "mcts_nnue": ("Loup arctique", arctic_wolf),
         "nnue193": ("Bœuf musqué", muskox), "dev": ("Ours blanc", polar_bear), "resnet": ("Orque", orca),
-        "alphazero": ("Mammouth laineux", mammoth)}
+        "alphazero": ("Mammouth laineux", mammoth), "baby": ("Baleineau bleu", whale_calf)}
 ARCTIC = {"ice_" + k: f for k, (_, f) in CAST.items()}
 NAMES = {"ice_" + k: n for k, (n, _) in CAST.items()}

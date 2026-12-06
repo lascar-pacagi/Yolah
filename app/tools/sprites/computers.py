@@ -776,14 +776,70 @@ def quantum(anim, t, side):
     return sc
 
 
+def crystal(anim, t, side):
+    """The 5D memory crystal (the Baby Yolah solver: the whole solution kept in a
+    small piece of glass, for billions of years): a thick disc of fused silica
+    standing in a brass cradle, facing us, its layers of data (dots of light) in
+    rings, an iridescent sheen on the edge. Peaceful: it barely moves; powerful:
+    everything is written in it. idle: the light runs once around its rings, the
+    dots breathe; win: the write laser comes down onto it and a spectrum fans out
+    below; blocked: the dots flicker red."""
+    sc = Scene()
+    base(sc, side)
+    S = stand(anim, t, 0.5)
+    # the cradle: a low dark-steel plinth, a brass ring, two arms holding the disc
+    sc.add(sd_cylinder(0.025, 0.2, 0.012), DARK_STEEL, S * T(0, 0.025, 0))
+    sc.add(sd_cylinder(0.012, 0.15, 0.006), BRASS, S * T(0, 0.06, 0))
+    D = S * T(0, 0.42, 0) * RX(-0.42)          # the disc's frame: its face towards the camera
+    R, h = 0.3, 0.05
+    for sx in (-1, 1):
+        sc.add(sd_capsule((sx * 0.08, 0.07, 0), (sx * 0.2, 0.2, 0.02), 0.017), BRASS, S)
+        sc.add(sd_capsule((0, 0, 0), (0, -0.07, 0), 0.016), BRASS, D * T(sx * 0.215, -0.215, 0) * RZ(sx * 0.8))
+    def sheen(pl, pw, n):   # milky silica, the edge iridescent (the hue turns with the angle around the rim)
+        ang = torch.atan2(pl[:, 1], pl[:, 0])
+        rim = ((pl[:, 0] ** 2 + pl[:, 1] ** 2).sqrt() / R - 0.85).clamp(0, 1) / 0.15
+        hue = torch.stack([0.5 + 0.5 * torch.cos(3 * ang), 0.5 + 0.5 * torch.cos(3 * ang + 2.1),
+                           0.5 + 0.5 * torch.cos(3 * ang + 4.2)], -1)
+        base_c = srgb("#16273a")
+        return {"albedo": base_c * (1 - 0.6 * rim[:, None]) + hue * 0.6 * rim[:, None]}
+    sc.add(sd_cylinder(h, R, 0.025), Mat("#16273a", metal=0.3, rough=0.08, clearcoat=1.0, emissive="#2a5a8a", emit=0.35, pattern=sheen),
+           D * RX(math.pi / 2))
+    # the data: rings of dots on the face, the light running once around them
+    red = anim == "blocked"
+    for ring, rr in enumerate((0.075, 0.13, 0.185, 0.24)):
+        n = 12 + 6 * ring
+        for k in range(n):
+            a = TAU * k / n + ring * 0.13
+            ph = (k / n - t + 0.12 * ring) % 1.0
+            if red:
+                bright = 5.0 if ((t * 6 + k * 0.37) % 1) < 0.35 else 0.8
+                col = "#ff5a48"
+            else:
+                bright = 1.6 + 5.0 * max(0.0, math.cos(TAU * ph)) ** 6
+                col = ("#9fe0ff", "#c8a8ff", "#ffe6a8", "#9fe0ff")[ring]
+            sc.add(sd_sphere(0.011), glow(col, bright), D * T(rr * math.cos(a), rr * math.sin(a), h - 0.004))
+    sc.add(sd_sphere(0.022), glow("#ff5a48" if red else "#ffffff", 3 + (2 * math.sin(TAU * t) if not red else 0)),
+           D * T(0, 0, h - 0.012))   # the centre: the first position, the start of everything
+    if anim == "win":   # the write laser from above, a fan of colours below
+        u = 0.5 + 0.5 * math.sin(TAU * t)
+        top = D * T(0, R + 0.02, 0)
+        sc.add(sd_capsule((0, 0.98, 0.1), (0, 0.76, 0.06), 0.007), glow("#9fe0ff", 6 + 4 * u), S)
+        for i, c in enumerate(("#ff5a5a", "#ffb04a", "#fff07a", "#6aff8a", "#5ab8ff", "#a07aff")):
+            a = -0.6 + i * 0.24
+            L = 0.18 + 0.06 * u
+            sc.add(sd_capsule((0, 0.1, 0.12), (L * math.sin(a), 0.085, 0.12 + L * math.cos(a)), 0.007), glow(c, 4 + 3 * u), S)
+    return sc
+
+
 SCALE = {"random": 1.35, "beginner": 1.3, "monte_carlo": 1.3, "mcts": 1.3, "basic_minmax": 1.25, "minmax": 1.25,
-         "features": 1.25, "mcts_nnue": 1.25, "nnue193": 1.2, "resnet": 1.2, "dev": 1.2, "alphazero": 1.2}
+         "features": 1.25, "mcts_nnue": 1.25, "nnue193": 1.2, "resnet": 1.2, "dev": 1.2, "alphazero": 1.2, "baby": 1.2}
 CAST = {"random": ("Boulier", abacus), "beginner": ("Mécanisme d'Anticythère", antikythera),
         "monte_carlo": ("Pascaline", pascaline), "mcts": ("Métier Jacquard", jacquard),
         "basic_minmax": ("Machine à différences", difference_engine), "minmax": ("Machine à rotors", rotor_machine),
         "features": ("Calculateur à tubes", tube_computer), "mcts_nnue": ("Ordinateur à bandes", tape_mainframe),
         "nnue193": ("Micro-ordinateur", micro8), "resnet": ("Supercalculateur", supercomputer),
-        "dev": ("Centre de calcul", datacenter), "alphazero": ("Ordinateur quantique", quantum)}
+        "dev": ("Centre de calcul", datacenter), "alphazero": ("Ordinateur quantique", quantum),
+        "baby": ("Cristal de mémoire 5D", crystal)}
 COMPUTERS = {"cpu_" + k: f for k, (_, f) in CAST.items()}
 NAMES = {"cpu_" + k: n for k, (n, _) in CAST.items()}
 

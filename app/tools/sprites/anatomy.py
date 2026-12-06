@@ -527,11 +527,103 @@ def stage(level):
     return f
 
 
+# ─── 13 · the embryo of light (the Baby Yolah solver) ───────────────────────
+def embryo(anim, t, side):
+    """After the being of light, the beginning again: an embryo made of light, curled
+    up asleep in a bubble of glass that floats above a lab plinth, a cord of light
+    down to it, two rings of light turning slowly around. Peaceful (it sleeps),
+    powerful (it shines brighter than the being of light). idle: it glows with a
+    heartbeat (two beats per loop) and turns a little in its bubble; win: the rings
+    widen and spin, rays leave the bubble; blocked: the light stutters, red."""
+    sc = Scene()
+    sc.true_glass = True      # what is inside the bubble shows through it (render.Scene._dist)
+    base(sc, side)
+    red = anim == "blocked"
+    hop = 0.04 * abs(math.sin(TAU * t)) if anim == "move" else 0.0
+    shake = 0.03 * math.sin(TAU * 4 * t) if red else 0.0
+    S = RY(HEAD) * T(0, BASE_TOP + hop, 0) * RZ(shake)
+    # the plinth: a white lab disc, a glowing ring, a short neck
+    sc.add(sd_cylinder(0.03, 0.2, 0.012), Mat("#e8ecf0", rough=0.3, clearcoat=0.5), S * T(0, 0.03, 0))
+    sc.add(sd_torus(0.17, 0.008), glow("#ff6a5a" if red else "#ffe0a0", 3.0), S * T(0, 0.062, 0))
+    sc.add(sd_cylinder(0.04, 0.05, 0.01), Mat("#c8ccd2", metal=0.8, rough=0.25), S * T(0, 0.1, 0))
+    # the heartbeat: two beats per loop (a quick double pulse)
+    def beat(u):
+        u = u % 1.0
+        return math.exp(-((u - 0.12) / 0.05) ** 2) + 0.6 * math.exp(-((u - 0.3) / 0.05) ** 2)
+    hb = beat(2 * t)
+    if red:
+        k = 0.3 if (t * 6) % 1 < 0.5 else 1.2
+    else:
+        k = 0.45 + 0.9 * hb + (0.6 if anim == "win" else 0.0)
+    C = S * T(0, 0.4, 0)
+    E = C * RY(-HEAD + 0.25 * math.sin(TAU * t)) * RZ(0.08 * math.sin(TAU * t))   # the embryo, side on to us, rocking
+    # the fetus seen in profile, the face to −x, as an ultrasound shows it (about 20 weeks):
+    # translucent pink skin lit from within (the light kept low enough for the forms to read)
+    body = Mat("#f4b8a0", rough=0.5, sss=0.95, clearcoat=0.1, emissive="#ff6a4a" if red else "#ffa878", emit=0.35 * k)
+    lid = Mat("#b8705a", rough=0.6)
+    # the head: big, the forehead high and round, the face small under it
+    sc.add(sd_ellipsoid(0.074, 0.07, 0.066), body, E * T(-0.012, 0.078, 0))
+    sc.add(sd_ellipsoid(0.034, 0.036, 0.048), body, E * T(-0.058, 0.046, 0), blend=0.02)             # the face
+    sc.add(sd_sphere(0.011), body, E * T(-0.091, 0.057, 0), blend=0.008)                              # the nose
+    sc.add(sd_ellipsoid(0.01, 0.007, 0.016), body, E * T(-0.086, 0.036, 0), blend=0.006)              # the lips
+    sc.add(sd_sphere(0.012), body, E * T(-0.074, 0.02, 0), blend=0.01)                                # the chin, on the chest
+    for z in (-1, 1):
+        sc.add(sd_sphere(0.012), body, E * T(-0.07, 0.074, 0.032 * z), blend=0.006)                   # the eye's bulge
+        sc.add(sd_capsule((-0.084, 0.072, 0.034 * z), (-0.062, 0.071, 0.042 * z), 0.0028), lid, E)    # the closed lid
+        sc.add(sd_torus(0.012, 0.004), body, E * T(0.012, 0.064, 0.064 * z) * RX(math.pi / 2) * RY(0.3), blend=0.004)   # the ear
+    # the body: the back a C, the vertebrae under the skin, the belly round
+    spine = [(0.02, 0.008, 0.05), (0.052, -0.035, 0.056), (0.056, -0.088, 0.054), (0.03, -0.128, 0.046)]
+    for (x, y, r) in spine:
+        sc.add(sd_sphere(r), body, E * T(x, y, 0), blend=0.035)
+    sc.add(sd_ellipsoid(0.04, 0.05, 0.042), body, E * T(-0.004, -0.07, 0), blend=0.03)               # the belly
+    for k_ in range(7):   # the vertebrae, a row of small bumps along the back
+        a = 0.35 + 1.9 * k_ / 6
+        sc.add(sd_sphere(0.008), body, E * T(0.03 + 0.072 * math.cos(a - 0.9), -0.055 + 0.072 * math.sin(a - 0.9) * 1.05, 0), blend=0.008)
+    for z in (-1, 1):
+        # the arm folded, the hand up by the mouth, the thumb towards it
+        sh, el, wr = (0.012, 0.0, 0.044 * z), (-0.026, -0.05, 0.05 * z), (-0.068, 0.012, 0.034 * z)
+        sc.add(sd_capsule(sh, el, 0.017, 0.013), body, E, blend=0.012)
+        sc.add(sd_capsule(el, wr, 0.013, 0.01), body, E, blend=0.008)
+        sc.add(sd_ellipsoid(0.012, 0.016, 0.008), body, E * T(-0.072, 0.024, 0.032 * z) * RZ(-0.3), blend=0.004)   # the palm
+        for f in range(4):   # the fingers, curled
+            sc.add(sd_capsule((-0.074, 0.036, (0.024 + 0.005 * f) * z), (-0.08, 0.044 - 0.004 * f, (0.024 + 0.005 * f) * z), 0.0032), body, E, blend=0.002)
+        sc.add(sd_capsule((-0.078, 0.026, 0.028 * z), (-0.088, 0.03, 0.02 * z), 0.0036), body, E, blend=0.002)   # the thumb
+        # the legs drawn up: the thigh to the knee under the chin, the shin down, the foot, the toes
+        hip, kn, an = (0.03, -0.12, 0.034 * z), (-0.05, -0.07, 0.042 * z), (-0.02, -0.158, 0.036 * z)
+        sc.add(sd_capsule(hip, kn, 0.026, 0.019), body, E, blend=0.02)
+        sc.add(sd_capsule(kn, an, 0.018, 0.012), body, E, blend=0.01)
+        sc.add(sd_ellipsoid(0.026, 0.01, 0.013), body, E * T(-0.04, -0.165, 0.036 * z) * RZ(0.15), blend=0.008)   # the foot
+        for f in range(5):
+            sc.add(sd_sphere(0.0042), body, E * T(-0.066, -0.162 + 0.001 * f, (0.028 + 0.004 * f) * z), blend=0.002)   # the toes
+    # the cord of light, from the belly down to the plinth
+    pts = [E.point(-0.035, -0.08, 0).tolist(), C.point(0.02, -0.18, 0.02).tolist(), S.point(0, 0.14, 0).tolist()]
+    chain(sc, [tuple(p) for p in pts], [0.008, 0.007, 0.007], glow("#ff8a6a" if red else "#ffe6b0", 2.5 + 2.0 * hb), X())
+    # the bubble of glass
+    sc.add(sd_sphere(0.19), Mat("#ffe4c4", rough=0.2, glass=True), C)   # rough: the light's reflection spread, not a white spot on the head
+    sc.add(sd_sphere(0.012), glow("#ff6a5a" if red else "#fff2d8", 2.0 + 4.0 * hb), E * T(0.035, -0.04, 0.03))   # the heart, beating
+    # two rings of light turning slowly around it (whole turns per loop)
+    n_turn = 2 if anim == "win" else 1
+    R = 0.25 + (0.05 * (0.5 + 0.5 * math.sin(TAU * 2 * t)) if anim == "win" else 0.0)
+    for i in range(2):
+        a = TAU * (n_turn * t + i / 2)
+        sc.add(sd_torus(R + 0.03 * i, 0.006), glow("#ff6a5a" if red else "#ffe0a0", 3.5),
+               C * RX(0.55 * math.sin(a) + 0.3 * i) * RZ(0.55 * math.cos(a)))
+    if anim == "win":   # rays of light leaving the bubble
+        for kk in range(8):
+            a = TAU * kk / 8                     # fixed directions (a slow turn would not join up with the pulses)
+            u = (2 * t + kk / 8) % 1
+            r0, r1 = 0.25 + 0.1 * u, 0.33 + 0.12 * u
+            sc.add(sd_capsule((r0 * math.cos(a), r0 * math.sin(a), 0), (r1 * math.cos(a), r1 * math.sin(a), 0), 0.006, 0.002),
+                   glow("#fff2c8", 6 * (1 - u) + 1), C * RY(-HEAD))
+    return sc
+
+
 SCALE = {k: 1.3 for k in ("random", "beginner", "monte_carlo", "mcts", "basic_minmax", "minmax", "mcts_nnue", "nnue193", "features", "resnet", "dev", "alphazero")}
+SCALE["baby"] = 1.5
 CAST = {"random": ("Système nerveux", stage(1)), "beginner": ("Circulation", stage(2)), "monte_carlo": ("Squelette", stage(3)),
         "basic_minmax": ("Organes", stage(4)), "mcts": ("Écorché", stage(5)), "minmax": ("Fascias", stage(5.3)), "features": ("Hypoderme", stage(5.6)),
         "mcts_nnue": ("Peau", stage(6)),
         "nnue193": ("Corps achevé", stage(7)), "dev": ("Éveil", stage(8)), "resnet": ("Lévitation", stage(9)),
-        "alphazero": ("Être de lumière", stage(10))}
+        "alphazero": ("Être de lumière", stage(10)), "baby": ("Embryon de lumière", embryo)}
 ANATOMY = {"lab_" + k: f for k, (_, f) in CAST.items()}
 NAMES = {"lab_" + k: n for k, (n, _) in CAST.items()}

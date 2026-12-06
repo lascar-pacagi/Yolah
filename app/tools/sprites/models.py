@@ -1864,6 +1864,85 @@ def core(anim, t, side):
     return sc
 
 
+# ─── Baby Yolah solver: the nursling, a baby robot asleep in its egg-pod ────
+def nursling(anim, t, side):
+    """The robot that knows the whole game, still a baby: a round white baby robot
+    asleep in an open egg-shaped pod that floats above the base, its seams lit, a
+    big round head, the eyes two closed arcs of light, a little antenna with a
+    light at its tip; three thin rings of energy turn slowly around the pod (the
+    power, held in). idle: it breathes, the antenna's light pulses, the rings turn
+    (a whole turn per loop); move: the pod rocks; win: it sits up, raises its arms,
+    the eyes open wide and the rings widen and spin; blocked: the light stutters red,
+    the pod trembles."""
+    sc = Scene()
+    base(sc, side)
+    shell = paint("#f2f3f6", rough=0.22, metal=0.1, clearcoat=1.2, noise=0.03)
+    inner = Mat("#1c2230", rough=0.35, metal=0.3)
+    accent = paint("#8fd8ff", rough=0.25, metal=0.2)
+    red = anim == "blocked"
+    col = "#ff6a6a" if red else "#9fe0ff"
+    breath = wave(t)
+    hover = 0.025 * wave(t)
+    rock, jit, sit, arms, eye_open = 0.0, 0.0, 0.0, 0.0, 0.0
+    if anim == "move":
+        rock = 0.25 * math.sin(TAU * t)
+    elif red:
+        jit = 0.04 * math.sin(TAU * 6 * t)
+    elif anim == "win":
+        sit = 1.0
+        arms = 0.5 + 0.5 * wave(t, 2)
+        eye_open = 1.0
+    y0 = BASE_TOP
+    # a ring of light on the base, under the floating pod
+    sc.add(sd_torus(0.15, 0.008), glow(col, 3.0), T(0, y0 + 0.012, 0))
+    pod = RY(HEADING) * T(0, y0 + 0.2 + hover, 0) * RZ(rock * 0.4 + jit) * RX(0.25)   # tipped towards us: we look in
+    # the cradle-pod: the lower half of an egg, white outside, soft blue lining, a glowing rim
+    sc.add(sd_ellipsoid(0.27, 0.2, 0.23), shell, pod)
+    sc.add(sd_ellipsoid(0.245, 0.18, 0.205), inner, pod, op="sub", blend=0.008)
+    sc.add(sd_box(0.4, 0.2, 0.4), inner, pod * T(0, 0.2, 0), op="sub", blend=0.008)
+    sc.add(sd_plane_cut(sd_ellipsoid(0.24, 0.17, 0.2), (0, 1, 0), 0.0), Mat("#b8cce4", rough=0.85), pod * T(0, -0.01, 0))   # the lining
+    sc.add(sd_torus(0.25, 0.01), glow(col, 3.5 + 1.5 * breath), pod)                                  # the rim
+    for k in range(6):   # glowing seams down the shell
+        a = TAU * (k + 0.5) / 6
+        sc.add(sd_capsule((0.262 * math.cos(a), -0.03, 0.222 * math.sin(a)), (0.16 * math.cos(a), -0.15, 0.13 * math.sin(a)), 0.005),
+               glow(col, 2.2), pod)
+    # the baby: lying back in the pod, the big head above the rim, facing us
+    b = pod * T(0, 0.02 + 0.05 * sit, 0.0) * RX(-0.55 + 0.45 * sit)
+    sc.add(sd_ellipsoid(0.1, 0.09 + 0.004 * breath, 0.085), shell, b)                                    # the belly
+    sc.add(sd_sphere(0.022), glow(col, 3.0 + 3.0 * (0.5 + 0.5 * breath)), b * T(0, 0.015, 0.08))          # the heart-light
+    hd = b * T(0, 0.17, 0.01)
+    sc.add(sd_sphere(0.13), shell, hd)                                                                   # the big round head
+    sc.add(sd_plane_cut(sd_ellipsoid(0.105, 0.075, 0.06), (0, 0, -1), 0.0), inner, hd * T(0, -0.01, 0.085))   # the dark visor
+    for sx in (-1, 1):   # the eyes: closed arcs asleep, round when it wins
+        if eye_open > 0:
+            sc.add(sd_sphere(0.02), glow(col, 8.0), hd * T(sx * 0.045, -0.005, 0.135))
+        else:
+            arc = hd * T(sx * 0.045, 0.002, 0.14) * RX(math.pi / 2)
+            sc.add(sd_torus(0.022, 0.005), glow(col, 6.0), arc)
+            sc.add(sd_box(0.04, 0.02, 0.04), inner, arc * T(0, 0, -0.026), op="sub")   # keep the lower half: a closed eye
+        sc.add(sd_cylinder(0.012, 0.035, 0.006), accent, hd * T(sx * 0.128, 0.0, 0) * RZ(math.pi / 2))   # the ear discs
+        sc.add(sd_sphere(0.014), Mat("#ffb0c0", rough=0.5, emissive="#ff8aa0", emit=0.3), hd * T(sx * 0.07, -0.05, 0.11))  # rosy cheeks
+    sc.add(sd_capsule((0, 0.12, 0), (0.0, 0.19, -0.02), 0.008), chrome(), hd)                              # the antenna
+    sc.add(sd_sphere(0.022), glow(col, 4.0 + 3.0 * (0.5 + 0.5 * wave(t, 2))), hd * T(0, 0.2, -0.022))
+    for sx in (-1, 1):   # stubby arms and legs
+        up = arms * 1.6
+        hand = (sx * (0.13 + 0.03 * up), 0.04 + 0.12 * up, 0.05)
+        sc.add(sd_capsule((sx * 0.08, 0.04, 0.0), hand, 0.03), shell, b, blend=0.012)
+        sc.add(sd_sphere(0.035), accent, b * T(*hand))
+        sc.add(sd_capsule((sx * 0.05, -0.07, 0.0), (sx * 0.07, -0.1, 0.09), 0.034), shell, b, blend=0.012)
+        sc.add(sd_sphere(0.038), accent, b * T(sx * 0.07, -0.1, 0.1))
+    # two rings of energy round the pod (whole turns per loop)
+    spin = TAU * t * (2 if anim == "win" else 1)
+    R0 = 0.36 + (0.05 * (0.5 + 0.5 * wave(t, 2)) if anim == "win" else 0.0)
+    c0 = RY(HEADING) * T(0, y0 + 0.3 + hover, 0)
+    for i, (ax, az) in enumerate(((0.38, 0.15), (-0.3, -0.35))):
+        rx = c0 * RX(ax) * RZ(az) * RY(spin * (1 if i == 0 else -1))
+        R = R0 + 0.03 * i
+        sc.add(sd_torus(R, 0.004), glow(col, 2.0), rx)
+        sc.add(sd_sphere(0.016), glow("#ffffff" if not red else col, 6.0), rx * T(R, 0, 0))
+    return sc
+
+
 # ─── Minimax: a stopwatch robot with four arms (time per move, lazy SMP) ────
 def chrono(anim, t, side):
     """The search by the clock: the head is a stopwatch whose hand sweeps the
@@ -1997,7 +2076,8 @@ def scaled(name, f):
 
 _MODELS = {"sentinel": sentinel, "human": human, "tin_toy": tin_toy, "roller": roller, "dicer": dicer, "tree_bot": tree_bot,
           "retro": retro, "crt": crt, "geometer": geometer, "android": android, "core": core,
-          "chrono": chrono, "sylve": sylve}
+          "chrono": chrono, "sylve": sylve, "nursling": nursling}
+SCALE["nursling"] = 1.3
 MODELS = {k: scaled(k, f) for k, f in _MODELS.items()}
 
 

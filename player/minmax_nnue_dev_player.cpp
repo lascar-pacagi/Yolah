@@ -3080,7 +3080,7 @@ bool MinMaxNNUE_DevPlayer::is_legal_slide(const Yolah& yolah, Move m) {
     return attacks_bb(m.from_sq(), yolah.occupied_squares()) & yolah.free_squares() & to;
 }
 
-// ─── Fast influence (the user's version) ─────────────────────────────────────
+// ─── Fast influence ──────────────────────────────────────────────────────────
 // The same territory as heuristic::influence, computed with less work:
 //
 //   • expand_king(b): b and its 8 neighbours in 9 operations — first the row

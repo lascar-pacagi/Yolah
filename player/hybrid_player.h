@@ -3,7 +3,7 @@
 // hybrid_player.h — two players, one after the other: "early" plays the moves
 // of the first plies of the game, "late" plays all the others.
 //
-// The idea (user, 2026-11-22): at the start of the game a big network (MCTS
+// The idea (2026-11-22): at the start of the game a big network (MCTS
 // ResNet on the GPU) may judge better than a fast but shallow minimax, which
 // only reaches small depths there (many free squares, huge branching); later
 // the minimax NNUE searches deep, and from 22 free squares on its endgame

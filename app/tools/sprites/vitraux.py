@@ -15,6 +15,7 @@ strongest (the user's choice, concept A "la cathédrale"):
   resnet        Lion ailé        the winged lion (Saint Mark)
   dev           Archange         Saint Michael, the flaming sword, the dragon at his feet
   alphazero     Rosace           the rose window, alive, turning slowly
+  baby          Colombe de la paix  the dove with its olive branch (the Baby Yolah solver)
 
 Every surface is glass cut into pieces (a 3D Voronoi of cells) joined by dark
 lead came; each piece takes a colour of the figure's palette, darkens towards
@@ -29,7 +30,7 @@ the loop (t = 1 is t = 0).
 import math
 import torch
 from render import Scene, Mat, T, RX, RY, RZ, srgb, sd_sphere, sd_ellipsoid, sd_box, sd_capsule, sd_cylinder, \
-    sd_torus, sd_cone, fbm, vec, DEV, F
+    sd_torus, sd_cone, sd_plane_cut, fbm, vec, DEV, F
 from models import base, BASE_TOP, TAU, glow
 from heroic import chain, bezier, membrane_wing, HEAD
 
@@ -785,44 +786,72 @@ def robe_folds(sc, S, mat, n, y0, y1, r0, r1, spread=0.45, rad=(0.016, 0.028)):
 
 
 def face(sc, H, anim, t, r=0.062, closed=False):
-    """The head at H (radius r, looking along +z) as a window shows a face: ONE
-    piece of pale glass (no lead across it), the features painted on it in dark
-    grisaille and lying on its surface: almond eyes of white glass with a dark
-    iris (closed: a lid line), brows almost level, a little higher at the nose
-    (a calm look: brows sloping down to the nose read as anger), the line of the
-    nose, the mouth."""
+    """The head at H (radius r, looking along +z) as a Gothic window paints a face:
+    ONE piece of pale glass, a long oval (no lead across it), the features traced on
+    it in thin lines of dark grisaille lying on its surface, as in the windows of
+    Chartres: the brows two long arcs that run into the line of the nose (one
+    stroke), almond eyes (an upper lid, the iris under it, a fainter lower lid;
+    closed: the lid an arc turned down, the lashes), the nose straight with a small
+    hook at the nostril, a short mouth with the shadow of the lower lip, the chin."""
     pale = pane(SKIN_P[0], anim, t, 0.5)
-    sc.add(sd_sphere(r), pale, H)
+    ax, ay, az = 0.86, 1.06, 0.92                                       # the oval: narrower, longer
+    sc.add(sd_ellipsoid(r * ax, r * ay, r * az), pale, H)
 
-    def on(x, y, lift=0.0):                                             # a frame on the sphere at (x, y), z outwards
-        z = math.sqrt(max(r * r - x * x - y * y, 1e-6))
-        k = (r + lift) / r
-        return H * T(x * k, y * k, z * k) * RY(math.atan2(x, z)) * RX(-math.atan2(y, math.hypot(x, z)))
+    def pt(x, y, lift=0.004):                                           # a point on the oval's front at (x, y) (in units of r)
+        u, v = x / ax, y / ay
+        z = az * math.sqrt(max(1 - u * u - v * v, 1e-4))
+        return (x * r, y * r, z * r + lift)
     paint = LEAD_MAT
+    w = 0.028 * r                                                       # the line's radius: a fine brush
+
+    def line(pts, rad=w):
+        for a_, b_ in zip(pts, pts[1:]):
+            sc.add(sd_capsule(pt(*a_), pt(*b_), rad), paint, H)
     white = pane(WHITE_P[0], anim, t, 0.7)
     for sx in (-1, 1):
-        ex, ey = sx * 0.37 * r, 0.12 * r
-        if closed:
-            sc.add(sd_ellipsoid(0.2 * r, 0.035 * r, 0.04 * r), paint, on(ex, ey - 0.02 * r) * RZ(sx * 0.12))
-        else:
-            sc.add(sd_ellipsoid(0.21 * r, 0.12 * r, 0.04 * r), white, on(ex, ey))
-            sc.add(sd_sphere(0.075 * r), paint, on(ex, ey, 0.025 * r))
-        sc.add(sd_ellipsoid(0.24 * r, 0.035 * r, 0.04 * r), paint, on(sx * 0.38 * r, 0.4 * r) * RZ(-sx * 0.06))   # the brow, almost level, a little higher at the nose
-    sc.add(sd_ellipsoid(0.035 * r, 0.22 * r, 0.04 * r), paint, on(0.04 * r, -0.08 * r))   # the nose
-    sc.add(sd_ellipsoid(0.16 * r, 0.035 * r, 0.04 * r), paint, on(0.0, -0.42 * r))       # the mouth
+        ex, ey = sx * 0.34, 0.12
+        # the brow, an arc from the temple that turns down into the nose's line
+        line([(sx * 0.62, 0.28), (sx * 0.46, 0.38), (sx * 0.26, 0.38), (sx * 0.1, 0.3), (sx * 0.05, 0.18)])
+        if closed:   # the lid, an arc turned down, two short lashes
+            lid = [(ex + 0.17 * math.sin(a), ey - 0.06 * math.cos(a) + 0.03) for a in (-1.3, -0.6, 0.0, 0.6, 1.3)]
+            line(lid, w * 1.1)
+            for k in (1, 3):
+                x0, y0 = lid[k]
+                line([(x0, y0), (x0 + 0.02 * (k - 2), y0 - 0.07)], w * 0.7)
+        else:        # the almond: white glass, the iris under the upper lid, a fainter lower lid
+            sc.add(sd_ellipsoid(0.17 * r, 0.075 * r, 0.03 * r), white, H * T(*pt(ex, ey, 0.0)))
+            sc.add(sd_sphere(0.065 * r), paint, H * T(*pt(ex + 0.01 * sx, ey + 0.01, 0.006)))
+            line([(ex - 0.19, ey - 0.005), (ex - 0.08, ey + 0.07), (ex + 0.08, ey + 0.07), (ex + 0.19, ey + 0.01)], w * 1.15)
+            line([(ex - 0.13, ey - 0.06), (ex + 0.12, ey - 0.055)], w * 0.6)
+    # the nose: from between the brows, straight down, a small hook at the nostril
+    line([(0.05, 0.18), (0.05, -0.16), (0.0, -0.22), (-0.07, -0.19)])
+    # the mouth, a short line, the lower lip's shadow under it, the chin
+    line([(-0.14, -0.43), (-0.05, -0.415), (0.05, -0.415), (0.14, -0.43)], w * 1.1)
+    line([(-0.07, -0.5), (0.07, -0.5)], w * 0.6)
+    line([(-0.12, -0.74), (0.0, -0.78), (0.12, -0.74)], w * 0.6)
 
 
 def curls(sc, H, mat, r=0.062, n=9, rows=3, low=-0.2):
-    """Hair of curls round the head at H: rows of small balls over the crown,
-    the sides and the back, the face left clear."""
-    for row in range(rows):
-        el = 1.25 - row * (1.25 - low) / max(rows - 1, 1)                 # elevation, from the crown down
-        m = max(3, int(n * math.cos(el) + 2))
-        for k in range(m):
-            az = math.pi * 0.5 + math.pi * k / max(m - 1, 1)                  # the sides and the back (az 0 = +z, the face)
-            x, y, z = math.sin(az) * math.cos(el), math.sin(el), math.cos(az) * math.cos(el)
-            sc.add(sd_sphere(0.024), mat, H * T(x * r, y * r + 0.004, z * r - 0.004), blend=0.008)
-    sc.add(sd_ellipsoid(r * 1.02, r * 0.5, r * 0.9), mat, H * T(0, r * 0.6, -0.015), blend=0.01)    # the crown
+    """Hair as a window draws it: a cap over the crown parted in the middle, and long
+    wavy locks falling from it round the face to the shoulders (each a chain of
+    pieces, leaded like the rest), the face left clear. `low` sets their length
+    (the elevation they fall to: −0.2 short, −1 to the shoulders); n the locks."""
+    sc.add(sd_plane_cut(sd_ellipsoid(r * 0.93, r * 1.13, r * 0.99), (0, -0.62, 0.78), -0.36 * r), mat, H * T(0, 0.008, -0.006))   # the cap, above the brow
+    for sx in (-1, 1):   # the parting: two swells either side of it
+        sc.add(sd_ellipsoid(r * 0.42, r * 0.18, r * 0.42), mat, H * T(sx * r * 0.33, r * 0.9, r * 0.1) * RZ(sx * 0.35), blend=0.006)
+    drop = 0.9 + max(0.0, -low) * 1.6                                   # how far the locks fall, in r
+    for k in range(n):
+        u = k / (n - 1)
+        az = math.radians(78 + 204 * u)                                  # round the sides and the back (0 = the face)
+        sx, cz = math.sin(az), math.cos(az)
+        top = (sx * r * 0.88, r * 0.35, cz * r * 0.9)
+        pts = []
+        for j in range(6):
+            v = j / 5
+            wave = 0.1 * r * math.sin(v * 5.0 + k)
+            out = r * (0.95 + 0.25 * v)
+            pts.append((sx * out + cz * wave, top[1] - drop * r * v, cz * out - sx * wave))
+        chain(sc, [top] + pts, [0.034, 0.032, 0.03, 0.028, 0.025, 0.021, 0.017], mat, H, blend=0.006)
 
 
 def angel(anim, t, side):
@@ -855,7 +884,7 @@ def angel(anim, t, side):
     H = S * T(0, 0.635, 0.0) * RX(bow) * T(0, 0.055, 0.005)
     sc.add(sd_cylinder(0.03, 0.026), skin, S * T(0, 0.635, 0.0))                                # the neck
     face(sc, H, anim, t, closed=True)                                                            # the head
-    curls(sc, H, glass(GOLD_P, anim, t, cell=0.025, seed=8.0, k0=0.6))
+    curls(sc, H, glass(["#e8c468", "#d8ac48", "#f2d88a", "#c89a3a"], anim, t, cell=0.025, seed=8.0, k0=0.6), n=11, low=-0.9)   # long fair hair
     # the halo: a gold disc behind the head, a ring of light on its rim
     hk = 9.0 if anim == "win" else (1.5 if anim == "blocked" else 3.5)
     sc.add(sd_cylinder(0.004, 0.11, 0.002), gold, H * T(0, 0.02, -0.065) * RX(math.pi / 2))
@@ -984,7 +1013,7 @@ def archangel(anim, t, side):
     H = S * T(0, 0.67, 0.0) * RX(-0.12 * up)
     sc.add(sd_cylinder(0.03, 0.026), skin, S * T(0, 0.62, 0))
     face(sc, H, anim, t, r=0.06)
-    curls(sc, H, glass(["#c87818", "#a86010", "#e09030"], anim, t, cell=0.025, seed=12.0, k0=0.5), r=0.06)
+    curls(sc, H, glass(["#9a5a26", "#7e4818", "#b8743a", "#6a3c16"], anim, t, cell=0.025, seed=12.0, k0=0.5), r=0.06, n=10, low=-0.55)   # chestnut, to the neck
     hk = 10.0 if anim == "win" else (1.5 if anim == "blocked" else 4.0)
     sc.add(sd_cylinder(0.004, 0.105, 0.002), armour, H * T(0, 0.02, -0.065) * RX(math.pi / 2))
     sc.add(sd_torus(0.105, 0.008), glow("#ffd860", hk), H * T(0, 0.02, -0.065) * RX(math.pi / 2))
@@ -1128,12 +1157,157 @@ def rose_window(anim, t, side):
     return sc
 
 
+# ─── 13 · Colombe de la paix (the Baby Yolah solver) ────────────────────────
+def _bez(p0, p1, p2, u):
+    return tuple((1 - u) ** 2 * a + 2 * u * (1 - u) * b + u * u * c for a, b, c in zip(p0, p1, p2))
+
+
+def _ang(phi, sx):
+    """The angle in the xy plane of a direction at `phi` from the outward horizontal
+    (up positive), on the side sx."""
+    return math.atan2(math.sin(phi), sx * math.cos(phi))
+
+
+def dove_wing(sc, X, sx, flight, covert, small, quill, open_=0.0):
+    """A dove's wing raised high, as in a carved relief: its plane the local xy plane,
+    the shoulder at the origin, the leading edge curving up and out (a Bezier), and
+    hanging from it three rows of feathers: the flight feathers (15, from the
+    secondaries pointing outwards near the body to the long primaries pointing up at
+    the tip, each split by its lead quill), the greater coverts (11, half as long, in
+    front) and the small rounded coverts along the edge (9, in front again)."""
+    P0, P1, P2 = (0.0, 0.0), (0.1, 0.05), (0.13 + 0.02 * open_, 0.2)
+    def at(u):
+        x, y = _bez(P0, P1, P2, u)
+        return sx * x, y
+    for k in range(10):   # the leading edge, a chain of capsules
+        a, b = at(k / 10), at((k + 1) / 10)
+        sc.add(sd_capsule((a[0], a[1], 0.004), (b[0], b[1], 0.004), 0.017 - 0.008 * k / 10), small, X, blend=0.008)
+    n = 17
+    for k in range(n):
+        u = (k + 0.5) / n
+        phi = -0.35 + (1.1 + 0.1 * open_) * u ** 1.1
+        L = 0.1 + 0.1 * u ** 1.3
+        x, y = at(u)
+        F_ = X * T(x, y, -0.0022 * k) * RZ(_ang(phi, sx))
+        sc.add(sd_ellipsoid(L / 2, 0.021, 0.006), flight, F_ * T(L / 2, 0, 0))
+        sc.add(sd_capsule((0.01, 0, 0.0052), (L * 0.9, 0, 0.0035), 0.0019), quill, F_)
+    n = 11
+    for k in range(n):
+        u = (k + 0.4) / n
+        phi = -0.25 + 1.05 * u
+        L = 0.052 + 0.03 * u
+        x, y = at(u * 0.92)
+        F_ = X * T(x, y, 0.009 - 0.0015 * k) * RZ(_ang(phi, sx))
+        sc.add(sd_ellipsoid(L / 2, 0.02, 0.006), covert, F_ * T(L / 2 - 0.004, 0, 0))
+        sc.add(sd_capsule((0.004, 0, 0.0055), (L * 0.75, 0, 0.004), 0.0016), quill, F_)
+    n = 9
+    for k in range(n):
+        u = (k + 0.5) / n
+        phi = -0.4 + 0.9 * u
+        x, y = at(u * 0.8)
+        sc.add(sd_ellipsoid(0.022, 0.016, 0.006), small, X * T(x, y, 0.016) * RZ(_ang(phi, sx)) * T(0.016, 0, 0))
+
+
+def peace_dove(anim, t, side):
+    """The dove of peace with its olive branch, as a carved relief shows it, made of
+    white glass leaded piece by piece: facing us, the wings raised high in a V with
+    their three rows of feathers, the head turned aside and bowed, the breast in
+    small scales, the tail spread in a fan below, the feet gripping a branch of
+    olive (green leaves on their lead midribs, a few dark olives), held up by a gilt
+    rod. idle: the wings beat slowly once, the head turns a little; win: three fast
+    beats, the head raised; blocked: the wings droop, the head sinks."""
+    sc = Scene()
+    base(sc, side)
+    win, blk = anim == "win", anim == "blocked"
+    S = stand(anim, t)
+    bob = 0.008 * math.sin(TAU * t) if anim == "idle" else 0.0
+    D = S * T(0, 0.3 + bob, 0)
+    sc.add(sd_capsule((0, 0.0, -0.05), (0, 0.3, -0.05), 0.011), GILT, S)                        # the rod
+    sc.add(sd_cylinder(0.022, 0.012, 0.01), GILT, S * T(0, 0.006, -0.05))
+    white = ["#ffffff", "#f2f6fc", "#e4ecf8", "#d4e0f2"]
+    body = glass(white, anim, t, cell=0.026, k0=0.2)
+    flight = glass(["#f4f7fc", "#dce6f4", "#c8d8f0", "#b4c8e8"], anim, t, cell=0.05, seed=2.0, k0=0.2)
+    covert = glass(["#ffffff", "#eaf0fa", "#d8e2f2"], anim, t, cell=0.024, seed=6.0, k0=0.2)
+    small = glass(["#ffffff", "#f4f6fa", "#e6ecf6"], anim, t, cell=0.02, seed=8.0, k0=0.2)
+    # the tail, a fan of nine feathers below, behind the feet
+    for k in range(9):
+        a = -math.pi / 2 + (k - 4) * 0.15
+        L = 0.13 - 0.012 * abs(k - 4)
+        F_ = D * T(0, -0.06, -0.022 - 0.001 * abs(k - 4)) * RZ(a)
+        sc.add(sd_ellipsoid(L / 2, 0.018, 0.006), flight, F_ * T(L / 2, 0, 0))
+        sc.add(sd_capsule((0.01, 0, 0.0052), (L * 0.9, 0, 0.0035), 0.0019), LEAD_MAT, F_)
+    # the body upright, the breast rounder above, in small scales
+    sc.add(sd_ellipsoid(0.05, 0.078, 0.045), body, D, blend=0.02)
+    sc.add(sd_ellipsoid(0.048, 0.045, 0.046), body, D * T(0, 0.03, 0.008), blend=0.03)
+    for j, (yy, nn) in enumerate(((0.03, 3), (0.008, 4), (-0.014, 3), (-0.035, 2))):
+        for i in range(nn):
+            xx = (i - (nn - 1) / 2) * 0.026
+            zz = 0.046 * math.sqrt(max(0.05, 1 - (xx / 0.052) ** 2 - ((yy - 0.02) / 0.075) ** 2)) + 0.004
+            sc.add(sd_ellipsoid(0.015, 0.012, 0.005), small, D * T(xx, yy, zz) * RX(-0.25) * RY(xx * 9))
+    # the head, turned aside (to our left) and bowed
+    turn = {"win": -0.75, "blocked": -1.0}.get(anim, -0.95 + 0.12 * math.sin(TAU * t))
+    bow = {"win": -0.1, "blocked": 0.6}.get(anim, 0.25)
+    N_ = D * T(0, 0.075, 0.006)
+    sc.add(sd_ellipsoid(0.03, 0.03, 0.028), body, N_, blend=0.025)                             # the neck
+    Hd = N_ * T(0, 0.03, 0.004) * RY(turn) * RX(bow)
+    sc.add(sd_sphere(0.03), body, Hd, blend=0.02)
+    beak = glass(["#d89070", "#c07858"], anim, t, cell=0.02, k0=0.6)
+    sc.add(sd_cone(0.02, 0.008, 0.0015), beak, Hd * T(0, -0.008, 0.034) * RX(math.pi / 2 + 0.25))
+    sc.add(sd_ellipsoid(0.008, 0.005, 0.006), pane("#f0d8c8", anim, t, 0.5), Hd * T(0, 0.0, 0.024))   # the cere
+    for sx in (-1, 1):
+        E = Hd * T(sx * 0.022, 0.008, 0.012)
+        sc.add(sd_sphere(0.0058), GILT, E)                                                       # a gilt ring...
+        sc.add(sd_sphere(0.0048), LEAD_MAT, E * T(sx * 0.0022, 0, 0.0012))                       # ...round the eye
+    # the wings
+    if blk:
+        a = -0.75 + 0.04 * math.sin(TAU * 4 * t)
+    elif win:
+        a = 0.05 + 0.25 * math.sin(TAU * 3 * t)
+    else:
+        a = 0.12 * math.sin(TAU * t)
+    for sx in (-1, 1):
+        dove_wing(sc, D * T(sx * 0.035, 0.045, -0.012) * RY(sx * 0.22) * RZ(sx * a), sx, flight, covert, small, LEAD_MAT, open_=a)
+    # the feet gripping an olive branch that crosses below, from low left to the right
+    leg = glass(["#e09090", "#c87070"], anim, t, cell=0.02, k0=0.6)
+    P0, P1, P2 = (-0.12, -0.2, 0.04), (-0.01, -0.1, 0.045), (0.2, -0.07, 0.03)
+    for sx in (-1, 1):
+        f = _bez(P0, P1, P2, 0.38 + sx * 0.06)
+        sc.add(sd_capsule((sx * 0.016, -0.055, 0.025), (f[0], f[1] + 0.012, f[2] + 0.004), 0.0055), leg, D)
+        for k in range(3):
+            sc.add(sd_capsule((f[0], f[1] + 0.012, f[2] + 0.004), (f[0] + (k - 1) * 0.011, f[1] - 0.004, f[2] + 0.012), 0.0035), leg, D)
+    wood = glass(["#8a6040", "#6a4a30", "#9a7050"], anim, t, cell=0.03, seed=4.0, k0=0.5)
+    m = 14
+    for k in range(m):
+        a_, b_ = _bez(P0, P1, P2, k / m), _bez(P0, P1, P2, (k + 1) / m)
+        sc.add(sd_capsule(a_, b_, 0.0075 - 0.004 * k / m), wood, D, blend=0.004)
+    sway = 0.08 * math.sin(TAU * t) if anim == "idle" else 0.0
+    olive = glass(["#6a9a3a", "#88b848", "#4a7a2a", "#9ac060"], anim, t, cell=0.022, seed=5.0, k0=0.6)
+    for k in range(9):
+        u = 0.08 + 0.1 * k
+        c = _bez(P0, P1, P2, u)
+        d = _bez(P0, P1, P2, u + 0.01)
+        th = math.atan2(d[1] - c[1], d[0] - c[0])
+        sd_ = 1 if k % 2 else -1
+        if k == 8:
+            sd_ = 0
+        a_ = th + sd_ * 0.65 + sway
+        Lf = 0.046 + 0.01 * (k % 3)
+        Lv = D * T(*c) * RZ(a_)
+        sc.add(sd_ellipsoid(Lf / 2, 0.0095, 0.004), olive, Lv * T(Lf / 2 + 0.003, 0, 0))
+        sc.add(sd_capsule((0.004, 0, 0.0035), (Lf * 0.9, 0, 0.003), 0.0013), LEAD_MAT, Lv)
+    for u in (0.3, 0.62, 0.66):
+        c = _bez(P0, P1, P2, u)
+        sc.add(sd_sphere(0.009), glass(["#3a2a48", "#4a3a5a"], anim, t, cell=0.02, k0=0.5), D * T(c[0] + 0.004, c[1] - 0.013, c[2] + 0.006))
+    return sc
+
+
 SCALE = {"random": 1.3, "beginner": 1.25, "monte_carlo": 1.25, "mcts": 1.25, "basic_minmax": 1.45, "minmax": 1.2,
-         "features": 1.2, "mcts_nnue": 1.55, "nnue193": 1.2, "resnet": 1.2, "dev": 1.2, "alphazero": 1.2}
+         "features": 1.2, "mcts_nnue": 1.55, "nnue193": 1.2, "resnet": 1.2, "dev": 1.2, "alphazero": 1.2, "baby": 1.6}
 CAST = {"random": ("Bougie", candle), "beginner": ("Colombe", dove), "monte_carlo": ("Lys", lily),
         "mcts": ("Cloche", bell), "basic_minmax": ("Gargouille", gargoyle), "minmax": ("Moine copiste", monk),
         "features": ("Chevalier", knight), "mcts_nnue": ("Licorne", unicorn), "nnue193": ("Ange", angel),
-        "resnet": ("Lion ailé", winged_lion), "dev": ("Archange", archangel), "alphazero": ("Rosace", rose_window)}
+        "resnet": ("Lion ailé", winged_lion), "dev": ("Archange", archangel), "alphazero": ("Rosace", rose_window),
+        "baby": ("Colombe de la paix", peace_dove)}
 VITRAUX = {"vit_" + k: f for k, (_, f) in CAST.items()}
 NAMES = {"vit_" + k: n for k, (n, _) in CAST.items()}
 

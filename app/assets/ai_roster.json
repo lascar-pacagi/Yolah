@@ -16,6 +16,8 @@
   //   missing hint shown when the weights file does not exist
   //   puzzles only true: offered as a puzzle's opponent only, not in the new-game screen; its Elo is not
   //                shown (the interface says "jeu parfait"), only used for the effects
+  //   baby only    true: offered on the Baby Yolah board only (and only there), with no settings; its Elo
+  //                is not shown ("jeu parfait")
   //   fallback overrides  for a player built on another (SolverPlayer's "fallback": a .cfg
   //                file name, read and embedded), keys replacing those of that .cfg
 //   params       what the player may change before a game (button "Régler"): a key of the
@@ -51,6 +53,12 @@
       "config": "mcts_nn_models_player.cfg",
       "params": [ { "key": "nb threads", "label": "Cœurs (threads)", "values": "threads", "help": "calculs en parallèle" } ],
       "description": "L'arbre de recherche Monte Carlo du MCTS, mais au lieu de finir chaque partie au hasard, il demande au premier réseau NNUE (193 entrées, 3 sorties : noir gagne, nulle, blanc gagne, en entiers 8 bits) qui va gagner. Il cherche la victoire, pas le plus gros score (voir MCTS)." },
+    { "id": "intuitive", "name": "ResNet intuitif", "family": "réseau seul, sans recherche", "elo": 2900, "sprite": "fig_android",
+      "config": "policy_resnet_ft_player.cfg", "no search": true, "torch only": true,
+      "missing hint": "le réseau de 141,8 M paramètres (567 Mo) n'est pas dans le dépôt : copier transformer.ts de la course resnet_ft_c512 en models/resnet_ft_512.ts",
+      "params": [ { "key": "depth", "label": "Anticipation", "unit": "demi-coups", "values": [1, 2], "help": "1 : le réseau seul ; 2 : chacun de ses coups puis chaque réponse, jugés par la valeur du réseau" },
+                  { "key": "temperature", "label": "Variété", "values": [0.0, 0.3, 0.6, 1.0], "help": "0 : il joue toujours le coup que son réseau préfère, donc la même partie à chaque fois. Plus la valeur est haute, plus il choisit souvent un autre coup que son réseau juge presque aussi bon : les parties changent. Seulement sur les 20 premiers demi-coups." } ],
+      "description": "Aucune recherche : il regarde la position une seule fois et joue le coup que son réseau trouve le plus naturel, comme un joueur qui joue « à l'intuition ». Le réseau est un ResNet de 30 blocs de 512 filtres (141,8 millions de paramètres) dont la tête de coups compare chaque case de départ à chaque case d'arrivée. Il joue instantanément, et pourtant bat les minimax classiques. Sur GPU avec libtorch seulement." },
     { "id": "nnue193", "name": "Minimax NNUE (ancien)", "family": "minimax + réseau NNUE quantifié", "elo": 3020, "sprite": "fig_crt",
       "config": "mm_nnue_quantized_models_player.cfg", "overrides": { "nb threads": 4 },
       "params": [ { "key": "nb threads", "label": "Cœurs (threads)", "values": "threads", "help": "calculs en parallèle" }, { "key": "tt size", "label": "Table de transposition", "unit": "Mo", "values": [16, 32, 64, 128, 256, 512, 1024], "help": "mémoire des positions déjà vues" } ],
@@ -62,16 +70,14 @@
     { "id": "solver", "name": "Solveur exact", "family": "fin de partie calculée jusqu'au bout", "elo": 3570, "sprite": "fig_sentinel",
       "config": "solver_player.cfg", "time factor": 3, "puzzles only": true, "fallback overrides": { "tt size": 128, "nb threads": 4 },
       "description": "Quand il reste au plus 36 cases libres, il calcule la partie jusqu'à la fin, coup par coup, et joue un coup qui lui donne le meilleur score final possible : contre lui, un puzzle ne se gagne pas par chance, il faut la solution. Avant, ou si le calcul ne finit pas à temps (3 fois le temps choisi), c'est le Minimax NNUE dev qui joue." },
-    { "id": "resnet", "name": "MCTS ResNet", "family": "MCTS + réseau convolutif", "elo": 3600, "sprite": "fig_android",
+    { "id": "resnet", "name": "MCTS ResNet", "family": "MCTS + réseau convolutif", "elo": 3600, "sprite": "fig_core",
       "config": "az_vs_nnue/resnet_supervised.cfg", "params": [ { "key": "nb threads", "label": "Cœurs (threads)", "values": "threads", "help": "calculs en parallèle" }, { "key": "batch size", "label": "Positions par lot", "values": [8, 16, 32, 64, 128], "help": "évaluées ensemble par le réseau" } ],
       "description": "Recherche Monte Carlo guidée par un réseau convolutif résiduel (30 blocs de 256 filtres) qui estime la position et les coups probables. Sur GPU avec libtorch ; sur CPU sinon, bien plus lent, donc plus faible à temps égal. Il cherche d'abord la victoire (voir MCTS), mais quand sa recherche voit la fin de la partie, il préfère aussi gagner par plus de points.",
       "overrides": { "backend": "cpu", "weights": "../nnue/cnn_resnet_256x30_value_policy.bin", "score utility": 0.05, "score scale": 10, "nb threads": 8, "batch size": 16 },
       "torch overrides": { "backend": "torch", "weights": "../nnue/cnn_resnet_256x30_value_policy.ts", "score utility": 0.05, "score scale": 10, "nb threads": 16, "batch size": 64 } },
-    { "id": "alphazero", "name": "AlphaZero", "family": "MCTS + réseau AlphaZero", "elo": 3610, "sprite": "fig_core",
-      "config": "az_vs_nnue/az256.cfg", "params": [ { "key": "nb threads", "label": "Cœurs (threads)", "values": "threads", "help": "calculs en parallèle" }, { "key": "batch size", "label": "Positions par lot", "values": [8, 16, 32, 64, 128], "help": "évaluées ensemble par le réseau" } ],
-      "description": "Le même MCTS, avec le réseau qu'AlphaZero a entraîné en jouant contre lui-même à partir du réseau supervisé. Il cherche d'abord la victoire (voir MCTS), mais quand sa recherche voit la fin de la partie, il préfère aussi gagner par plus de points.",
-      "overrides": { "backend": "cpu", "weights": "models/az_00271360.bin", "score utility": 0.05, "score scale": 10, "nb threads": 8, "batch size": 16 },
-      "torch overrides": { "backend": "torch", "weights": "models/az_00271360.ts", "score utility": 0.05, "score scale": 10, "nb threads": 16, "batch size": 64 } }
+    { "id": "baby", "name": "Joueur parfait", "family": "Baby Yolah résolu", "elo": 3700, "sprite": "fig_nursling",
+      "config": "search_study/dev_u29.cfg", "overrides": { "tt size": 128, "nb threads": 4 }, "baby only": true,
+      "description": "Le joueur parfait de Baby Yolah : il jouera la stratégie exacte que le cluster est en train de calculer, et on ne pourra plus faire mieux que le résultat de la position. En attendant la fin du calcul, c'est le Minimax NNUE dev qui joue à sa place." }
   ],
   // The engine behind the evaluation bar, the hint and the principal variation.
   "analysis": { "config": "search_study/dev_u29.cfg", "overrides": { "tt size": 64 } }

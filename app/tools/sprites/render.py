@@ -403,7 +403,9 @@ class Scene:
                 continue
             if d is None:
                 d, best = di, di
-                ids = torch.zeros_like(di, dtype=torch.long)
+                # the first part's id: 0 in the old figures (a glass part then took the tint of
+                # part 0, the base: black behind the glass); its own index with `true_glass`
+                ids = torch.full_like(di, i if self.__dict__.get("true_glass") else 0, dtype=torch.long)
             else:
                 if with_id:
                     closer = di < best

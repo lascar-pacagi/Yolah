@@ -24,7 +24,7 @@ The human is never part of a set.
 import itertools
 import math
 import torch
-from render import Scene, Mat, T, RX, RY, RZ, srgb, vec, sd_sphere, fbm
+from render import Scene, Mat, T, RX, RY, RZ, srgb, vec, sd_sphere, sd_cylinder, sd_torus, sd_capsule, sd_cone, fbm
 from models import base, BASE_TOP, TAU, glow
 from heroic import HEAD
 
@@ -391,10 +391,65 @@ def elephant(anim, t, side):
     return sc
 
 
+# ─── 13 · Mille grues (the Baby Yolah solver) ───────────────────────────────
+def mini_crane(sc, xf, k, m, m2, flap=0.0):
+    """A small crane (orizuru) of scale k: the diamond body, the neck and tail in one
+    folded sheet, two wings. Four parts."""
+    sc.add(sd_hull([(0, 0.0, -0.08 * k), (0, 0.0, 0.08 * k), (0.06 * k, 0.07 * k, 0), (-0.06 * k, 0.07 * k, 0), (0, 0.13 * k, 0)]), m, xf)
+    sc.add(sheet([(0, 0.05 * k, -0.04 * k), (0, 0.32 * k, -0.2 * k), (0, 0.05 * k, 0.04 * k), (0, 0.3 * k, 0.2 * k)][:3], 0.004), m2, xf)
+    sc.add(sheet([(0, 0.05 * k, 0.04 * k), (0, 0.3 * k, 0.2 * k), (0, 0.24 * k, 0.27 * k)], 0.004), m2, xf)
+    for sgn in (-1, 1):
+        sc.add(sheet([(0, 0.1 * k, -0.08 * k), (0, 0.1 * k, 0.08 * k), (0.3 * k * sgn, 0.1 * k + 0.12 * k * (0.5 + flap), 0.0)], 0.0035), m, xf)
+
+
+def senbazuru(anim, t, side):
+    """A thousand paper cranes (senbazuru): the wish for peace, and the longest fold
+    of all. Strings of small cranes hang from a gold ring at the top of a bamboo
+    pole, their colours running round the rainbow, a gold tassel under each string,
+    a great gold crane on top. idle: the strings sway gently (whole periods, each
+    its own phase); move: a hop; win: the whole wreath turns once and every crane
+    flaps; blocked: the strings shake and tangle."""
+    sc = Scene()
+    base(sc, side)
+    root = root_of(anim, t, hop=0.03)
+    bamboo = Mat("#c8a84a", rough=0.5, pattern=lambda pl, pw, n: {"albedo": srgb("#c8a84a") * (0.85 + 0.25 * fbm(pl * vec(40, 4, 40), 2))[:, None] *
+                                                                  (1 - 0.35 * ((torch.remainder(pl[:, 1], 0.16) < 0.012).float()))[:, None]})
+    gold_ = paper("#e0b860", gold=True)
+    sc.add(sd_cylinder(0.022, 0.1, 0.01), Mat("#3a2a1e", rough=0.4, clearcoat=0.6), root * T(0, 0.022, 0))     # a lacquered foot
+    sc.add(sd_cylinder(0.36, 0.014, 0.004), bamboo, root * T(0, 0.38, 0))                                         # the pole
+    top = 0.74
+    sc.add(sd_torus(0.2, 0.008), gold_, root * T(0, top, 0))                                                       # the ring
+    for k in range(4):   # its spokes
+        a = TAU * k / 4
+        sc.add(sd_capsule((0, top + 0.02, 0), (0.2 * math.cos(a), top, 0.2 * math.sin(a)), 0.004), gold_, root)
+    turn = TAU * t if anim == "win" else 0.0
+    flap = 0.5 * math.sin(TAU * t * 2) if anim == "win" else 0.0
+    shake = anim == "blocked"
+    rainbow = ["#c8414a", "#e0884a", "#e8c45a", "#86a85a", "#4a8ab0", "#5a62a8", "#9a5aa0"]   # washi tones round the rainbow
+    n_str, n_cr = 7, 4
+    for i in range(n_str):
+        a = TAU * i / n_str + turn
+        ph = i / n_str
+        sway = 0.05 * math.sin(TAU * (t + ph)) + (0.25 * math.sin(TAU * (3 * t + ph * 2)) if shake else 0.0)
+        hang = root * T(0.2 * math.cos(a), top, 0.2 * math.sin(a)) * RY(-a) * RX(sway) * RZ(0.03 * math.cos(TAU * (t + ph)))
+        sc.add(sd_capsule((0, 0, 0), (0, -0.58, 0), 0.0018), Mat("#f4efe4", rough=0.8), hang)                     # the thread
+        c = rainbow[i]
+        m = paper(c)
+        for j in range(n_cr):
+            y = -0.1 - 0.135 * j
+            mini_crane(sc, hang * T(0, y, 0) * RY(0.2 * (j % 2 - 0.5)), 0.45, m, m, flap)
+        sc.add(sd_cone(0.04, 0.006, 0.014, 0.003), gold_, hang * T(0, -0.6, 0))                                    # the tassel
+    # the great crane on top, gold, wings open
+    big = root * T(0, top + 0.04, 0) * RY(0.6)
+    mini_crane(sc, big, 0.75, gold_, gold_, 0.2 + (0.4 * math.sin(TAU * 2 * t) if anim == "win" else 0.1 * math.sin(TAU * t)))
+    return sc
+
+
 SCALE = {"random": 1.5, "beginner": 1.58, "monte_carlo": 1.65, "basic_minmax": 1.72, "mcts": 1.78, "minmax": 1.8, "features": 1.82, "mcts_nnue": 1.82,
-         "nnue193": 1.88, "dev": 1.8, "resnet": 1.85, "alphazero": 1.85}   # the folds bigger and bigger (the peacock and the dragon touch the frame above that)
+         "nnue193": 1.88, "dev": 1.8, "resnet": 1.85, "alphazero": 1.85, "baby": 1.3}   # the folds bigger and bigger (the peacock and the dragon touch the frame above that)
 CAST = {"random": ("Bateau en papier", boat), "beginner": ("Grenouille", frog), "monte_carlo": ("Lapin", rabbit),
         "basic_minmax": ("Renard", fox), "mcts": ("Papillon", butterfly), "minmax": ("Cygne", swan), "features": ("\u00c9l\u00e9phant", elephant), "mcts_nnue": ("Grue", crane),
-        "nnue193": ("Cerf", stag), "dev": ("Paon", peacock), "resnet": ("Lion", lion), "alphazero": ("Dragon de papier", dragon)}
+        "nnue193": ("Cerf", stag), "dev": ("Paon", peacock), "resnet": ("Lion", lion), "alphazero": ("Dragon de papier", dragon),
+        "baby": ("Mille grues", senbazuru)}
 ORIGAMI = {"ori_" + k: f for k, (_, f) in CAST.items()}
 NAMES = {"ori_" + k: n for k, (n, _) in CAST.items()}

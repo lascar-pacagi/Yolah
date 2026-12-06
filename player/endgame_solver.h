@@ -2,6 +2,8 @@
 #define ENDGAME_SOLVER_H
 #include "game.h"
 #include "solo_region.h"
+#include "target_rules.h"
+#include <array>
 #include <atomic>
 #include <condition_variable>
 #include <cstdint>
@@ -62,17 +64,30 @@ enum class EndgameOrdering {
 //            nothing (a target is taken once: its square is then occupied, then
 //            a hole); the value is the difference of targets taken;
 //   First    the first move that lands on a target wins (+1 for its player, −1
-//            for the other); nobody reaching one: 0 (a draw).
+//            for the other); nobody reaching one: 0 (a draw);
+//   All      the first side to take ALL its targets itself (its own and those of
+//            nobody, TargetRules::eligible) wins (+1, −1); a target of nobody taken
+//            by the opponent leaves a side unable to finish ("dead"); nobody
+//            finishing: 0. Who took a target is not on the board (a hole), so the
+//            two dead flags are part of the search's state (Worker::dead, in the
+//            table's key); solve() takes those of the game so far.
 // The remaining value still depends on the board and the side to move only
 // (the targets are fixed for the solver's lifetime), so the table works as is.
-enum class EndgameGoal { Points, Collect, First };
+// Targets may also belong to one side and have an order (game/target_rules.h):
+// they are then walls for some side; the moves and the end follow them, and
+// they too depend on the board alone.
+enum class EndgameGoal { Points, Collect, First, All };
 struct EndgameSolverOptions {
     EndgameOrdering ordering = EndgameOrdering::Fastest;
     int brute_force_free = 6;   // at most this many free squares: no table, no ordering
     int tt_bits = 21;           // 2^bits table entries (16 bytes each)
     bool pass_rule = true;      // a player who must pass has lost (see EndgameSolver::search); Points only
     EndgameGoal goal = EndgameGoal::Points;
-    uint64_t targets = 0;       // the target squares (Collect, First)
+    uint64_t targets = 0;       // the target squares (Collect, First, All)
+    // Their owners (the targets of BLACK, of WHITE; the others: of nobody) and their
+    // numbers (0: no order); see TargetRules. Collect and First only.
+    uint64_t only[2] = {0, 0};
+    std::array<uint8_t, 64> order{};
     // Threads of a solve (1: the plain sequential search, node for node). With
     // more, the work is shared at the nodes ("young brothers wait", see
     // EndgameSolver::split): at a node with at least split_min_free free
@@ -119,7 +134,9 @@ public:
     // current: the value so far for the side to move, when it is not the score
     // difference of the position (Collect: the targets taken so far, side to move −
     // opponent, minus any handicap; First: 0). The result's value includes it.
-    Result solve(const Yolah& yolah, bool wld_only, const std::atomic_bool* stop = nullptr, const int* current = nullptr);
+    // dead (All): bit `side` set when that side can no longer take all its targets (a
+    // target of nobody taken by its opponent so far).
+    Result solve(const Yolah& yolah, bool wld_only, const std::atomic_bool* stop = nullptr, const int* current = nullptr, uint8_t dead = 0);
     // A node budget for the next solves (0 = none): a solve that reaches it stops
     // like with the stop flag (complete = false). Used by the MCTS leaves
     // (player/leaf_minimax.h, "proven only"), where a clock per solve costs too much.
@@ -157,6 +174,7 @@ private:
         SplitPoint* parent = nullptr;   // the split point the master was working for
         Yolah pos;                      // the node's position, its hash
         uint64_t hash = 0;
+        uint8_t dead = 0;               // All: its dead flags (Worker::dead)
         // The moves (a plain array: a copied Yolah::MoveList would keep its end
         // pointer into the original list, on the master's stack).
         Move moves[Yolah::MAX_NB_MOVES];
@@ -179,6 +197,7 @@ private:
         uint64_t nodes = 0;
         SplitPoint* sp = nullptr;
         solo::Solver* solo = nullptr;   // the cluster solver of this thread (options.regions)
+        uint8_t dead = 0;               // All: the sides that can no longer finish, at the node searched
     };
     // One cluster solver per thread, kept from solve to solve (its memory grows).
     std::vector<std::unique_ptr<solo::Solver>> solos;
@@ -187,6 +206,14 @@ private:
     int regions_step(Worker& w, const Yolah& yolah, Yolah::MoveList& moves, int alpha, int beta, int& value);
 
     Options options;
+    // The walls of the target puzzles (options.only, options.order); walled: there are some.
+    TargetRules rules;
+    bool walled = false;
+    bool over(const Yolah& y) const { return walled ? rules.over(y) : y.game_over(); }
+    void gen_moves(const Yolah& y, Yolah::MoveList& ml) const {
+        if (walled) rules.moves(y, ml);
+        else y.moves(ml);
+    }
     std::unique_ptr<Entry[]> table;
     size_t table_size = 0;
     uint64_t nb_nodes = 0;
@@ -208,12 +235,13 @@ private:
     std::atomic<bool> solving{false};
 
     // What a move earns its player: Points 1 (a pass 0); Collect 1 on a target;
-    // First: FIRST_WIN on a target (the game ends there), else 0.
+    // First: FIRST_WIN on a target (the game ends there), else 0; All: 0.
     static constexpr int FIRST_WIN = 1000;
     int move_gain(Move m) const {
         if (options.goal == EndgameGoal::Points) return m != Move::none();
         const bool hit = m != Move::none() && (options.targets >> m.to_sq() & 1);
         if (options.goal == EndgameGoal::Collect) return hit;
+        if (options.goal == EndgameGoal::All) return 0;   // (its win: in move_value, the last target taken)
         return hit ? FIRST_WIN : 0;
     }
     // The search must stop: the stop flag, the node budget, or a cutoff at one of

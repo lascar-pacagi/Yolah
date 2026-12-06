@@ -126,7 +126,7 @@ int lmr_bucket(int free, int depth, size_t i, int hist, int tried);   // U5 (6) 
 //      −25.0 [−32.8, −17.2] (0.2 s), −16.2 [−23.5, −8.9] (1 s); top 2 −24.0,
 //      −25.2. The history's best moves pushed back (and reduced more by LMR,
 //      which grows with the move's rank). Step T closed: off.
-//   U. "fly reply" (the user's idea, 2026-11-17): a late move searched first
+//   U. "fly reply" (2026-11-17): a late move searched first
 //      at a reduced depth against a STRONGER reply (the opponent may also
 //      jump over pieces and holes along a queen's line); pruned if even so it
 //      stays <= alpha (mode 1), the node cut if it beats alpha (mode 2).
@@ -146,7 +146,7 @@ int lmr_bucket(int free, int depth, size_t i, int hist, int tried);   // U5 (6) 
 //      ("corr hist" 2, U6 +10.6). Neutral or worse: IIR, improving, singular
 //      extension / multi-cut, quiescence, razoring, futility per move, root
 //      audit, symmetry, learnt LMR, TT provenance, the reviews' fixes (U9, U10).
-//      Campaigns U12-U17 (2026-11-18, user's idea + Astra's review): ordering
+//      Campaigns U12-U17 (2026-11-18, after Astra's review): ordering
 //      bonus (and LMR reduction) for moves that land on an opponent piece's ray
 //      and cut off a cone of free squares behind the destination ("block weight",
 //      "block mode", "block steps", "block cone", "block multi", "block union",
@@ -210,7 +210,7 @@ struct MinMaxNNUE_DevOptions {
     int  rfp_margin = 3000;          // ["rfp margin"] per ply of depth (values: ±30000 = tanh ±1)
     bool null_move = false;          // ["null move"] null move pruning (−81 Elo in a match: off)
     int  null_move_reduction = 3;    // ["null move reduction"] R at depth 4; R = this + depth / 4 − 1
-    // U. "Fly reply" (the user's idea, 2026-11-17): at a non-PV node, a move m after the first is
+    // U. "Fly reply" (2026-11-17): at a non-PV node, a move m after the first is
     //    first searched at a reduced depth against a STRONGER reply: the opponent's next move may also
     //    jump over pieces and holes along a queen's line, landing on a free square. With a stronger
     //    opponent m can only look worse: value_fly(m) <= value(m). Mode 1: if even that is <= alpha,
@@ -350,7 +350,7 @@ struct MinMaxNNUE_DevOptions {
     int  fn_thr = 2000;                   // ["fn thr"] that table >= this: one ply less of LMR
     int  tt_bonus = 0;                    // ["tt bonus"] % of the bonus given to the table's move when the table cuts
     int  proxy_bonus = 0;                 // ["proxy bonus"] % of the bonus given to a proxy witness that cuts
-    // U12 (2026-11-18, user's idea): blocking an opponent piece's ray toward a zone of free squares
+    // U12 (2026-11-18): blocking an opponent piece's ray toward a zone of free squares
     int  block_weight = 0;                // ["block weight"] ordering weight per square of the blocked cone zone (0 off)
     int  block_mode = 0;                  // ["block mode"] 0 bonus added to the move's score, 1 tactical tier (SCORE_ARTICULATION) if zone >= "block min"
     int  block_min = 4;                   // ["block min"] minimum blocked zone score for mode 1 or "block lmr"
@@ -366,13 +366,13 @@ struct MinMaxNNUE_DevOptions {
     int  block_max_depth = 100;           // ["block max depth"] U16: only at nodes of at most this depth
     bool block_proxy = true;              // ["block proxy"] U16: false = exclude block bonus from proxy_cut witness selection (and skip computing it if proxy_cut cuts)
     bool block_lmr = false;               // ["block lmr"] one ply less of LMR when the blocked zone score >= "block min"
-    // U18 (2026-11-19, user's idea): our previous move took a piece from A to B (A is now a hole); undoing it is
+    // U18 (2026-11-19): our previous move took a piece from A to B (A is now a hole); undoing it is
     // usually bad, or we would not have moved: the same piece going back toward A on the same line ("back"),
     // or any piece landing next to A ("near"). An ordering malus, and optionally one ply more of LMR.
     int  undo_mode = 0;                   // ["undo mode"] 0 off, 1 back only, 2 near only, 3 both
     int  undo_malus = 3000;               // ["undo malus"] subtracted from the move's ordering score
     bool undo_lmr = false;                // ["undo lmr"] one ply more of LMR for such a move
-    // U19 (2026-11-19, user's idea): the COVERAGE of our group = the union of the free squares our pieces
+    // U19 (2026-11-19): the COVERAGE of our group = the union of the free squares our pieces
     // reach in one queen move (each counted once, the opponent ignored). A move that enlarges it is
     // usually good, above all if it loses none of the squares covered before (the landing square aside).
     int  cover_weight = 0;                // ["cover weight"] ordering += weight × (coverage after − coverage before); 0 off
@@ -401,7 +401,7 @@ struct MinMaxNNUE_DevOptions {
     int  gate_ext_min = 6;               // ["gate ext min"] 
     int  opp_lmr = 0;                    // ["opp lmr"] 10 opponent mobility: a late move removing >= "opp lmr k" opponent moves reduced one ply less, a passive one (none removed, not next to its pieces) one more
     int  opp_lmr_k = 3;                  // ["opp lmr k"] 
-    // OF3 (the user's opening filters, doc/solving.html section 7): in the opening (at least
+    // OF3 (the opening filters, doc/solving.html section 7): in the opening (at least
     // "of free" free squares), a late move failing the filter G+F (it takes fewer than "of take"
     // moves from the opponent, or lands on the line of one of our other pieces at most two
     // squares away) is reduced "of lmr" more plies. OF2: G+F keeps a third of the moves at no

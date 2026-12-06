@@ -3,7 +3,7 @@
 // leaf_minimax.h — the minimax NNUE (MinMaxNNUE_DevPlayer) as the value of the
 // MCTS ResNet's leaves, late in the game (campaign H2, nnue/leafmm_campaign.sh).
 //
-// The idea (user, 2026-11-23): campaign H1 switched from the MCTS ResNet to the
+// The idea (2026-11-23): campaign H1 switched from the MCTS ResNet to the
 // minimax for the whole move; here the MCTS keeps the move choice and the
 // ResNet's policy (the priors of the expanded node), but from some ply on the
 // value of a new leaf is a short minimax search from that leaf instead of the

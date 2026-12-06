@@ -412,31 +412,244 @@ def search(pos, alpha, beta):
 <p>A proof of this size does not fit one computer's day, but its top is tiny. Cut the tree at a fixed depth, solve each position there independently (a <strong>task</strong>, on its own core, with its own table), and combine the results by minimax. For Baby Yolah the cut is two plies deep:</p>
 </div>
 <div class="diagram wide" id="d-split"></div>
-<script type="text/x-code" data-lang="python" data-title="pseudo code · combining the tasks (test/sixsix_solve_main.cpp --combine; doc/final_baby.cpp combine)">
-def combine(tree, value):                        # value[task]: for Black to move, or UNKNOWN
-    start = -2; all_known = True
-    for b in tree.black_moves:
-        w = -2; missing = 0                      # White's best after b, from White's side
-        for task in tree.replies[b]:
-            if value[task] is UNKNOWN: missing += 1
-            else: w = max(w, -value[task])
-        if w == +1 or missing == 0:              # White wins on one reply, or all replies known
-            start = max(start, -w)
-        else:
-            all_known = False
-    if start == +1: return WIN                   # one Black move wins: the rest is not needed
-    return start if all_known else UNKNOWN
+<div class="col">
+<p><strong>The task list.</strong> <code>sixsix_solve --list</code> builds the top of the tree: Black's 36 moves from the start, then White's replies to each, 1 212 positions two plies deep. Each has 26 free squares and Black to move. Many of them are the same position seen in a mirror, and need to be solved only once. To find them, each position gets a <em>name</em>, its <strong>key</strong>, the same for a position and its mirror images:</p>
+<ol>
+<li>the position is transformed by each of the four symmetries that keep the start (§2.6): the identity, the half turn and the two diagonal reflections. That gives four boards, the position and its three images;</li>
+<li>each board is written as three 64-bit numbers: Black's pieces, White's pieces, the holes (a bit per square);</li>
+<li>the four boards are compared as numbers (Black's first, then White's, then the holes on a tie), and the smallest is kept: it is the key.</li>
+</ol>
+<p>If two positions are images of each other, their four boards are the same four boards (in another order), so the smallest is the same: they get the same key. If they are not, no board is shared and the keys differ. The positions with the same key make <strong>one task</strong>; the first one met is the one solved. That leaves <strong>304 tasks</strong>, about four leaves for each. A Black move has 31 to 35 replies; the tasks have 27 to 39 Black moves each.</p>
+<p>The list is numbered in a fixed order: Black's moves as the move generator gives them, White's replies likewise, and a key gets its number the first time it is met. Every program that builds the list (the tasks on the cluster, the combination, the status) builds the same one, so task 117 is the same position everywhere and only the number travels.</p>
+</div>
+<script type="text/x-code" data-lang="cpp" data-title="test/sixsix_solve_main.cpp · the four symmetries that keep the start, and the key of a position">
+// a1 = bit 0, h8 = bit 63 (Baby Yolah's 6×6 board is b2-g7 inside the 8×8 bitboard)
+uint64_t rot180(uint64_t b) {               // the half turn: square s → 63 - s
+    uint64_t r = 0;
+    for (; b; b &= b - 1) r |= uint64_t(1) << (63 - std::countr_zero(b));
+    return r;
+}
+uint64_t diag(uint64_t b) {                 // the a1-h8 reflection: (file, rank) → (rank, file)
+    uint64_t r = 0;
+    for (; b; b &= b - 1) { const int s = std::countr_zero(b); r |= uint64_t(1) << ((s % 8) * 8 + s / 8); }
+    return r;
+}
+// k = 0 identity, 1 half turn, 2 a1-h8 diagonal, 3 a8-h1 diagonal (= half turn of the first):
+// the four that send each colour's corners onto its own corners (§2.6)
+uint64_t sym(uint64_t b, int k) { return k == 0 ? b : k == 1 ? rot180(b) : k == 2 ? diag(b) : rot180(diag(b)); }
+
+struct Key {                                // a position: Black's pieces, White's, the holes
+    uint64_t b, w, h;
+    bool operator<(const Key& o) const { return std::tie(b, w, h) < std::tie(o.b, o.w, o.h); }
+};
+Key canonical(const Yolah& y) {             // the smallest of its four images: the same for all four
+    Key best{~0ull, ~0ull, ~0ull};
+    for (int k = 0; k < 4; k++) {
+        const Key c{sym(y.bitboard(BLACK), k), sym(y.bitboard(WHITE), k), sym(y.empty_bitboard(), k)};
+        if (c < best) best = c;
+    }
+    return best;
+}
+</script>
+<script type="text/x-code" data-lang="cpp" data-title="test/sixsix_solve_main.cpp · build_tree: the two plies, and one task per class of positions">
+struct Tree {
+    std::vector<Move> black;                    // Black's 36 moves from the start
+    std::vector<std::vector<Move>> white;       // white[b]: White's replies after black[b]
+    std::vector<std::vector<int>> task;         // task[b][r]: the task of the position black[b], white[b][r]
+    std::vector<Yolah> tasks;                   // the 304 positions to solve, Black to move
+};
+
+Tree build_tree() {
+    Tree t;
+    const Yolah s = start_position();
+    Yolah::MoveList bl;
+    s.moves(bl);                                // Black's moves, in the generator's fixed order
+    std::map<Key, int> index;                   // canonical key → task number
+    for (const Move bm : bl) {
+        t.black.push_back(bm);
+        Yolah a = s;
+        a.play(bm);                             // after Black's move: White to move
+        Yolah::MoveList wl;
+        a.moves(wl);
+        t.white.emplace_back(wl.begin(), wl.end());
+        t.task.emplace_back();
+        for (const Move wm : wl) {
+            Yolah b = a;
+            b.play(wm);                         // two plies deep: Black to move, 26 free squares
+            const Key k = canonical(b);
+            auto it = index.find(k);
+            if (it == index.end()) {            // a new class: it becomes the next task,
+                it = index.emplace(k, int(t.tasks.size())).first;
+                t.tasks.push_back(b);           //   this position (the first met) is the one solved
+            }
+            t.task.back().push_back(it->second);   // an old class: the same task again
+        }
+    }
+    return t;                                   // 36 moves, 1 212 leaves, 304 tasks
+}
 </script>
 <div class="col">
-<p><strong>Early stops.</strong> A Black first move is <em>lost</em> as soon as one of its replies is a White win; the start is <em>won</em> as soon as one Black move has all its replies won. If Black wins, the solution needs only one Black move's ~34 tasks, solved to the end, plus nothing else; proving a draw or a loss needs every Black move. A smarter scheduler would solve the most promising Black move's tasks first; the current array simply runs them all.</p>
+<p><code>task[b][r]</code> is the bridge between the two programs: <code>--task i</code> solves <code>tasks[i]</code>, and <code>--combine</code> reads the value of each leaf (b, r) at <code>task[b][r]</code>, which is the <code>task_of(p)</code> of the combination below. Each program rebuilds the tree itself rather than reading it from a file: the order of the moves is fixed, so the numbers come out the same every time.</p>
+</div>
+<div class="tbl"><table>
+<tr><th>level</th><th class="num-r">count</th><th>what it is</th></tr>
+<tr><td>Black's first moves</td><td class="num-r">36</td><td>from the start, 32 free squares</td></tr>
+<tr><td>positions two plies deep</td><td class="num-r">1 212</td><td>a Black move, then a White reply; 31 to 35 replies per move</td></tr>
+<tr><td>tasks</td><td class="num-r">304</td><td>the same, up to the four colour-keeping symmetries; 26 free squares, Black to move</td></tr>
+</table></div>
+<div class="col">
+<p><strong>Launching the tasks.</strong> The tasks run on the cluster as one Slurm <em>array</em>: a single submission with 304 elements, numbered 0 to 303. Slurm gives each element its number in <code>SLURM_ARRAY_TASK_ID</code>, and that number is the task's number in the list. One line on the login node submits them all:</p>
+</div>
+<script type="text/x-code" data-lang="bash" data-title="nnue/sixsix_solve.sh · the submission (on the login node)">
+bash nnue/sixsix_solve.sh            # submit: the whole array
+#   sbatch -p insa-cpu --exclude=crn04,…,crn15 \
+#          --array=0-303%200 --cpus-per-task=1 --mem=4G --time=7-00:00:00 \
+#          --export=ALL,STAGE=run nnue/sixsix_solve.sh
+bash nnue/sixsix_solve.sh status     # tasks solved, running, the values so far
+bash nnue/sixsix_solve.sh resubmit   # the tasks with no result and not queued
+</script>
+<div class="col">
+<ul>
+<li><strong><code>--array=0-303%200</code></strong>: elements 0 to 303, at most 200 running at once (the rest wait in the queue and start as others finish).</li>
+<li><strong><code>--cpus-per-task=1</code></strong>: the solver is single-threaded. 304 independent tasks keep the cluster busy better than one task on many threads, and a task's table belongs to it alone.</li>
+<li><strong><code>--mem=4G</code></strong>: the transposition table has 2<sup>27</sup> entries of 16 bytes, 2 GB, plus the program and the strategy written at the end.</li>
+<li><strong><code>--time=7-00:00:00</code></strong>: seven days. The local measures gave about 10<sup>10</sup> nodes per task at 26 free squares, an hour or so, but the cost has a heavy tail: some tasks take many times the median.</li>
+<li><strong><code>--exclude</code></strong>: the old nodes without AVX2 or that cannot run the container.</li>
+</ul>
+<p>Each element then runs the same script with <code>STAGE=run</code>:</p>
+</div>
+<script type="text/x-code" data-lang="bash" data-title="nnue/sixsix_solve.sh · one array element (STAGE=run)">
+i=${SLURM_ARRAY_TASK_ID}                               # this element's task
+build_alphazero_learn sixsix_solve                     # built for this node's CPU, in the container
+sixsix_solve --list | head -1                          # the list: 304 tasks, into the log
+sixsix_solve --task $i --tt 27 --out results/task_$i.tmp \
+  && mv results/task_$i.tmp results/task_$i.txt        # "i value nodes seconds"
+sixsix_solve --combine results/task_*.txt > combined.tmp \
+  && mv combined.tmp combined.txt                      # the values so far, by minimax
+</script>
+<div class="col">
+<ol>
+<li><strong>Build.</strong> The program is compiled on the node, for its processor (the cluster mixes EPYC and older Xeon nodes, and an executable built with one's instructions may not run on the other).</li>
+<li><strong>Check.</strong> <code>--list</code> prints the number of tasks into the log, to compare with the 304 the array was submitted for; <code>--task</code> refuses a number outside the list.</li>
+<li><strong>Solve.</strong> <code>--task i</code> solves position i to the end with the normal-play solver (win, draw or loss for Black to move). Every 30 minutes it writes a progress line (nodes, hours) to its log, which <code>status</code> shows for the tasks still running. Once the value is known, while the table still holds the proof, it writes the strategy, <code>results/strategy_i.bin</code> (§2.8).</li>
+<li><strong>Write, atomically.</strong> The result goes to <code>task_i.tmp</code>, renamed <code>task_i.txt</code> once complete. A task killed by the time limit or by a node failure leaves no <code>.txt</code>, so a file that exists always holds a whole result.</li>
+<li><strong>Combine.</strong> Every task that finishes re-runs the minimax below over all the results found so far and rewrites <code>combined.txt</code>: the value of each Black first move and of the start, as far as they are known.</li>
+</ol>
+<p><strong>What a task runs: from the launch down to the minimax.</strong> The line <code>sixsix_solve --task $i</code> goes through four functions, each calling the next. Nothing else runs in a task: no network, no heuristic, no time limit, only the exact search of §2.3–2.6 on one position.</p>
+</div>
+<script type="text/x-code" data-lang="cpp" data-title="test/sixsix_solve_main.cpp · main, --task i (shortened: options, progress thread, strategy)">
+int main(int argc, char** argv) {
+    magic::init(); zobrist::init();             // the move generator's tables
+    const Tree tree = build_tree();             // the 36 Black moves, their replies, the 304 tasks
+    ...
+    if (mode == "--task") {
+        const int i = std::atoi(argv[2]);       // = SLURM_ARRAY_TASK_ID
+        NormalPlaySolver::Options o;
+        o.tt_bits = 27;                         // --tt 27: 2^27 entries, 2 GB
+        NormalPlaySolver solver(o);             // a fresh table, this task's alone
+        const int v = solver.solve(tree.tasks[i]);   // +1 / 0 / -1 for Black to move
+        out << i << ' ' << v << ' ' << solver.nodes << ' ' << seconds << '\n';   // task_i.tmp
+        ...                                     // then the strategy (§2.8), with the same table
+    }
+}
+</script>
+<script type="text/x-code" data-lang="cpp" data-title="player/normal_play_solver.cpp · solve: two yes/no questions (§2.4)">
+int NormalPlaySolver::solve(const Yolah& y) {
+    const State s{y.bitboard(BLACK), y.bitboard(WHITE), y.empty_bitboard(), y.current_player(), 0};
+    if (search(s, 0, 1) >= 1) return 1;          // "does the side to move win?"   window ]0, 1[
+    return search(s, -1, 0) >= 0 ? 0 : -1;       // if not: "does it at least draw?" window ]-1, 0[
+}
+</script>
+<script type="text/x-code" data-lang="cpp" data-title="player/normal_play_solver.cpp · search: the minimax itself (negamax, alpha-beta, table; comments added)">
+int NormalPlaySolver::search(State s, int alpha, int beta) {   // value for the side to move, s.stm
+    nodes++;
+    reduce(s);                                 // private regions off the board, into the tempo credit (§6)
+    const uint64_t k = key(s);                 // smallest of the 8 symmetric images (§2.6)
+    if (const Entry* e = probe(k)) {           // the table (§2.5): bounds [lo, hi] already proved
+        if (e->lo >= beta) return e->lo;       //   enough to answer the question: no search
+        if (e->hi <= alpha) return e->hi;
+        if (e->lo == e->hi) return e->lo;      //   the exact value
+        alpha = max(alpha, e->lo); beta = min(beta, e->hi);   // otherwise a narrower window
+    }
+    if (blocked)                               // the end (§3): who is blocked first
+        return stm == WHITE ? -1                       // White blocked: Black wins
+             : (white_can_move ? -1 : 0);              // Black blocked: White wins, or both: a draw
+    order(moves);                              // the table's move first, then the fewest replies for the opponent
+    int best = -2;
+    for (Move m : moves) {                     // (+ spending one tempo of the credit, if it has some)
+        State c = s after m;  c.stm = 1 - s.stm;
+        const int v = -search(c, -beta, -alpha);     // the opponent's value, negated: negamax
+        if (v > best) {
+            best = v;
+            if (v > alpha) { alpha = v; if (v >= beta) break; }   // beta cut: the question is answered
+        }
+    }
+    store(k, lo, hi, best_move);               // best > alpha0: lo = best; best < beta: hi = best
+    return best;
+}
+</script>
+<div class="col">
+<ul>
+<li><strong>The minimax is <code>search</code></strong>, written as <em>negamax</em>: a single function for both sides, every value from the side to move, the opponent's value negated (<code>-search(c, -beta, -alpha)</code>). It calls itself once per move, down to the blocked positions, 26 plies at most from a task.</li>
+<li><strong><code>solve</code> never asks "what is the value?"</strong> It asks twice a yes/no question with a null window (§2.4). The first <code>search(s, 0, 1)</code> stops at the first move found winning. If there is none, the second <code>search(s, -1, 0)</code> reuses the table the first one filled.</li>
+<li><strong>The two levels of minimax are separate.</strong> <code>search</code> is the minimax <em>inside</em> a task, from 26 free squares down. <code>combine</code> below is the minimax <em>above</em> the tasks, the two plies cut off at the top. A task knows nothing of the others: they share no table, and only the value in <code>task_i.txt</code> goes up.</li>
+</ul>
+<p><strong>Resubmitting.</strong> <code>resubmit</code> walks the 304 numbers and keeps those with no <code>task_i.txt</code> that are not in the queue (<code>squeue</code>): they were killed. It submits an array of exactly those numbers (<code>--array=17,203,…</code>). Nothing is lost by running a task twice; a task already solved is never run again.</p>
+</div>
+<div class="col">
+<p><strong>Combining the results.</strong> A task's value is from Black's side (Black is to move in every task): +1 a Black win, 0 a draw, −1 a loss. The combination goes back up the two plies:</p>
+</div>
+<script type="text/x-code" data-lang="python" data-title="pseudo code · combining the tasks (test/sixsix_solve_main.cpp --combine; doc/final_baby.cpp combine)">
+# value[t]: the result of task t, read from results/task_t.txt, for BLACK (Black is to move in every task):
+#   +1 Black wins, 0 draw, -1 White wins.  A task not finished yet has no value.
+
+def value_of_black_move(b):
+    """What Black's first move b is worth to Black: +1, 0, -1, or None (not known yet)."""
+    white_best = None                       # White's best reply to b, among the replies already solved
+    unsolved = 0                            # replies to b whose task is not finished
+    for r in white_replies(b):              # 31 to 35 replies
+        p = start.play(b).play(r)           # the position two plies deep (Black to move)
+        t = task_of(p)                      # its task: p, or a symmetric image of p
+        if t not in value:
+            unsolved += 1
+            continue
+        for_white = -value[t]               # the same result, seen by White (a Black win is a White loss)
+        if white_best is None or for_white > white_best:
+            white_best = for_white          # White will play its best reply
+    if white_best == +1:                    # one reply wins for White: White plays it,
+        return -1                           #   b loses for Black, whatever the unsolved replies give
+    if unsolved == 0:                       # every reply solved: White's best is exact
+        return -white_best                  #   b is worth to Black the opposite of White's best
+    return None                             # otherwise White may still have a better reply among the unsolved
+
+def value_of_start():
+    known = [value_of_black_move(b) for b in black_moves]   # 36 values, some None
+    if +1 in known:  return +1             # one Black move wins: Black plays it, Black wins
+    if None in known: return None          # an unknown move might still be better than the known ones
+    return max(known)                      # all known: Black's best (a draw or a loss)
+</script>
+<div class="col">
+<p>Two levels of choice, in opposite directions. After Black's move <code>b</code>, <strong>White</strong> chooses among its replies the one that is best for White. At the start, <strong>Black</strong> chooses among its 36 moves the one that is best for Black. The tasks give values from Black's side, so at White's level they are negated: a task worth +1 (Black wins) is a reply worth −1 to White.</p>
+<p><strong>Why "task" and not "reply".</strong> The 1 212 positions two plies deep are only 304 different positions up to symmetry. <code>task_of(p)</code> finds the one that was solved: <code>p</code> itself or a symmetric image of it, which has the same value. So the same task serves several replies, often after several different Black moves.</p>
+<p><strong>A worked example: Black's move b2–c2</strong>, which has 35 White replies, so 35 positions to know.</p>
+</div>
+<div class="tbl wide"><table>
+<tr><th>what is solved among the 35</th><th>White's best so far</th><th>unsolved</th><th>b2–c2 for Black</th><th>why</th></tr>
+<tr><td>20 replies, all tasks +1 (Black wins after each)</td><td class="num-r">−1</td><td class="num-r">15</td><td><em>unknown</em></td><td>every reply tried so far loses for White, but one of the 15 others may win for White</td></tr>
+<tr><td>the same 20, then one task −1 (White wins)</td><td class="num-r">+1</td><td class="num-r">14</td><td><strong>−1, lost</strong></td><td>White has a winning reply; the 14 others cannot change that</td></tr>
+<tr><td>all 35, all +1</td><td class="num-r">−1</td><td class="num-r">0</td><td><strong>+1, won</strong></td><td>whatever White replies, Black wins: so the start is won for Black</td></tr>
+<tr><td>all 35, some 0, none −1</td><td class="num-r">0</td><td class="num-r">0</td><td><strong>0, draw</strong></td><td>White's best is a draw; the start is known only when all 36 moves are</td></tr>
+</table></div>
+<div class="col">
+<p><strong>The two directions are not the same price.</strong> A Black move is <em>refuted</em> by a single task (one White reply that wins). It is <em>proved</em> winning only by all of its 31 to 35 replies, every one of them a Black win. The start follows the same pattern one level up: a win needs one Black move, proved; a draw or a loss needs all 36 Black moves, each settled. With values all +1 so far (the tasks solved are White replies that lose), each solved task makes its Black moves more likely winners but settles none until their last reply is in. Scheduling the tasks of the most promising Black move first would reach a winning proof with about 34 tasks; the current array simply runs all 304 in their number order.</p>
 </div>
 
 <h3 id="sw-strategy"><span class="num">2.8</span>From the value to the strategy, and checking it</h3>
 <div class="col">
-<p>The cluster job gives the value of the start and of each first move: an <strong>ultra-weak</strong> solution, plus the top of the strategy. To make it <strong>weak</strong>, the winning moves below the tasks are needed too. Two ways:</p>
+<p>The values of the 304 tasks give the value of the start and of each first move: an <strong>ultra-weak</strong> solution, plus the top of the strategy. To make it <strong>weak</strong>, the moves below the tasks are needed too. Two ways:</p>
 <ul>
-<li><strong>store the proof</strong>: re-run each needed task with the proof's moves written out (at Black's nodes the move that achieved the value, at White's nodes every reply), as large as the proof tree itself (not known yet);</li>
-<li><strong>an oracle</strong>: store nothing, and recompute Black's move whenever it is needed. At 26 free squares that takes hours, but each move makes the next position cheaper (×3.6 per free square), so playing out a whole game against any defence costs about as much as the first move.</li>
+<li><strong>store the proof</strong>: write the proof's moves out (at the prover's nodes the move that achieves the value, at the other side's nodes every reply). This is what each task does, right after its solve, while the table still holds the proof (<code>results/strategy_i.bin</code>). A won task gives the winner's strategy, a drawn one both sides' (each side's way to hold the draw). The walk stops at <strong>16 free squares</strong>: below, the solver finds a move live in a fraction of a second. At the prover's nodes the move is the table's (mapped back from the canonical frame), checked by the solver with a null window, else the next one, those leaving the fewest replies first. One record per prover position, 27 bytes: the three bitboards (Black, White, holes), the side to move, the move's two squares. Positions where a side is blocked are not stored: the result is then decided whatever is played;</li>
+<li><strong>an oracle</strong>: store nothing, and recompute the prover's move whenever it is needed. At 26 free squares that takes hours, but each move makes the next position cheaper (×3.6 per free square), so playing out a whole game against any defence costs about as much as the first move.</li>
 </ul>
 <p>Either way the proof must be <strong>checked by a separate program</strong>: one that walks the stored tree, verifies that every White reply is present at White's nodes, that Black's move is legal, and that every leaf is a first block in Black's favour. The checker is simple; the solver, with its credit, canonical keys and table, is not. That is how checkers and Othello were certified.</p>
 </div>
@@ -454,7 +667,55 @@ def check(node):                                 # independent of the solver
     return set(node.replies) == set(node.pos.moves()) and all(check(c) for c in node.children)
 </script>
 
-<h3 id="sw-pns"><span class="num">2.9</span>Proof-number search, the other classical tool</h3>
+<h3 id="sw-play"><span class="num">2.9</span>Playing the solution: both colours, variety, and how much to store</h3>
+<div class="col">
+<p>A weak solution is a strategy for <em>one</em> side from the start. A program that plays Baby Yolah perfectly with either colour, and not always the same game, needs a little more than the files. What the job leaves: the value of every position two plies deep (the 304 classes, so all 1212 positions), and below each one the strategy of the side that gets the value (both sides on a draw). Say the start is a win for Black; the same holds with the colours exchanged, and on a draw each side plays its drawing strategy.</p>
+<p><strong>The winning side.</strong> First move: one of the first moves proven to win (all White replies to it won for Black). After White's reply the position is a task (up to a symmetry, see below): its records give Black's move at every position of the proof, down to 16 free squares. Below, the solver finds a winning move live: one null-window test per candidate, the table's move first, usually the first one tried. Against any defence this player never loses. The records are those of the task's representative: a game position is looked up by its canonical key, and the stored move is mapped through the symmetry that takes the representative to the game's position.</p>
+<p><strong>The losing side.</strong> Against perfect play every move loses, so the program cannot do better than lose; it can make winning hard, and it must punish a mistake. Two cases:</p>
+<ul>
+<li>the opponent keeps to the strategy: every White move is in the proof (it holds every reply), so White may play any of them and the next position is still covered;</li>
+<li>the opponent leaves the strategy: the position is outside the proof and its value is unknown; it may be a draw or a win for White. After a first move that is not a proven win, the next position is one of the 1212, all solved: White takes a reply worth a draw or a win for it, and follows its own strategy there (drawn tasks hold both sides' strategies, tasks lost by Black hold White's). Deeper, a position off the proof has not been solved. It is solved live when it is small enough (table below); before that, a heuristic player (the dev minimax) plays until the solver can take over, so the program is exact from that point on.</li>
+</ul>
+<p>Being exact after any mistake from the start would mean storing the value of every position reachable by one deviation from the proof, which is close to a strong solution of the top of the tree.</p>
+</div>
+<div class="tbl"><table>
+<thead><tr><th class="num-r">Free squares</th><th class="num-r">Nodes to solve, median (Baby Yolah)</th><th class="num-r">Time at 3.9 M nodes/s (one core)</th></tr></thead>
+<tbody>
+<tr><td class="num-r">16</td><td class="num-r">230 k</td><td class="num-r">0.06 s</td></tr>
+<tr><td class="num-r">18</td><td class="num-r">760 k</td><td class="num-r">0.2 s</td></tr>
+<tr><td class="num-r">20</td><td class="num-r">17 M</td><td class="num-r">4 s</td></tr>
+<tr><td class="num-r">22</td><td class="num-r">230 M</td><td class="num-r">1 min</td></tr>
+<tr><td class="num-r">24</td><td class="num-r">~3 × 10<sup>9</sup> (×3.6 per square)</td><td class="num-r">~13 min</td></tr>
+</tbody></table></div>
+<div class="col">
+<p>The medians come from section 11; the range is wide (a factor of 20 at 22 free squares). Finding a move in a won position costs less than the full value: the first move tried usually wins, and one null-window test proves it.</p>
+<p><strong>Variety.</strong> Several sources, none of which costs the result:</p>
+<ul>
+<li><strong>The symmetries.</strong> The start is unchanged by the four colour-keeping symmetries; the image of a strategy by any of them is a strategy. Drawing one of the four at the start of a game and playing the images of the stored moves gives four games that look different for the same proof.</li>
+<li><strong>The losing side</strong> may play any move while the opponent keeps to the proof: all of them are covered. A random move, the move the dev minimax prefers, or the one that leaves the winner the fewest winning answers (measured live below about 20 free squares) are all valid choices.</li>
+<li><strong>The winning side's first move</strong>: any proven winning first move.</li>
+<li><strong>Below the live threshold</strong>, the winning side can test every move and choose among all the winning ones (at random, or the dev minimax's preferred one among them). Above it, the files hold one move per position. Storing several winning moves per position would need one more proof for each, during the extraction.</li>
+</ul>
+<p><strong>How much to store.</strong> The files can be cut at a higher number of free squares, and the solver can play live below the cut. A cut at 20 free squares costs a few seconds per move at worst, at the cut itself, and less after each move. The cut is a filter on the existing files: each record holds its position, hence its number of free squares. With the <strong>dev minimax</strong> below the cut instead of the solver, the result is no longer guaranteed: the dev player is strong but its evaluation is not exact, and in a won position it can choose a move that only draws, or loses. It is not a strategy. Its loss is measurable: positions of the files at a given number of free squares, the dev player on the winning side against the solver on the other, and the share of games still won. Where the dev player fits is in choosing among proven moves (a style for the winner), and on the losing side off the proof until the solver can take over.</p>
+</div>
+<script type="text/x-code" data-lang="python" data-title="pseudo code · a perfect player for either colour">
+LIVE = 20                                        # below: the solver live (seconds at most)
+
+def move(pos):                                   # the program's move, whatever its colour
+    if pos.free <= LIVE:                         # exact: every winning (or drawing) move, one of them
+        best = value(pos)                        # one solve, then a null-window test per move
+        good = [m for m in pos.moves() if -value(pos.play(m)) == best]
+        return prefer(good)                      # random, or the dev minimax's choice among them
+    rec = strategy.get(canonical(pos))           # the stored move, when pos is in a proof of ours
+    if rec: return unmap(rec.move, pos)          # through the symmetry of pos's class
+    if pos.plies == 1:                           # after the opponent's first move: all 1212 are solved
+        return best_reply_by_task_values(pos)
+    if our_side_is_losing_in_the_proof(pos):     # every move of ours is covered while the opponent keeps to it
+        return prefer(pos.moves())
+    return dev_minimax(pos)                      # off the proof, too large to solve: the best guess
+</script>
+
+<h3 id="sw-pns"><span class="num">2.10</span>Proof-number search, the other classical tool</h3>
 <div class="col">
 <p>Alpha-beta explores depth first with a fixed order. <strong>Proof-number search</strong> (Allis 1994) grows the tree best first: each node carries the number of leaves that would still have to be proved to prove it (its proof number) and to disprove it (its disproof number). At an OR node the proof number is the <em>minimum</em> over the children (one is enough) and the disproof number the <em>sum</em> (all must fail); at an AND node the reverse. The search always expands the <strong>most-proving node</strong>, reached by following the smallest numbers from the root: it goes where the proof is cheapest, which pays off in irregular trees, where some branches end very early (a quick block in Yolah). Its depth-first variant df-pn uses little memory; the checkers proof used proof numbers to decide which positions to hand to its alpha-beta solvers. It is not used yet for Yolah: with three values and a good move ordering, alpha-beta with a table is already close to the minimal tree on the measured positions.</p>
 </div>
@@ -473,7 +734,7 @@ def pns(root):
     return root.pn == 0                          # proved
 </script>
 
-<h3 id="sw-example"><span class="num">2.10</span>A real proof on Baby Yolah</h3>
+<h3 id="sw-example"><span class="num">2.11</span>A real proof on Baby Yolah</h3>
 <div class="col">
 <p>A position of a random Baby Yolah game at 8 free squares, Black to move (<code>doc/build_baby_proof.cpp</code>). Black has 8 moves and only one wins. The whole game tree below it has <b id="bp-full"></b> positions; a minimax that stops at the first winning move visits <b id="bp-mm"></b>; the proof keeps <b id="bp-proof"></b>. Click a position to see it. Orange frames are Black's nodes (one move kept), teal frames White's (every reply), green ones the leaves, where White is blocked first.</p>
 </div>
@@ -768,6 +1029,7 @@ if (!board_moves && !spend) {   // blocked
 <p><strong>Following it.</strong> Each task writes its node count every 30 minutes (<code>progress:</code> lines in its log); <code>bash nnue/sixsix_solve.sh status</code> gives the tasks solved, running and pending, the values found, the progress of the running ones and the combined tree; <code>resubmit</code> sends again what failed or ran out of time. The value of the start appears in <code>~/SixSix/combined.txt</code> as soon as it is settled.</p>
 <p><strong>The code, commented</strong> (in French): <code>doc/final_baby.{h,cpp}</code> holds the whole solver (the "blocked first" rule, private regions turned into a credit, the canonical key, the three-valued alpha-beta with its table), the start, the 304 tasks and their combination. <code>test/final_baby_check.sh</code> checks it against the real code: on 140 random positions (Baby Yolah at 12–18 free squares, the 8×8 board at 14–18), the same values <em>and the same node counts</em>; symmetric positions with the same value; the tree (36 moves, 1212 leaves, 304 tasks, no two tasks symmetric); and the combination against a direct minimax.</p>
 <p><strong>Status</strong> (4 December 2026): cluster job 812730, submitted on 3 December. The first task finished after 21.2 hours on an old Xeon (crn02), 1.12 × 10<sup>11</sup> nodes: a win for Black to move, so that White reply loses (it says nothing yet about the start, which needs every reply to some Black move). That is about twice the estimate above: on the cluster's older nodes the 304 tasks would take some 6 500 CPU hours with the first version of the solver. Two changes followed for the tasks not yet started (section 2.4 and 2.5): the value from two yes/no questions (about 0.56 of the nodes) and a table of two-entry buckets (0.85 to 0.9), roughly halving the cost of each remaining task.</p>
+<p><strong>6 December 2026:</strong> 42 of the 304 tasks solved, 37 won by Black to move and 5 drawn; median 14.2 hours and 8.2 × 10<sup>10</sup> nodes per task, the longest 61 hours. The five draws are all replies to the same first move, e4-c2 (with its three symmetric images, e4-g6, d5-b3 and d5-f7): every reply to it solved so far holds the draw, so Black cannot win with it. Each of the eight other first moves has only won replies so far; the most advanced, b2-c3 (and g7-f6), has 12 of its 35 replies solved.</p>
 </div>
 </section>
 
@@ -783,7 +1045,7 @@ if (!board_moves && !spend) {   // blocked
 </section>
 
 <footer class="col" style="margin-top:56px; padding-top:14px; border-top:1px solid var(--rule); font-family:var(--font-display); font-size:13px; color:var(--ink-3)">
-Repository state: 3 December 2026. Local measures on an i7-12700K (WSL2); cluster: the INSA CPU partition.
+Repository state: 6 December 2026. Local measures on an i7-12700K (WSL2); cluster: the INSA CPU partition.
 </footer>
 
 </main>

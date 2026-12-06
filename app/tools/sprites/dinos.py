@@ -21,7 +21,7 @@ import os
 import numpy as np
 import torch
 from render import Scene, Mat, T, RX, RY, RZ, srgb, sd_sphere, sd_ellipsoid, sd_box, sd_capsule, sd_cylinder, \
-    sd_torus, sd_cone, fbm
+    sd_torus, sd_cone, sd_plane_cut, fbm
 from models import base, BASE_TOP, TAU, glow
 from heroic import chain, bezier, HEAD
 from arctic import fur, EYE, IVORY
@@ -525,12 +525,88 @@ def coelophysis(anim, t, side):
 
 
 SCALE = {"random": 1.0, "beginner": 1.0, "monte_carlo": 1.0, "basic_minmax": 1.05, "mcts": 1.08, "minmax": 1.1, "features": 1.12, "mcts_nnue": 1.05,
-         "nnue193": 1.08, "dev": 1.12, "resnet": 1.12, "alphazero": 1.15}
+         "nnue193": 1.08, "dev": 1.12, "resnet": 1.12, "alphazero": 1.15, "baby": 1.5}
+# ─── 13 · Bébé argentinosaure (the Baby Yolah solver) ───────────────────────
+def argentinosaurus_baby(anim, t, side):
+    """The hatchling of the largest land animal there ever was (some 70 t, 35 m):
+    for now a baby with big eyes, out of an egg the size of a ball, in a nest of
+    twigs and fern leaves; a piece of shell still on its head. Peaceful (a plant
+    eater, just born), powerful (it will be the biggest of them all). idle: it looks
+    round, blinks, breathes; move: the egg hops; win: it stretches its neck up and
+    calls, the cap of shell wobbling; blocked: it ducks back into the egg."""
+    sc = Scene()
+    base(sc, side)
+    hop = 0.05 * abs(math.sin(TAU * t)) if anim == "move" else 0.0
+    tremble = 0.06 * math.sin(TAU * 4 * t) if anim == "blocked" else 0.0
+    root = RY(YAW) * T(0, BASE_TOP + hop, 0) * RZ(tremble)
+    # the nest: a low ring of twigs, a few fern leaves
+    twig = Mat("#5a3e26", rough=0.9, pattern=lambda pl, pw, n: {"albedo": srgb("#5a3e26") * (0.55 + 0.6 * fbm(pw * 90, 3))[:, None]})
+    sc.add(sd_torus(0.2, 0.03), Mat("#3a2a1a", rough=1.0), root * T(0, 0.02, 0))          # the dark heart of the nest
+    for k in range(22):   # twigs criss-crossing round it, at two heights
+        a = TAU * k / 22 + 0.13 * (k % 3)
+        y = 0.025 + 0.025 * (k % 2)
+        da = 0.75 if k % 2 else -0.65
+        r0, r1 = 0.25 - 0.02 * (k % 3), 0.17 + 0.015 * (k % 2)
+        sc.add(sd_capsule((r0 * math.cos(a), y, r0 * math.sin(a)), (r1 * math.cos(a + da), y + 0.012, r1 * math.sin(a + da)), 0.0075 + 0.002 * (k % 2)),
+               twig if k % 3 else Mat("#8a6a44", rough=0.9), root)
+    for k in range(5):
+        a = TAU * k / 5 + 0.6
+        sc.add(sd_thin(0.09, 0.006, 0.03), flat("#4a7a3a"), root * T(0.26 * math.cos(a), 0.05, 0.26 * math.sin(a)) * RY(-a) * RZ(0.25))
+    # the egg: the lower shell, a jagged rim, cream with speckles
+    egg = Mat("#efe6d2", rough=0.55, pattern=lambda pl, pw, n: {"albedo": srgb("#efe6d2") * (1 - 0.35 * (fbm(pl * 45, 2) > 0.62).float())[:, None]})
+    E = root * T(0, 0.15, 0)
+    sc.add(sd_ellipsoid(0.15, 0.17, 0.15), egg, E)
+    sc.add(sd_ellipsoid(0.138, 0.158, 0.138), egg, E, op="sub")
+
+    def jag(p):   # above a zigzag line round the egg: cut away
+        ang = torch.atan2(p[:, 2], p[:, 0])
+        return -(p[:, 1] - (0.03 + 0.028 * (torch.remainder(ang * 7 / TAU * 2, 2.0) - 1.0).abs()))
+    sc.add(jag, egg, E, op="sub")
+    # the baby: the body inside, the neck and the big head out, the front feet over the rim
+    duck = 0.1 if anim == "blocked" else 0.0
+    call = anim == "win"
+    look = 0.5 * math.sin(TAU * t) if anim == "idle" else 0.0
+    breath = 0.004 * math.sin(TAU * t * 2)
+    m = skin("#8a9a6a", "#e0d6b0", 80, spots="#6a7a52")
+    B = E * T(0, 0.02 - duck, 0.0)
+    sc.add(sd_ellipsoid(0.1, 0.085 + breath, 0.11), m, B)
+    up = 0.08 if call else 0.0
+    neck = bezier((0, 0.05, 0.05), (0, 0.13 + up * 0.5, 0.08), (0, 0.2 + up, 0.1 - up * 0.4), (0, 0.24 + up, 0.12 - up * 0.5), 6)
+    chain(sc, neck, [0.05, 0.046, 0.042, 0.04, 0.038, 0.037], m, B, blend=0.03)
+    hp = B.point(*neck[-1]).tolist()
+    pitch = -0.6 if call else 0.15
+    hd = T(*hp) * RY(YAW + look) * RX(pitch)
+    sc.add(sd_ellipsoid(0.06, 0.055, 0.065), m, hd * T(0, 0.01, 0.01), blend=0.02)                 # the big round skull
+    sc.add(sd_ellipsoid(0.042, 0.035, 0.05), m, hd * T(0, -0.012, 0.055), blend=0.025)             # the short snout
+    blink = anim == "idle" and (t * 2) % 1 > 0.9
+    for sgn in (-1, 1):
+        if blink:
+            sc.add(sd_ellipsoid(0.02, 0.006, 0.02), m, hd * T(0.045 * sgn, 0.02, 0.03))
+        else:
+            sc.add(sd_sphere(0.019), EYE, hd * T(0.046 * sgn, 0.02, 0.028))                          # big baby eyes
+            sc.add(sd_sphere(0.005), glow("#ffffff", 2.0), hd * T(0.058 * sgn, 0.03, 0.04))         # the catchlight
+        sc.add(sd_sphere(0.006), PUPIL, hd * T(0.018 * sgn, 0.012, 0.1))                           # nostrils
+    if call:   # the mouth open, calling
+        sc.add(sd_ellipsoid(0.03, 0.012 + 0.008 * abs(math.sin(TAU * 2 * t)), 0.03), Mat("#7a2a2a", rough=0.5), hd * T(0, -0.03, 0.07))
+    for sgn in (-1, 1):   # the front feet over the rim
+        sc.add(sd_capsule((0.07 * sgn, 0.0, 0.06), (0.1 * sgn, 0.07 - duck, 0.13), 0.025), m, B, blend=0.02)
+        sc.add(sd_ellipsoid(0.03, 0.02, 0.032), m, B * T(0.1 * sgn, 0.06 - duck, 0.14), blend=0.01)
+    # the tip of the tail curled out of the far side
+    tail = bezier((-0.05, -0.02, -0.08), (-0.12, 0.02, -0.12), (-0.18, 0.08, -0.08), (-0.17, 0.12, -0.02), 5)
+    chain(sc, tail, [0.035, 0.03, 0.024, 0.018, 0.012], m, B, blend=0.02)
+    # the cap of shell on its head
+    wob = 0.25 * math.sin(TAU * 2 * t) if call else 0.08 * math.sin(TAU * t)
+    cap = hd * T(0, 0.055, 0.0) * RZ(wob) * RX(0.15)
+    sc.add(sd_plane_cut(sd_ellipsoid(0.07, 0.06, 0.07), (0, -1, 0), 0.0), egg, cap)
+    sc.add(sd_ellipsoid(0.062, 0.052, 0.062), egg, cap, op="sub")
+    return sc
+
+
 CAST = {"random": ("Brachiosaure", brachiosaurus), "beginner": ("Parasaurolophus", parasaurolophus),
         "monte_carlo": ("Stégosaure", stegosaurus), "basic_minmax": ("Ankylosaure", ankylosaurus),
         "mcts": ("Tricératops", triceratops), "minmax": ("Pachycéphalosaure", pachycephalosaurus), "features": ("Cœlophysis", coelophysis),
         "mcts_nnue": ("Dilophosaure", dilophosaurus),
         "nnue193": ("Ptéranodon", pteranodon), "dev": ("Allosaure", allosaurus), "resnet": ("Spinosaure", spinosaurus),
-        "alphazero": ("Tyrannosaure", tyrannosaurus)}
+        "alphazero": ("Tyrannosaure", tyrannosaurus), "baby": ("Bébé argentinosaure", argentinosaurus_baby)}
 DINOS = {"dino_" + k: f for k, (_, f) in CAST.items()}
 NAMES = {"dino_" + k: n for k, (n, _) in CAST.items()}

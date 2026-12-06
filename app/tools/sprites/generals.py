@@ -92,6 +92,44 @@ def face(sc, x, r, sk_c, anim, t, hair_c="#3a2a20", nose=1.0, brow_c=None, eye_p
     sc.add(sd_ellipsoid(r * 0.16, r * 0.045, r * 0.06), lm, mo * T(0, -r * 0.04 - (r * 0.06 if anim == "win" else 0), r * 0.01), blend=r * 0.02)
 
 
+def child_face(sc, x, r, sk_c, anim, t, hair_c="#1a1614", iris="#2a1e16"):
+    """A small child's face: a round head with a high forehead, the features low and close
+    together, big open eyes (bright, with catchlights), full cheeks with a blush, a small
+    button nose, a small mouth that smiles; thin short brows."""
+    sk = aged_skin(sk_c, 0.0)
+    sc.add(sd_ellipsoid(r * 0.98, r * 1.02, r * 0.98), sk, x * T(0, r * 0.1, -r * 0.05))                        # cranium
+    sc.add(sd_ellipsoid(r * 0.74, r * 0.6, r * 0.66), sk, x * T(0, -r * 0.26, r * 0.2), blend=r * 0.3)            # the round face
+    sc.add(sd_ellipsoid(r * 0.3, r * 0.2, r * 0.28), sk, x * T(0, -r * 0.62, r * 0.4), blend=r * 0.2)             # the small chin
+    blush = Mat("#f0a090", rough=0.6, sss=0.5)
+    for sgn in (-1, 1):
+        sc.add(sd_sphere(r * 0.27), sk, x * T(r * 0.42 * sgn, -r * 0.3, r * 0.5), blend=r * 0.2)                  # full cheeks
+        sc.add(sd_ellipsoid(r * 0.13, r * 0.08, r * 0.03), blush, x * T(r * 0.47 * sgn, -r * 0.34, r * 0.72) * RY(0.55 * sgn))   # the blush
+        sc.add(sd_ellipsoid(r * 0.12, r * 0.2, r * 0.08), sk, x * T(r * 0.94 * sgn, -r * 0.12, -r * 0.05) * RY(0.3 * sgn), blend=r * 0.05)   # ears
+    # the button nose
+    sc.add(sd_capsule((0, -r * 0.06, r * 0.8), (0, -r * 0.24, r * 0.9), r * 0.035, r * 0.065), sk, x, blend=r * 0.06)
+    # the eyes: big, low on the head, barely sunk; an upper lid only (open wide), shut to smile when it wins
+    look = 0.15 * math.sin(TAU * t) if anim == "idle" else 0.0
+    closed = anim == "win" or (anim == "idle" and abs(t - 0.6) < 0.04)
+    for sgn in (-1, 1):
+        ec = x * T(r * 0.29 * sgn, -r * 0.04, r * 0.78)
+        if closed:   # a happy closed eye: an arc of lash, the lid round over it
+            sc.add(sd_sphere(r * 0.15), sk, ec, blend=r * 0.02)
+            sc.add(sd_plane_cut(sd_torus(r * 0.09, r * 0.018), (0, 0, 1), r * 0.01), flat("#1a1614", 0.6), ec * T(0, -r * 0.05, r * 0.135) * RX(math.pi / 2))   # ∩
+        else:
+            sc.add(sd_sphere(r * 0.16), eye_mat((look, 0.05, 1.0), iris=iris, ri=0.68, rp=0.3), ec)
+            sc.add(sd_plane_cut(sd_sphere(r * 0.172), (0, -1, 0.1), -r * 0.11), sk, ec, blend=r * 0.012)         # upper lid
+            sc.add(sd_plane_cut(sd_sphere(r * 0.168), (0, -1, 0.1), -r * 0.105), flat("#1a1614", 0.6), ec * T(0, -r * 0.004, r * 0.006))   # its lash line
+        sc.add(sd_capsule((0, 0, 0), (r * 0.2 * sgn, -r * 0.02, -r * 0.04), r * 0.022, r * 0.014), flat(hair_c, 0.8),
+               x * T(r * 0.19 * sgn, r * 0.2, r * 0.9))                                                        # thin brows
+    # the mouth: small, smiling (open in a laugh when it wins)
+    mo = x * T(0, -r * 0.44, r * 0.8)
+    lm = Mat("#d07a70", rough=0.45, sss=0.4)
+    if anim == "win":   # a laugh: the open mouth, a half moon
+        sc.add(sd_plane_cut(sd_ellipsoid(r * 0.11, r * 0.09, r * 0.05), (0, 1, 0), r * 0.01), flat("#6a1a1e", 0.6), mo * T(0, r * 0.01, r * 0.03))
+    else:   # a smile: the lower half of a ring (∪)
+        sc.add(sd_plane_cut(sd_torus(r * 0.075, r * 0.02), (0, 0, -1), -r * 0.005), lm, mo * T(0, r * 0.04, r * 0.035) * RX(math.pi / 2 - 0.25))
+
+
 def hair_cap(sc, x, r, c, front=0.35, back=-0.6, bulk=1.06, curls=False):
     hm = Mat(c, rough=0.5, pattern=lambda pl, pw, n: {"albedo": srgb(c) * (0.75 + 0.4 * fbm(pl * 60, 2))[:, None]})
 
@@ -317,8 +355,8 @@ def officer(sc, p, d, H=1.0):
         sc.add(sd_ellipsoid(0.021, 0.028, 0.014), sk, hand)
         sc.add(sd_capsule((0, 0.01, 0.01), (0.012 * sgn, -0.012, 0.018), 0.007), sk, hand, blend=0.004)       # the thumb
         hands.append(hand)
-    nk = 0.055 * H
-    hr = 0.058 * H
+    nk = 0.055 * H * d.get("neck", 1.0)
+    hr = 0.058 * H * d.get("head", 1.0)      # "head": a child's head, big for its body
     hy = max(sh_y + nk + hr * 0.95, 0.335 * H + hr * 0.75)
     sc.add(sd_capsule((0, sh_y - 0.03, 0), (0, hy - hr * 0.7, 0.01), 0.027, 0.024), sk, torso)
     hx = torso * T(0, hy, 0.012) * RY(p.yaw) * RX(p.pitch - 0.1)
@@ -396,9 +434,12 @@ def general(anim, t, side, g):
     d.setdefault("skin", g.get("skin", "#e2b096"))
     rig = officer(sc, p, d, H=g.get("h", 1.0))
     r, x = rig["hr"], rig["head"]
-    face(sc, x, r, d["skin"], anim, t, g.get("hair", "#3a2a20"), g.get("nose", 1.0), eye_patch=g.get("patch", False),
-         iris=g.get("iris", "#5a6a7a"), cheeks=g.get("cheeks", 1.0), jaw=g.get("jaw", 1.0), long=g.get("long", 1.0),
-         aquiline=g.get("aquiline", 0.0), brow=g.get("brow", 1.0), age=g.get("age", 0.0))
+    if g.get("child"):
+        child_face(sc, x, r, d["skin"], anim, t, g.get("hair", "#1a1614"), g.get("iris", "#2a1e16"))
+    else:
+        face(sc, x, r, d["skin"], anim, t, g.get("hair", "#3a2a20"), g.get("nose", 1.0), eye_patch=g.get("patch", False),
+             iris=g.get("iris", "#5a6a7a"), cheeks=g.get("cheeks", 1.0), jaw=g.get("jaw", 1.0), long=g.get("long", 1.0),
+             aquiline=g.get("aquiline", 0.0), brow=g.get("brow", 1.0), age=g.get("age", 0.0))
     if "head" in g:
         g["head"](sc, x, r, anim, t)
     if "body" in g:
@@ -624,7 +665,99 @@ def anastole(sc, x, r, c):
         sc.add(sd_ellipsoid(r * 0.1, r * 0.4, r * 0.18), hm, x * T(r * 0.86 * sgn, -r * 0.25, r * 0.2), blend=r * 0.05)
 
 
+def pose_scroll(p, anim, t):
+    """Both hands before the chest, holding the bamboo book open (idle: reading,
+    the head bowed over it); win: the right hand raises it."""
+    if anim == "win":
+        p.l = [0.4, 0.15, 0.5]
+        return
+    p.l = [0.7, -0.6, 1.3]
+    p.r = [0.7, -0.6, 1.3]
+    if anim == "idle":   # the child reads, then looks up at the board: the head raised (the camera looks from above)
+        p.pitch = -0.2 + 0.08 * math.sin(TAU * t)
+    elif anim == "blocked":
+        p.pitch = -0.05
+
+
+def bamboo_book(sc, xf, n=9, open_=1.0):
+    """A book of bamboo slips (jiǎndú): n slips side by side on an arc, tied with two
+    cords, a column of characters inked down each."""
+    slip = Mat("#d8b878", rough=0.55, clearcoat=0.3, pattern=lambda pl, pw, n_: {
+        "albedo": srgb("#d8b878") * (0.8 + 0.25 * fbm(pl * vec(20, 200, 20), 2))[:, None]})
+    ink = Mat("#1a1410", rough=0.5)
+    w = 0.017 * open_ + 0.004
+    for k in range(n):
+        u = k - (n - 1) / 2
+        a = u * 0.09 * open_
+        q = xf * T(math.sin(a) * 0.12, 0, (math.cos(a) - 1) * 0.12) * RY(a)
+        sc.add(sd_box(w * 0.5 - 0.0008, 0.075, 0.002, 0.001), slip, q)
+        for j in range(6):
+            sc.add(sd_box(0.003, 0.0035, 0.0006), ink, q * T(0, 0.055 - 0.021 * j, 0.0022))
+    for y in (0.045, -0.045):
+        sc.add(sd_plane_cut(sd_torus(0.12, 0.0018), (0, 0, -1), -0.07), Mat("#6a3a1a", rough=0.7), xf * T(0, y, -0.12))
+
+
+def sun_tzu_body(sc, rig, anim, t):
+    # the long robe crossed over to the right (jiāolǐng), the white inner collar, a wide black sash,
+    # sleeves hanging wide; the Art of War on bamboo slips in his hands
+    T_ = rig["torso"]
+    Hh = rig["H"]
+    for sgn in (-1, 1):
+        sc.add(sd_box(0.007, 0.035 * Hh, 0.004, 0.003), wool("#f2ece0", 0.7), T_ * T(0.017 * sgn, 0.285 * Hh, 0.08) * RZ(-0.6 * sgn))  # the V of the inner collar
+        hand = rig["l" if sgn < 0 else "r"]
+        sc.add(sd_cone(0.09, 0.045, 0.028, 0.01), wool("#5a1e1a", 0.8), hand * T(0, 0.085, -0.012) * RX(0.15))           # the wide sleeve's bell
+        sc.add(sd_ellipsoid(0.02, 0.07, 0.045), wool("#5a1e1a", 0.8), hand * T(0, 0.07, -0.04), blend=0.01)              # its hanging fold
+    sc.add(sd_box(0.01, 0.085 * Hh, 0.004, 0.003), wool("#1a1a1a", 0.7), T_ * T(0.03, 0.215 * Hh, 0.081) * RZ(-0.6))            # the black trim of the crossing
+    if anim == "win":
+        bk = held(rig["r"], -math.pi + 0.3) * T(0, 0.11, 0.0)
+        bamboo_book(sc, bk, n=9, open_=0.9)
+    elif rig["H"] < 0.9:   # the child: the book between its hands, wherever they are
+        mid = (rig["l"].point(0, 0, 0) + rig["r"].point(0, 0, 0)) / 2
+        lx, ly, lz = rig["body"].to_local(mid.reshape(1, 3))[0].tolist()
+        bamboo_book(sc, rig["body"] * T(lx, ly + 0.03, lz + 0.05) * RX(-0.55), n=7, open_=1.0)
+    else:
+        bk = rig["body"] * T(0, 0.865, 0.3) * RX(-0.55)                                                      # between the hands
+        bamboo_book(sc, bk, n=9, open_=1.0)
+
+
+def scholar_cap(sc, x, r):
+    """The topknot under a small black lacquered cap (guān), a jade pin through it."""
+    lac = Mat("#141414", rough=0.25, clearcoat=1.0)
+    sc.add(sd_sphere(r * 0.32), Mat("#1a1614", rough=0.5), x * T(0, r * 1.0, -r * 0.1))
+    sc.add(sd_box(r * 0.22, r * 0.25, r * 0.35, r * 0.12), lac, x * T(0, r * 1.12, -r * 0.08))
+    sc.add(sd_capsule((-r * 0.55, 0, 0), (r * 0.55, 0, 0), r * 0.05), Mat("#5ab88a", rough=0.15, clearcoat=1.0, sss=0.6), x * T(0, r * 1.12, -r * 0.05))
+
+
+def child_buns(sc, x, r, anim=None, t=0.0):
+    """A child's hair in ancient China (zǒngjiǎo): parted in the middle, two round
+    buns high on the head, each tied with a red ribbon."""
+    hair_cap(sc, x, r, "#1a1614", front=0.55, back=-0.55, bulk=1.07)
+    hm = Mat("#1a1614", rough=0.5, pattern=lambda pl, pw, n: {"albedo": srgb("#1a1614") * (0.75 + 0.4 * fbm(pl * 60, 2))[:, None]})
+    sc.add(sd_plane_cut(sd_ellipsoid(r * 1.0, r * 1.09, r * 1.05), (0, -1, 0.55), -0.3 * r), hm, x * T(0, r * 0.1, -r * 0.06))   # the crown (over face()'s cranium)
+    hm = Mat("#1a1614", rough=0.5, pattern=lambda pl, pw, n: {"albedo": srgb("#1a1614") * (0.75 + 0.4 * fbm(pl * 60, 2))[:, None]})
+    for sg in (-1, 1):
+        sc.add(sd_sphere(r * 0.27), hm, x * T(r * 0.6 * sg, r * 0.95, -r * 0.08))
+        sc.add(sd_torus(r * 0.2, r * 0.05), Mat("#c8202a", rough=0.6), x * T(r * 0.53 * sg, r * 0.78, -r * 0.08) * RZ(0.6 * sg))
+
+
+def sun_tzu_head(sc, x, r, anim, t):
+    hair_cap(sc, x, r, "#1a1614", front=0.45, back=-0.5, bulk=1.03)
+    scholar_cap(sc, x, r)
+    bm = Mat("#3a3634", rough=0.7, pattern=lambda pl, pw, n: {"albedo": srgb("#3a3634") * (0.7 + 0.5 * fbm(pl * 90, 2))[:, None]})
+    for sg in (-1, 1):   # the long thin moustache, drooping past the chin
+        sc.add(sd_capsule((r * 0.05 * sg, -r * 0.36, r * 0.92), (r * 0.32 * sg, -r * 0.48, r * 0.8), r * 0.04, r * 0.03), bm, x)
+        sc.add(sd_capsule((r * 0.32 * sg, -r * 0.48, r * 0.8), (r * 0.36 * sg, -r * 1.05, r * 0.72), r * 0.03, r * 0.012), bm, x)
+    sway = 0.04 * math.sin(TAU * t)
+    sc.add(sd_capsule((0, -r * 0.88, r * 0.78), (sway * r, -r * 1.75, r * 0.66), r * 0.16, r * 0.03), bm, x)   # the long pointed beard
+
+
 G = {
+    # Sun Tzu as a child (the Baby Yolah solver): small, the head big for the body, round cheeks,
+    # the two buns of a child, already reading the Art of War
+    "baby": dict(name="Sun Tzu enfant", plate="Sun Tzu", hair="#1a1614", skin="#ecc09a", iris="#2a1e16", child=True, h=0.72, pose=pose_scroll,
+                 dress=dict(coat="#7a2420", legs="#7a2420", skirt="robe", boots="#141414", boot="shoe", belt="#141414", collar="#141414",
+                            w=0.8, head=2.0, neck=0.4),
+                 head=child_buns, body=sun_tzu_body),
     "alphazero": dict(name="Napoléon", plate="Napoléon", hair="#3a2a1e", nose=1.0, iris="#6a7a8a", jaw=1.05, cheeks=1.05, pose=pose_still,
                       dress=dict(coat="#1e2a5c", lapels="#f2f0ea", collar="#1e2a5c", cuffs="#b8242a", vest="#f2f0ea", legs="#f2f0ea",
                                  skirt="tails", epaulettes="fringe", buttons=(-0.03, 0.03), nbuttons=6),
@@ -704,7 +837,7 @@ def marshal_user(anim, t, side):
     return general(anim, t, side, g)
 
 
-ORDER = ["random", "beginner", "monte_carlo", "mcts", "basic_minmax", "minmax", "mcts_nnue", "nnue193", "features", "resnet", "dev", "alphazero"]
+ORDER = ["random", "beginner", "monte_carlo", "mcts", "basic_minmax", "minmax", "mcts_nnue", "nnue193", "features", "resnet", "dev", "alphazero", "baby"]
 GENERALS = {"gen_" + k: (lambda k: lambda anim, t, side: general(anim, t, side, G[k]))(k) for k in ORDER}
 GENERALS["gen_human"] = marshal_user
 NAMES = {"gen_" + k: G[k]["name"] for k in ORDER}
@@ -714,3 +847,4 @@ PLATES = {"gen_" + k: G[k]["plate"] for k in ORDER}
 # drawing's file): 1 to 5 by the place in the set, five for Napoleon alone
 RANKS = ["random", "beginner", "monte_carlo", "basic_minmax", "mcts", "minmax", "features", "mcts_nnue", "nnue193", "dev", "resnet", "alphazero"]
 STARS = {"gen_" + k: 1 + i * 4 // (len(RANKS) - 1) for i, k in enumerate(RANKS)}
+STARS["gen_baby"] = 5   # Sun Tzu, the Baby Yolah solver: it plays Baby Yolah perfectly

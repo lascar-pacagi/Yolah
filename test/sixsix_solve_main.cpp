@@ -355,8 +355,9 @@ int main(int argc, char** argv) {
             }
         }
         // White's value after each Black move: the best of its replies, −(Black's value there);
-        // known when a reply wins for White, or when every reply is known.
-        int best = -2, unknown_moves = 0;
+        // known when a reply wins for White, or when every reply is known. Before that, a reply
+        // that holds the draw already bounds it: Black can no longer win with that move.
+        int best = -2, unknown_moves = 0, capped = 0;
         for (size_t b = 0; b < tree.black.size(); b++) {
             int w = -2, missing = 0;
             for (int t : tree.task[b]) {
@@ -367,10 +368,13 @@ int main(int argc, char** argv) {
             const bool known = w == 1 || missing == 0;
             const Move m = tree.black[b];
             std::printf("%s-%s: %s (%zu replies, %d not solved yet)\n", name(m.from_sq()).c_str(), name(m.to_sq()).c_str(),
-                        known ? (w == 1 ? "loss for Black" : w == 0 ? "draw" : "win for Black") : "unknown", tree.task[b].size(), missing);
+                        known ? (w == 1 ? "loss for Black" : w == 0 ? "draw" : "win for Black") : w == 0 ? "unknown, at best a draw for Black" : "unknown",
+                        tree.task[b].size(), missing);
             if (known) best = std::max(best, -w);
             else unknown_moves++;
+            if (w >= 0) capped++;
         }
+        std::printf("Black first moves that can no longer win: %d of %zu\n", capped, tree.black.size());
         std::printf("%zu of %zu tasks solved; the start: ", val.size(), tree.tasks.size());
         if (best == 1) std::printf("WIN for Black (a winning first move is known)\n");
         else if (unknown_moves == 0) std::printf("%s\n", best == 0 ? "DRAW" : "LOSS for Black");

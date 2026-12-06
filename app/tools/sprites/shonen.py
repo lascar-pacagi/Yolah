@@ -27,7 +27,7 @@ from render import Scene, Mat, T, RX, RY, RZ, srgb, sd_sphere, sd_ellipsoid, sd_
 from models import base, BASE_TOP, TAU, glow, gold
 from legends import cloth, iron, silver, wood, skin, base_pose, held
 from heroic import adult, chain, bezier, scales, HEAD
-from arctic import quadruped, fur, EYE
+from arctic import quadruped, fur, EYE, NOSE
 from kaiju import lightning
 from origami import sd_hull
 
@@ -483,14 +483,48 @@ def onmyoji(anim, t, side):
 
 
 # ─── 7 · Raijū ──────────────────────────────────────────────────────────────
+def wolf_head(sc, head, s, fm, bm, anim, eye_col="#fff04a"):
+    """A wolf's head on the quadruped's `head` frame (+z the muzzle, +y up), drawn
+    after the photographs of a grey wolf: a broad skull, the brow over the eyes, the
+    stop down to a long straight muzzle, the light lower jaw, the cheeks' ruff of fur
+    swept back, tall pointed ears with a light inside, almond eyes that glow."""
+    howl = anim == "win"
+    S = s
+    sc.add(sd_ellipsoid(0.064 * S, 0.055 * S, 0.068 * S), fm, head * T(0, 0.006 * S, -0.004 * S))                         # the skull
+    for sgn in (-1, 1):
+        sc.add(sd_ellipsoid(0.026 * S, 0.016 * S, 0.024 * S), fm, head * T(0.026 * sgn * S, 0.03 * S, 0.042 * S), blend=0.012 * S)   # the brow
+        for k in range(3):   # the cheeks' ruff: tufts swept back and out
+            a = (0.045 * sgn * S, (-0.012 - 0.017 * k) * S, (0.012 - 0.008 * k) * S)
+            b = ((0.098 - 0.02 * (k == 2)) * sgn * S, (-0.03 - 0.022 * k) * S, (-0.04 - 0.01 * k) * S)
+            sc.add(sd_capsule(a, b, 0.024 * S, 0.004 * S), bm if k == 2 else fm, head, blend=0.012 * S)
+    sc.add(sd_capsule((0, -0.004 * S, 0.04 * S), (0, -0.016 * S, 0.128 * S), 0.036 * S, 0.023 * S), fm, head, blend=0.016 * S)   # the muzzle, the stop above
+    sc.add(sd_ellipsoid(0.03 * S, 0.016 * S, 0.055 * S), bm, head * T(0, -0.03 * S, 0.085 * S), blend=0.01 * S)                  # its light underside
+    jaw = head * T(0, -0.036 * S, 0.035 * S) * RX(0.38 if howl else 0.04)
+    sc.add(sd_capsule((0, -0.008 * S, 0), (0, -0.012 * S, 0.082 * S), 0.022 * S, 0.014 * S), bm, jaw, blend=0.006 * S)          # the lower jaw
+    if howl:
+        sc.add(sd_ellipsoid(0.018 * S, 0.012 * S, 0.05 * S), Mat("#5a0e1a", rough=0.5), head * T(0, -0.04 * S, 0.085 * S))   # the open mouth
+    sc.add(sd_ellipsoid(0.019 * S, 0.014 * S, 0.014 * S), NOSE, head * T(0, -0.006 * S, 0.142 * S))                             # the nose
+    fang = Mat("#fff8ec", rough=0.3, clearcoat=0.5)
+    for sgn in (-1, 1):
+        sc.add(sd_capsule((0.016 * sgn * S, -0.034 * S, 0.112 * S), (0.017 * sgn * S, -0.052 * S, 0.11 * S), 0.0045 * S, 0.001 * S), fang, head)   # the fangs
+        sc.add(sd_capsule((0.024 * sgn * S, -0.034 * S, 0.05 * S), (0.017 * sgn * S, -0.035 * S, 0.118 * S), 0.0025 * S), NOSE, head)   # the lips' dark line
+        # the ears: tall, pointed, turned forward, the inside light
+        E = head * T(0.036 * sgn * S, 0.05 * S, -0.012 * S) * RZ(-0.28 * sgn) * RX(-0.1)
+        sc.add(sd_cone(0.034 * S, 0.028 * S, 0.003 * S, 0.002), fm, E * T(0, 0.03 * S, 0), blend=0.008 * S)
+        sc.add(sd_cone(0.026 * S, 0.017 * S, 0.002 * S, 0.001), bm, E * T(0, 0.026 * S, 0.012 * S))
+        # the eyes: a dark almond, a glowing iris, under the brow
+        Ey = head * T(0.031 * sgn * S, 0.018 * S, 0.058 * S) * RY(0.45 * sgn) * RZ(-0.3 * sgn)
+        sc.add(sd_ellipsoid(0.017 * S, 0.008 * S, 0.008 * S), NOSE, Ey)
+        sc.add(sd_ellipsoid(0.012 * S, 0.0065 * S, 0.006 * S), Mat(eye_col, rough=0.1, emissive=eye_col, emit=1.6), Ey * T(0, 0, 0.003 * S))
+        sc.add(sd_ellipsoid(0.003 * S, 0.006 * S, 0.004 * S), NOSE, Ey * T(0, 0, 0.0075 * S))   # the pupil, a slit
+
+
 def raiju(anim, t, side):
     sc = Scene()
     base(sc, side)
     fm, bm = fur("#28305e", 140, 0.6), fur("#b8c2e8", 140, 0.5)
-    root, head = quadruped(sc, anim, t, fm, bm, s=1.35, leg=1.05, bulk=1.05, snout=1.1, ears=1.2)
-    for sgn in (-1, 1):
-        sc.add(thin_ellipsoid(0.018, 0.006, 0.008), Mat("#fff04a", rough=0.1, emissive="#ffe84a", emit=1.5), head * T(0.04 * sgn, 0.027, 0.072) * RZ(-0.4 * sgn))
-        sc.add(sd_cone(0.03, 0.01, 0.001, 0.001), Mat("#ffffff", rough=0.3), head * T(0.022 * sgn, -0.06, 0.15) * RX(math.pi))
+    root, head = quadruped(sc, anim, t, fm, bm, s=1.35, leg=1.05, bulk=1.05, snout=1.1, ears=1.2, draw_head=False)
+    wolf_head(sc, head, 1.35, fm, bm, anim)
     for k in range(11):    # a mane of lightning: jagged glowing spikes along the neck and back
         u = k / 10
         z = 0.28 - 0.42 * u
@@ -709,11 +743,121 @@ def tenryu(anim, t, side):
     return sc
 
 
+# ─── the Baby Yolah solver: Xiǎo Héshang, the little Shaolin monk ───────────
+def little_monk(anim, t, side):
+    """A child monk of Shaolin, the shaved head, the saffron robe, a mala of wooden
+    beads round the neck, sitting cross-legged in meditation, the eyes closed and
+    the palms pressed together; he floats above a flat stone, and the stones of the
+    courtyard float round him in a slow ring of golden chi. Peaceful (a child,
+    asleep in his meditation), powerful (the stones rise by themselves). idle: he
+    breathes, floats up and down, the stones turn (a whole turn per loop); move: he
+    rises higher; win: he opens his eyes and smiles, his right palm pushes forward
+    and a ring of chi rolls out; blocked: he tips, one eye opens, the stones drop."""
+    sc = Scene()
+    base(sc, side)
+    win, blk = anim == "win", anim == "blocked"
+    sk = skin("#f0c8a0", 0.45)
+    robe = cloth("#e8901e", 0.8)
+    sash = cloth("#b8401a", 0.8)
+    under = cloth("#f2d890", 0.85)
+    float_ = {"move": 0.06 * math.sin(math.pi * t), "win": 0.03}.get(anim, 0.0) + 0.015 * math.sin(TAU * t)
+    tip = 0.2 * math.sin(TAU * 2 * t) if blk else 0.0
+    # the flat stone on the base, moss on it
+    sc.add(sd_plane_cut(sd_ellipsoid(0.2, 0.05, 0.17), (0, -1, 0), 0.0), STONE, RY(HEAD + 0.4) * T(0, BASE_TOP, 0))
+    sc.add(sd_plane_cut(sd_ellipsoid(0.09, 0.03, 0.07), (0, -1, 0), 0.0), Mat("#5a7a3a", rough=0.95), RY(HEAD + 0.4) * T(-0.08, BASE_TOP + 0.03, 0.05))
+    B = RY(HEAD) * T(0, BASE_TOP + 0.15 + float_, 0) * RZ(tip)
+    breath = 0.004 * math.sin(TAU * 2 * t)
+    # the legs, crossed: the robe over the lap, two shins crossing, the feet soles up
+    sc.add(sd_ellipsoid(0.17, 0.055, 0.12), robe, B * T(0, 0.0, 0.03))
+    for sgn in (-1, 1):
+        sc.add(sd_capsule((sgn * 0.13, 0.0, 0.03), (-sgn * 0.05, 0.03, 0.12), 0.042, 0.035), robe, B, blend=0.02)
+        sc.add(sd_ellipsoid(0.028, 0.018, 0.045), sk, B * T(-sgn * 0.06, 0.055, 0.1) * RY(sgn * 0.7))   # the foot, sole up
+    # the body: a small round torso in the robe, the sash across from the left shoulder
+    sc.add(sd_ellipsoid(0.105 + breath, 0.12, 0.085 + breath), robe, B * T(0, 0.12, 0.0), blend=0.03)
+    sc.add(sd_ellipsoid(0.04, 0.05, 0.012), under, B * T(0.02, 0.16, 0.078) * RZ(0.4), blend=0.012)       # the inner robe, a fold in the V
+    sash_pts = bezier((-0.08, 0.23, -0.02), (-0.03, 0.2, 0.09), (0.05, 0.1, 0.09), (0.1, 0.04, 0.03), 6)
+    chain(sc, sash_pts, [0.02] * 6, sash, B, blend=0.01)
+    # the arms: from the shoulders, the elbows out, the palms pressed together before the chest
+    push = (0.5 - 0.5 * math.cos(TAU * t)) if win else 0.0
+    for sgn in (-1, 1):
+        sh = (sgn * 0.1, 0.2, 0.0)
+        el = (sgn * 0.135, 0.07, 0.04)
+        if win and sgn > 0:     # the right palm pushes forward
+            hand = (0.06, 0.15, 0.11 + 0.1 * push)
+        else:
+            hand = (sgn * 0.012, 0.11, 0.12)
+        chain(sc, [sh, el], [0.04, 0.036], robe, B, blend=0.02)                                             # the wide sleeve
+        sc.add(sd_cone(0.07, 0.04, 0.05, 0.01), robe, B * T(*el) * RX(-0.4) * RZ(sgn * 0.2), blend=0.01)   # its bell
+        chain(sc, [el, hand], [0.022, 0.018], sk, B, blend=0.01)
+        sc.add(sd_ellipsoid(0.012, 0.035, 0.026), sk, B * T(hand[0], hand[1] + 0.025, hand[2]) * RY(-sgn * 0.25 if not (win and sgn > 0) else 0.0), blend=0.006)   # the palm, fingers up
+    # the head: big and round like a baby's, shaved, small ears; the face drawn ON the
+    # sphere (face_pt: a point of its surface seen from the front), the features large
+    H = B * T(0, 0.335, 0.0) * RX(0.08 if blk else (-0.12 if win else 0.0)) * RY(-0.15)
+    r = 0.118
+    sc.add(sd_capsule((0, -0.14, 0), (0, -0.1, 0), 0.032), sk, B * T(0, 0.335, 0), blend=0.02)     # the neck
+    sc.add(sd_ellipsoid(r, r * 0.97, r * 0.96), sk, H)
+    sc.add(sd_plane_cut(sd_ellipsoid(r * 1.004, r * 0.975, r * 0.964), (0, -1, 0.55), -r * 0.42),
+           Mat("#d8b49a", rough=0.8, pattern=lambda pl, pw, n: {"albedo": srgb("#d4b096") * (0.92 + 0.12 * fbm(pl * 300, 1))[:, None]}), H)   # the shaved crown, a faint shadow of stubble
+    def face_pt(x, y, lift=0.0):
+        z = r * 0.96 * math.sqrt(max(0.0, 1 - (x / r) ** 2 - (y / (r * 0.97)) ** 2))
+        return (x, y, z + lift)
+    def stroke(pts, rad, mat):
+        for a_, b_ in zip(pts, pts[1:]):
+            sc.add(sd_capsule(a_, b_, rad), mat, H)
+    lash = Mat("#3a2418", rough=0.5)
+    for sgn in (-1, 1):
+        sc.add(sd_ellipsoid(0.02, 0.03, 0.014), sk, H * T(sgn * r * 0.97, -0.012, -0.004), blend=0.008)          # the ears
+        cx, cy = sgn * 0.043, -0.012
+        open_eye = win or (blk and sgn > 0)
+        if open_eye:   # big dark eyes, two highlights
+            sc.add(sd_ellipsoid(0.017, 0.021, 0.008), INKM, H * T(*face_pt(cx, cy, -0.003)))
+            sc.add(sd_sphere(0.0055), glow("#ffffff", 2.5), H * T(*face_pt(cx - 0.005, cy + 0.007, 0.002)))
+            sc.add(sd_sphere(0.003), glow("#ffffff", 2.0), H * T(*face_pt(cx + 0.006, cy - 0.006, 0.002)))
+        else:          # closed in meditation: a smooth arc, curving down, a little lash at the outer end
+            pts = [face_pt(cx + 0.019 * math.sin(u), cy - 0.009 * math.cos(u) + 0.004, 0.001) for u in [-1.2 + 2.4 * k / 6 for k in range(7)]]
+            stroke(pts, 0.0032, lash)
+            o = pts[-1] if sgn > 0 else pts[0]
+            stroke([o, face_pt(o[0] + sgn * 0.006, o[1] + 0.004, 0.001)], 0.0024, lash)
+        sc.add(sd_ellipsoid(0.024, 0.014, 0.008), Mat("#ffaa98", rough=0.7), H * T(*face_pt(sgn * 0.066, -0.04, -0.004)), blend=0.012)   # rosy cheeks, soft
+        stroke([face_pt(sgn * 0.03, 0.03, 0.0005), face_pt(sgn * 0.045, 0.034, 0.0005), face_pt(sgn * 0.058, 0.031, 0.0005)], 0.0022, Mat("#8a6450", rough=0.6))   # faint brows
+    sc.add(sd_sphere(0.009), sk, H * T(*face_pt(0, -0.036, -0.004)), blend=0.008)                                          # the button nose
+    smile = 1.0 if win else (-0.5 if blk else 0.55)
+    mouth = [face_pt(0.016 * u, -0.06 - 0.007 * smile * (1 - u * u), 0.0005) for u in [-1 + 2 * k / 6 for k in range(7)]]
+    stroke(mouth, 0.0028, Mat("#a2453f", rough=0.5))
+    sc.add(sd_sphere(0.0055), Mat("#d8352a", rough=0.4, emissive="#d8352a", emit=0.2), H * T(*face_pt(0, 0.05, 0.0)))     # a red dot on the brow
+    # the mala: wooden beads round the neck, a red tassel
+    for k in range(16):
+        a = TAU * k / 16
+        sc.add(sd_sphere(0.011), Mat("#5a3218", rough=0.3, clearcoat=0.8), B * T(0.075 * math.sin(a), 0.235 - 0.05 * (0.5 + 0.5 * math.cos(a)) ** 3, 0.065 * math.cos(a) - 0.005))
+    sc.add(sd_cone(0.03, 0.004, 0.009, 0.002), cloth("#c8202a"), B * T(-0.065, 0.16, 0.06) * RZ(-0.2))   # the tassel, to the side
+    # the stones of the courtyard, floating round him (a whole turn per loop); they drop when blocked
+    spin = TAU * t
+    for i in range(6):
+        a = spin + TAU * i / 6
+        drop = (0.18 * (0.5 + 0.5 * math.sin(TAU * 2 * t + i))) if blk else 0.0
+        y = BASE_TOP + 0.2 + 0.08 * math.sin(TAU * t + i * 1.7) + (0.08 if win else 0.0) - drop
+        q = RY(HEAD) * T(0.33 * math.cos(a), max(BASE_TOP + 0.02, y), 0.33 * math.sin(a))
+        sc.add(sd_hull([(0.05, 0.0, 0.0), (-0.04, 0.01, 0.032), (0.0, 0.04, -0.032), (0.008, -0.032, 0.016), (-0.032, -0.016, -0.04), (0.032, 0.03, 0.035)]),
+               STONE, q * RY(a * 2) * RX(i))
+    # the chi: a golden aura, a lotus of light under him; a ring rolling out on a win
+    flame_aura(sc, t, "#ffd86a", 10, 0.3, 0.26, 1.3 if not blk else 0.4, seed=12)
+    lotus = RY(HEAD) * T(0, BASE_TOP + 0.07 + float_, 0)
+    for k in range(8):
+        a = TAU * k / 8
+        sc.add(thin_ellipsoid(0.07, 0.006, 0.03), glow("#ffe8a0", 1.6 if not blk else 0.3), lotus * RY(a) * T(0.11, 0.0, 0) * RZ(0.45))
+    if win:
+        u = t % 1.0
+        sc.add(sd_torus(0.08 + 0.3 * u, 0.008 * (1 - u) + 0.002), glow("#ffe07a", 6.0 * (1 - u)),
+               B * T(0.06, 0.2, 0.2 + 0.25 * u) * RX(math.pi / 2))
+    return sc
+
+
 SCALE = {"random": 1.2, "beginner": 1.2, "monte_carlo": 1.2, "basic_minmax": 1.15, "mcts": 1.05, "minmax": 1.15, "features": 1.1, "mcts_nnue": 1.15,
-         "nnue193": 1.05, "dev": 1.1, "resnet": 1.15, "alphazero": 1.0}
+         "nnue193": 1.05, "dev": 1.1, "resnet": 1.15, "alphazero": 1.0, "baby": 1.4}
 CAST = {"random": ("Ōkami", okami), "beginner": ("Shinobi", shinobi), "monte_carlo": ("Kitsune", kitsune),
         "basic_minmax": ("Samouraï", samurai), "mcts": ("Oni", oni), "minmax": ("Tengu", tengu), "features": ("Nue", nue),
         "mcts_nnue": ("Onmyōji", onmyoji),
-        "nnue193": ("Raijū", raiju), "dev": ("Hōō", hoo), "resnet": ("Kaigen", kaigen), "alphazero": ("Tenryū", tenryu)}
+        "nnue193": ("Raijū", raiju), "dev": ("Hōō", hoo), "resnet": ("Kaigen", kaigen), "alphazero": ("Tenryū", tenryu),
+        "baby": ("Petit moine de Shaolin", little_monk)}
 SHONEN = {"manga_" + k: f for k, (_, f) in CAST.items()}
 NAMES = {"manga_" + k: n for k, (n, _) in CAST.items()}

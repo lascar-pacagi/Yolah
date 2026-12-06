@@ -16,6 +16,8 @@ smallest pod to the mothership.
   resnet        Frégate          a long hull, two engine pods
   dev           Croiseur         a heavy cruiser, turrets
   alphazero     Vaisseau-mère    the mothership: the whole sprite, rows of lights
+  baby          Vaisseau-graine  the Baby Yolah solver: a seed of a ship, a sprout on
+                                 top, its green heart glowing (it will grow into a world)
 
 Each ship is drawn here as text, the left half of a 12 × 21 multicolour
 sprite (one character = one double-wide pixel), mirrored for the right half:
@@ -23,7 +25,7 @@ sprite (one character = one double-wide pixel), mirrored for the right half:
   d  hull shade    b  outline (black)     c  the ship's accent colour
   e  an engine nozzle (the flame comes out below it)
   g  a gun (the shots leave from it when the ship wins)
-  l  a light (blinks)
+  l  a light (blinks)      v  a leaf (light green, on both sides)
 
 Animations (all loops join up: whole cycles over the frames):
   idle     8 frames: the flames flicker, the ship hovers up and down a pixel,
@@ -242,6 +244,26 @@ SHIPS = {
         ".e.e.e",
         ".b.b.b",
     ]),
+    "baby": ("Vaisseau-graine", "green", [
+        ".....v",
+        "...vvv",
+        "..vv.v",
+        "....bv",
+        "....ba",
+        "...baa",
+        "..bdaa",
+        "..dacc",
+        ".bdacl",
+        ".dacll",
+        ".dacll",
+        ".daacc",
+        "bdaaaa",
+        "ddaaaa",
+        "vddaaa",
+        "vbddda",
+        "..bdde",
+        "....b.",
+    ]),
 }
 
 PX = 4                    # hires pixel size in the frame: a multicolour pixel is 2 PX wide, and the
@@ -299,7 +321,7 @@ def draw_frame(rows, accent, side, anim, k):
         for cx, ch in enumerate(row):
             if ch == ".":
                 continue
-            col = {"a": hull, "d": shade, "b": "black", "c": accent, "e": "dgrey", "g": "lgrey"}.get(ch)
+            col = {"a": hull, "d": shade, "b": "black", "c": accent, "e": "dgrey", "g": "lgrey", "v": "lgreen"}.get(ch)
             if ch == "l":
                 on = (k // 2 + cx + cy) % 2 == 0 if anim != "blocked" else False
                 col = "white" if (on or anim == "win") else accent

@@ -19,11 +19,14 @@
 //
 //   { "name": "SolverPlayer", "microseconds": 5000000, "max free": 36,
 //     "tt bits": 22, "nb threads": 8, "fallback": { ...a player configuration... },
-//     "goal": "points" | "collect" | "first", "targets": "<64-bit mask>" }
+//     "goal": "points" | "collect" | "first" | "all", "targets": "<64-bit mask>",
+//     "only black": "<mask>", "only white": "<mask>", "order": [64 numbers] }
 //
 // "goal" and "targets" (the app's target puzzles, EndgameGoal): the solver then
 // plays for the targets; without a proof it takes a target when it can (First:
-// that wins), else the fallback plays (for points).
+// that wins), else the fallback plays (for points). "only black" / "only white" (the
+// targets of one side) and "order" (by square, 0: none): the walls of game/target_rules.h;
+// every move then follows them (a fallback move that crosses a wall is replaced).
 //
 // The solver's "pass rule" (a player who must pass has lost) is off: it only
 // holds for positions reached by normal play, and a puzzle's starting bonus
@@ -35,11 +38,23 @@ class SolverPlayer : public Player {
     int max_free;
     EndgameSolver::Options options;
     EndgameSolver solver;
+    TargetRules rules;   // the walls (options.only, options.order); walled: some
+    bool walled = false;
+    void gen_moves(const Yolah& y, Yolah::MoveList& ml) const { walled ? rules.moves(y, ml) : y.moves(ml); }
+    void gen_moves(const Yolah& y, int side, Yolah::MoveList& ml) const { walled ? rules.moves(y, side, ml) : y.moves(uint8_t(side), ml); }
+    bool over(const Yolah& y) const { return walled ? rules.over(y) : y.game_over(); }
     std::unique_ptr<Player> fallback;
     std::string last;   // what the last move came from (info)
-    int move_value(const Yolah& y, Move m, const std::atomic_bool* stop, bool& ok);
+    // "all": the sides that can no longer take all their targets (set by the game, set_dead)
+    uint8_t dead = 0;
+    int move_value(const Yolah& y, uint8_t dead, Move m, const std::atomic_bool* stop, bool& ok);
+    uint8_t dead_after(const Yolah& y, uint8_t dead, Move m) const;
+    bool finishes(const Yolah& y, uint8_t dead, Move m) const;
     Move hardest(const Yolah& y, const Yolah::MoveList& moves, int best, Move found, const std::atomic_bool* stop);
 public:
+    // Goal "all": who took the targets is not on the board; the game tells, before play():
+    // bit `side` set when a target of nobody was taken by that side's opponent.
+    void set_dead(uint8_t d) { dead = d; }
     explicit SolverPlayer(const json& j);
     Move play(Yolah yolah) override;
     std::string info() override { return last; }

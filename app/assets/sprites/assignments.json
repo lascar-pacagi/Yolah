@@ -1,17 +1,18 @@
 {
   "players": {
-    "alphazero": "fig_core",
-    "basic_minmax": "fig_retro",
+        "basic_minmax": "fig_retro",
     "beginner": "fig_roller",
     "dev": "fig_sentinel",
     "features": "fig_geometer",
     "human": "fig_human",
+    "intuitive": "fig_android",
+    "baby": "fig_nursling",
     "mcts": "fig_tree_bot",
     "mcts_nnue": "fig_sylve",
     "minmax": "fig_chrono",
     "monte_carlo": "fig_dicer",
     "nnue193": "fig_crt",
     "random": "fig_tin_toy",
-    "resnet": "fig_android"
+    "resnet": "fig_core"
   }
 }

@@ -81,7 +81,7 @@ ANIMS_FOR = {"ice_basic_minmax": [("idle", 32, 8, True)] + ANIMS[1:],
 NAMES = {"sentinel": "Sentinelle", "human": "Humain", "tin_toy": "Jouet m\u00e9canique", "roller": "Roulix",
          "dicer": "T\u00eate de d\u00e9", "tree_bot": "Arborescent", "retro": "R\u00e9tro 1955", "crt": "Cathodique",
          "geometer": "G\u00e9om\u00e8tre", "android": "Androïde", "core": "Noyau",
-         "chrono": "Chrono", "sylve": "Sylve"}
+         "chrono": "Chrono", "sylve": "Sylve", "nursling": "Nourrisson"}
 
 
 NAMES.update(legends.NAMES)

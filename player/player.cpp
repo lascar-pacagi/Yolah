@@ -17,6 +17,7 @@
 #include "alphazero_mcts_player.h"
 #include "hybrid_player.h"
 #include "solver_player.h"
+#include "policy_player.h"
 #ifdef ENABLE_CUDA
 #include "alphazero_player.h"
 #endif
@@ -685,6 +686,13 @@ unique_ptr<Player> Player::create(const json& j) {
             [](const json& j) {
                 // Keys are validated by the constructor (see alphazero_mcts_player.h).
                 return make_unique<AlphaZeroMCTSPlayer>(j);
+            }
+        },
+        {
+            "PolicyPlayer",
+            [](const json& j) {
+                // No search: the move the network's policy head prefers (see policy_player.h).
+                return make_unique<PolicyPlayer>(j);
             }
         },
         {
