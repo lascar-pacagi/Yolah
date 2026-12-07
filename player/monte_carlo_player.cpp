@@ -60,6 +60,7 @@ Move MonteCarloPlayer::play(Yolah yolah) {
     uint8_t player = yolah.current_player();
     Yolah::MoveList moves;
     yolah.moves(moves);
+    stop = false;
     BS::multi_future<vector<double>> futures = pool.submit_sequence<size_t>(0, pool.get_thread_count(), [&](size_t) { 
         vector<double> res(moves.size());
         steady_clock::time_point t1 = steady_clock::now();
@@ -71,7 +72,7 @@ Move MonteCarloPlayer::play(Yolah yolah) {
                 res[i] += random_game(y, player);
             }       
             mu = duration_cast<microseconds>(steady_clock::now() - t1);
-        } while (mu.count() < thinking_time);
+        } while (mu.count() < thinking_time && !stop);
         return res;
     });
     vector<double> action_values(moves.size());

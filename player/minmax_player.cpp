@@ -1,3 +1,5 @@
+#include <condition_variable>
+#include <mutex>
 #include "minmax_player.h"
 #include <thread>
 #include <chrono>
@@ -14,8 +16,13 @@ MinMaxPlayer::MinMaxPlayer(uint64_t microseconds, size_t tt_size_mb, size_t nb_m
 
 Move MinMaxPlayer::play(Yolah yolah) {
     this->stop = false;
-    std::jthread clock([this]{
-        std::this_thread::sleep_for(std::chrono::microseconds(this->thinking_time));
+    // The clock: stops the search after thinking_time, or wakes at once when the search ends
+    // first (the jthread's destructor requests its stop), rather than sleeping it all out.
+    std::mutex clock_m;
+    std::condition_variable_any clock_cv;
+    std::jthread clock([this, &clock_m, &clock_cv](std::stop_token st) {
+        std::unique_lock lock(clock_m);
+        clock_cv.wait_for(lock, st, std::chrono::microseconds(this->thinking_time), [] { return false; });
         this->stop = true;
     });
     // Yolah::MoveList moves;

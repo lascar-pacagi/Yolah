@@ -127,7 +127,8 @@ Move SolverPlayer::play(Yolah yolah) {
     if (moves.size() == 1) { last = "only move"; return moves[0]; }
     if (std::popcount(yolah.free_squares()) <= max_free) {
         // The proof, stopped by a watchdog after `microseconds`.
-        std::atomic_bool stop{false};
+        stop_proof = false;
+        std::atomic_bool& stop = stop_proof;
         std::mutex m;
         std::condition_variable cv;
         bool done = false;

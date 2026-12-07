@@ -29,6 +29,7 @@ public:
     Move play(Yolah yolah) override {
         return player.play(yolah);
     }
+    void request_stop() override { player.request_stop(); }
     std::string info() override;
     json config() override;
 };

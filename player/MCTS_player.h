@@ -40,6 +40,7 @@ namespace {
 
 template<typename EvalLeaf = Playout>
 class MCTSPlayer : public Player {
+    std::atomic_bool stop_requested{false};   // request_stop: think() ends at its next time check
     struct Node {
         static size_t NB_NODES;
         static constexpr float C = std::numbers::sqrt2_v<float>;
@@ -128,7 +129,7 @@ class MCTSPlayer : public Player {
         const steady_clock::time_point start = steady_clock::now();
         duration<uint64_t, std::micro> mu;
         Yolah backup = yolah;
-        std::array<Node*, SQUARE_NB> visited;
+        std::array<Node*, Yolah::MAX_NB_PLIES + 8> visited;   // root → leaf: passes make a line longer than the squares
         size_t nb_iter = 0;
         for(;;) {
             size_t size = 1;
@@ -156,7 +157,7 @@ class MCTSPlayer : public Player {
             ++nb_iter;
             if ((nb_iter & 0x1F) == 0) {
                 mu = duration_cast<std::chrono::microseconds>(steady_clock::now() - start);
-                if (mu.count() > thinking_time) break;
+                if (mu.count() > thinking_time || stop_requested) break;
             }
         }
     }
@@ -185,15 +186,19 @@ public:
         return pool.get_thread_count();
     }
 
+    void request_stop() override { stop_requested = true; }
     Move play(Yolah yolah) override {
+        stop_requested = false;
         BS::multi_future<void> futures = pool.submit_sequence<size_t>(0, pool.get_thread_count(), [&](size_t) {
             think(yolah);
         });
         futures.get();
         auto nb_children = static_cast<uint32_t>(root.nodes.size());
-        if (nb_children == 0) [[unlikely]] {
-            std::cout << "random " << root.nb_visits << "\n";
-            root.expand(yolah);
+        if (nb_children == 0) [[unlikely]] {   // too little time to expand the root: a random legal move
+            Yolah::MoveList moves;
+            yolah.moves(moves);
+            reset();
+            return moves.size() ? moves[reduce(prng.rand<uint32_t>(), uint32_t(moves.size()))] : Move::none();
         }
         //uint32_t k = prng.rand<uint32_t>() % root.nodes.size();
         uint32_t k = reduce(prng.rand<uint32_t>(), root.nodes.size());

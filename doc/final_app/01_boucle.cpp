@@ -325,10 +325,21 @@ void SDL_AppQuit(void* appstate, SDL_AppResult) {
     App* a = static_cast<App*>(appstate);
     if (!a) return;
     a->save_settings();                                  // réglages, campagne, records
+    // La fenêtre fermée en plein travail : le puzzle ouvert dans l'éditeur, le
+    // dessin ou le thème de l'Atelier sont enregistrés aussi (comme le ferait
+    // le bouton « Retour »), sinon ils seraient perdus sans avertissement.
+    if (a->scene == Scene::Editor && !a->editor.p.id.empty() && editor_dirty(*a)) editor_save(*a);
+    if (a->scene == Scene::Studio) {
+        if (a->studio.modified) studio_save(*a);
+        if (a->studio.theme_modified) studio_theme_save(*a);
+    }
+    a->audio.close();                                    // le son d'abord : son fil lit nos échantillons
     a->leave_game();                                     // les IA de la partie arrêtent de chercher
     for (auto& sl : a->game.slot) sl.agent.reset();
     stop_art_stream();                                   // les fils de chargement des dessins
-    g_graveyard.join_all();                              // attendre les fils d'IA abandonnés
+    g_graveyard.join_all();                              // attendre les fils d'IA abandonnés (on leur a demandé
+                                                         // de s'arrêter : c'est l'affaire d'une fraction de seconde)
+    AiAgent::clear_pool();                               // les joueurs gardés en réserve (réseaux chargés)
     // Puis les ressources de la carte graphique, tant que le moteur de rendu
     // existe encore (SDL le détruit après cette fonction) : les textures des
     // glyphes, des plateaux, des images de sprites.

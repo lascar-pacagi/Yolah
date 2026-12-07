@@ -54,7 +54,8 @@
 //   @@SCENE_EDITOR  puzzle editor: paint the board, who starts, the player's
 //                   side, the AI, the goal, the bonuses, theme, holes, sprites,
 //                   background, "Vérifier" (its verdict under the board);
-//                   shift + click in the list selects puzzles to delete together
+//                   shift + click in the list selects puzzles to delete together;
+//                   shift + drag on the board moves anything (piece, target, decoration, hole, square)
 //   @@SCENE_STUDIO  the workshop: pixel editor (tools, colours, frames, undo,
 //                   import) and board editor (theme colours and drawings)
 //   @@MAIN          the SDL callbacks: SDL_AppInit, SDL_AppEvent,
@@ -72,6 +73,7 @@
 //   --level ID            puzzles scene: the puzzles of a level
 //   --ptab N              puzzles scene: 0 play, 1 edit the levels
 //   --puzzle ID           play a puzzle (--no-intro: skip its introduction)
+//   --keylog              print the keyboard's events (keys, typed text) on stderr
 //   --scene studio        the workshop (--tab 1: the boards; --art ID: open a drawing)
 //   --black ID --white ID players of the game scene (human or an AI id)
 //   --plies N             random moves played before the game scene starts
@@ -350,13 +352,23 @@ std::optional<std::string> read_file(const fs::path& p) {
     ss << f.rdbuf();
     return ss.str();
 }
+// Through a temporary file renamed over the old one: an interrupted write never leaves a
+// truncated file.
 bool write_file(const fs::path& p, const std::string& data) {
     std::error_code ec;
     fs::create_directories(p.parent_path(), ec);
-    std::ofstream f(p, std::ios::binary);
-    if (!f) return false;
-    f << data;
-    return bool(f);
+    fs::path tmp = p;
+    tmp += ".tmp";
+    {
+        std::ofstream f(tmp, std::ios::binary);
+        if (!f) return false;
+        f << data;
+        f.close();
+        if (!f) { fs::remove(tmp, ec); return false; }
+    }
+    fs::rename(tmp, p, ec);
+    if (ec) { fs::remove(tmp, ec); return false; }
+    return true;
 }
 json load_json(const fs::path& p) {
     auto text = read_file(p);
@@ -832,8 +844,7 @@ public:
                 try {
                     if (!sh->player) {
                         sh->player = Player::create(sh->cfg);
-                        sh->info = sh->player->info();
-                        sh->dev = dynamic_cast<MinMaxNNUE_DevPlayer*>(sh->player.get());
+                        { std::lock_guard il(sh->info_m); sh->info = sh->player->info(); }
                     }
                 } catch (const std::exception&) {}   // the game will try again (and say why)
             }
@@ -863,12 +874,15 @@ public:
             try {
                 if (!sh->player) {
                     sh->player = Player::create(sh->cfg);
-                    sh->info = sh->player->info();
-                    sh->dev = dynamic_cast<MinMaxNNUE_DevPlayer*>(sh->player.get());
+                    { std::lock_guard il(sh->info_m); sh->info = sh->player->info(); }
                 }
                 if (auto* sp = dynamic_cast<SolverPlayer*>(sh->player.get())) sp->set_dead(dead);
                 const double t0 = now_seconds();
-                job->move = sh->player->play(pos);
+                // running: the player cancel() may ask to stop; a cancel that came before is
+                // seen here (play() clears the player's stop flag when it starts)
+                sh->running = sh->player.get();
+                if (!job->cancelled->load()) job->move = sh->player->play(pos);
+                sh->running = nullptr;
                 job->seconds = now_seconds() - t0;
             } catch (const std::exception& e) {
                 job->error = e.what();
@@ -888,14 +902,17 @@ public:
     }
     bool thinking(uint64_t token) const { return job_ && job_->token == token; }
     bool thinking() const { return job_ != nullptr; }
-    // Abandons the current search (the dev player can be told to stop).
+    // Abandons the current search: every player is asked to stop (Player::request_stop: it
+    // returns its best move so far, ignored), and the thread goes to the graveyard, which
+    // joins it once it has ended, a fraction of a second later.
     void cancel() {
         if (!job_) return;
-        if (auto* dev = sh_->dev.load()) dev->stop_flag()->store(true);
+        job_->cancelled->store(true);
+        if (Player* p = sh_->running.load()) p->request_stop();
         g_graveyard.bury(job_->done, std::move(thread_));
         job_.reset();
     }
-    std::string info() const { return sh_->info; }
+    std::string info() const { std::lock_guard il(sh_->info_m); return sh_->info; }
 
     // What the network of the intuitive player sees in `pos` (PolicyPlayer::insight), computed
     // in the background on the same player (the same mutex as its searches: the network is
@@ -915,8 +932,7 @@ public:
             try {
                 if (!sh->player) {
                     sh->player = Player::create(sh->cfg);
-                    sh->info = sh->player->info();
-                    sh->dev = dynamic_cast<MinMaxNNUE_DevPlayer*>(sh->player.get());
+                    { std::lock_guard il(sh->info_m); sh->info = sh->player->info(); }
                 }
                 if (auto* pp = dynamic_cast<PolicyPlayer*>(sh->player.get())) job->in = pp->insight(pos, map);
             } catch (const std::exception&) {}
@@ -942,11 +958,13 @@ private:
         std::mutex m;
         json cfg;
         std::unique_ptr<Player> player;
+        std::mutex info_m;   // info: written by the worker, read by the interface
         std::string info;
-        std::atomic<MinMaxNNUE_DevPlayer*> dev{nullptr};
+        std::atomic<Player*> running{nullptr};   // the player in play() (cancel asks it to stop)
     };
     struct Job {
         std::shared_ptr<std::atomic<bool>> done = std::make_shared<std::atomic<bool>>(false);
+        std::shared_ptr<std::atomic<bool>> cancelled = std::make_shared<std::atomic<bool>>(false);
         uint64_t token = 0;
         Move move = Move::none();
         double seconds = 0;
@@ -1057,7 +1075,7 @@ public:
                         std::lock_guard l2(st->snap_m);
                         st->snap = s;
                     }
-                    if (std::abs(int(r.value)) > EVAL_WIN && r.depth >= 8) break;   // proven
+                    if ((std::abs(int(r.value)) > EVAL_WIN && r.depth >= 8) || r.depth >= 63) break;   // proven, or searched to the end
                 }
             } catch (const std::exception& e) {
                 std::lock_guard l2(st->snap_m);
@@ -1419,22 +1437,25 @@ public:
     float draw(Font f, float size, const std::string& s0, V2 p, Rgba col, Align al = Align::Left) {
         const std::string s = tr(s0);
         Atlas& a = atlas(f, size);
+        if (!a.tex) return 0;
+        const float k = scale_of(a, size);
         float w = width(f, size, s);
-        float x = p.x - (al == Align::Center ? w * 0.5f : al == Align::Right ? w : 0.0f);
-        float y = p.y + a.ascent;
+        const float x = p.x - (al == Align::Center ? w * 0.5f : al == Align::Right ? w : 0.0f);
+        const float y = p.y + a.ascent * k;
         SDL_SetTextureColorMod(a.tex, col.r, col.g, col.b);
         SDL_SetTextureAlphaMod(a.tex, col.a);
+        float cx = 0;   // the pen, in the atlas's pixels
         for (size_t i = 0; i < s.size();) {
             uint32_t cp = next_codepoint(s, i);
             auto it = a.index.find(cp);
             if (it == a.index.end()) it = a.index.find('?');
             stbtt_aligned_quad q;
-            float xx = x, yy = y;
+            float xx = cx, yy = 0;
             stbtt_GetPackedQuad(a.chars.data(), a.w, a.h, it->second, &xx, &yy, &q, 0);
             SDL_FRect src{q.s0 * a.w, q.t0 * a.h, (q.s1 - q.s0) * a.w, (q.t1 - q.t0) * a.h};
-            SDL_FRect dst{q.x0, q.y0, q.x1 - q.x0, q.y1 - q.y0};
+            SDL_FRect dst{x + q.x0 * k, y + q.y0 * k, (q.x1 - q.x0) * k, (q.y1 - q.y0) * k};
             if (dst.w > 0) SDL_RenderTexture(draw::R, a.tex, &src, &dst);
-            x = xx;
+            cx = xx;
         }
         return w;
     }
@@ -1453,11 +1474,11 @@ public:
             if (it == a.index.end()) it = a.index.find('?');
             w += a.chars[it->second].xadvance;
         }
-        return w;
+        return w * scale_of(a, size);
     }
     float line_height(Font f, float size) {
         Atlas& a = atlas(f, size);
-        return a.ascent - a.descent + a.gap;
+        return (a.ascent - a.descent + a.gap) * scale_of(a, size);
     }
     // Splits `s` into lines of at most `max_w` pixels (on spaces; "\n" breaks).
     std::vector<std::string> wrap(Font f, float size, const std::string& s0, float max_w) {
@@ -1497,6 +1518,7 @@ public:
 private:
     struct Atlas {
         SDL_Texture* tex = nullptr;
+        int px = 0;   // its font size (TextEngine::atlas_px)
         int w = 0, h = 0;
         std::vector<stbtt_packedchar> chars;
         std::unordered_map<uint32_t, int> index;
@@ -1524,12 +1546,22 @@ private:
         return cp;
     }
 
+    // One atlas per size up to 40 px; above, a few sizes 12 % apart (the next one up, drawn
+    // scaled down: scale_of): an animated title would otherwise make an atlas of 16 to 64 MB
+    // for each whole pixel it goes through.
+    static int atlas_px(float size) {
+        if (size <= 40.5f) return std::max(6, int(std::round(size)));
+        const float steps = std::ceil(std::log(size / 40.0f) / std::log(1.12f) - 1e-3f);
+        return int(std::round(40.0f * std::pow(1.12f, steps)));
+    }
+    static float scale_of(const Atlas& a, float size) { return a.px > 40 ? size / float(a.px) : 1.0f; }
     Atlas& atlas(Font f, float size) {
         Face& face = faces_[int(f)];
-        int px = std::max(6, int(std::round(size)));
+        const int px = atlas_px(size);
         auto it = face.atlases.find(px);
         if (it != face.atlases.end()) return it->second;
         Atlas& a = face.atlases[px];
+        a.px = px;
         const int over = px <= 36 ? 2 : 1;   // horizontal oversampling: sharper small text
         a.w = px <= 20 ? 512 : px <= 44 ? 1024 : px <= 100 ? 2048 : 4096;
         a.h = a.w;
@@ -2942,6 +2974,42 @@ void draw_camp_badge(int level, V2 c, float r, float alpha = 1) {
     else if (level == 4) draw_sword_icon(c, r * 1.1f, alpha, col);
     else draw_star(c, r, alpha, col);
 }
+// @@MEDALS ─ A level's medal (1 bronze, 2 silver, 3 gold) at c, disc radius r: its ribbon
+// above (green, blue, red with a white stripe), a dark edge, the metal with a rim and a
+// star, a soft highlight top left and, now and then, a glint.
+constexpr uint32_t MEDAL_COLORS[4] = {0x6b6f78, 0xcd8a48, 0xdfe4ec, 0xffd45a};
+constexpr uint32_t MEDAL_RIBBONS[4] = {0x555a63, 0x2f8a4a, 0x2f5fb0, 0xc8361f};
+const char* const MEDAL_NAMES[4] = {"", "m\xC3\xA9" "daille de bronze", "m\xC3\xA9" "daille d'argent", "m\xC3\xA9" "daille d'or"};
+void draw_medal(V2 c, float r, int medal, float alpha = 1, double time = 0, bool ribbon = true) {
+    medal = std::clamp(medal, 0, 3);
+    const Rgba metal = hex(MEDAL_COLORS[medal]), edge = hex(0x2a1e14, uint8_t(225 * alpha));
+    if (ribbon) {   // two straps meeting behind the disc
+        draw::Batch b;
+        const Rgba rc = with_alpha(hex(MEDAL_RIBBONS[medal]), alpha), white = hex(0xf2efe6, uint8_t(255 * alpha));
+        for (int sgn : {-1, 1}) {
+            const V2 top{c.x + sgn * r * 0.95f, c.y - r * 2.3f}, bot{c.x + sgn * r * 0.15f, c.y - r * 0.4f};
+            const V2 d = V2{r * 0.36f, 0};
+            b.quad(top - d * 1.12f, top + d * 1.12f, bot + d * 1.12f, bot - d * 1.12f, edge);
+            b.quad(top - d, top + d, bot + d, bot - d, rc, shade(rc, -0.25f));
+            b.quad(top - d * 0.25f, top + d * 0.25f, bot + d * 0.25f, bot - d * 0.25f, white, shade(white, -0.2f));
+        }
+        b.flush();
+    }
+    draw::circle(c, r * 1.1f, edge);
+    draw::circle(c, r, with_alpha(shade(metal, 0.15f), alpha), with_alpha(shade(metal, -0.25f), alpha), r * 0.9f);
+    draw::ring(c, r * 0.82f, std::max(1.0f, r * 0.07f), with_alpha(shade(metal, -0.35f), alpha), with_alpha(shade(metal, 0.3f), alpha));
+    static constexpr uint32_t STARS[4] = {0x9aa0aa, 0xf0b888, 0xffffff, 0xfff0b0};
+    draw_star(c, r * 0.42f, alpha, STARS[medal]);
+    draw::circle(c + V2{-r * 0.32f, -r * 0.36f}, r * 0.45f, hex(0xffffff, uint8_t(70 * alpha)), hex(0xffffff, 0), r * 0.45f);
+    const float glint = std::pow(std::max(0.0f, float(std::sin(time * 1.1 + c.x * 0.01))), 14.0f);
+    if (glint > 0.02f && medal > 0) {
+        const V2 g = c + V2{r * 0.45f, -r * 0.5f};
+        const float L = r * 0.9f * glint, wd = std::max(1.0f, r * 0.06f);
+        const Rgba wc = hex(0xfffbe8, uint8_t(255 * alpha * glint));
+        draw::line(g - V2{L, 0}, g + V2{L, 0}, wd, wc);
+        draw::line(g - V2{0, L}, g + V2{0, L}, wd, wc);
+    }
+}
 // The best Exploit engraved on a small gold plate at the front of the base (c: the base's
 // top, size: the figurine's box); only where the figurine is big enough to read it.
 void draw_exploit_plate(V2 c, float size, float alpha) {
@@ -3957,6 +4025,19 @@ struct LightRays : Effect {
         b.flush();
     }
 };
+// @@MEDALS ─ A level finished: its medal comes down swinging on its ribbon, glows, then fades.
+struct MedalShow : Effect {
+    V2 c; float r; int medal; float t = 0, dur;
+    MedalShow(V2 centre, float radius, int medal, float dur) : c(centre), r(radius), medal(medal), dur(dur) {}
+    bool update(float dt) override { t += dt; return t < dur; }
+    void draw(TextEngine&) override {
+        const float in = ease_out_back(clamp01(t / 0.7f)), out = clamp01((dur - t) / 0.8f);
+        const float swing = std::sin(t * 3.2f) * std::exp(-t * 0.9f);   // a damped swing
+        const V2 p = c + V2{swing * r * 0.35f, -(1 - in) * r * 3.0f};
+        draw::circle(p, r * 2.6f, hex(MEDAL_COLORS[medal], uint8_t(90 * out)), hex(MEDAL_COLORS[medal], 0), r * 2.6f);
+        draw_medal(p, r * (0.7f + 0.3f * in), medal, out * clamp01(t / 0.25f), t * 2.0);
+    }
+};
 // Glitter: gold and white stars twinkling all over the window (the grandest wins).
 struct Glitter : Effect {
     struct P { V2 p; float ph, sp, size; Rgba c; };
@@ -4765,6 +4846,18 @@ public:
         bool intent = false, matters = false;
     };
 
+    // The theme's planet, under the board (the board stands on its top). It is wider than the
+    // board: a scene whose panels are drawn before the board calls it first (area set), so that
+    // the panels cover it; draw() then leaves it out for that frame (planet_at).
+    double planet_at = -1;
+    void draw_planet(const Theme& t, double now) {
+        planet_at = now;
+        if (SDL_Texture* pl = scenery_texture(t.planet_image)) {
+            float size = area.w * t.planet_size;
+            SDL_FRect dst{area.center().x - size / 2, area.y + area.h * t.planet_top, size, size};
+            SDL_RenderTexture(draw::R, pl, nullptr, &dst);
+        }
+    }
     void draw(TextEngine& text, BoardTextures& textures, const Theme& t, const Yolah& pos, const Look& look, double now, float s) {
         using namespace draw;
         const float q = sq();
@@ -4776,12 +4869,7 @@ public:
             int k = sq >= 0 && unit[sq] >= 0 ? unit[sq] : 0;
             return *u[size_t(k) % u.size()];
         };
-        // The theme's planet, under the board (the board stands on its top).
-        if (SDL_Texture* pl = scenery_texture(t.planet_image)) {
-            float size = area.w * t.planet_size;
-            SDL_FRect dst{area.center().x - size / 2, area.y + area.h * t.planet_top, size, size};
-            SDL_RenderTexture(R, pl, nullptr, &dst);
-        }
+        if (planet_at != now) draw_planet(t, now);
         // Frame and shadow.
         Box frame = area.inset(-26 * s);
         if (t.planet_image.empty()) shadow({frame.x, frame.y + 14 * s, frame.w, frame.h}, 22 * s, 46 * s, hex(0x000000, 150));
@@ -5380,10 +5468,21 @@ const TargetRules* walls_or_null(const TargetRules& r) { return r.active() ? &r 
 // Whether y is over: both sides blocked (with the walls of a target puzzle, if any).
 bool over_with(const Yolah& y, const TargetRules* walls) { return walls ? walls->over(y) : y.game_over(); }
 uint64_t all_targets_of(const Puzzle& p, int side);   // (below, with targets_taken)
+// The moves of `side`, counted without a move list (Yolah::MoveList holds MAX_NB_MOVES
+// moves: an open board of the editor can give a side more).
+int side_mobility(const Yolah& y, int side) {
+    const uint64_t occupied = ~y.free_squares();
+    int n = 0;
+    for (uint64_t bb = y.bitboard(uint8_t(side)); bb;) n += std::popcount(attacks_bb(pop_lsb(bb), occupied) & ~occupied);
+    return n;
+}
 std::string puzzle_problem(const Puzzle& p) {
     const TargetRules walls = puzzle_walls(p);
     if (p.count('B') != 4) return strf("Il faut exactement 4 pions noirs (il y en a %d).", p.count('B'));
     if (p.count('W') != 4) return strf("Il faut exactement 4 pions blancs (il y en a %d).", p.count('W'));
+    for (int side : {BLACK, WHITE})   // the move lists of the engines hold Yolah::MAX_NB_MOVES moves
+        if (const int n = side_mobility(puzzle_position(p), side); n > Yolah::MAX_NB_MOVES)
+            return strf("Trop de coups possibles pour les %s (%d, au plus %d) : ajoutez des trous.", side == BLACK ? "Noirs" : "Blancs", n, int(Yolah::MAX_NB_MOVES));
     if (over_with(puzzle_position(p), walls_or_null(walls))) return "Personne ne peut bouger : la partie serait d\xC3\xA9j\xC3\xA0 finie.";
     if (p.goal != Puzzle::Points && (p.targets & puzzle_position(p).free_squares()) == 0) return "Placez au moins une cible sur une case libre (pinceau Cible).";
     if (p.goal == Puzzle::All && all_targets_of(p, p.human) == 0) return "Toutes les cibles : il faut au moins une cible au joueur (la sienne ou \xC3\xA0 personne).";
@@ -5584,6 +5683,8 @@ struct PuzzleHint {
     std::vector<Move> keys;                  // written before `done`
     bool unknown = false;                    // no proof in time, or too many free squares
     bool shown = false;                      // the list has been told (notify)
+    bool fallback = false;                   // no proof: the analysis engine's move instead (scene_game)
+    bool counted = false;                    // counted in the hints of the attempt (@@MEDALS)
     std::thread worker, watchdog;
     std::mutex m;
     std::condition_variable cv;
@@ -5605,6 +5706,7 @@ struct PuzzleCheck {
     std::atomic_bool stop{false}, done{false};
     Verdict verdict = Verdict::Running;          // written by the thread before `done`
     std::string text;                            // the verdict, explained
+    std::string details;                         // how hard it is (the most demanding line), "" if not measured
     double start = 0;                            // SDL ticks (s) at the start
     std::thread worker, watchdog;
     std::mutex m;
@@ -5630,6 +5732,96 @@ std::string puzzle_check_key(const Puzzle& p) {
     return std::string(p.cells.begin(), p.cells.end()) + strf("|%d|%d|%d|%d|%d|%d|%llx|%llx|%llx|", p.to_move, p.human, p.margin, p.bonus[BLACK], p.bonus[WHITE], p.goal, (unsigned long long)p.targets,
                                                                      (unsigned long long)p.target_only[BLACK], (unsigned long long)p.target_only[WHITE])
            + std::string(p.target_order.begin(), p.target_order.end());
+}
+
+// How hard a feasible puzzle is, for its designer ("Vérifier"): the most demanding line of
+// play. At each of the player's turns, the moves that still reach the goal among those
+// possible (prove_moves); the player takes the first of them; the opponent then answers
+// with the most demanding defence, the reply after which the player has the fewest such
+// moves (then the smallest share of them). The line stops when every move of the player
+// reaches the goal (the rest is free), when the goal is reached, or at the end of the
+// game. A FORCED move: a turn with a single move that reaches the goal among several. `moves` and `key`:
+// the first turn, already proved. Told as "3 coups forcés sur 5 : 1/14 · 1/9 · 3/8 · 1/6
+// · 1/4, puis tout gagne" (good moves / possible moves at each turn), with the proof's
+// time. Stopped (budget, "Arrêter"): what was measured so far, marked "au moins".
+std::string puzzle_difficulty(const Puzzle& p, const Yolah& pos, const Yolah::MoveList& first_moves, std::vector<int> key, const std::atomic_bool* stop, double proof_s) {
+    // (a MoveList cannot be copied: its end points into its own array; the turns are kept as vectors)
+    std::vector<Move> moves(first_moves.begin(), first_moves.end());
+    const TargetRules walls = puzzle_walls(p);
+    const TargetRules* wp = walls_or_null(walls);
+    auto play = [&](Yolah& y, TargetsTaken& tk, Move m) {   // a move, and the targets it takes
+        const int side = y.current_player();
+        if (m != Move::none() && p.goal != Puzzle::Points && (p.targets >> m.to_sq() & 1)) {
+            tk[side]++;
+            if (!(p.target_only[size_t(side)] >> m.to_sq() & 1)) tk.dead |= uint8_t(1 << (1 - side));
+        }
+        y.play(m);
+    };
+    Yolah y = pos;
+    TargetsTaken taken{};
+    std::vector<std::pair<int, int>> line;   // at each of the player's turns: good moves, possible moves
+    bool partial = false, free_after = false;
+    for (int turn = 0; turn < 64; turn++) {
+        int good = 0;
+        Move first = Move::none();
+        for (size_t i = 0; i < moves.size(); i++)
+            if (key[i] > 0 && good++ == 0) first = moves[i];
+        if (good == 0) break;   // (cannot happen on the line of a feasible puzzle)
+        line.push_back({good, int(moves.size())});
+        if (moves.size() > 1 && good == int(moves.size())) { free_after = true; break; }
+        // the goal reached by this move: a target first, or the last of the player's targets
+        const bool hit = first != Move::none() && (p.targets >> first.to_sq() & 1);
+        if ((p.goal == Puzzle::First && hit) || finishes_all(p, y, taken.dead, first)) break;
+        play(y, taken, first);
+        if (over_with(y, wp)) break;
+        // the opponent's most demanding defence
+        Yolah::MoveList opp;
+        if (wp) walls.moves(y, opp);
+        else y.moves(opp);
+        int best_good = 1 << 30, best_n = 1;
+        Yolah best_y = y;
+        TargetsTaken best_taken = taken;
+        std::vector<Move> best_moves;
+        std::vector<int> best_key;
+        bool any = false;
+        for (Move mo : opp) {
+            Yolah c = y;
+            TargetsTaken tc = taken;
+            play(c, tc, mo);
+            if (over_with(c, wp)) continue;
+            Yolah::MoveList pm;
+            const std::vector<int> pk = prove_moves(p, c, tc, stop, pm);
+            if (std::find(pk.begin(), pk.end(), -1) != pk.end()) { partial = true; break; }
+            const int g = int(std::count(pk.begin(), pk.end(), 1));
+            if (!any || g < best_good || (g == best_good && g * best_n < best_good * int(pm.size()))) {   // fewer good moves, then a smaller share
+                any = true;
+                best_good = g;
+                best_n = int(pm.size());
+                best_y = c;
+                best_taken = tc;
+                best_moves.assign(pm.begin(), pm.end());
+                best_key = pk;
+            }
+        }
+        if (partial || !any) break;
+        y = best_y;
+        taken = best_taken;
+        moves = best_moves;
+        key = best_key;
+    }
+    int forced = 0;
+    std::string seq;
+    for (size_t i = 0; i < line.size(); i++) {
+        forced += line[i].first == 1 && line[i].second > 1;   // (a single possible move is no choice)
+        if (i < 12) seq += strf("%s%d/%d", i ? " \xC2\xB7 " : "", line[i].first, line[i].second);
+        else if (i == 12) seq += " \xC2\xB7 \xE2\x80\xA6";
+    }
+    const int n = int(line.size()) - (free_after ? 1 : 0);   // the player's moves that count (not the free ones)
+    std::string t = partial ? strf("Difficult\xC3\xA9 (mesure arr\xC3\xAAt\xC3\xA9" "e) : au moins %d coup%s forc\xC3\xA9%s : %s", forced, forced > 1 ? "s" : "", forced > 1 ? "s" : "", seq.c_str())
+                            : strf("Difficult\xC3\xA9 : %d coup%s forc\xC3\xA9%s sur %d : %s", forced, forced > 1 ? "s" : "", forced > 1 ? "s" : "", std::max(n, 0), seq.c_str());
+    if (free_after && !partial) t += line.size() > 1 ? ", puis tout gagne" : " (tout gagne)";
+    t += strf(" \xE2\x80\xA2 preuve %.1f s", proof_s);
+    return t;
 }
 
 std::shared_ptr<PuzzleCheck> puzzle_check_start(const Puzzle& p, double now) {
@@ -5705,6 +5897,8 @@ std::shared_ptr<PuzzleCheck> puzzle_check_start(const Puzzle& p, double now) {
                 if (keys.size() > 4) list += ", \xE2\x80\xA6";
                 t += keys.size() == 1 ? strf(" \xE2\x80\xA2 un seul coup cl\xC3\xA9 : %s", list.c_str())
                                       : strf(" \xE2\x80\xA2 %zu coups cl\xC3\xA9s sur %zu : %s", keys.size(), moves.size(), list.c_str());
+                const double proof_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+                j->details = puzzle_difficulty(p, pos, moves, key, &j->stop, proof_s);
             }
         }
         finish(feasible ? PuzzleCheck::Verdict::Feasible : PuzzleCheck::Verdict::Impossible,
@@ -5731,7 +5925,7 @@ std::unique_ptr<PuzzleHint> puzzle_hint_start(const Puzzle& p, const Yolah& pos,
         Yolah::MoveList moves;
         const std::vector<int> key = prove_moves(p, pos, taken, &j->stop, moves);
         for (size_t i = 0; i < moves.size(); i++) {
-            if (key[i] < 0) { j->unknown = true; j->keys.clear(); break; }
+            if (key[i] < 0) { j->unknown = true; continue; }   // not proved in time; the moves proved stay
             if (key[i] > 0) j->keys.push_back(moves[i]);
         }
         { std::lock_guard lk(j->m); j->done = true; }
@@ -6015,7 +6209,7 @@ std::variant<Puzzle, std::string> puzzle_import(const fs::path& path) {
         return v.dump(2);
     };
     auto same = [](const fs::path& f, const std::string& data, bool is_json) {
-        if (is_json) { json a = load_json(f); return a.is_object() && a == json::parse(data); }
+        if (is_json) { json a = load_json(f); return a.is_object() && a == json::parse(data, nullptr, false); }
         auto cur = read_file(f);
         return cur && *cur == data;
     };
@@ -6024,7 +6218,7 @@ std::variant<Puzzle, std::string> puzzle_import(const fs::path& path) {
         const auto slash = k.find('/');
         if (slash == std::string::npos) continue;
         const std::string folder = k.substr(0, slash), name = k.substr(slash + 1);
-        if (name.empty() || name.find('/') != std::string::npos || name.find("..") != std::string::npos || name[0] == '.') continue;
+        if (name.empty() || name.find_first_of("/\\:") != std::string::npos || name.find("..") != std::string::npos || name[0] == '.') continue;
         if (folder != "art" && folder != "themes" && folder != "backgrounds") continue;
         auto data = content_of(v);
         if (!data) continue;
@@ -6045,7 +6239,8 @@ std::variant<Puzzle, std::string> puzzle_import(const fs::path& path) {
             writes.push_back({dir / (nid + ".json"), *data, true});
         } else if (folder == "themes") {
             // Matched by its id (inside the file), not by its file name.
-            json t = json::parse(*data);
+            json t = json::parse(*data, nullptr, false);
+            if (!t.is_object()) continue;   // not a theme
             const std::string id = jstr(t, "id");
             if (id.empty()) continue;
             std::map<std::string, fs::path> by_id;   // the themes there, by id
@@ -6082,9 +6277,8 @@ std::variant<Puzzle, std::string> puzzle_import(const fs::path& path) {
     };
     for (auto& [f, data, is_json] : writes) {
         if (is_json && !(art_ren.empty() && theme_ren.empty() && bg_ren.empty())) {
-            json d = json::parse(data);
-            fix(d, "");
-            data = d.dump(2);
+            json d = json::parse(data, nullptr, false);
+            if (!d.is_discarded()) { fix(d, ""); data = d.dump(2); }
         }
         if (fs::exists(f) && same(f, data, is_json)) continue;
         if (!write_file(f, data)) return "Impossible d'\xC3\xA9" "crire " + f.string();
@@ -6260,6 +6454,12 @@ struct Settings {
     double ai_seconds() const { return time_index >= 0 && time_index < int(TIMES.size()) ? TIMES[time_index] : custom_time; }
     std::vector<int> tutorial_done;           // lessons completed in this session (not saved: the tutorial starts over at each launch)
     std::vector<std::string> puzzles_done;    // puzzles solved
+    // @@MEDALS: the fewest hints ("Indice") asked in a successful run of each puzzle (a puzzle
+    // solved before they were counted: none), and the best medal of each level (1 bronze,
+    // 2 silver, 3 gold), to celebrate a level finished, or finished again with fewer hints.
+    std::map<std::string, int> puzzle_hints;
+    std::map<std::string, int> level_medals;
+    std::map<std::string, int> hints_pending; // the hints asked since the puzzle's last success (a retry does not wipe them)
     json ai_options = json::object();         // AI id → {setting: value} (AiParam), games only
     std::string piece_set = "auto";           // "auto": the board's set (Theme::piece_set), else a set's id
     std::string lang = "fr";                  // language of the interface (@@I18N): "fr", "en"
@@ -6272,7 +6472,7 @@ struct Settings {
                 {"campaign", {{"level", camp_level}, {"beaten", camp_beaten}, {"stars", camp_stars}}},
                 {"best exploit", best_exploit}, {"best exploit info", best_exploit_info},
                 {"best pure exploit", best_pure}, {"best pure exploit info", best_pure_info}, {"thunder", thunder},
-                {"puzzles done", puzzles_done}, {"ai options", ai_options},
+                {"puzzles done", puzzles_done}, {"puzzle hints", puzzle_hints}, {"level medals", level_medals}, {"hints pending", hints_pending}, {"ai options", ai_options},
                 {"piece set", piece_set}, {"language", lang}, {"sound", sound}};
     }
     void from_json(const json& j) {
@@ -6305,7 +6505,12 @@ struct Settings {
         black = j.value("black", black);
         white = j.value("white", white);
         if (j.contains("puzzles done") && j["puzzles done"].is_array()) puzzles_done = j["puzzles done"].get<std::vector<std::string>>();
-        if (j.contains("ai options") && j["ai options"].is_object()) ai_options = j["ai options"];
+        if (j.contains("puzzle hints") && j["puzzle hints"].is_object()) puzzle_hints = j["puzzle hints"].get<std::map<std::string, int>>();
+        if (j.contains("level medals") && j["level medals"].is_object()) level_medals = j["level medals"].get<std::map<std::string, int>>();
+        if (j.contains("hints pending") && j["hints pending"].is_object()) hints_pending = j["hints pending"].get<std::map<std::string, int>>();
+        if (j.contains("ai options") && j["ai options"].is_object())
+            for (auto& [k, v] : j["ai options"].items())
+                if (v.is_object()) ai_options[k] = v;   // AI id → {setting: value}
         piece_set = j.value("piece set", piece_set);
         lang = j.value("language", lang);
         if (lang != "en") lang = "fr";
@@ -6342,8 +6547,31 @@ struct Audio {
         if (!on || !stream) return;
         auto it = clips.find(name);
         if (it == clips.end()) return;
+        {
+            std::lock_guard lk(mu);
+            if (voices.size() < 16) voices.push_back({&it->second, -int64_t(std::max(0.0f, delay) * RATE), gain * VOLUME});
+        }
+        if (paused) { SDL_ResumeAudioStreamDevice(stream); paused = false; }
+        last_busy = now_seconds();
+    }
+    // Each frame (main thread): with nothing to play for 3 s, the device is paused rather
+    // than fed silence (some systems, WSL's sound among them, crackle now and then on a
+    // stream of silence); play() resumes it.
+    void update() {
+        if (!stream || paused) return;
+        bool busy;
+        {
+            std::lock_guard lk(mu);
+            busy = !voices.empty();
+        }
+        const double now = now_seconds();
+        if (busy) last_busy = now;
+        else if (now - last_busy > 3.0) { SDL_PauseAudioStreamDevice(stream); paused = true; }
+    }
+    // Every sound playing or waiting to play stops (a change of scene, the sound switched off).
+    void clear() {
         std::lock_guard lk(mu);
-        if (voices.size() < 16) voices.push_back({&it->second, -int64_t(std::max(0.0f, delay) * RATE), gain * VOLUME});
+        voices.clear();
     }
     // The length of a sound in seconds (0 if there is none).
     float length(const std::string& name) const {
@@ -6355,6 +6583,8 @@ private:
     static constexpr float VOLUME = 0.55f;   // all the sounds: discreet by default
     struct Voice { const std::vector<float>* clip; int64_t pos; float gain; };   // pos < 0: not started yet
     SDL_AudioStream* stream = nullptr;
+    bool paused = false;                               // the device, after 3 s of silence (update)
+    double last_busy = 0;
     std::map<std::string, std::vector<float>> clips;   // filled before the stream starts, then read only
     std::mutex mu;                                     // voices: added by play(), read by the callback
     std::vector<Voice> voices;
@@ -6460,13 +6690,17 @@ struct App {
     // Screenshot mode.
     std::string screenshot;
     int frames_left = -1;
-    // --clicks "X,Y,FRAME;…" (screenshots): left clicks played at those frames (press, release 2 frames later).
-    struct ScriptClick { float x, y; int frame; };
+    // --clicks "X,Y,FRAME[,X2,Y2[,SHIFT]];…" (screenshots): left clicks played at those frames
+    // (press, release 2 frames later); with X2,Y2 a drag released there (the mouse moves there
+    // the next frame, the release 3 frames after the press), Shift held through it with SHIFT = 1.
+    struct ScriptClick { float x, y; int frame; float x2 = -1, y2 = -1; int shift = 0; };
     std::vector<ScriptClick> script_clicks;
     int frame_no = 0;
+    bool key_log = false;      // --keylog: the keyboard's events printed (diagnosis of a key that types nothing)
     std::string debug_power;   // --power K[,SQ1[,SQ2]] (scene_game, @@POWERS)
     int powers_level = -1;     // --powers LEVEL: the powers unlocked in this run (-1: the campaign's)
     bool thunder_test = false;   // --thunder-test: any won game wins the thunder armour
+    bool settings_loaded = false;   // settings.json read (an init that fails before must not overwrite it)
     bool no_save = false;      // a test run (--exploit: a made-up record): the settings are not written
 
     // The game scene.
@@ -6498,6 +6732,7 @@ struct App {
         int level_pos = -1;               // the puzzle's index in it
         bool from_editor = false;         // a test from the editor
         bool intro = false;               // the introduction card is shown
+        bool intro_details = false;       // there, the automatic goal unfolded (folded under the designer's text)
         bool recorded = false;            // the result was saved
         // The early end (Puzzle::end_win, end_loss): the job on the current position,
         // the outcome that lasts and since how many player moves, the final one.
@@ -6511,6 +6746,11 @@ struct App {
         // The puzzle's "Indice": the job on the position it was asked in, and whether it is shown.
         std::unique_ptr<PuzzleHint> hint_job;
         bool hint_on = false;
+        int hints_used = 0;               // the hints asked in this run of the puzzle (one per position: asking again is free)
+        int medal = 0;                    // this run finished a level (or won it a better medal): 1 bronze, 2 silver, 3 gold
+        std::string medal_level;          // that level's name
+        bool medal_first = false;         // its first medal (else a better one)
+        int medal_hints = 0;              // the hints of the level's puzzles
         // The powers (@@POWERS): the one each side used (1..6, 0: none, one per game), the
         // one being aimed and its first chosen square, the turns each side still passes
         // (Gel), the first move an undo may take back (none before a power), the quake's
@@ -6616,8 +6856,9 @@ struct App {
         bool painting = false;            // the button went down on the board
         int painted = -1;                 // the last square painted by a drag
         bool erasing = false;             // this stroke removes (right button, or it started on what the brush puts)
-        int piece_from = -1;              // the square of the piece pressed on (it may be dragged elsewhere)
-        bool piece_moving = false;        // the mouse has left that square, button held: a move
+        // Shift + left button, whatever the brush: what is under the mouse is grabbed and moved.
+        int move_from = -1;               // the square grabbed (-1: none; a decoration uses decor_drag)
+        int move_kind = 0;                // what moves: 1 its piece or hole, 2 its target, 3 its drawn square
         std::string drag_pid, drag_level; // the puzzle pressed on in the list, and the level of its row ("" = none)
         V2 drag_start{};                  // where the press was
         bool dragging = false;            // the mouse has moved: the puzzle follows it
@@ -6656,7 +6897,8 @@ struct App {
         bool mirror = false, grid = true, onion = true, playing = true;
         Rgba color = hex(0xf2b45a);
         float hue = 36, sat = 0.63f, val = 0.95f;   // the colour in HSV (the picker's state)
-        std::vector<std::vector<ArtAnim>> undo, redo;
+        struct Snap { std::vector<ArtAnim> anims; int size = 0; };   // the frames and their size ("Taille" resamples them)
+        std::vector<Snap> undo, redo;
         bool stroke = false;              // the button went down on the canvas
         int last_x = -1, last_y = -1, start_x = 0, start_y = 0;
         std::vector<Pixel> before;        // the frame when a line / rectangle started
@@ -6670,6 +6912,7 @@ struct App {
         // Boards.
         Theme theme;                      // the theme being edited (a copy)
         bool theme_loaded = false, theme_modified = false, confirm_theme_delete = false;
+        float theme_scroll = 0;   // the list of themes
         int color_slot = 0;               // the colour the picker edits
         double tex_changed = -1, tex_built = 0;   // the board texture follows the colours, at most 5 times a second
         BoardView board;
@@ -6753,6 +6996,12 @@ struct App {
         std::vector<std::string> exts{".json"};   // the files shown (lower-case extensions)
         float scroll = 0;
         bool confirm_replace = false;
+        // What the disk said, read again only when the folder changes or every 2 s (file_browser
+        // is drawn 60 times a second, and on WSL a folder of Windows costs milliseconds to list)
+        std::vector<std::pair<std::string, fs::path>> places;
+        std::vector<fs::path> dirs, files;
+        fs::path listed;                    // the folder dirs and files belong to
+        double listed_at = -1e9;            // when (now_seconds)
     } browser;
     fs::path browser_last_dir;              // where the browser opens next time (this session)
     void choose_puzzle_file(bool save, const std::string& default_file = "") {
@@ -6959,17 +7208,20 @@ struct App {
     }
     void go(Scene sc) {
         if (scene == Scene::Game && sc != Scene::Game) leave_game();
+        // out of the editor ("Retour", the menu): its "Vérifier" stops (a test game keeps it running)
+        if (scene == Scene::Editor && sc != Scene::Editor && sc != Scene::Game && editor.check && !editor.check->done) editor.check->signal(false);
         if (sc == Scene::Puzzles || sc == Scene::Editor) reload_puzzles();
         theme_override = sc == Scene::Tutorial ? "bois" : "";
         scene = sc;
         scene_t0 = time;
         fx.clear();
         celebration.clear();   // a win's celebration stops with the game it crowned ("Campagne", the menu...)
+        audio.clear();         // and its sounds still to come (the record's fanfare after the victory's)
         ui.focus.clear();
         picker.open = false;
     }
     void save_settings() {
-        if (screenshot.empty() && !no_save) write_file(g_paths.prefs / "settings.json", settings.to_json().dump(2));
+        if (screenshot.empty() && !no_save && settings_loaded) write_file(g_paths.prefs / "settings.json", settings.to_json().dump(2));
     }
 
     // ── game management (@@SCENE_GAME uses these) ──
@@ -7139,10 +7391,37 @@ struct App {
         if (power > 1.6f) celebration.add(std::make_unique<Fireworks>(W, rng, 10, 7.0f));
         if (!title.empty()) celebration.add(std::make_unique<Banner>(tr(title), tr(sub), V2{w * 0.5f, h * 0.22f}, (power > 1.0f ? 96 : 72) * s, w * 0.8f, hex(0xffd75a)));
     }
+    // @@MEDALS ─ Every puzzle of a level solved (or a better medal): after the puzzle's own
+    // confetti, the medal comes down over the board with a title, grander with the medal
+    // (bronze: confetti; silver: + fireworks; gold: + rays, gold confetti, glitter, flash),
+    // and the record's fanfare after the victory's.
+    void level_celebrate(int medal, const std::string& level, int hints, bool first) {
+        const Box W{0, 0, float(w), float(h)};
+        const float at = std::max(0.0f, audio.length("win") - 0.4f);
+        audio.play("record", 1.0f, at);
+        const V2 top{w * 0.5f, h * 0.2f}, mc{w * 0.5f, h * 0.47f};
+        const float dur = std::max(5.5f, audio.length("record") + 1.0f);
+        auto later = [&](std::unique_ptr<Effect> e) { celebration.add(std::make_unique<Delayed>(at, std::move(e))); };
+        if (medal >= 3) {
+            later(std::make_unique<Flash>(W));
+            later(std::make_unique<LightRays>(mc, w * 0.5f, dur, hex(0xffd75a), 16));
+            later(std::make_unique<Glitter>(W, rng, 140, dur));
+        }
+        later(std::make_unique<Confetti>(W, rng, medal >= 2 ? 320 : 180, dur, medal >= 3));
+        if (medal >= 2) later(std::make_unique<Fireworks>(W, rng, medal >= 3 ? 10 : 4, dur - 0.5f));
+        later(std::make_unique<MedalShow>(mc, 70 * s, medal, dur));
+        const std::string what = tr(MEDAL_NAMES[medal]);
+        const std::string sub = trf("\xC2\xAB {} \xC2\xBB \xE2\x80\xA2 {} \xE2\x80\xA2 {}", tr(level), std::string(1, char(std::toupper(static_cast<unsigned char>(what[0])))) + what.substr(1),
+                                    hints == 0 ? tr("sans indice") : hints == 1 ? tr("1 indice") : trf("{} indices", hints));
+        auto b = std::make_unique<Banner>(tr(first ? "Niveau termin\xC3\xA9 !" : "Meilleure m\xC3\xA9" "daille !"), sub, top, 76 * s, w * 0.8f, hex(MEDAL_COLORS[medal]));
+        b->dur = dur;
+        later(std::move(b));
+    }
     // A game from `start` between two players ("human" or AI ids).
     void launch(const Yolah& start, const std::string& black, const std::string& white, double seconds, bool keep_view = false) {
         leave_game();
         celebration.clear();   // the last win's celebration stops with the new game ("Suivant", "Rejouer"…)
+        audio.clear();
         auto& g = game;
         g.match.reset(start);
         g.walls = g.puzzle_mode ? puzzle_walls(g.puzzle) : TargetRules{};
@@ -7172,6 +7451,7 @@ struct App {
         g.exploit_record = g.exploit_pure_record = false;
         g.exploit_parts.clear();
         g.thunder_event = false;
+        g.intro = false;   // start_puzzle sets it (left set by a puzzle abandoned on its card, it would freeze the next game)
         // The analysis displays come from the setup screen ("Barre d'évaluation", "Indices"),
         // the variation on the board starts off; unless the game is played again ("Rejouer"):
         // then they stay as they were changed during the game.
@@ -7193,7 +7473,9 @@ struct App {
                 sl.clocked = sl.spec->config.contains("microseconds");
                 {   // more threads than its default count as more time (a parallel search: ~0.5 doubling per doubling)
                     const json& d = sl.spec->config;
-                    const double t0 = d.contains("nb threads") && d["nb threads"].is_number() ? d["nb threads"].get<double>() : 1;
+                    // (its default capped as game_config caps the threads: a machine with fewer cores is not a handicap chosen)
+                    const double t0 = std::min(d.contains("nb threads") && d["nb threads"].is_number() ? d["nb threads"].get<double>() : 1.0,
+                                               double(std::max(1, hardware_threads() - 2)));
                     const double t1 = cfg.contains("nb threads") && cfg["nb threads"].is_number() ? cfg["nb threads"].get<double>() : t0;
                     sl.eff_seconds = seconds * eff.time_factor / sl.spec->time_factor * std::pow(std::max(1.0, t1) / std::max(1.0, t0), 0.5);
                 }
@@ -7217,6 +7499,9 @@ struct App {
         for (auto& sl : game.slot)
             if (sl.agent) sl.agent->cancel();
         game.analyzer.stop();
+        game.hint_job.reset();      // the puzzle's searches too (their destructors stop and join them)
+        game.outcome_job.reset();
+        game.hint_on = false;
     }
     void play_move(Move m) {
         auto& g = game;
@@ -7230,7 +7515,7 @@ struct App {
             g.eval_moves += g.turn_eval;
             g.analysis_moves += g.turn_analysis;
         }
-        g.turn_hint = g.turn_eval = g.turn_analysis = false;
+        if (g.slot[side].human()) g.turn_hint = g.turn_eval = g.turn_analysis = false;   // (those seen during the AI's turn stay for the human's move)
         g.match.play(m);
         // How hard the square breaks: the player's strength (Elo 600 → 0, 2250 → 1; the human: 0.6).
         const Slot& sl = g.slot[side];
@@ -7267,14 +7552,29 @@ struct App {
         g.outcome_job.reset();
         g.streak = g.streak_from = g.settled = 0;
         g.short_of_targets = false;
+        g.no_target_stop = false;
+        g.no_target_checked = 0;
         g.hint_on = false;
         g.blocked_checked = 0;
+        g.power_aim = 0;          // a power being aimed: its picked square was of the position undone
+        g.power_pick = -1;
+        g.pass_at = -1;
+        g.exploit = 0;            // undone after the end: that end's Exploit, record and party are gone
+        g.exploit_pure = false;
+        g.exploit_record = g.exploit_pure_record = false;
+        g.exploit_parts.clear();
+        g.thunder_event = false;
+        celebration.clear();
         g.token++;
     }
 };
 App* g_app = nullptr;
 void start_lesson(App& a, int i);
 int first_lesson_to_do(const App& a);
+// @@MEDALS ─ A level's medal, once every puzzle of it is solved (0 before), from the hints
+// asked (the fewest of a successful run of each puzzle, summed over the level): gold with
+// none, silver with at most one hint for every two puzzles, bronze beyond.
+int level_medal(const App& a, const Level& l, int* hints_out = nullptr);
 void start_puzzle(App& a, const Puzzle& p, const std::string& level, int pos, bool from_editor, const std::string& player_ai = "",
                   const std::string& opponent_ai = "");
 void draw_image_background(App& a, const std::string& file, uint8_t dim = 70, bool vignette = true, const Theme* th = nullptr);
@@ -8850,6 +9150,7 @@ void scene_menu(App& a) {
             a.settings.custom_time = d.custom_time;
             a.settings.show_eval = d.show_eval;
             a.settings.show_hint = d.show_hint;
+            a.settings.baby = d.baby;
             for (int side : {BLACK, WHITE}) { a.settings.handicap[side] = d.handicap[side]; a.settings.bonus[side] = d.bonus[side]; }
             a.go(Scene::Setup);
         }, Style::Primary},
@@ -8880,8 +9181,9 @@ void scene_menu(App& a) {
     const Box sb{a.w - 24 * s - 168 * s - 12 * s - 38 * s, 22 * s, 38 * s, 38 * s};
     if (a.ui.button("sound", sb, "", Style::Ghost)) {
         a.settings.sound = a.audio.on = !a.settings.sound;
+        if (!a.audio.on) a.audio.clear();   // the sounds playing stop too
         a.save_settings();
-        a.audio.play("move_white");   // a sample of what was just switched on
+        a.audio.play("move");   // a sample of what was just switched on
     }
     {
         // A speaker: a rounded body and a flared cone (lit from above) and three sound
@@ -9022,11 +9324,13 @@ void scene_setup(App& a) {
             a.text.draw(Font::Regular, 14 * s * fz, sub, {tx, ty + name_lh}, with_alpha(e.available ? pal::dim : pal::bad, std::max(alpha, 0.7f)));
             bool on_gear = false;
             if (e.id != "human") {   // "Comprendre cette IA" (@@COURSE)
-                Box qb{r.right() - 194 * s, r.center().y - 15 * s, 30 * s, 30 * s};
+                const float qd = std::min(30 * s, r.h - 2 * s);   // inside the row, however tight (14 rows on Baby Yolah)
+                Box qb{r.right() - 179 * s - qd / 2, r.center().y - qd / 2, qd, qd};
                 on_gear = a.ui.hover(qb);
                 if (on_gear) { a.ui.hovering = true; hovered_desc = "Comprendre cette IA : son r\xC3\xA9sum\xC3\xA9 puis un cours (pseudo-code, sch\xC3\xA9mas, animations)."; }
-                draw::circle(qb.center(), 15 * s, on_gear ? a.theme().accent : hex(0xffffff, 30));
-                a.text.draw(Font::Black, 17 * s, "?", {qb.center().x, qb.y + 4 * s}, on_gear ? hex(0x1a1206) : pal::text, Align::Center);
+                draw::circle(qb.center(), qd / 2, on_gear ? a.theme().accent : hex(0xffffff, 30));
+                const float qf = 17 * s * qd / (30 * s);
+                a.text.draw(Font::Black, qf, "?", {qb.center().x, qb.center().y - a.text.line_height(Font::Black, qf) / 2}, on_gear ? hex(0x1a1206) : pal::text, Align::Center);
                 if (on_gear && a.in.released && !a.ui.blocked) { a.open_course(e.id); a.in.released = false; }
             }
             if (e.id != "human" && e.available) {   // strength gauge, settings button
@@ -9036,7 +9340,8 @@ void scene_setup(App& a) {
                 draw::round_box({gb.x, gb.y, gb.w * frac, gb.h}, 4 * s, shade(a.theme().accent, -0.2f), a.theme().accent);
                 const AiSpec* spec = a.ai(e.id);
                 if (spec && !spec->params.empty()) {
-                    Box bb{r.right() - 78 * s, r.center().y - 16 * s, 68 * s, 32 * s};
+                    const float bh = std::min(32 * s, r.h - 2 * s);
+                    Box bb{r.right() - 78 * s, r.center().y - bh / 2, 68 * s, bh};
                     on_gear = on_gear || a.ui.hover(bb);
                     if (a.ui.button("setp" + std::to_string(side) + e.id, bb, "R\xC3\xA9gler", Style::Ghost, true, 13)) a.setup_params = e.id;
                 }
@@ -9264,7 +9569,8 @@ bool power_ready(const App& a, int side) {
 // ... and now: its turn, nothing moving.
 bool power_can_act(const App& a, int side) {
     const auto& g = a.game;
-    return power_ready(a, side) && g.match.to_move() == side && !g.board.animating(a.time) && !g.over;
+    return power_ready(a, side) && g.match.to_move() == side && !g.board.animating(a.time) && !g.over &&
+           g.frozen[side] == 0 && !must_pass(g.match.pos, g.match.walls);   // not while frozen or about to pass
 }
 uint64_t free_around(const Yolah& y, int sq) {
     uint64_t b = 0;
@@ -9614,9 +9920,10 @@ void thunder_check(App& a) {
 void game_logic(App& a) {
     auto& g = a.game;
     const bool anim = g.board.animating(a.time);
-    if (g.intro) return;   // a puzzle's introduction card
+    if (g.puzzle_mode && g.intro) return;   // a puzzle's introduction card
     // First: the move that lands on a target ends the game, won for its player.
-    if (g.puzzle_mode && g.puzzle.goal == Puzzle::First && !g.match.over() && !g.match.history.empty()) {
+    // (also when that move ends the game: the target is taken before the board is blocked)
+    if (g.puzzle_mode && g.puzzle.goal == Puzzle::First && !g.match.stopped && !g.over && !g.match.history.empty()) {
         const Move last = g.match.history.back();
         if (last != Move::none() && (g.puzzle.targets >> last.to_sq() & 1)) {
             g.settled = g.match.side_of(g.match.history.size() - 1) == g.puzzle.human ? PuzzleOutcome::Win : PuzzleOutcome::Loss;
@@ -9626,11 +9933,11 @@ void game_logic(App& a) {
         }
     }
     // All: the move that takes a side's last target (all taken by itself) ends the game, won for it.
-    if (g.puzzle_mode && g.puzzle.goal == Puzzle::All && !g.match.over() && !g.match.history.empty()) {
+    if (g.puzzle_mode && g.puzzle.goal == Puzzle::All && !g.match.stopped && !g.over && !g.match.history.empty() &&
+        g.match.history.back() != Move::none() && (g.puzzle.targets >> g.match.history.back().to_sq() & 1)) {
         const Move last = g.match.history.back();
         Match before = g.match;   // (copied only after a move onto a target)
-        if (last != Move::none() && (g.puzzle.targets >> last.to_sq() & 1) && before.undo() &&
-            finishes_all(g.puzzle, before.pos, targets_taken(g.puzzle, before).dead, last)) {
+        if (before.undo() && finishes_all(g.puzzle, before.pos, targets_taken(g.puzzle, before).dead, last)) {
             g.settled = g.match.side_of(g.match.history.size() - 1) == g.puzzle.human ? PuzzleOutcome::Win : PuzzleOutcome::Loss;
             g.match.stopped = true;
             for (auto& sl : g.slot)
@@ -9668,7 +9975,9 @@ void game_logic(App& a) {
     if (g.puzzle_mode && (g.puzzle.stop_blocked || g.puzzle.stop_ai_blocked) && !g.match.over() && g.blocked_checked != g.token) {
         g.blocked_checked = g.token;
         const Puzzle& p = g.puzzle;
-        const bool me_blocked = reachable_free(g.match.pos, p.human, g.match.walls) == 0, ai_blocked = reachable_free(g.match.pos, 1 - p.human, g.match.walls) == 0;
+        // (a side blocked from the start, as in a puzzle played alone, does not end it)
+        const bool me_blocked = reachable_free(g.match.pos, p.human, g.match.walls) == 0 && reachable_free(g.match.start, p.human, g.match.walls) != 0;
+        const bool ai_blocked = reachable_free(g.match.pos, 1 - p.human, g.match.walls) == 0 && reachable_free(g.match.start, 1 - p.human, g.match.walls) != 0;
         if ((me_blocked && p.stop_blocked) || (ai_blocked && p.stop_ai_blocked)) {
             EndgameSolver solver(puzzle_solver_options(p, 20));
             solver.set_node_limit(4000000);
@@ -9717,13 +10026,35 @@ void game_logic(App& a) {
             g.over_t = a.time;
             if (g.puzzle_mode) {   // the goal: win by at least `margin` (or settled early)
                 bool ok = puzzle_goal_met(a);
-                if (ok && !g.from_editor && !a.solved(g.puzzle.id)) {
-                    a.settings.puzzles_done.push_back(g.puzzle.id);
+                int medal_event = 0;   // a level finished, or finished better (@@MEDALS)
+                if (ok && !g.from_editor) {
+                    if (!a.solved(g.puzzle.id)) a.settings.puzzles_done.push_back(g.puzzle.id);
+                    // the hints of this attempt (since the last success, retries included; a success
+                    // after an undo keeps them: GameState::hints_used is not reset by the undo)
+                    const int used = g.hints_used;
+                    a.settings.hints_pending.erase(g.puzzle.id);
+                    auto it = a.settings.puzzle_hints.find(g.puzzle.id);   // the fewest hints of a success
+                    if (it == a.settings.puzzle_hints.end() || used < it->second) a.settings.puzzle_hints[g.puzzle.id] = used;
+                    for (const Level& l : a.levels) {   // every level that holds the puzzle
+                        if (std::find(l.puzzles.begin(), l.puzzles.end(), g.puzzle.id) == l.puzzles.end()) continue;
+                        int hints = 0;
+                        const int m = level_medal(a, l, &hints);
+                        int& best = a.settings.level_medals[l.id];
+                        if (m > best) {
+                            g.medal_level = l.name;
+                            g.medal_first = best == 0;
+                            g.medal_hints = hints;
+                            medal_event = m;
+                            best = m;
+                        }
+                    }
                     a.save_settings();
                 }
+                g.medal = medal_event;
                 if (ok) {
                     a.fx.add(std::make_unique<Confetti>(Box{0, 0, float(a.w), float(a.h)}, a.rng));
                     a.audio.play("win");   // the puzzle solved: the victory's fanfare (@@AUDIO)
+                    if (medal_event) a.level_celebrate(medal_event, g.medal_level, g.medal_hints, g.medal_first);
                 } else a.audio.play("lose");   // failed: the defeat's falling scale
                 return;
             }
@@ -9816,7 +10147,7 @@ void game_logic(App& a) {
                 a.notify(sl.spec->name + tr(" : erreur (") + err + ")");
             } else if (!is_legal(g.match.pos, m, g.match.walls)) {
                 g.paused = true;
-                a.notify(sl.spec->name + tr(" a propos un coup ill\xC3\xA9gal : ") + move_name(m));
+                a.notify(sl.spec->name + tr(" a propos\xC3\xA9 un coup ill\xC3\xA9gal : ") + move_name(m));
             } else {
                 a.play_move(m);
             }
@@ -10097,9 +10428,23 @@ void draw_puzzle_over(App& a, Box area, float k) {
     int margin = g.match.score(p.human) - g.match.score(1 - p.human);
     bool ok = puzzle_goal_met(a);
     const auto taken = targets_taken(p, g.match);
-    Box card{area.center().x - 250 * s, area.center().y - 160 * s + (1 - k) * 40 * s, 500 * s, 320 * s};
-    a.ui.panel(card, 22, with_alpha(pal::panel, k));
     const bool ai_test = !g.slot[p.human].human();
+    const bool hint_line = ok && !ai_test && !g.from_editor;   // the hints of this success, the level's medal (@@MEDALS)
+    Box card{area.center().x - 250 * s, area.center().y - 160 * s - (hint_line ? 18 : 0) * s + (1 - k) * 40 * s, 500 * s, (320 + (hint_line ? 36 : 0)) * s};
+    a.ui.panel(card, 22, with_alpha(pal::panel, k));
+    if (hint_line) {
+        const std::string hints = g.hints_used == 0 ? tr("Sans indice") : g.hints_used == 1 ? tr("Avec 1 indice") : trf("Avec {} indices", g.hints_used);
+        std::string line = hints;
+        int medal = 0;
+        for (const Level& l : a.levels)
+            if (l.id == g.level) medal = level_medal(a, l);
+        if (!medal) medal = g.medal;   // a level finished from "Tous les puzzles" (no level open)
+        if (medal) line += trf(" \xE2\x80\xA2 niveau termin\xC3\xA9 : {}", tr(MEDAL_NAMES[medal]));
+        const float fs = 16 * s, tw = a.text.width(Font::Bold, fs, line), mr = medal ? 11 * s : 0;
+        const float y = card.bottom() - 108 * s, x0 = card.center().x - (tw + (medal ? 3 * mr : 0)) / 2;
+        if (medal) draw_medal({x0 + mr, y + 10 * s}, mr, medal, k, a.time, false);
+        a.text.draw(Font::Bold, fs, line, {x0 + (medal ? 3 * mr : 0), y}, with_alpha(medal ? hex(MEDAL_COLORS[medal]) : pal::dim, k));
+    }
     a.text.draw_shadowed(Font::Title, 34 * s, ai_test ? (ok ? "L'IA r\xC3\xA9ussit le puzzle" : "L'IA \xC3\xA9" "choue") : (ok ? "Puzzle r\xC3\xA9ussi !" : "Pas encore\xE2\x80\xA6"), {card.center().x, card.y + 28 * s}, with_alpha(ok ? pal::good : pal::text, k), Align::Center, hex(0x000000, 100), 2 * s);
     if (p.goal == Puzzle::Collect || p.goal == Puzzle::All)   // the targets taken, which decide
         a.text.draw(Font::Black, 50 * s, strf("%d \xE2\x80\x93 %d", taken[BLACK], taken[WHITE]), {card.center().x, card.y + 84 * s}, with_alpha(TARGET_RED, k), Align::Center);
@@ -10222,7 +10567,7 @@ void draw_game_over(App& a, Box area) {
     a.ui.blocked = false;
     draw::round_box(area, 6 * s, hex(0x000000, uint8_t(110 * k)));
     if (g.puzzle_mode) { draw_puzzle_over(a, area, k); return; }
-    const float extra = g.exploit > 0 ? 34 * s : 0;   // the Exploit's line
+    const float extra = (g.exploit > 0 ? 34 * s : 0) + (g.exploit > 0 && g.thunder_event ? 26 * s : 0);   // the Exploit's line (under the thunder's two)
     Box card{area.center().x - 230 * s, area.center().y - 150 * s - extra / 2 + (1 - k) * 40 * s, 460 * s, 300 * s + extra};
     a.ui.panel(card, 22, with_alpha(pal::panel, k));
     int win = g.match.winner();
@@ -10231,7 +10576,7 @@ void draw_game_over(App& a, Box area) {
         const bool rec = g.exploit_pure ? g.exploit_pure_record : g.exploit_record;
         const std::string line = trf(g.exploit_pure ? "Exploit pur : {}" : "Exploit : {}", g.exploit) +
             (rec ? tr(" \xE2\x80\xA2 nouveau record !") : trf(" \xE2\x80\xA2 record : {}", g.exploit_pure ? a.settings.best_pure : a.settings.best_exploit));
-        const V2 at{card.center().x, card.y + 212 * s};
+        const V2 at{card.center().x, card.y + (g.thunder_event ? 238 : 212) * s};
         a.text.draw(Font::Black, 18 * s, line, at, with_alpha(rec ? hex(0xffd75a) : pal::text, k), Align::Center);
         const float lw = a.text.width(Font::Black, 18 * s, line);
         if (Box hb{at.x - lw / 2, at.y, lw, 24 * s}; a.ui.hover(hb)) {
@@ -10425,6 +10770,11 @@ void draw_power_bar(App& a, Box area) {
     }
 }
 
+// A puzzle whose goal the analysis engine understands: points, no walls
+// (the puzzle's hint without proof, PuzzleHint::fallback).
+bool p_points_plain(const App::GameState& g) {
+    return g.puzzle.goal == Puzzle::Points && !g.walls.active();   // (a points goal ignores its targets)
+}
 void scene_game(App& a) {
     auto& g = a.game;
     const float s = a.s;
@@ -10437,24 +10787,44 @@ void scene_game(App& a) {
     if (g.puzzle_mode && g.intro) {
         draw_image_background(a, g.puzzle.background, 0, false, &a.game_theme());   // the whole window, as it is
         float k = ease_out_cubic(float((a.time - a.scene_t0) / 0.6));
-        // The title the biggest; the introduction and the goal below it, at one size
-        // (the goal in bold and in the theme's colour), each wrapped on its lines.
+        // The title the biggest; the introduction and the goal below it, each wrapped on its
+        // lines. The designer's words come first: under an introduction, the automatic goal is
+        // folded behind a small link ("Objectif détaillé"), and unfolded it is smaller and
+        // dimmer. Without an introduction, or with a goal sentence of the designer's, the
+        // goal is shown at once in bold and in the theme's colour.
         const float body = 22 * s;
         const Box text_box{0, 0, 740 * s, 0};
         const std::string goal = goal_text(a, g.puzzle);
+        const bool folded_goal = !g.puzzle.text.empty() && g.puzzle.goal_custom.empty() && !goal.empty();
+        const bool goal_shown = !goal.empty() && (!folded_goal || g.intro_details);
+        const float goal_size = folded_goal ? 17 * s : body;
+        const Font goal_font = folded_goal ? Font::Regular : Font::Bold;
         const float lh = a.text.line_height(Font::Regular, body) * 1.25f / 1.2f;
+        const float glh = a.text.line_height(Font::Regular, goal_size) * 1.25f / 1.2f;
         const float intro_h = g.puzzle.text.empty() ? 0 : lh * a.text.wrap(Font::Regular, body, g.puzzle.text, text_box.w).size();
-        const float goal_h = goal.empty() ? 0 : lh * a.text.wrap(Font::Bold, body, goal, text_box.w).size();   // hidden goal: no line
-        const float card_h = 100 * s + intro_h + (intro_h > 0 && goal_h > 0 ? 18 * s : 0) + goal_h + 110 * s;
+        const float goal_h = goal_shown ? glh * a.text.wrap(goal_font, goal_size, goal, text_box.w).size() : 0;   // hidden goal: no line
+        const float link_h = folded_goal ? 34 * s : 0;
+        const float card_h = 100 * s + intro_h + (intro_h > 0 && (goal_h > 0 || link_h > 0) ? 18 * s : 0) + link_h + goal_h + 110 * s;
         Box card{a.w * 0.5f - 420 * s, a.h * 0.5f - card_h / 2 + (1 - k) * 60 * s, 840 * s, card_h};   // centred in the window
         a.ui.panel(card, 24, hex(0x10151d, uint8_t(225 * k)));
-        a.text.draw_shadowed(Font::Title, 44 * s, g.puzzle.name, {card.center().x, card.y + 26 * s}, with_alpha(pal::text, k), Align::Center, hex(0x000000, 120), 3 * s);
+        // the title at 44 px, smaller if it would not fit in the card with a margin (down to 26 px)
+        const float title_w = a.text.width(Font::Title, 44 * s, g.puzzle.name), title_max = card.w - 80 * s;
+        const float title_px = title_w > title_max ? std::max(26 * s, 44 * s * title_max / title_w) : 44 * s;
+        a.text.draw_shadowed(Font::Title, title_px, g.puzzle.name, {card.center().x, card.y + 26 * s + (44 * s - title_px) * 0.5f}, with_alpha(pal::text, k), Align::Center, hex(0x000000, 120), 3 * s);
         float ty = card.y + 100 * s;
         if (intro_h > 0) {
             a.text.paragraph(Font::Regular, body, g.puzzle.text, {card.center().x - text_box.w / 2, ty, text_box.w, intro_h}, with_alpha(pal::text, k), 1.25f, Align::Center);
             ty += intro_h + 18 * s;
         }
-        if (goal_h > 0) a.text.paragraph(Font::Bold, body, goal, {card.center().x - text_box.w / 2, ty, text_box.w, goal_h}, with_alpha(a.game_theme().accent, k), 1.25f, Align::Center);
+        if (folded_goal) {   // the link that unfolds (or folds) the automatic goal
+            const std::string label = g.intro_details ? "Masquer l'objectif d\xC3\xA9taill\xC3\xA9" : "Voir l'objectif d\xC3\xA9taill\xC3\xA9";
+            const float lw = a.text.width(Font::Regular, 15 * s, label) + 28 * s;
+            if (a.ui.button("pz_details", {card.center().x - lw / 2, ty, lw, 28 * s}, label, Style::Ghost, true, 15)) g.intro_details = !g.intro_details;
+            ty += link_h;
+        }
+        if (goal_h > 0)
+            a.text.paragraph(goal_font, goal_size, goal, {card.center().x - text_box.w / 2, ty, text_box.w, goal_h},
+                             with_alpha(folded_goal ? pal::dim : a.game_theme().accent, k), 1.25f, Align::Center);
         if (a.ui.button("pz_start", {card.center().x + 10 * s, card.bottom() - 74 * s, 220 * s, 52 * s}, "Commencer", Style::Primary) || a.in.key(SDLK_RETURN)) {
             g.intro = false;
             a.scene_t0 = a.time;
@@ -10501,8 +10871,10 @@ void scene_game(App& a) {
     // Analysis: restarted whenever the position changes and something shows it.
     if (!help && g.tab == 1) g.tab = 0;
     const bool show_eval = a.view.eval && help;
-    if (!g.match.over() && g.slot[g.match.to_move()].human() && help) {   // the helps shown during the human's turn (the Exploit)
-        g.turn_hint |= a.view.hint;
+    // the helps shown (the Exploit): during the human's turn, or during the AI's before it (they count
+    // for the human's next move: play_move clears them after a human's move only)
+    if (!g.match.over() && (g.slot[BLACK].human() || g.slot[WHITE].human()) && help) {
+        g.turn_hint |= a.view.hint || a.view.pv;   // the variation on the board shows the best moves
         g.turn_eval |= show_eval;
         g.turn_analysis |= g.tab == 1;
         if (nn) {   // its preferred moves are a hint; the squares that weigh, an analysis
@@ -10521,7 +10893,7 @@ void scene_game(App& a) {
         g.analyzer.analyse(g.match.pos, g.token, 20.0);
         g.analysed = g.token;
     }
-    if ((!need && g.analysed == g.token) || (g.match.over() && g.analysed)) { g.analyzer.stop(); g.analysed = 0; }   // also at the end: the last position's search would run on
+    if ((!need || g.match.over()) && g.analysed) { g.analyzer.stop(); g.analysed = 0; }   // also at the end: the last position's search would run on
     Analyzer::Snapshot snap = g.analyzer.snapshot();
     bool fresh = snap.valid && snap.token == g.token;
 
@@ -10591,15 +10963,48 @@ void scene_game(App& a) {
     // The puzzle's "Indice": one of the moves that still reach the goal on the board,
     // the list in a message (once).
     if (g.puzzle_mode && g.hint_job && g.hint_job->token != g.token) {   // a move was played: the hint was for before
+        if (g.hint_job->fallback && !need) g.analyzer.stop();   // its engine too
         g.hint_job.reset();   // stops its search (it would take the cores from the AI)
         g.hint_on = false;
     }
     if (g.puzzle_mode && g.hint_on && g.hint_job) {
         PuzzleHint& h = *g.hint_job;
-        if (false) {}
+        // a hint counts (@@MEDALS) once it gives a move: not when it finds none in time
+        auto count_hint = [&] {
+            if (h.counted || h.keys.empty()) return;
+            h.counted = true;
+            g.hints_used++;
+            if (!g.from_editor) { a.settings.hints_pending[g.puzzle.id]++; a.save_settings(); }
+        };
+        if (h.done && !h.shown && h.unknown && h.keys.empty() && p_points_plain(g)) {
+            // No proof (too many free squares, or no answer within the budget): on a goal in
+            // points without walls, the move of the analysis engine (the dev minimax, which
+            // knows neither targets nor walls), told as such, after a few seconds of search.
+            if (!h.fallback) {
+                h.fallback = true;
+                if (!(snap.token == g.token && (snap.valid || snap.running))) g.analyzer.analyse(g.match.pos, g.token, 4.0);
+                a.notify_at("Indice : pas de preuve exacte ici, l'IA cherche un bon coup\xE2\x80\xA6", g.board.area.center());
+            }
+            const Analyzer::Snapshot fs = g.analyzer.snapshot();
+            if (fs.token == g.token && !fs.error.empty()) {   // the engine failed: say so rather than wait
+                h.shown = true;
+                a.notify_at("Indice : pas de r\xC3\xA9ponse dans le temps imparti.", g.board.area.center());
+            } else if (fs.token == g.token && fs.valid && fs.best != Move::none() && (!fs.running || fs.seconds >= 3.5)) {
+                h.shown = true;
+                a.notify_at(strf("Indice (sans preuve) : l'IA jouerait %s", move_name(fs.best).c_str()), g.board.area.center());
+                h.keys = {fs.best};
+                count_hint();
+            }
+        }
         else if (h.done && !h.shown) {
             h.shown = true;
-            if (h.unknown) a.notify_at(std::popcount(g.match.pos.free_squares()) > PuzzleCheck::MAX_FREE
+            count_hint();
+            if (h.unknown && !h.keys.empty()) {   // the budget ran out: the moves proved so far
+                std::string list;
+                for (size_t i = 0; i < h.keys.size(); i++) list += (i ? ", " : "") + move_name(h.keys[i]);
+                a.notify_at(strf("Indice (recherche incompl\xC3\xA8te) : %s", list.c_str()), g.board.area.center());
+            }
+            else if (h.unknown) a.notify_at(std::popcount(g.match.pos.free_squares()) > PuzzleCheck::MAX_FREE
                                            ? "Indice : trop t\xC3\xB4t dans la partie pour un calcul exact." : "Indice : pas de r\xC3\xA9ponse dans le temps imparti.",
                                        g.board.area.center());
             else if (h.keys.empty()) a.notify_at("Indice : plus aucun coup ne permet d'atteindre l'objectif.", g.board.area.center());
@@ -10610,7 +11015,7 @@ void scene_game(App& a) {
                                                : strf("Indice : %zu bons coups, %s", h.keys.size(), list.c_str()), g.board.area.center());
             }
         }
-        if (g.hint_on && h.done && !h.keys.empty()) { look.hint = h.keys.front(); look.hint_label = "indice"; }
+        if (g.hint_on && h.done && !h.keys.empty()) { look.hint = h.keys.front(); look.hint_label = h.fallback ? "IA" : "indice"; }
     }
     if (human_turn && g.board.hover_sq >= 0 && (g.match.pos.bitboard(side) >> g.board.hover_sq & 1)) a.ui.hovering = true;
     // The quake shakes the board (and what is drawn on it) for a second, decaying.
@@ -10661,7 +11066,7 @@ void scene_game(App& a) {
         if (a.ui.button("g_hintb", bbox(0), "Indice", g.hint_on ? Style::Primary : Style::Normal, can, 16)) {
             if (g.hint_on) g.hint_on = false;
             else {
-                if (!g.hint_job || g.hint_job->token != g.token)
+                if (!g.hint_job || g.hint_job->token != g.token)   // (counted once it gives a move: count_hint)
                     g.hint_job = puzzle_hint_start(g.puzzle, g.match.pos, g.token, targets_taken(g.puzzle, g.match));
                 else g.hint_job->shown = false;   // asked again: the list again
                 g.hint_on = true;
@@ -11256,6 +11661,7 @@ void scene_tutorial(App& a) {
     float B = std::floor(std::min(a.h - top - margin - 2 * frame - 20 * s, avail_w) / 8) * 8;
     t.board.area = {std::floor(list.right() + margin + frame + (avail_w - B) / 2), std::floor(top + frame + (a.h - top - margin - 2 * frame - B) / 2), B, B};
 
+    t.board.draw_planet(a.theme(), a.time);   // under the panels
     // Lesson list.
     a.ui.panel(list);
     float rh = std::min(66 * s, (list.h - 20 * s) / L.size());
@@ -11467,6 +11873,17 @@ void scene_campaign(App& a) {
         if (g_human_stars > 0) draw_base_stars({b.x + size * art->ax, b.y + size * art->ay}, size, g_human_stars, 1, a.time);
         draw_exploit_plate({b.x + size * art->ax, b.y + size * art->ay}, size, 1);
         draw::clip(nullptr);
+        // the medals of the puzzle levels (@@MEDALS), at the foot of the armour, the best first
+        std::vector<int> ms;
+        for (const Level& l : a.levels)
+            if (const int m = level_medal(a, l)) ms.push_back(m);
+        std::sort(ms.rbegin(), ms.rend());
+        if (!ms.empty()) {
+            const float r = 13 * s, step = std::min(34 * s, (L.w - 60 * s) / ms.size()), y = L.bottom() - 30 * s;
+            const float x0 = L.center().x - step * (ms.size() - 1) / 2;
+            a.text.draw(Font::Bold, 13 * s, "Puzzles", {L.center().x, y - 62 * s}, pal::dim, Align::Center);
+            for (size_t i = 0; i < ms.size(); i++) draw_medal({x0 + step * i, y}, r, ms[i], 1, a.time + i * 0.7, true);
+        }
     } else {
         draw_piece(a.sprite("fig_human"), BLACK, {L.center().x, L.center().y + 40 * s}, 150 * s, 0, a.time, 1, false, "idle", -1);
     }
@@ -11560,7 +11977,22 @@ void scene_campaign(App& a) {
 // player_ai: an AI plays the player's side (the editor's "AI against AI" test).
 // opponent_ai: another AI for the opponent (the editor's "AI against AI"); ignored
 // with the target goals, which need the exact solver.
+int level_medal(const App& a, const Level& l, int* hints_out) {
+    int hints = 0;
+    for (const auto& id : l.puzzles) {
+        if (!a.solved(id)) return 0;
+        const auto it = a.settings.puzzle_hints.find(id);
+        if (it != a.settings.puzzle_hints.end()) hints += it->second;
+    }
+    if (hints_out) *hints_out = hints;
+    if (l.puzzles.empty()) return 0;
+    return hints == 0 ? 3 : 2 * hints <= int(l.puzzles.size()) ? 2 : 1;
+}
 void start_puzzle(App& a, const Puzzle& p, const std::string& level, int pos, bool from_editor, const std::string& player_ai, const std::string& opponent_ai) {
+    if (const std::string problem = puzzle_problem(p); !problem.empty()) {   // a draft saved by the editor: not playable
+        a.notify(tr("Ce puzzle est \xC3\xA0 corriger dans l'\xC3\xA9" "diteur : ") + tr(problem));
+        return;
+    }
     std::string who[2];
     // The target goals: the exact solver on both sides that an AI plays (puzzle_opponent).
     who[p.human] = player_ai.empty() ? "human" : (p.goal == Puzzle::Points ? player_ai : "solver");
@@ -11576,12 +12008,16 @@ void start_puzzle(App& a, const Puzzle& p, const std::string& level, int pos, bo
     g.level_pos = pos;
     g.from_editor = from_editor;
     g.intro = true;
+    g.intro_details = false;
     g.recorded = false;
     g.outcome_job.reset();
     g.streak = g.streak_from = g.settled = 0;
     g.short_of_targets = false;
     g.hint_job.reset();
     g.hint_on = false;
+    // the hints of this attempt: those asked since the puzzle's last success (a retry keeps them)
+    if (const auto it = a.settings.hints_pending.find(p.id); it != a.settings.hints_pending.end() && !from_editor) g.hints_used = it->second;
+    else g.hints_used = 0;
     g.blocked_checked = 0;
     g.no_target_checked = 0;
     g.no_target_stop = false;
@@ -11620,8 +12056,12 @@ std::string auto_goal_text(const App& a, const Puzzle& p) {
                              : strf("Prends au moins %d cibles de plus que %s avec les %s : une cible est \xC3\xA0 celui qui s'y pose le premier.", p.margin, vs.c_str(), side_name(p.human));
     if (p.goal == Puzzle::First)
         return strf("Pose-toi sur une cible avant %s, avec les %s.", vs.c_str(), side_name(p.human));
-    if (p.goal == Puzzle::All)
+    if (p.goal == Puzzle::All) {   // the targets of nobody are told only when there are some
+        const uint64_t nobody = p.targets & ~p.target_only[BLACK] & ~p.target_only[WHITE], mine = p.targets & p.target_only[p.human];
+        if (!nobody) return strf("Prends toutes tes cibles avant %s, avec les %s.", vs.c_str(), side_name(p.human));
+        if (!mine) return strf("Prends toutes les cibles avant %s, avec les %s : si l'adversaire en prend une, tu ne peux plus finir.", vs.c_str(), side_name(p.human));
         return strf("Prends toutes tes cibles avant %s, avec les %s : les tiennes et celles qui ne sont \xC3\xA0 personne (si l'adversaire en prend une, tu ne peux plus finir).", vs.c_str(), side_name(p.human));
+    }
     // The opponent blocked from the start: the player plays alone, and the goal is a
     // number of moves (the lead asked for, minus the lead the bonuses already give).
     if (reachable_free(puzzle_position(p), 1 - p.human) == 0) {
@@ -11696,16 +12136,23 @@ void scene_puzzles(App& a) {
         shown.push_back(all);
         const float cw = 360 * s, ch = 170 * s, gap = 24 * s;
         int cols = std::max(1, int((area.w + gap) / (cw + gap)));
+        // many levels: the grid scrolls with the wheel (st.scroll, 0 when a level opens)
+        const int rows = int((shown.size() + size_t(cols) - 1) / size_t(cols));
+        const float max_scroll = std::max(0.0f, rows * (ch + gap) - gap + 8 * s - area.h);
+        if (a.ui.hover(area)) st.scroll -= a.in.wheel * 60 * s;
+        st.scroll = std::clamp(st.scroll, 0.0f, max_scroll);
+        Box view{area.x - 8 * s, area.y - 8 * s, area.w + 16 * s, area.h + 8 * s};   // room for the lift on hover
+        draw::clip(&view);
         for (size_t i = 0; i < shown.size(); i++) {
             const Level& l = shown[i];
-            Box c{area.x + (i % cols) * (cw + gap), area.y + (i / cols) * (ch + gap), cw, ch};
+            Box c{area.x + (i % cols) * (cw + gap), area.y + (i / cols) * (ch + gap) - st.scroll, cw, ch};
             // A level opens when the one before is finished ("Tous les puzzles": always).
             bool unlocked = l.id == "*" || i == 0;
             if (!unlocked) {
                 unlocked = true;
                 for (auto& id : shown[i - 1].puzzles) unlocked &= a.solved(id);
             }
-            bool h = unlocked && a.ui.hover(c);
+            bool h = unlocked && a.ui.hover(c) && view.contains(a.in.mouse);
             if (h) a.ui.hovering = true;
             float k = a.ui.anim("lv" + l.id, h);
             Box cc{c.x, c.y - 4 * s * k, c.w, c.h};
@@ -11713,6 +12160,14 @@ void scene_puzzles(App& a) {
             int done = 0;
             for (auto& id : l.puzzles) done += a.solved(id);
             a.text.draw(Font::Black, 22 * s, l.name, {cc.x + 22 * s, cc.y + 18 * s}, pal::text);
+            if (l.id != "*") {   // the level's medal (@@MEDALS), with the hints it cost
+                int hints = 0;
+                if (const int m = level_medal(a, l, &hints)) {
+                    draw_medal({cc.right() - 40 * s, cc.y + 52 * s}, 19 * s, m, 1, a.time);
+                    a.text.draw(Font::Regular, 12 * s, hints == 0 ? tr("sans indice") : hints == 1 ? tr("1 indice") : trf("{} indices", hints),
+                                {cc.right() - 40 * s, cc.y + 76 * s}, pal::dim, Align::Center);
+                }
+            }
             a.text.paragraph(Font::Regular, 14 * s, l.text, {cc.x + 22 * s, cc.y + 52 * s, cc.w - 44 * s, 50 * s}, pal::dim);
             a.text.draw(Font::Bold, 15 * s, strf("%zu puzzles \xE2\x80\xA2 %d r\xC3\xA9ussis", l.puzzles.size(), done), {cc.x + 22 * s, cc.bottom() - 52 * s}, a.theme().accent);
             Box bar{cc.x + 22 * s, cc.bottom() - 24 * s, cc.w - 44 * s, 8 * s};
@@ -11724,6 +12179,7 @@ void scene_puzzles(App& a) {
             }
             if (h && a.in.released) { st.open_level = l.id; st.scroll = 0; }
         }
+        draw::clip(nullptr);
         if (a.levels.empty())
             a.text.draw(Font::Regular, 16 * s, "Aucun niveau pour l'instant : cr\xC3\xA9" "ez-en un dans l'\xC3\xA9" "diteur.", {area.x, area.bottom() - 30 * s}, pal::faint);
     } else if (st.tab == 0) {
@@ -11788,9 +12244,9 @@ void scene_puzzles(App& a) {
 // and its brushes (click or drag), on the right the puzzle's settings and the
 // two tests (me against the AI, AI against AI). Every change is saved when the
 // puzzle is left or tested.
-void editor_save(App& a) {
+bool editor_save(App& a) {
     auto& ed = a.editor;
-    if (!save_puzzle(ed.p)) { a.notify("Impossible d'enregistrer le puzzle."); return; }
+    if (!save_puzzle(ed.p)) { a.notify("Impossible d'enregistrer le puzzle."); return false; }
     ed.saved = puzzle_to_json(ed.p).dump();
     // A puzzle created in a level belongs to it.
     for (auto& l : a.levels)
@@ -11801,10 +12257,12 @@ void editor_save(App& a) {
     std::string keep_level = ed.level;
     a.reload_puzzles();
     ed.level = keep_level;
+    return true;
 }
 bool editor_dirty(const App& a) { return puzzle_to_json(a.editor.p).dump() != a.editor.saved; }
 void editor_open(App& a, const Puzzle& p, const std::string& level) {
     auto& ed = a.editor;
+    if (ed.check && !ed.check->done) ed.check->signal(false);   // "Vérifier" was for the other puzzle
     if (editor_dirty(a) && !ed.p.id.empty()) editor_save(a);
     ed.p = p;
     ed.level = level;
@@ -11815,6 +12273,7 @@ void editor_open(App& a, const Puzzle& p, const std::string& level) {
 // board, its settings and its look) under a new name.
 void editor_new(App& a, const std::string& level, const Puzzle* model = nullptr) {
     auto& ed = a.editor;
+    if (ed.check && !ed.check->done) ed.check->signal(false);
     if (editor_dirty(a) && !ed.p.id.empty()) editor_save(a);
     ed.p = model ? *model : Puzzle{};
     if (model) { ed.p.id.clear(); ed.p.name = model->name + tr(" (variante)"); }
@@ -11934,8 +12393,11 @@ void file_browser(App& a) {
     while (shown.size() > 4 && a.text.width(Font::Regular, 15 * s, shown) > p.w - 220 * s) shown = "\xE2\x80\xA6" + shown.substr(std::min<size_t>(shown.size(), 5));
     a.text.draw(Font::Regular, 15 * s, shown, {p.x + 172 * s, p.y + 74 * s}, pal::dim);
 
-    // Shortcuts.
+    // Shortcuts and the folder's content, read again when the folder changes or every 2 s.
+    const bool reread = b.listed != b.dir || now_seconds() - b.listed_at > 2.0;
     std::vector<std::pair<std::string, fs::path>> places;
+    if (!reread) places = b.places;
+    else {
     auto place = [&](const std::string& n, const fs::path& d) { if (!d.empty() && fs::is_directory(d, ec)) places.push_back({n, d}); };
     if (const char* h = SDL_GetUserFolder(SDL_FOLDER_HOME)) place("Dossier personnel", h);
     if (const char* d = SDL_GetUserFolder(SDL_FOLDER_DOCUMENTS)) place("Documents", d);
@@ -11949,6 +12411,8 @@ void file_browser(App& a) {
                 place(std::string("Windows : ") + n + " (" + u + ")", e.path() / sub);
         }
     if (b.exts.size() == 1 && b.exts[0] == ".json") place("Puzzles de l'app", g_paths.assets / "puzzles");
+    b.places = places;
+    }
     Box side{p.x + 20 * s, p.y + 116 * s, 250 * s, p.h - 136 * s - (b.save ? 70 * s : 60 * s)};
     float y = side.y;
     for (size_t i = 0; i < places.size(); i++) {
@@ -11960,6 +12424,7 @@ void file_browser(App& a) {
     }
 
     // The folder's content: sub-folders, then .json files (hidden ones left out), sorted.
+    if (reread) {
     std::vector<fs::path> dirs, files;
     for (auto& e : fs::directory_iterator(b.dir, fs::directory_options::skip_permission_denied, ec)) {
         const std::string n = e.path().filename().string();
@@ -11980,6 +12445,13 @@ void file_browser(App& a) {
     };
     std::sort(dirs.begin(), dirs.end(), by_name);
     std::sort(files.begin(), files.end(), by_name);
+    b.dirs = std::move(dirs);
+    b.files = std::move(files);
+    b.listed = b.dir;
+    b.listed_at = now_seconds();
+    }
+    const auto& dirs = b.dirs;
+    const auto& files = b.files;
     Box list{side.right() + 16 * s, side.y, p.right() - 20 * s - side.right() - 16 * s, side.h};
     draw::round_box(list, 10 * s, hex(0x0f141c, 200));
     if (a.ui.hover(list)) b.scroll = std::max(0.0f, b.scroll - a.in.wheel * 40 * s);
@@ -12155,10 +12627,10 @@ const std::vector<HelpStep>& editor_help_steps() {
          "Ils peignent le plateau : Libre (une case vide), Trou, Noir et Blanc (les pions), Case (une case dessin\xC3\xA9" "e), D\xC3\xA9" "cor (un ornement pos\xC3\xA9 n'importe o\xC3\xB9), Cible. Les touches 1 \xC3\xA0 7 les choisissent aussi.",
          "tools", "Choisis le pinceau Noir.", C::ToolBlack},
         {"Peindre le plateau",
-         "Clique ou glisse sur le plateau pour peindre. Un clic sur ce que le pinceau pose d\xC3\xA9j\xC3\xA0 le retire, et le clic droit efface. Un pion se d\xC3\xA9place en le faisant glisser, quel que soit le pinceau.",
+         "Clique ou glisse sur le plateau pour peindre. Un clic sur ce que le pinceau pose d\xC3\xA9j\xC3\xA0 le retire, et le clic droit efface. Pour d\xC3\xA9placer quoi que ce soit (un pion, un trou, une cible, une case dessin\xC3\xA9" "e, un d\xC3\xA9" "cor), garde Maj enfonc\xC3\xA9" "e et fais-le glisser, quel que soit le pinceau.",
          "board", "Reprends le pinceau Trou et creuse un trou.", C::NewHole},
         {"Les pions",
-         "Chaque camp doit avoir exactement 4 pions. Avec le pinceau Noir ou Blanc, un clic pose un pion et un second clic le retire. Pour en d\xC3\xA9placer un, fais-le glisser sur une autre case ; sur un autre pion, les deux \xC3\xA9" "changent leur place.",
+         "Chaque camp doit avoir exactement 4 pions. Avec le pinceau Noir ou Blanc, un clic pose un pion et un second clic le retire. Pour en d\xC3\xA9placer un, Maj + glisser jusqu'\xC3\xA0 une autre case ; sur un autre pion, les deux \xC3\xA9" "changent leur place.",
          "board", ""},
         {"Partir vite",
          "Tout noircir remplit le plateau de trous : il ne reste qu'\xC3\xA0 sculpter les cases libres. Tout vider repart d'un plateau vide. D\xC3\xA9part remet la position de d\xC3\xA9part du jeu.",
@@ -12167,7 +12639,7 @@ const std::vector<HelpStep>& editor_help_steps() {
          "Sous le plateau, l'\xC3\xA9tat du puzzle : les pions, les cases libres, et en rouge ce qui manque pour qu'il soit jouable. \xC2\xAB pr\xC3\xAAt \xC3\xA0 jouer \xC2\xBB, en vert : tout est bon.",
          "status", ""},
         {"V\xC3\xA9rifier",
-         "V\xC3\xA9rifier lance le solveur exact : il prouve que le puzzle est faisable avec le meilleur jeu, ou impossible. Sur un plateau encore tr\xC3\xA8s ouvert, il peut chercher longtemps : un second clic l'arr\xC3\xAAte. Le verdict s'affiche sous le plateau.",
+         "V\xC3\xA9rifier lance le solveur exact : il prouve que le puzzle est faisable avec le meilleur jeu, ou impossible. Sur un plateau encore tr\xC3\xA8s ouvert, il peut chercher longtemps : un second clic l'arr\xC3\xAAte. Le verdict s'affiche sous le plateau, avec la difficult\xC3\xA9 : sur la ligne la plus exigeante (l'adversaire choisit chaque fois la r\xC3\xA9ponse qui laisse le moins de bons coups), le nombre de bons coups sur les coups possibles \xC3\xA0 chaque tour, et les coups forc\xC3\xA9s, o\xC3\xB9 un seul coup gagne.",
          "row2", ""},
         {"Titre et pr\xC3\xA9sentation",
          "Le titre du puzzle, une phrase d'introduction montr\xC3\xA9" "e avant de jouer, et la phrase d'objectif. Laiss\xC3\xA9" "e vide, celle-ci s'\xC3\xA9" "crit toute seule d'apr\xC3\xA8s les r\xC3\xA8gles ; \xC2\xAB Masquer \xC2\xBB la retire.",
@@ -12331,6 +12803,12 @@ void scene_editor(App& a) {
     Box panel{a.w - margin - panel_w, top, panel_w, a.h - top - margin};
     Box mid{tree.right() + margin, top, panel.x - tree.right() - 2 * margin, a.h - top - margin};
 
+    const float frame = 26 * s;
+    float bavail_h = mid.h - 96 * s - 62 * s - 2 * frame;   // under the board: the status and the difficulty
+    float B = std::floor(std::min(bavail_h, mid.w - 2 * frame) / 8) * 8;
+    ed.board.area = {std::floor(mid.x + (mid.w - B) / 2), std::floor(mid.y + 96 * s + frame), B, B};
+    ed.board.draw_planet(a.puzzle_theme(p), a.time);   // under the panels
+
     // ── left: levels and puzzles ──
     const bool was_blocked = a.ui.blocked;
     if (ed.dragging) a.ui.blocked = true;   // while a puzzle is dragged, the rows' buttons and headers do not react
@@ -12339,7 +12817,7 @@ void scene_editor(App& a) {
     a.text.draw(Font::Black, 18 * s, "Niveaux et puzzles", {tree.x + 16 * s, tree.y + 14 * s}, pal::text);
     if (!ed.marked.empty())
         a.text.draw(Font::Bold, 12 * s, strf("%zu s\xC3\xA9lectionn\xC3\xA9%s \xC2\xB7 Suppr \xC2\xB7 \xC3\x89" "chap", ed.marked.size(), ed.marked.size() > 1 ? "s" : ""), {tree.right() - 14 * s, tree.y + 19 * s}, pal::bad, Align::Right);
-    const bool shift = SDL_GetModState() & SDL_KMOD_SHIFT;   // shift + click: (un)select a puzzle, to delete several at once
+    const bool shift = SDL_GetModState() & SDL_KMOD_SHIFT;   // shift + click: (un)select a puzzle in the list; shift + drag on the board: move a thing
     Box list{tree.x + 8 * s, tree.y + 48 * s, tree.w - 16 * s, tree.h - 168 * s};
     if (a.ui.hover(list)) ed.scroll = std::max(0.0f, ed.scroll - a.in.wheel * 40 * s);
     float y = list.y - ed.scroll;
@@ -12539,7 +13017,9 @@ void scene_editor(App& a) {
             p.tiles.clear();
         }
         if (a.ui.button("ed_start", {row2.x + 2 * (bw2 + 6 * s), row2.y, bw2, row2.h}, "D\xC3\xA9part", Style::Ghost, true, 14)) p.cells = Puzzle().cells;
-        // Verify: prove the puzzle feasible or not (PuzzleCheck); a second click while it runs stops it.
+        // Verify: prove the puzzle feasible or not (PuzzleCheck); a second click while it runs stops it,
+        // and so does any change of the board (the proof was for the board before).
+        if (ed.check && !ed.check->done && ed.check->key != puzzle_check_key(p)) ed.check->signal(false);
         const bool running = ed.check && !ed.check->done;
         if (a.ui.button("ed_verify", {row2.x + 3 * (bw2 + 6 * s), row2.y, bw2, row2.h}, running ? "Arr\xC3\xAAter" : "V\xC3\xA9rifier", Style::Normal,
                         running || puzzle_problem(p).empty(), 14)) {
@@ -12583,10 +13063,6 @@ void scene_editor(App& a) {
         hint2(row2.x + row2.w * 0.655f, "double-clic ou", "clic droit : retirer");
         if (a.ui.button("ed_decor_clear", {row2.right() - 120 * s, row2.y, 120 * s, row2.h}, "Tout retirer", Style::Ghost, !p.decor.empty(), 13)) p.decor.clear();
     }
-    const float frame = 26 * s;
-    float bavail_h = mid.h - 96 * s - 40 * s - 2 * frame;
-    float B = std::floor(std::min(bavail_h, mid.w - 2 * frame) / 8) * 8;
-    ed.board.area = {std::floor(mid.x + (mid.w - B) / 2), std::floor(mid.y + 96 * s + frame), B, B};
     ed.spots["board"] = ed.board.area.inset(-frame);
     // Painting: a press on the board starts it; while the button is held, the
     // brush paints every square the mouse passes over (pieces: on the press only).
@@ -12594,11 +13070,7 @@ void scene_editor(App& a) {
     // The stroke's mode is decided on the press: the right button removes, and so
     // does a click on a square that already has what the brush puts there (a
     // hole with "Trou", the same drawing with "Case"): clicking twice undoes.
-    // A piece can be moved with the mouse whatever the brush (except "Décor"):
-    // pressed on a piece, the button held and released on another square. The
-    // brush's action waits for the release: a press and release on the same
-    // square is an ordinary click.
-    auto stroke_mode = [&](int sq, bool right) {   // decided on the press (or on the delayed click)
+    auto stroke_mode = [&](int sq, bool right) {   // decided on the press
         ed.erasing = right;
         if (sq >= 0 && !right) {
             if (ed.tool == 1) ed.erasing = p.cells[sq] == '#';
@@ -12608,34 +13080,70 @@ void scene_editor(App& a) {
             }
         }
     };
-    bool click = a.in.pressed;   // the press that paints (a piece's press is delayed to its release)
-    if (a.in.pressed && hover_sq >= 0 && ed.tool <= 4 && (p.cells[hover_sq] == 'B' || p.cells[hover_sq] == 'W')) {
-        ed.piece_from = hover_sq;
-        ed.piece_moving = false;
+    // Moving, the same for everything and whatever the brush: Shift + left button pressed on
+    // a thing, held, released where it goes. The thing grabbed is the one drawn on top: a
+    // piece, a target, a decoration, a hole, a drawn square. Onto a square that has the same
+    // kind of thing, the two swap places (two pieces, two targets, two drawn squares, a hole
+    // and a piece); a target never goes under a piece, and one that a piece or a hole comes
+    // to cover moves to the square they left. While the button is held, the board shows the
+    // result as it would be.
+    const float dq = ed.board.sq();
+    const Box decor_zone = ed.board.area.inset(-frame - 10 * s);
+    const V2 dm{(a.in.mouse.x - ed.board.area.x) / dq, (a.in.mouse.y - ed.board.area.y) / dq};   // the mouse, in squares
+    int decor_hit = -1;   // the decoration under the mouse (the last drawn first)
+    if (!modal && decor_zone.contains(a.in.mouse))
+        for (int i = int(p.decor.size()) - 1; i >= 0 && decor_hit < 0; i--)
+            if (std::abs(dm.x - p.decor[i].x) < p.decor[i].scale * 0.5f && std::abs(dm.y - p.decor[i].y) < p.decor[i].scale * 0.5f) decor_hit = i;
+    auto move_square = [](Puzzle& q, int kind, int from, int to) {
+        if (from == to) return;
+        const uint64_t bf = uint64_t(1) << from, bt = uint64_t(1) << to;
+        auto swap_targets = [&] {   // a target and its owner and number, from one square to the other
+            auto swap_bit = [&](uint64_t& x) { const bool f = x & bf, g = x & bt; x = (x & ~(bf | bt)) | (f ? bt : 0) | (g ? bf : 0); };
+            swap_bit(q.targets);
+            swap_bit(q.target_only[BLACK]);
+            swap_bit(q.target_only[WHITE]);
+            std::swap(q.target_order[size_t(from)], q.target_order[size_t(to)]);
+        };
+        if (kind == 1) {   // a piece or a hole; onto a piece or a hole, they swap (nothing is lost)
+            char& c = q.cells[size_t(from)];
+            char& d = q.cells[size_t(to)];
+            if (c == d) return;
+            const char moved = c, there = d;
+            d = moved;
+            c = (there == 'B' || there == 'W' || there == '#') ? there : '.';
+            if ((q.targets & bt) && !(q.targets & bf) && c == '.') swap_targets();   // the covered target makes room
+        } else if (kind == 2) {   // a target: onto a free square or a hole (which goes), or onto another target (they swap)
+            char& d = q.cells[size_t(to)];
+            if (d == 'B' || d == 'W') return;
+            d = '.';
+            swap_targets();
+        } else if (kind == 3) {   // a drawn square
+            auto f = q.tiles.find(from), g = q.tiles.find(to);
+            std::string a_ = f != q.tiles.end() ? f->second : "", b_ = g != q.tiles.end() ? g->second : "";
+            q.tiles.erase(from);
+            q.tiles.erase(to);
+            if (!a_.empty()) q.tiles[to] = a_;
+            if (!b_.empty()) q.tiles[from] = b_;
+        }
+    };
+    bool click = a.in.pressed && !shift;   // the press that paints
+    if (a.in.pressed && shift && !modal) {   // grabbing
         ed.painting = false;
-        click = false;
-    } else if (a.in.pressed || a.in.rpressed) {
+        ed.move_from = -1;
+        const uint64_t bit = hover_sq >= 0 ? uint64_t(1) << hover_sq : 0;
+        const char c = hover_sq >= 0 ? p.cells[size_t(hover_sq)] : '?';
+        if (c == 'B' || c == 'W') ed.move_kind = 1, ed.move_from = hover_sq;
+        else if (p.targets & bit) ed.move_kind = 2, ed.move_from = hover_sq;
+        else if (decor_hit >= 0) ed.decor_drag = decor_hit;
+        else if (c == '#') ed.move_kind = 1, ed.move_from = hover_sq;
+        else if (hover_sq >= 0 && p.tiles.count(hover_sq)) ed.move_kind = 3, ed.move_from = hover_sq;
+    } else if ((a.in.pressed && !shift) || a.in.rpressed) {
         ed.painting = hover_sq >= 0;
         stroke_mode(hover_sq, a.in.rpressed);
     }
-    if (ed.piece_from >= 0) {
-        if (a.in.down && hover_sq != ed.piece_from) ed.piece_moving = true;
-        if (!a.in.down) {   // released
-            const int from = ed.piece_from;
-            ed.piece_from = -1;
-            if (ed.piece_moving) {
-                if (hover_sq >= 0 && hover_sq != from) {   // onto another piece: they swap; elsewhere the origin becomes free
-                    const char moved = p.cells[from], there = p.cells[hover_sq];
-                    p.cells[hover_sq] = moved;
-                    p.cells[from] = (there == 'B' || there == 'W') ? there : '.';
-                }
-            } else if (hover_sq == from) {   // a click: the brush's action, as on a press
-                click = true;
-                ed.painting = true;
-                stroke_mode(from, false);
-            }
-            ed.piece_moving = false;
-        }
+    if (ed.move_from >= 0 && !a.in.down) {   // released: put down where the mouse is
+        if (hover_sq >= 0) move_square(p, ed.move_kind, ed.move_from, hover_sq);
+        ed.move_from = -1;
     }
     if (!a.in.down && !a.in.rdown && !click) { ed.painting = false; ed.painted = -1; }
     if (ed.tool <= 3 && ed.painting && hover_sq >= 0 && hover_sq != ed.painted && (click || ed.tool <= 1 || ed.erasing)) {
@@ -12674,40 +13182,34 @@ void scene_editor(App& a) {
     {   // a target lives on a free square only: covered by a hole or a piece, it goes
         uint64_t free = 0;
         for (int sq = 0; sq < 64; sq++) if (p.cells[sq] == '.') free |= uint64_t(1) << sq;
-        if (!(ed.piece_moving && ed.piece_from >= 0)) p.targets &= free;
+        p.targets &= free;
         for (int side : {BLACK, WHITE}) p.target_only[size_t(side)] &= p.targets;   // a removed target loses its owner and number
         for (int sq = 0; sq < 64; sq++)
             if (!(p.targets >> sq & 1)) p.target_order[size_t(sq)] = 0;
     }
     if (click && !a.in.down) { ed.painting = false; ed.painted = -1; }   // the delayed click paints once
-    if (ed.tool == 5 && !modal) {   // decorations: anywhere on the board or around it
-        const float q = ed.board.sq();
-        Box zone = ed.board.area.inset(-frame - 10 * s);
-        V2 m{(a.in.mouse.x - ed.board.area.x) / q, (a.in.mouse.y - ed.board.area.y) / q};
+    {   // decorations: anywhere on the board or around it
         // Put down centred on the grid: a decoration of an even number of squares (2) on the
         // nearest corner, so that it covers whole squares; any other size on the centre of
-        // its square. Shift held: anywhere.
-        const bool free_place = SDL_GetModState() & SDL_KMOD_SHIFT;
+        // its square. Ctrl held: anywhere.
+        const bool free_place = SDL_GetModState() & (SDL_KMOD_CTRL | SDL_KMOD_GUI);
         auto snap = [&](float v, float size) {
             if (free_place) return v;
             const bool even = size >= 1.5f && std::abs(size - std::round(size)) < 0.01f && int(std::round(size)) % 2 == 0;
             return even ? std::round(v) : std::floor(v) + 0.5f;
         };
-        int hit = -1;
-        for (int i = int(p.decor.size()) - 1; i >= 0 && hit < 0; i--)
-            if (std::abs(m.x - p.decor[i].x) < p.decor[i].scale * 0.5f && std::abs(m.y - p.decor[i].y) < p.decor[i].scale * 0.5f) hit = i;
-        if (zone.contains(a.in.mouse)) {
+        if (ed.tool == 5 && !modal && decor_zone.contains(a.in.mouse)) {   // the "Décor" brush
             a.ui.hovering = true;
             // Removing: right click, or a second click on the same decoration within 0.4 s.
-            const bool second = a.in.pressed && hit >= 0 && hit == ed.decor_click && a.time - ed.decor_click_time < 0.4;
-            if ((a.in.rpressed || second) && hit >= 0) {
-                p.decor.erase(p.decor.begin() + hit);
+            const bool second = click && decor_hit >= 0 && decor_hit == ed.decor_click && a.time - ed.decor_click_time < 0.4;
+            if ((a.in.rpressed || second) && decor_hit >= 0) {
+                p.decor.erase(p.decor.begin() + decor_hit);
                 ed.decor_drag = ed.decor_click = -1;
-            } else if (a.in.pressed) {
-                if (hit >= 0) ed.decor_drag = hit;
+            } else if (click) {   // on a decoration: it is taken (as with Shift); elsewhere a new one is put
+                if (decor_hit >= 0) ed.decor_drag = decor_hit;
                 else if (!ed.decor_art.empty()) {
                     const float sz = DECOR_SIZES[ed.decor_size];
-                    p.decor.push_back({ed.decor_art, snap(m.x, sz), snap(m.y, sz), sz});
+                    p.decor.push_back({ed.decor_art, snap(dm.x, sz), snap(dm.y, sz), sz});
                     ed.decor_drag = int(p.decor.size()) - 1;
                 }
                 ed.decor_click = ed.decor_drag;
@@ -12715,15 +13217,25 @@ void scene_editor(App& a) {
             }
         }
         if (ed.decor_drag >= 0 && ed.decor_drag < int(p.decor.size()) && a.in.down) {
+            a.ui.hovering = true;
             const float sz = p.decor[ed.decor_drag].scale;
-            p.decor[ed.decor_drag].x = std::clamp(snap(m.x, sz), -1.0f, 9.0f);
-            p.decor[ed.decor_drag].y = std::clamp(snap(m.y, sz), -1.0f, 9.0f);
+            p.decor[ed.decor_drag].x = std::clamp(snap(dm.x, sz), -1.0f, 9.0f);
+            p.decor[ed.decor_drag].y = std::clamp(snap(dm.y, sz), -1.0f, 9.0f);
         }
         if (!a.in.down) ed.decor_drag = -1;
     }
     if (hover_sq >= 0) a.ui.hovering = true;
+    // While a thing is held (Shift), the board shows the puzzle with it put down under the mouse.
+    Puzzle moved_view;
+    const Puzzle* view = &p;
+    if (ed.move_from >= 0 && hover_sq >= 0 && hover_sq != ed.move_from) {
+        moved_view = p;
+        move_square(moved_view, ed.move_kind, ed.move_from, hover_sq);
+        view = &moved_view;
+    }
     Yolah shown;
     {
+        const Puzzle& p = *view;
         uint64_t b = 0, w = 0, e = 0;
         for (int sq = 0; sq < 64; sq++) {
             uint64_t bit = uint64_t(1) << sq;
@@ -12731,7 +13243,6 @@ void scene_editor(App& a) {
             else if (p.cells[sq] == 'W') w |= bit;
             else if (p.cells[sq] == '#') e |= bit;
         }
-        if (ed.piece_moving && ed.piece_from >= 0) { b &= ~(uint64_t(1) << ed.piece_from); w &= ~(uint64_t(1) << ed.piece_from); }   // it follows the mouse
         shown.set_state(b, w, e, 0, 0, p.to_move == BLACK ? 0 : 1);
     }
     ed.board.flipped = false;
@@ -12745,16 +13256,16 @@ void scene_editor(App& a) {
     a.set_look(look, a.puzzle_theme(p), p.human == BLACK ? "human" : (opp ? opp->id : "dev"),
                p.human == WHITE ? "human" : (opp ? opp->id : "dev"), p.sprite_black, p.sprite_white);
     look.hole_style = p.hole_style;
-    look.tiles = &p.tiles;
+    look.tiles = &view->tiles;
     look.decor = &p.decor;
     ed.board.draw(a.text, a.board_textures, a.puzzle_theme(p), shown, look, a.time, s);
-    draw_targets(ed.board, p, shown, nullptr, ed.tool == 6);
+    draw_targets(ed.board, *view, shown, nullptr, ed.tool == 6);
     if (hover_sq >= 0 && (ed.tool <= 4 || ed.tool == 6)) draw::round_frame(ed.board.square(hover_sq).inset(2 * s), 6 * s, 3 * s, hex(0xffd36b, 220));
-    if (ed.piece_moving && ed.piece_from >= 0) {   // the piece being moved, under the mouse
-        const int side = p.cells[ed.piece_from] == 'B' ? BLACK : WHITE;
-        draw_piece(side == BLACK ? sb : sw, side, a.in.mouse, ed.board.sq() * 0.42f, 0, a.time, 1, p.human == side);
+    if (ed.move_from >= 0) {   // the square it was taken from, and where it would go
+        draw::round_frame(ed.board.square(ed.move_from).inset(2 * s), 6 * s, 2.5f * s, hex(0x5ee7ff, 230));
+        if (hover_sq >= 0 && hover_sq != ed.move_from) draw::round_frame(ed.board.square(hover_sq).inset(2 * s), 6 * s, 3 * s, hex(0x5ee7ff, 230));
     }
-    if (ed.tool == 5)   // the decorations' boxes
+    if (ed.tool == 5 || ed.decor_drag >= 0)   // the decorations' boxes
         for (size_t i = 0; i < p.decor.size(); i++) {
             const float q = ed.board.sq(), w2 = p.decor[i].scale * q;
             Box db{ed.board.area.x + p.decor[i].x * q - w2 / 2, ed.board.area.y + p.decor[i].y * q - w2 / 2, w2, w2};
@@ -12780,6 +13291,13 @@ void scene_editor(App& a) {
         draw::round_box({mid.center().x - tw / 2 - 12 * s, ty - 2 * s, tw + 24 * s, 26 * s}, 13 * s, hex(0x0d1118, 225));
         ed.spots["status"] = {mid.center().x - tw / 2 - 12 * s, ty - 2 * s, tw + 24 * s, 26 * s};
         a.text.draw(Font::Bold, 15 * s, status, {mid.center().x, ed.board.area.bottom() + frame + 4 * s}, status_col, Align::Center);
+        // the difficulty measured by "Vérifier" (puzzle_difficulty), on a second line
+        if (ed.check && ed.check->done && problem.empty() && ed.check->key == puzzle_check_key(p) && !ed.check->details.empty()) {
+            const std::string& d = ed.check->details;
+            const float dw = a.text.width(Font::Regular, 14 * s, d), dy = ty + 26 * s;
+            draw::round_box({mid.center().x - dw / 2 - 12 * s, dy, dw + 24 * s, 22 * s}, 11 * s, hex(0x0d1118, 225));
+            a.text.draw(Font::Regular, 14 * s, d, {mid.center().x, dy + 2 * s}, pal::text, Align::Center);
+        }
     }
 
     // ── right: settings and tests ──
@@ -13030,7 +13548,7 @@ void scene_editor(App& a) {
     Box fb{x, panel.bottom() - 62 * s, w, 46 * s};
     ed.spots["files"] = fb;
     float fw = (w - 3 * 8 * s) / 4;
-    if (a.ui.button("ed_save", {fb.x, fb.y, fw, fb.h}, "Enregistrer", Style::Normal, true, 13)) { editor_save(a); a.notify(tr("Enregistr\xC3\xA9 : assets/puzzles/") + p.id + ".json"); }
+    if (a.ui.button("ed_save", {fb.x, fb.y, fw, fb.h}, "Enregistrer", Style::Normal, true, 13)) { if (editor_save(a)) a.notify(tr("Enregistr\xC3\xA9 : assets/puzzles/") + p.id + ".json"); }
     if (a.ui.button("ed_dup", {fb.x + fw + 8 * s, fb.y, fw, fb.h}, "Dupliquer", Style::Normal, true, 13)) action = "dup";
     // Export: one file with the puzzle and the drawings, theme and image it uses (puzzle_export), to send.
     if (a.ui.button("ed_export", {fb.x + 2 * (fw + 8 * s), fb.y, fw, fb.h}, "Exporter", Style::Normal, problem.empty(), 13)) {
@@ -13044,6 +13562,7 @@ void scene_editor(App& a) {
             auto r = puzzle_import(fs::path(path));
             if (auto* err = std::get_if<std::string>(&r)) { a.notify(*err); continue; }
             Puzzle imported = std::get<Puzzle>(r);
+            register_art_sprites(a.sprites);   // the pieces drawn that it brought ("art:<id>")
             a.reload_puzzles();
             a.themes = load_themes(g_paths.assets / "themes");   // a theme it brought
             editor_open(a, imported, "");
@@ -13308,7 +13827,7 @@ std::vector<Pixel>& studio_frame(App& a) {
 }
 void studio_push_undo(App& a) {
     auto& st = a.studio;
-    st.undo.push_back(st.edit.anims);
+    st.undo.push_back({st.edit.anims, st.edit.size});
     if (st.undo.size() > 60) st.undo.erase(st.undo.begin());
     st.redo.clear();
     st.modified = true;
@@ -13609,10 +14128,10 @@ void studio_drawings(App& a) {
         return a.ui.button(id, r, label, Style::Normal, true, 12);
     };
     if (action_button("st_undo", "Annuler") || (!typing && ctrl && a.in.key(SDLK_Z) && !(mods & SDL_KMOD_SHIFT))) {
-        if (!st.undo.empty()) { st.redo.push_back(art.anims); art.anims = st.undo.back(); st.undo.pop_back(); studio_changed(a); }
+        if (!st.undo.empty()) { st.redo.push_back({art.anims, art.size}); art.anims = st.undo.back().anims; art.size = st.undo.back().size; st.undo.pop_back(); studio_changed(a); }
     }
     if (action_button("st_redo", "R\xC3\xA9tablir") || (!typing && ctrl && (a.in.key(SDLK_Y) || (a.in.key(SDLK_Z) && (mods & SDL_KMOD_SHIFT))))) {
-        if (!st.redo.empty()) { st.undo.push_back(art.anims); art.anims = st.redo.back(); st.redo.pop_back(); studio_changed(a); }
+        if (!st.redo.empty()) { st.undo.push_back({art.anims, art.size}); art.anims = st.redo.back().anims; art.size = st.redo.back().size; st.redo.pop_back(); studio_changed(a); }
     }
     std::vector<Pixel>& fr = studio_frame(a);
     if (action_button("st_fliph", "Retourner H")) {
@@ -13926,14 +14445,26 @@ void studio_boards(App& a) {
     Box right{a.w - margin - 470 * s, top, 470 * s, a.h - top - margin};
     Box mid{lib.right() + 26 * s, top, right.x - lib.right() - 52 * s, a.h - top - margin};
 
+    const float frame = 26 * s;
+    float B = std::floor(std::min(mid.w, mid.h) - 2 * frame - 30 * s);
+    B = std::floor(B / 8) * 8;
+    st.board.area = {std::floor(mid.x + (mid.w - B) / 2), std::floor(mid.y + frame + 4 * s), B, B};
+    st.board.draw_planet(t, a.time);   // under the panels
+
     // ── the themes ──
     a.ui.panel(lib);
-    float y = lib.y + 12 * s;
-    const Theme* open = nullptr;
+    // the list above the two buttons, scrolled with the wheel when it is longer
+    const Box list{lib.x, lib.y + 4 * s, lib.w, lib.h - 134 * s};
+    const float list_h = a.themes.size() * 48 * s + 12 * s;
+    if (a.ui.hover(list)) st.theme_scroll -= a.in.wheel * 48 * s;
+    st.theme_scroll = std::clamp(st.theme_scroll, 0.0f, std::max(0.0f, list_h - list.h));
+    float y = list.y + 8 * s - st.theme_scroll;
+    std::string open;   // the file of the theme clicked (opened at the end: the buttons may reload a.themes)
+    draw::clip(&list);
     for (auto& th : a.themes) {
         Box r{lib.x + 8 * s, y, lib.w - 16 * s, 44 * s};
         bool cur = th.file == t.file;
-        bool h = a.ui.hover(r);
+        bool h = a.ui.hover(r) && list.contains(a.in.mouse);
         if (h) a.ui.hovering = true;
         draw::round_box(r, 8 * s, with_alpha(cur ? a.theme().accent : hex(0xffffff), cur ? 0.28f : (h ? 0.08f : 0.0f)));
         Box sw{r.x + 8 * s, r.y + 8 * s, 28 * s, 28 * s};
@@ -13943,9 +14474,10 @@ void studio_boards(App& a) {
         draw::rect({sw.x, sw.y + sw.h / 2, sw.w / 2, sw.h / 2}, shown.dark);
         draw::rect({sw.x + sw.w / 2, sw.y + sw.h / 2, sw.w / 2, sw.h / 2}, shown.light);
         a.text.draw(cur ? Font::Bold : Font::Regular, 14 * s, shown.name, {sw.right() + 10 * s, r.y + 13 * s}, pal::text);
-        if (h && a.in.released && !cur) open = &th;
+        if (h && a.in.released && !cur) open = th.file;
         y += 48 * s;
     }
+    draw::clip(nullptr);
     if (a.ui.button("th_new", {lib.x + 10 * s, lib.bottom() - 120 * s, lib.w - 20 * s, 42 * s}, "+ Nouveau th\xC3\xA8me", Style::Primary, true, 15)) {
         studio_theme_save(a);
         Theme copy = t;
@@ -13981,10 +14513,6 @@ void studio_boards(App& a) {
         st.tex_built = a.time;
         shown.id = "__studio_" + std::to_string(int(st.tex_built * 1000));
     }
-    const float frame = 26 * s;
-    float B = std::floor(std::min(mid.w, mid.h) - 2 * frame - 30 * s);
-    B = std::floor(B / 8) * 8;
-    st.board.area = {std::floor(mid.x + (mid.w - B) / 2), std::floor(mid.y + frame + 4 * s), B, B};
     Yolah y0;
     {   // A position with holes and pieces of both sides, one of them shut in.
         uint64_t b = 0, w = 0, e = 0;
@@ -14082,7 +14610,8 @@ void studio_boards(App& a) {
         studio_theme_save(a);
         a.notify(tr("Th\xC3\xA8me enregistr\xC3\xA9 : assets/themes/") + t.file);
     }
-    if (open) studio_theme_open(a, *open);
+    for (const Theme& th : a.themes)
+        if (!open.empty() && th.file == open) { studio_theme_open(a, th); break; }
 }
 
 void scene_studio(App& a) {
@@ -14290,7 +14819,15 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[]) {
             a->game.analyzer.configure(cfg);
         }
     }
-    a->settings.from_json(load_json(g_paths.prefs / "settings.json"));
+    try {
+        a->settings.from_json(load_json(g_paths.prefs / "settings.json"));
+    } catch (const std::exception& e) {   // valid JSON, a field of the wrong type: the defaults, the file kept aside
+        SDL_Log("settings.json: %s; default settings (the file is kept as settings.json.bad)", e.what());
+        std::error_code ec;
+        fs::copy_file(g_paths.prefs / "settings.json", g_paths.prefs / "settings.json.bad", fs::copy_options::overwrite_existing, ec);
+        a->settings = Settings{};
+    }
+    a->settings_loaded = true;
     a->campaign_look();
     if (!arg_value(argc, argv, "--lang").empty()) a->settings.lang = arg_value(argc, argv, "--lang");
     i18n::lang = a->settings.lang;
@@ -14325,6 +14862,7 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[]) {
             job->cv.wait(lk, [&] { return job->done.load(); });
         }
         std::printf("%s  (%.2f s)\n", job->text.c_str(), now_seconds() - t0);
+        if (!job->details.empty()) std::printf("%s\n", job->details.c_str());
         return SDL_APP_SUCCESS;
     }
     if (!arg_value(argc, argv, "--import-puzzle").empty()) {
@@ -14340,11 +14878,13 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[]) {
     a->debug_fx = arg_value(argc, argv, "--fx");
     for (std::string c = arg_value(argc, argv, "--clicks"); !c.empty();) {
         App::ScriptClick k{};
-        if (std::sscanf(c.c_str(), "%f,%f,%d", &k.x, &k.y, &k.frame) == 3) a->script_clicks.push_back(k);
+        if (std::sscanf(c.c_str(), "%f,%f,%d,%f,%f,%d", &k.x, &k.y, &k.frame, &k.x2, &k.y2, &k.shift) >= 3) a->script_clicks.push_back(k);
         const size_t semi = c.find(';');
         c = semi == std::string::npos ? "" : c.substr(semi + 1);
     }
     a->fixed_dt = arg_flag(argc, argv, "--fixed-dt");
+    a->key_log = arg_flag(argc, argv, "--keylog");
+    if (a->key_log) std::fprintf(stderr, "video driver: %s; keyboard layout given by the system\n", SDL_GetCurrentVideoDriver());
     if (!arg_value(argc, argv, "--pieces").empty()) a->settings.piece_set = arg_value(argc, argv, "--pieces");   // a set for this run
     // --exploit N: a best Exploit to show on the figurine (tests; not saved).
     if (std::string c = arg_value(argc, argv, "--exploit"); !c.empty()) { a->settings.best_exploit = std::stoi(c); a->no_save = true; a->campaign_look(); }
@@ -14402,6 +14942,7 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[]) {
         a->debug_power = arg_value(argc, argv, "--power");   // used at the 3rd frame (the board laid out)
         // --celebrate AI[,EVENT[,LEVEL]]: the celebration of a win over that AI (EVENT 1: a level, 2: the campaign, 3: the thunder trial)
         if (std::string c = arg_value(argc, argv, "--celebrate"); !c.empty()) {
+            a->no_save = true;
             std::string id = c.substr(0, c.find(','));
             int ev = 0, lv = 0;
             if (c.find(',') != std::string::npos) std::sscanf(c.c_str() + c.find(',') + 1, "%d,%d", &ev, &lv);
@@ -14451,6 +14992,7 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[]) {
     }
     else if (scene == "campaign") {   // --camp LEVEL,BEATEN,STARS: a state to show (tests; not saved)
         if (std::string c = arg_value(argc, argv, "--camp"); !c.empty()) {
+            a->no_save = true;
             int lv = 0, nb = 0, st = 0;
             std::sscanf(c.c_str(), "%d,%d,%d", &lv, &nb, &st);
             a->settings.camp_level = std::clamp(lv, 0, NB_CAMP_LEVELS);
@@ -14467,6 +15009,20 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[]) {
         a->studio.tab = std::stoi(arg_value(argc, argv, "--tab", "0"));
         std::string art = arg_value(argc, argv, "--art");   // open this drawing
         if (find_art(art)) studio_open(*a, art);
+    }
+    if (arg_flag(argc, argv, "--medals")) {   // test (@@MEDALS): every level solved, medals gold, silver, bronze in turn
+        a->no_save = true;
+        if (a->levels.empty()) a->reload_puzzles();
+        for (size_t i = 0; i < a->levels.size(); i++)
+            for (size_t j = 0; j < a->levels[i].puzzles.size(); j++) {
+                const std::string& id = a->levels[i].puzzles[j];
+                if (!a->solved(id)) a->settings.puzzles_done.push_back(id);
+                a->settings.puzzle_hints[id] = i % 3 == 0 ? 0 : i % 3 == 1 ? (j == 0) : 2;
+            }
+    }
+    if (std::string c = arg_value(argc, argv, "--celebrate-level"); !c.empty()) {   // test: a level's celebration (1 bronze .. 3 gold)
+        a->no_save = true;
+        a->level_celebrate(std::clamp(std::atoi(c.c_str()), 1, 3), a->levels.empty() ? std::string("Niveau") : a->levels.front().name, std::stoi(c) == 3 ? 0 : 3, true);
     }
     a->time = now_seconds();
     a->scene_t0 = a->time - 10;
@@ -14505,8 +15061,28 @@ SDL_AppResult SDL_AppEvent(void* appstate, SDL_Event* e) {
                 a->in.edit_keys.push_back({k, e->key.mod});
         }
         break;
-    case SDL_EVENT_TEXT_INPUT: a->in.text += e->text.text; break;
+    case SDL_EVENT_TEXT_INPUT: {
+        // The US-International layout types ç as the dead key ' then c: Windows gives ç, but
+        // under Linux (WSLg, X11 and Wayland compose tables) the same keys give ć. The app is
+        // written in French, which has no ć: it becomes ç (and Ć becomes Ç).
+        std::string s = e->text.text;
+        for (auto [from, to] : {std::pair<const char*, const char*>{"\xC4\x87", "\xC3\xA7"}, {"\xC4\x86", "\xC3\x87"}})
+            for (size_t k; (k = s.find(from)) != std::string::npos;) s.replace(k, 2, to);
+        a->in.text += s;
+        break;
+    }
     default: break;
+    }
+    if (a->key_log) {   // --keylog: what the keyboard sends (a key that types nothing, a wrong character)
+        if (e->type == SDL_EVENT_KEY_DOWN)
+            std::fprintf(stderr, "key down: scancode %d (%s), keycode 0x%x (%s), mod 0x%x\n", int(e->key.scancode), SDL_GetScancodeName(e->key.scancode),
+                         unsigned(e->key.key), SDL_GetKeyName(e->key.key), unsigned(e->key.mod));
+        if (e->type == SDL_EVENT_TEXT_INPUT) {
+            std::fprintf(stderr, "text: \"%s\" (bytes", e->text.text);
+            for (const char* c = e->text.text; *c; c++) std::fprintf(stderr, " %02x", unsigned(uint8_t(*c)));
+            std::fprintf(stderr, ")\n");
+        }
+        if (e->type == SDL_EVENT_TEXT_EDITING) std::fprintf(stderr, "editing (composition): \"%s\"\n", e->edit.text);
     }
     return SDL_APP_CONTINUE;
 }
@@ -14517,6 +15093,7 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
     if (a->fixed_dt && a->time > 0) t = a->time + 1.0 / 60;   // --fixed-dt (screenshots): every frame 1/60 s, whatever it takes to draw
     a->dt = std::min(0.1, t - a->time);
     a->time = t;
+    a->audio.update();
     SDL_GetRenderOutputSize(a->renderer, &a->w, &a->h);
     a->s = std::min(a->w / DESIGN_W, a->h / DESIGN_H);
     a->ui.s = a->s;
@@ -14528,8 +15105,15 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
     pump_arts(0.004);
     a->in.files = a->take_files();
     for (const auto& c : a->script_clicks) {   // --clicks
-        if (a->frame_no == c.frame) { a->in.mouse = {c.x, c.y}; a->in.down = a->in.pressed = true; }
-        if (a->frame_no == c.frame + 2) { a->in.mouse = {c.x, c.y}; a->in.down = false; a->in.released = true; }
+        const bool drag = c.x2 >= 0;
+        if (a->frame_no == c.frame) { a->in.mouse = {c.x, c.y}; a->in.down = a->in.pressed = true; if (c.shift) SDL_SetModState(SDL_KMOD_LSHIFT); }
+        if (drag && a->frame_no == c.frame + 1) a->in.mouse = {c.x2, c.y2};
+        if (a->frame_no == c.frame + (drag ? 3 : 2)) {
+            a->in.mouse = drag ? V2{c.x2, c.y2} : V2{c.x, c.y};
+            a->in.down = false;
+            a->in.released = true;
+            if (c.shift) SDL_SetModState(SDL_KMOD_NONE);
+        }
     }
     a->frame_no++;
     g_view_lo = 0;   // the board's names (sq_name): scene_game sets Baby Yolah's
@@ -14580,7 +15164,7 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
         a->ui.blocked = false;
         file_browser(*a);
     }
-    if (a->scene != Scene::Game) {
+    if (a->scene != Scene::Game && a->scene != Scene::Tutorial) {   // (those two update and draw theirs)
         a->fx.update(float(a->dt));
         a->fx.draw(a->text);
     }
@@ -14667,6 +15251,11 @@ void SDL_AppQuit(void* appstate, SDL_AppResult) {
     App* a = static_cast<App*>(appstate);
     if (!a) return;
     if (a->screenshot.empty()) a->save_settings();   // test runs leave the user's settings alone
+    if (a->screenshot.empty() && a->scene == Scene::Editor && !a->editor.p.id.empty() && editor_dirty(*a)) editor_save(*a);   // the window closed in the editor
+    if (a->screenshot.empty() && a->scene == Scene::Studio) {   // or in the Atelier
+        if (a->studio.modified) studio_save(*a);
+        if (a->studio.theme_modified) studio_theme_save(*a);
+    }
     a->audio.close();
     a->leave_game();
     for (auto& sl : a->game.slot) sl.agent.reset();

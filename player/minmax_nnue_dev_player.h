@@ -583,6 +583,7 @@ private:
     Options options;
     bool verbose;
     std::atomic_bool stop = false;
+    std::atomic_bool endgame_stop = false;   // the root proof's stop (play, step G): its clock or request_stop
 
     // ── Move ordering (C) ──
     // History: for each colour and each (from, to), a score that goes up when
@@ -813,6 +814,7 @@ public:
                          const std::string& nnue_q_parameters_filename, bool verbose = false, Options options = {},
                          size_t nb_threads = 1);
     Move play(Yolah) override;
+    void request_stop() override { stop = true; endgame_stop = true; }
     // Iterative deepening up to max_depth, stopped after `microseconds`
     // (0 = no time limit). For the benchmarks (test/search_bench_main.cpp).
     Result search(const Yolah&, uint8_t max_depth, uint64_t microseconds);

@@ -106,7 +106,8 @@ MinMaxNNUE_DevPlayer::Result MinMaxNNUE_DevPlayer::search(const Yolah& yolah, ui
     // opponent, the move that "looks best" keeps more chances than any losing
     // move of the proof.
     if (options.endgame_root > 0 && std::popcount(yolah.free_squares()) <= options.endgame_root) {
-        std::atomic_bool solver_stop = false;
+        endgame_stop = false;
+        std::atomic_bool& solver_stop = endgame_stop;
         std::mutex sm;
         std::condition_variable_any scv;
         std::jthread solver_clock;

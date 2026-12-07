@@ -68,6 +68,7 @@ public:
     ~AlphaZeroMCTSPlayer() override;
 
     Move play(Yolah) override;
+    void request_stop() override { searcher->request_stop(); }
     void game_over(Yolah) override;
     std::string info() override;
     json config() override;

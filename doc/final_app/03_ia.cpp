@@ -34,9 +34,12 @@
 //  ------------------------
 //  On ne peut pas tuer un fil en C++ sans risquer de laisser de la mémoire ou un
 //  verrou dans un état incohérent. Quand une recherche devient inutile (partie
-//  quittée, coup annulé), on lui demande de s'arrêter si elle sait le faire (le
-//  joueur « dev » a un drapeau d'arrêt), et on confie le fil à un « cimetière »
-//  (Graveyard) qui le rejoindra (join) plus tard, quand il aura fini.
+//  quittée, coup annulé), on lui DEMANDE de s'arrêter (Player::request_stop :
+//  chaque joueur de l'app a un drapeau d'arrêt que sa boucle de recherche
+//  consulte), et on confie le fil à un « cimetière » (Graveyard) qui le
+//  rejoindra (join) quand il aura fini, une fraction de seconde plus tard.
+//  C'est l'arrêt COOPÉRATIF : le fil s'arrête lui-même, proprement, au prochain
+//  point où il regarde son drapeau.
 // =============================================================================
 
 
@@ -108,7 +111,6 @@ public:
                     if (!sh->player) {
                         sh->player = Player::create(sh->cfg);
                         sh->info = sh->player->info();
-                        sh->dev = dynamic_cast<MinMaxNNUE_DevPlayer*>(sh->player.get());
                     }
                 } catch (const std::exception&) {}   // la partie réessaiera (et dira pourquoi)
             }
@@ -145,10 +147,14 @@ public:
                 if (!sh->player) {                  // créé à la première recherche (ou déjà là : réserve, préchargement)
                     sh->player = Player::create(sh->cfg);
                     sh->info = sh->player->info();
-                    sh->dev = dynamic_cast<MinMaxNNUE_DevPlayer*>(sh->player.get());
                 }
                 const double t0 = now_seconds();
-                job->move = sh->player->play(pos);
+                // `running` dit à cancel() quel joueur arrêter. Une annulation
+                // arrivée AVANT est vue ici : play() remet à zéro le drapeau
+                // d'arrêt du joueur en commençant, elle serait perdue.
+                sh->running = sh->player.get();
+                if (!job->cancelled->load()) job->move = sh->player->play(pos);
+                sh->running = nullptr;
                 job->seconds = now_seconds() - t0;
             } catch (const std::exception& e) {
                 job->error = e.what();              // une erreur (réseau introuvable…) : montrée au joueur, pas un plantage
@@ -168,11 +174,14 @@ public:
         return true;
     }
     bool thinking(uint64_t token) const { return job_ && job_->token == token; }
-    // Abandonner la recherche en cours : demander l'arrêt (le dev sait s'arrêter
-    // tout de suite ; le MCTS finira son temps), confier le fil au cimetière.
+    // Abandonner la recherche en cours : demander l'arrêt au joueur (il rend vite
+    // son meilleur coup du moment, que personne ne lira), confier le fil au
+    // cimetière. Sans cette demande, un MCTS réglé sur 10 s continuerait 10 s à
+    // occuper tous les cœurs après qu'on a quitté la partie.
     void cancel() {
         if (!job_) return;
-        if (auto* dev = sh_->dev.load()) dev->stop_flag()->store(true);
+        job_->cancelled->store(true);
+        if (Player* p = sh_->running.load()) p->request_stop();
         g_graveyard.bury(job_->done, std::move(thread_));
         job_.reset();
     }
@@ -186,11 +195,12 @@ private:
         json cfg;
         std::unique_ptr<Player> player;
         std::string info;
-        std::atomic<MinMaxNNUE_DevPlayer*> dev{nullptr};   // pour l'arrêter (atomique : lu par le fil principal, écrit par le fil de recherche)
+        std::atomic<Player*> running{nullptr};   // le joueur dans play(), pour l'arrêter (atomique : écrit par le fil de recherche, lu par le fil principal)
     };
     // Une recherche : son jeton, son résultat, son drapeau de fin.
     struct Job {
         std::shared_ptr<std::atomic<bool>> done = std::make_shared<std::atomic<bool>>(false);
+        std::shared_ptr<std::atomic<bool>> cancelled = std::make_shared<std::atomic<bool>>(false);
         uint64_t token = 0;
         Move move = Move::none();
         double seconds = 0;

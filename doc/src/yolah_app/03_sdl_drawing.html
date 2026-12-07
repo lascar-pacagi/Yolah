@@ -277,7 +277,7 @@ SDL_RenderClear(a->renderer);
 <section id="sdl-text">
 <h2><span class="n">12</span>Text</h2>
 
-<p>SDL3 cannot draw text (a companion library, SDL_ttf, exists but is not used). The application reads the <code>.ttf</code> fonts with <code>stb_truetype.h</code>. For each font and each pixel size it meets, it draws every character it may need, once, into one texture called an <strong>atlas</strong>, and remembers where each character is. Drawing a string is then one <code>SDL_RenderTexture</code> per character, from its rectangle in the atlas to its place on screen.</p>
+<p>SDL3 cannot draw text (a companion library, SDL_ttf, exists but is not used). The application reads the <code>.ttf</code> fonts with <code>stb_truetype.h</code>. For each font and each pixel size it meets, it draws every character it may need, once, into one texture called an <strong>atlas</strong>, and remembers where each character is. Drawing a string is then one <code>SDL_RenderTexture</code> per character, from its rectangle in the atlas to its place on screen. Up to 40 px there is one atlas per whole pixel size; above, only a few sizes 12 % apart (<code>TextEngine::atlas_px</code>: 45, 50, 56… px), the next one up drawn scaled down (<code>scale_of</code>). An animated title (a banner that grows) would otherwise create an atlas of 16 to 64 MB for each whole pixel it goes through.</p>
 
 <figure class="diagram">
 <svg viewBox="0 0 860 240" role="img" aria-label="A glyph atlas">

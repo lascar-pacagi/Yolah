@@ -1,6 +1,7 @@
 #ifndef GAME_H
 #define GAME_H
 
+#include <algorithm>
 #include <cstdint>
 #include <iostream>
 #include <vector>
@@ -52,6 +53,13 @@ public:
       Move moveList[MAX_NB_MOVES], *last;
     public:
       explicit MoveList() : last(moveList) {}
+      // A copy ends in its own array (the implicit one would keep `last` pointing into the
+      // original's): only the moves held are copied.
+      MoveList(const MoveList& o) : last(moveList + (o.last - o.moveList)) { std::copy(o.begin(), o.end(), moveList); }
+      MoveList& operator=(const MoveList& o) {
+          if (this != &o) { std::copy(o.begin(), o.end(), moveList); last = moveList + (o.last - o.moveList); }
+          return *this;
+      }
       const Move* begin() const { return moveList; }
       const Move* end() const { return last; }
       Move* begin() { return moveList; }

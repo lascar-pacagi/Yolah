@@ -44,6 +44,7 @@ class SolverPlayer : public Player {
     void gen_moves(const Yolah& y, int side, Yolah::MoveList& ml) const { walled ? rules.moves(y, side, ml) : y.moves(uint8_t(side), ml); }
     bool over(const Yolah& y) const { return walled ? rules.over(y) : y.game_over(); }
     std::unique_ptr<Player> fallback;
+    std::atomic_bool stop_proof{false};   // the proof's stop: its watchdog or request_stop
     std::string last;   // what the last move came from (info)
     // "all": the sides that can no longer take all their targets (set by the game, set_dead)
     uint8_t dead = 0;
@@ -57,6 +58,7 @@ public:
     void set_dead(uint8_t d) { dead = d; }
     explicit SolverPlayer(const json& j);
     Move play(Yolah yolah) override;
+    void request_stop() override { stop_proof = true; if (fallback) fallback->request_stop(); }
     std::string info() override { return last; }
     json config() override { return cfg; }
 };

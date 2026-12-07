@@ -265,6 +265,8 @@ public:
 
     // Run a search from `state` (must not be game over) and pick a move.
     SearchResult search(const Yolah& state);
+    // From another thread: the search under way ends at the workers' next check.
+    void request_stop() { stop.store(true, std::memory_order_relaxed); }
     // Forget the graph (call at the start of a new game). The network cache is
     // kept: it only depends on the weights.
     void reset();

@@ -39,6 +39,7 @@ public:
     MinMaxNNUE_QuantizedPlayer(uint64_t microseconds, size_t tt_size_mb, size_t nb_moves_at_full_depth, uint8_t late_move_reduction, 
                                 const std::string& nnue_q_parameters_filename, size_t nb_threads = 1);
     Move play(Yolah) override;
+    void request_stop() override { stop = true; }
     std::string info() override;
     json config() override;
 };

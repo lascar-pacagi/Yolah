@@ -66,10 +66,13 @@ bool power_ready(const App& a, int side) {
     return powers_in_game(a) && g.slot[side].human() && g.power_used[side] == 0 && power_unlocked(a, 1) && !g.match.over();
 }
 // … et peut-il l'utiliser MAINTENANT : à son tour, rien en mouvement (on ne
-// change pas la position pendant qu'une pièce vole vers sa case).
+// change pas la position pendant qu'une pièce vole vers sa case), ni gelé, ni
+// sur le point de passer (un camp bloqué passe tout seul après un court délai :
+// un pouvoir lancé pendant ce délai changerait la position sous la passe).
 bool power_can_act(const App& a, int side) {
     const auto& g = a.game;
-    return power_ready(a, side) && g.match.to_move() == side && !g.board.animating(a.time) && !g.over;
+    return power_ready(a, side) && g.match.to_move() == side && !g.board.animating(a.time) && !g.over &&
+           g.frozen[side] == 0 && !must_pass(g.match.pos, g.match.walls);
 }
 
 

@@ -57,6 +57,7 @@ public:
                       const std::string& feature_net_parameters_filename, size_t nb_threads = 1,
                       const std::string& network = "wdl quantized");
     Move play(Yolah) override;
+    void request_stop() override { stop = true; }
     std::string info() override;
     json config() override;
 };

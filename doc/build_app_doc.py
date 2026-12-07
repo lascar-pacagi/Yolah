@@ -115,7 +115,9 @@ def build():
         cls = "code" + (" small" if a.get("data-size") == "small" else "")
         return f'<figure class="{cls}">{caption}<pre><code class="hl lang-{lang}">{colour(code, lang)}</code></pre></figure>'
 
-    out = re.sub(r"<pre(\s[^>]*data-(?:lang|extract)[^>]*)>(.*?)</pre>", repl, src, flags=re.S)
+    # (attribute values may hold a '>', as in "std::vector<Slide>": quoted values are skipped whole)
+    attrs = r'(?:[^>"]|"[^"]*")*'
+    out = re.sub(r"<pre(\s" + attrs + r"data-(?:lang|extract)" + attrs + r")>(.*?)</pre>", repl, src, flags=re.S)
     with open(OUT, "w", encoding="utf-8") as f:
         f.write(out)
     print(f"{OUT}: {len(out) // 1024} KB")
