@@ -10,6 +10,7 @@
 #     bash nnue/sixsix_solve.sh            # on the login node: submits the array
 #     bash nnue/sixsix_solve.sh status     # tasks solved, running, the values so far
 #     bash nnue/sixsix_solve.sh resubmit   # the tasks with no result and not queued (time limit, node failure)
+#     bash nnue/sixsix_solve.sh prioritize # the pending tasks that decide whether Black wins go first
 #
 # Estimate (local measures, 2026-12-03, one thread): median nodes 6 M at 20 free squares,
 # about 230 M at 22 (36 M to 733 M), ×6 per free square → about 10^10 nodes per task at 26,
@@ -55,6 +56,26 @@ if [[ "${STAGE}" == "resubmit" ]]; then
     if [[ ${#todo[@]} -eq 0 ]]; then echo "nothing to resubmit"; exit 0; fi
     echo "resubmitting ${#todo[@]} tasks"
     submit "$(IFS=,; echo "${todo[*]}")"
+    exit 0
+fi
+
+if [[ "${STAGE}" == "prioritize" ]]; then
+    # The tasks still open under the Black first moves that can still win (sixsix_solve --open)
+    # keep nice 0; the other pending tasks get a nice of 10000: Slurm starts them after. Run it
+    # again as results come in (a move capped by a draw no longer needs its tasks first). Only the
+    # order changes: every task still runs, the optimal policy needs every position's value.
+    export WORK_DIR="${OUT_DIR}"
+    source "${YOLAH_DIR}/nnue/alphazero_common.sh"
+    SLURM_CPUS_PER_TASK=4 build_alphazero_learn sixsix_solve > /dev/null
+    open=" $(run bash -c "shopt -s nullglob; ${BUILD_DIR}/sixsix_solve --open /work/results/task_*.txt") "
+    echo "open tasks under the moves that can still win: $(wc -w <<< "${open}")"
+    first=0; later=0
+    while read -r job i; do
+        [[ -n "${job}" ]] || continue
+        if [[ "${open}" == *" ${i} "* ]]; then nice=0; first=$((first + 1)); else nice=10000; later=$((later + 1)); fi
+        scontrol update JobId="${job}" Nice="${nice}" > /dev/null
+    done < <(squeue -u "${USER}" -n sixsix -h -t PD -r -o "%i %K" 2>/dev/null || true)
+    echo "pending tasks: ${first} first, ${later} after"
     exit 0
 fi
 

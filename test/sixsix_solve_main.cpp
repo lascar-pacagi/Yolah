@@ -26,6 +26,10 @@
 //                                                 or to the end of the walk)
 //   ./sixsix_solve --combine F...                 the results back up the tree (minimax): each
 //                                                 Black first move's value, and the start's
+//   ./sixsix_solve --open F...                    the tasks not solved yet under the Black first
+//                                                 moves that can still win (no White reply holds
+//                                                 the draw yet), one line: the ones that decide
+//                                                 whether Black wins (sixsix_solve.sh prioritize)
 //
 // Values are for the side to move: +1 win, 0 draw, −1 loss. A local measure (2026-12-03,
 // positions k plies in): median nodes 6 M at 20 free squares, about 230 M at 22, ×6 per free
@@ -35,6 +39,7 @@
 #include "zobrist.h"
 #include <algorithm>
 #include <bit>
+#include <set>
 #include <tuple>
 #include <chrono>
 #include <cstdio>
@@ -344,7 +349,7 @@ int main(int argc, char** argv) {
         std::printf("check: %zu positions, %d wrong moves, %d open ends -> %s\n", rec.size(), bad, open_ends, bad || open_ends || !st.error.empty() ? "FAILED" : "ok");
         return bad || open_ends || !st.error.empty();
     }
-    if (mode == "--combine") {
+    if (mode == "--combine" || mode == "--open") {
         std::map<int, int> val;                     // task → value for Black to move
         for (int a = 2; a < argc; a++) {
             std::ifstream f(argv[a]);
@@ -353,6 +358,19 @@ int main(int argc, char** argv) {
                 int i, v;
                 if (ss >> i >> v) val[i] = v;
             }
+        }
+        if (mode == "--open") {
+            std::set<int> open;
+            for (size_t b = 0; b < tree.black.size(); b++) {
+                const bool capped = std::any_of(tree.task[b].begin(), tree.task[b].end(),
+                                                [&](int t) { auto it = val.find(t); return it != val.end() && it->second <= 0; });
+                if (capped) continue;
+                for (int t : tree.task[b])
+                    if (!val.count(t)) open.insert(t);
+            }
+            for (int t : open) std::printf("%d ", t);
+            std::printf("\n");
+            return 0;
         }
         // White's value after each Black move: the best of its replies, −(Black's value there);
         // known when a reply wins for White, or when every reply is known. Before that, a reply
@@ -381,6 +399,6 @@ int main(int argc, char** argv) {
         else std::printf("not known yet (best known so far for Black: %s)\n", best == 0 ? "draw" : best == -1 ? "loss" : "none");
         return 0;
     }
-    std::fprintf(stderr, "usage: sixsix_solve --list | --task I [--tt BITS] [--out FILE] | --combine FILE...\n");
+    std::fprintf(stderr, "usage: sixsix_solve --list | --task I [--tt BITS] [--out FILE] | --combine FILE... | --open FILE...\n");
     return 1;
 }
