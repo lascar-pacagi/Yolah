@@ -786,57 +786,36 @@ def robe_folds(sc, S, mat, n, y0, y1, r0, r1, spread=0.45, rad=(0.016, 0.028)):
 
 
 def face(sc, H, anim, t, r=0.062, closed=False, iris="#3a6ab0", lowered=0.0):
-    """The head at H (radius r, looking along +z) as a window paints a face, made to
-    read at the figurine's size: ONE piece of pale glass, a soft oval; large almond
-    eyes of white glass with a coloured iris (`iris`) and a dark pupil under a bold
-    upper lid (`lowered` in [0, 1] brings the lid down over the iris: a gaze cast
-    down), the brows two clear arcs; closed: the lids two arcs turned down with their
-    lashes; a short nose; a small mouth of rose glass; the cheeks touched with pink.
-    The lines are dark grisaille lying on the glass."""
-    pale = pane(SKIN_P[0], anim, t, 0.5)
-    ax, ay, az = 0.9, 1.04, 0.94                                        # the oval
+    """The head at H (radius r, looking along +z), drawn for the figurine's size (a
+    face is a few pixels wide in the game): ONE piece of pale glass, a soft oval, and
+    only what still reads that small: two eyes, dark ovals of lead (closed, or `lowered`
+    in [0, 1] for a gaze cast down: they become arcs turned down), the cheeks touched
+    with pink, a small mouth of rose glass that smiles on a win. No brows, lashes, iris
+    or nose: at that size their lines ran together into a frown. (`iris` is kept for
+    the callers: the eyes are lead whatever its colour.)"""
+    pale = pane(SKIN_P[2], anim, t, 0.45)                               # one piece: no lead across the face
+    ax, ay, az = 0.92, 1.02, 0.94                                       # the oval
     sc.add(sd_ellipsoid(r * ax, r * ay, r * az), pale, H)
 
-    def pt(x, y, lift=0.004):                                           # a point on the oval's front at (x, y) (in units of r)
+    def pt(x, y, lift=0.0):                                             # a point on the oval's front at (x, y) (in units of r)
         u, v = x / ax, y / ay
         z = az * math.sqrt(max(1 - u * u - v * v, 1e-4))
         return (x * r, y * r, z * r + lift)
-    paint = LEAD_MAT
-    w = 0.04 * r                                                        # the line's radius
-
-    def line(pts, rad=w):
-        for a_, b_ in zip(pts, pts[1:]):
-            sc.add(sd_capsule(pt(*a_, 0.03 * r), pt(*b_, 0.03 * r), rad), paint, H)
-    white = pane("#ffffff", anim, t, 1.1)
-    eye = pane(iris, anim, t, 0.8)
-    rose = pane("#f2a0a0", anim, t, 0.55)
+    shut = closed or lowered >= 0.5
     for sx in (-1, 1):
-        ex, ey = sx * 0.36, 0.1
-        line([(sx * 0.58, 0.36), (sx * 0.45, 0.44), (sx * 0.28, 0.45), (sx * 0.17, 0.4)], w * 0.8)   # the brow
-        if closed:   # the lid, an arc turned down, three lashes
-            lid = [(ex + 0.19 * math.sin(a), ey - 0.07 * math.cos(a) + 0.03) for a in (-1.3, -0.65, 0.0, 0.65, 1.3)]
-            line(lid, w * 1.3)
-            for k in (1, 2, 3):
-                x0, y0 = lid[k]
-                line([(x0, y0), (x0 + 0.03 * (k - 2) * sx, y0 - 0.07)], w * 0.7)
-        else:        # the almond, the iris and its pupil, the upper lid bold, the lower one fine
-            # (the lifts off the oval in fractions of r: the eye lies on the glass, its parts stacked thinly)
-            sc.add(sd_ellipsoid(0.19 * r, 0.13 * r, 0.05 * r), white, H * T(*pt(ex, ey, 0.0)))
-            iy = ey - 0.01 - 0.03 * lowered
-            sc.add(sd_ellipsoid(0.11 * r, 0.11 * r, 0.02 * r), eye, H * T(*pt(ex, iy, 0.055 * r)))
-            sc.add(sd_ellipsoid(0.055 * r, 0.055 * r, 0.012 * r), paint, H * T(*pt(ex, iy, 0.07 * r)))
-            sc.add(sd_sphere(0.022 * r), pane("#ffffff", anim, t, 1.4), H * T(*pt(ex - 0.035, iy + 0.04, 0.08 * r)))   # the light in the eye
-            lid_y = ey + 0.125 - 0.05 * lowered
-            line([(ex - 0.2, ey + 0.01), (ex - 0.1, lid_y), (ex + 0.1, lid_y), (ex + 0.2, ey + 0.02)], w * 1.0)
-            for k in (-1, 0, 1):   # three lashes at the outer corner
-                line([(ex + sx * (0.15 + 0.04 * k), ey + 0.08 - 0.03 * k), (ex + sx * (0.21 + 0.05 * k), ey + 0.11 - 0.02 * k)], w * 0.55)
-        sc.add(sd_ellipsoid(0.15 * r, 0.09 * r, 0.025 * r), rose, H * T(*pt(sx * 0.42, -0.2, 0.0)))   # the cheek
-    # the nose: a short line and the nostril's hook
-    line([(0.06, 0.02), (0.07, -0.17), (0.0, -0.22), (-0.06, -0.2)], w * 0.85)
-    # the mouth: rose glass, the line between the lips
-    sc.add(sd_ellipsoid(0.15 * r, 0.06 * r, 0.035 * r), pane("#d8606a", anim, t, 0.6), H * T(*pt(0, -0.45, 0.01 * r)))
-    smile = 0.03 if anim == "win" else 0.0
-    line([(-0.14, -0.43 + smile), (-0.05, -0.45), (0.05, -0.45), (0.14, -0.43 + smile)], w * 0.8)
+        ex, ey = sx * 0.34, 0.02
+        if shut:   # an arc turned down: eyes closed, or cast down
+            arc = [(ex + 0.16 * math.sin(a), ey - 0.06 * math.cos(a) + 0.03) for a in (-1.2, -0.4, 0.4, 1.2)]
+            for a_, b_ in zip(arc, arc[1:]):
+                sc.add(sd_capsule(pt(*a_, 0.02 * r), pt(*b_, 0.02 * r), 0.045 * r), LEAD_MAT, H)
+        else:      # a dark oval, a touch of light in it
+            sc.add(sd_ellipsoid(0.1 * r, 0.14 * r, 0.04 * r), LEAD_MAT, H * T(*pt(ex, ey, 0.0)))
+            sc.add(sd_sphere(0.03 * r), pane("#ffffff", anim, t, 1.2), H * T(*pt(ex - 0.03, ey + 0.05, 0.035 * r)))
+        sc.add(sd_ellipsoid(0.15 * r, 0.09 * r, 0.03 * r), pane("#f4a8a8", anim, t, 0.6), H * T(*pt(sx * 0.48, -0.24, 0.0)))   # the cheek
+    # the mouth: a small piece of rose glass, wider and lifted on a win
+    win = anim == "win"
+    sc.add(sd_ellipsoid((0.16 if win else 0.11) * r, (0.07 if win else 0.05) * r, 0.035 * r), pane("#d8606a", anim, t, 0.7),
+           H * T(*pt(0, -0.42, 0.0)))
 
 
 def curls(sc, H, mat, r=0.062, n=9, rows=3, low=-0.2):
@@ -850,7 +829,7 @@ def curls(sc, H, mat, r=0.062, n=9, rows=3, low=-0.2):
     drop = 0.9 + max(0.0, -low) * 1.6                                   # how far the locks fall, in r
     for k in range(n):
         u = k / (n - 1)
-        az = math.radians(92 + 176 * u)                                  # round the sides and the back (0 = the face)
+        az = math.radians(102 + 156 * u)                                  # round the sides and the back (0 = the face)
         sx, cz = math.sin(az), math.cos(az)
         top = (sx * r * 0.88, r * 0.35, cz * r * 0.9)
         pts = []
@@ -891,8 +870,8 @@ def angel(anim, t, side):
     bow = 0.3 if anim == "blocked" else (-0.15 if anim == "win" else 0.0)
     H = S * T(0, 0.635, 0.0) * RX(bow) * T(0, 0.055, 0.005)
     sc.add(sd_cylinder(0.03, 0.026), skin, S * T(0, 0.635, 0.0))                                # the neck
-    face(sc, H, anim, t, closed=anim == "blocked", lowered=0.0 if anim == "win" else 0.5)         # the head, its gaze cast down
-    curls(sc, H, glass(["#e8c468", "#d8ac48", "#f2d88a", "#c89a3a"], anim, t, cell=0.025, seed=8.0, k0=0.6), n=11, low=-0.9)   # long fair hair
+    face(sc, H, anim, t, r=0.066, closed=anim == "blocked", lowered=0.0 if anim == "win" else 0.5)   # the head, its gaze cast down
+    curls(sc, H, glass(["#e8c468", "#d8ac48", "#f2d88a", "#c89a3a"], anim, t, cell=0.055, seed=8.0, k0=0.6), r=0.066, n=7, low=-0.9)   # long fair hair (few, large pieces: it reads small)
     # the halo: a gold disc behind the head, a ring of light on its rim
     hk = 9.0 if anim == "win" else (1.5 if anim == "blocked" else 3.5)
     sc.add(sd_cylinder(0.004, 0.11, 0.002), gold, H * T(0, 0.02, -0.065) * RX(math.pi / 2))
@@ -1020,8 +999,8 @@ def archangel(anim, t, side):
     up = 1.0 if anim == "win" else 0.0
     H = S * T(0, 0.685, 0.0) * RX(-0.12 * up)
     sc.add(sd_cylinder(0.035, 0.026), skin, S * T(0, 0.625, 0))
-    face(sc, H, anim, t, r=0.06, iris="#6a4a2a")
-    curls(sc, H, glass(["#9a5a26", "#7e4818", "#b8743a", "#6a3c16"], anim, t, cell=0.025, seed=12.0, k0=0.5), r=0.06, n=10, low=-0.55)   # chestnut, to the neck
+    face(sc, H, anim, t, r=0.064)
+    curls(sc, H, glass(["#9a5a26", "#7e4818", "#b8743a", "#6a3c16"], anim, t, cell=0.055, seed=12.0, k0=0.5), r=0.064, n=7, low=-0.55)   # chestnut, to the neck
     hk = 10.0 if anim == "win" else (1.5 if anim == "blocked" else 4.0)
     sc.add(sd_cylinder(0.004, 0.105, 0.002), armour, H * T(0, 0.02, -0.065) * RX(math.pi / 2))
     sc.add(sd_torus(0.105, 0.008), glow("#ffd860", hk), H * T(0, 0.02, -0.065) * RX(math.pi / 2))

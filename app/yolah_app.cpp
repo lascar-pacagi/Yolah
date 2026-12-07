@@ -5683,8 +5683,10 @@ struct PuzzleHint {
     std::vector<Move> keys;                  // written before `done`
     bool unknown = false;                    // no proof in time, or too many free squares
     bool shown = false;                      // the list has been told (notify)
-    bool fallback = false;                   // no proof: the analysis engine's move instead (scene_game)
+    bool fallback = false;                   // the analysis engine searches too (goal in points without walls, scene_game)
     bool counted = false;                    // counted in the hints of the attempt (@@MEDALS)
+    Move ai_move = Move::none();             // the engine's move (fallback), shown while no move is proved
+    bool ai_shown = false;                   // it has been told (notify)
     std::thread worker, watchdog;
     std::mutex m;
     std::condition_variable cv;
@@ -10976,46 +10978,59 @@ void scene_game(App& a) {
             g.hints_used++;
             if (!g.from_editor) { a.settings.hints_pending[g.puzzle.id]++; a.save_settings(); }
         };
-        if (h.done && !h.shown && h.unknown && h.keys.empty() && p_points_plain(g)) {
-            // No proof (too many free squares, or no answer within the budget): on a goal in
-            // points without walls, the move of the analysis engine (the dev minimax, which
-            // knows neither targets nor walls), told as such, after a few seconds of search.
-            if (!h.fallback) {
-                h.fallback = true;
-                if (!(snap.token == g.token && (snap.valid || snap.running))) g.analyzer.analyse(g.match.pos, g.token, 4.0);
-                a.notify_at("Indice : pas de preuve exacte ici, l'IA cherche un bon coup\xE2\x80\xA6", g.board.area.center());
-            }
+        // On a goal in points without walls, the analysis engine (the dev minimax, which knows
+        // neither targets nor walls) searches at the same time as the proof: its move is shown
+        // after about 4 s when no move is proved yet, and replaced by the proved ones if the
+        // proof ends within its budget (20 s): no long wait when the position is too open.
+        const bool plain = p_points_plain(g);
+        if (plain && !h.fallback) {
+            h.fallback = true;   // the engine runs for this hint
+            if (!(snap.token == g.token && (snap.valid || snap.running))) g.analyzer.analyse(g.match.pos, g.token, 4.0);
+        }
+        const bool proved = h.done && !h.keys.empty();   // moves proved (all of them, or those proved in time)
+        const bool settled = h.done && !h.unknown;        // the proof's whole answer
+        if (plain && !h.ai_shown && !proved && !settled) {
             const Analyzer::Snapshot fs = g.analyzer.snapshot();
-            if (fs.token == g.token && !fs.error.empty()) {   // the engine failed: say so rather than wait
-                h.shown = true;
-                a.notify_at("Indice : pas de r\xC3\xA9ponse dans le temps imparti.", g.board.area.center());
+            if (fs.token == g.token && !fs.error.empty()) {   // the engine failed: said once the proof gave nothing either
+                if (h.done) {
+                    h.ai_shown = h.shown = true;
+                    a.notify_at("Indice : pas de r\xC3\xA9ponse dans le temps imparti.", g.board.area.center());
+                }
             } else if (fs.token == g.token && fs.valid && fs.best != Move::none() && (!fs.running || fs.seconds >= 3.5)) {
-                h.shown = true;
-                a.notify_at(strf("Indice (sans preuve) : l'IA jouerait %s", move_name(fs.best).c_str()), g.board.area.center());
-                h.keys = {fs.best};
+                h.ai_shown = true;
+                h.ai_move = fs.best;
+                a.notify_at(h.done ? strf("Indice (sans preuve) : l'IA jouerait %s", move_name(fs.best).c_str())
+                                   : strf("Indice (sans preuve) : l'IA jouerait %s ; la preuve continue\xE2\x80\xA6", move_name(fs.best).c_str()),
+                            g.board.area.center());
                 count_hint();
             }
         }
-        else if (h.done && !h.shown) {
-            h.shown = true;
-            count_hint();
-            if (h.unknown && !h.keys.empty()) {   // the budget ran out: the moves proved so far
-                std::string list;
-                for (size_t i = 0; i < h.keys.size(); i++) list += (i ? ", " : "") + move_name(h.keys[i]);
-                a.notify_at(strf("Indice (recherche incompl\xC3\xA8te) : %s", list.c_str()), g.board.area.center());
+        if (h.done && !h.shown) {
+            if (plain && h.unknown && h.keys.empty()) {   // no proof: the engine's move says it (told above)
+                if (h.ai_shown) h.shown = true;
             }
-            else if (h.unknown) a.notify_at(std::popcount(g.match.pos.free_squares()) > PuzzleCheck::MAX_FREE
-                                           ? "Indice : trop t\xC3\xB4t dans la partie pour un calcul exact." : "Indice : pas de r\xC3\xA9ponse dans le temps imparti.",
-                                       g.board.area.center());
-            else if (h.keys.empty()) a.notify_at("Indice : plus aucun coup ne permet d'atteindre l'objectif.", g.board.area.center());
             else {
-                std::string list;
-                for (size_t i = 0; i < h.keys.size(); i++) list += (i ? ", " : "") + move_name(h.keys[i]);
-                a.notify_at(h.keys.size() == 1 ? strf("Indice : un seul bon coup, %s", list.c_str())
-                                               : strf("Indice : %zu bons coups, %s", h.keys.size(), list.c_str()), g.board.area.center());
+                h.shown = true;
+                count_hint();
+                if (h.unknown && !h.keys.empty()) {   // the budget ran out: the moves proved so far
+                    std::string list;
+                    for (size_t i = 0; i < h.keys.size(); i++) list += (i ? ", " : "") + move_name(h.keys[i]);
+                    a.notify_at(strf("Indice (recherche incompl\xC3\xA8te) : %s", list.c_str()), g.board.area.center());
+                }
+                else if (h.unknown) a.notify_at(std::popcount(g.match.pos.free_squares()) > PuzzleCheck::MAX_FREE
+                                               ? "Indice : trop t\xC3\xB4t dans la partie pour un calcul exact." : "Indice : pas de r\xC3\xA9ponse dans le temps imparti.",
+                                           g.board.area.center());
+                else if (h.keys.empty()) a.notify_at("Indice : plus aucun coup ne permet d'atteindre l'objectif.", g.board.area.center());
+                else {
+                    std::string list;
+                    for (size_t i = 0; i < h.keys.size(); i++) list += (i ? ", " : "") + move_name(h.keys[i]);
+                    a.notify_at(h.keys.size() == 1 ? strf("Indice : un seul bon coup, %s", list.c_str())
+                                                   : strf("Indice : %zu bons coups, %s", h.keys.size(), list.c_str()), g.board.area.center());
+                }
             }
         }
-        if (g.hint_on && h.done && !h.keys.empty()) { look.hint = h.keys.front(); look.hint_label = h.fallback ? "IA" : "indice"; }
+        if (g.hint_on && proved) { look.hint = h.keys.front(); look.hint_label = "indice"; }
+        else if (g.hint_on && !settled && h.ai_move != Move::none()) { look.hint = h.ai_move; look.hint_label = "IA"; }
     }
     if (human_turn && g.board.hover_sq >= 0 && (g.match.pos.bitboard(side) >> g.board.hover_sq & 1)) a.ui.hovering = true;
     // The quake shakes the board (and what is drawn on it) for a second, decaying.
@@ -11068,7 +11083,7 @@ void scene_game(App& a) {
             else {
                 if (!g.hint_job || g.hint_job->token != g.token)   // (counted once it gives a move: count_hint)
                     g.hint_job = puzzle_hint_start(g.puzzle, g.match.pos, g.token, targets_taken(g.puzzle, g.match));
-                else g.hint_job->shown = false;   // asked again: the list again
+                else g.hint_job->shown = g.hint_job->ai_shown = false;   // asked again: the list (or the engine's move) again
                 g.hint_on = true;
                 if (!g.hint_job->done) a.notify_at("Indice : recherche des bons coups\xE2\x80\xA6", g.board.area.center());
             }
