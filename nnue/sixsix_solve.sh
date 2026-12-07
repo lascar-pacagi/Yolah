@@ -11,6 +11,7 @@
 #     bash nnue/sixsix_solve.sh status     # tasks solved, running, the values so far
 #     bash nnue/sixsix_solve.sh resubmit   # the tasks with no result and not queued (time limit, node failure)
 #     bash nnue/sixsix_solve.sh prioritize # the pending tasks that decide whether Black wins go first
+#     bash nnue/sixsix_solve.sh restrategy # the solved tasks with no strategy, solved again for it
 #
 # Estimate (local measures, 2026-12-03, one thread): median nodes 6 M at 20 free squares,
 # about 230 M at 22 (36 M to 733 M), ×6 per free square → about 10^10 nodes per task at 26,
@@ -34,10 +35,10 @@ EXCLUDE="${EXCLUDE:-crn04,crn05,crn06,crn07,crn13,crn14,crn15}"   # broken for c
 STAGE="${STAGE:-${1:-submit}}"
 mkdir -p "${OUT_DIR}/logs" "${OUT_DIR}/results"
 
-submit() {   # $1: the array indices
+submit() {   # $1: the array indices, $2: REDO (1: solved again for the strategy), $3: nice, $4: job name
     sbatch -p insa-cpu --exclude="${EXCLUDE}" --array="$1%${CONCURRENT}" --cpus-per-task=1 --mem="${MEM}" --time="${TIME}" \
-        --export=ALL,STAGE=run,OUT_DIR="${OUT_DIR}",TT_BITS="${TT_BITS}" \
-        --job-name=sixsix --output="${OUT_DIR}/logs/run_%A_%a.out" "${SCRIPT}"
+        --nice="${3:-0}" --export=ALL,STAGE=run,OUT_DIR="${OUT_DIR}",TT_BITS="${TT_BITS}",REDO="${2:-0}" \
+        --job-name="${4:-sixsix}" --output="${OUT_DIR}/logs/run_%A_%a.out" "${SCRIPT}"
 }
 
 if [[ "${STAGE}" == "submit" ]]; then
@@ -56,6 +57,25 @@ if [[ "${STAGE}" == "resubmit" ]]; then
     if [[ ${#todo[@]} -eq 0 ]]; then echo "nothing to resubmit"; exit 0; fi
     echo "resubmitting ${#todo[@]} tasks"
     submit "$(IFS=,; echo "${todo[*]}")"
+    exit 0
+fi
+
+if [[ "${STAGE}" == "restrategy" ]]; then
+    # The tasks solved before the strategy existed (2026-12-05), or whose strategy failed: a
+    # result, no strategy_<i>.bin, not queued. Solved again (the table is needed warm), the
+    # value written to redo_<i>.txt and checked against task_<i>.txt, the strategy to
+    # strategy_<i>.bin. Job name sixsix_redo, nice 5000: the tasks never solved start first.
+    queued=$(squeue -u "${USER}" -n sixsix_redo -h -o "%K" 2>/dev/null | tr ',' '\n' || true)
+    todo=()
+    for i in $(seq 0 $((NB_TASKS - 1))); do
+        [[ -s "${OUT_DIR}/results/task_${i}.txt" ]] || continue
+        [[ -s "${OUT_DIR}/results/strategy_${i}.bin" ]] && continue
+        grep -qx "${i}" <<< "${queued}" && continue
+        todo+=("${i}")
+    done
+    if [[ ${#todo[@]} -eq 0 ]]; then echo "no solved task without its strategy"; exit 0; fi
+    echo "solving ${#todo[@]} tasks again for their strategy"
+    submit "$(IFS=,; echo "${todo[*]}")" 1 5000 sixsix_redo
     exit 0
 fi
 
@@ -94,6 +114,12 @@ print(f'values for Black to move: +1 {v.count(1)}, 0 {v.count(0)}, -1 {v.count(-
     running=$(squeue -u "${USER}" -n sixsix -h -t R 2>/dev/null | wc -l || true)
     pending=$(squeue -u "${USER}" -n sixsix -h -t PD -r 2>/dev/null | wc -l || true)
     echo "tasks running ${running}, pending ${pending}"
+    redo_r=$(squeue -u "${USER}" -n sixsix_redo -h -t R 2>/dev/null | wc -l || true)
+    redo_p=$(squeue -u "${USER}" -n sixsix_redo -h -t PD -r 2>/dev/null | wc -l || true)
+    redo_d=$(find "${OUT_DIR}/results" -name 'redo_*.txt' 2>/dev/null | wc -l)
+    nstrat=$(find "${OUT_DIR}/results" -name 'strategy_*.bin' 2>/dev/null | wc -l)
+    echo "strategies ${nstrat} / ${NB_TASKS}; solved again for their strategy: ${redo_d} done, ${redo_r} running, ${redo_p} pending"
+    grep -l "VALUE MISMATCH" "${OUT_DIR}"/logs/run_*.out 2>/dev/null | sed 's/^/    VALUE MISMATCH in /' || true
     last=$(ls -t "${OUT_DIR}"/logs/run_*.out 2>/dev/null | head -1 || true)
     # the tasks still running: their latest progress line (written every 30 min by sixsix_solve)
     for f in "${OUT_DIR}"/logs/run_*.out; do
@@ -119,6 +145,15 @@ i=${SLURM_ARRAY_TASK_ID:-0}
 build_alphazero_learn sixsix_solve
 run bash -c "${BUILD_DIR}/sixsix_solve --list | head -1"
 echo "[$(date '+%F %T')] task ${i}: node $(hostname), tt 2^${TT_BITS}"
+if [[ "${REDO:-0}" == "1" ]]; then   # solved again for the strategy: the value must not change
+    rm -f "${OUT_DIR}/results/redo_${i}.tmp"
+    run bash -c "${BUILD_DIR}/sixsix_solve --task ${i} --tt ${TT_BITS} --out /work/results/redo_${i}.tmp --strategy /work/results/strategy_${i}.bin && mv /work/results/redo_${i}.tmp /work/results/redo_${i}.txt"
+    old=$(awk '{print $2}' "${OUT_DIR}/results/task_${i}.txt"); new=$(awk '{print $2}' "${OUT_DIR}/results/redo_${i}.txt")
+    if [[ "${old}" != "${new}" ]]; then echo "task ${i}: VALUE MISMATCH, ${old} before, ${new} now"; exit 1; fi
+    [[ -s "${OUT_DIR}/results/strategy_${i}.bin" ]] || { echo "task ${i}: no strategy written"; exit 1; }
+    echo "[$(date '+%F %T')] task ${i}: same value ${new}, strategy written"
+    exit 0
+fi
 run bash -c "${BUILD_DIR}/sixsix_solve --task ${i} --tt ${TT_BITS} --out /work/results/task_${i}.tmp && mv /work/results/task_${i}.tmp /work/results/task_${i}.txt"
 cat "${OUT_DIR}/results/task_${i}.txt"
 run bash -c "${BUILD_DIR}/sixsix_solve --combine /work/results/task_*.txt > /work/combined.tmp && mv /work/combined.tmp /work/combined.txt"   # the values so far
