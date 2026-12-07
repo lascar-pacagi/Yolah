@@ -1,0 +1,50 @@
+{
+  "background": "",
+  "board": [
+    "BB#..##W",
+    "B######W",
+    "###.#.##",
+    "#...#..#",
+    "#...B..#",
+    "#......#",
+    "##W...##",
+    "##.W####"
+  ],
+  "bonus black": 3,
+  "bonus white": 0,
+  "decor": [
+    {
+      "art": "decor_planet",
+      "scale": 1.0,
+      "x": 3.452054738998413,
+      "y": 0.465753436088562
+    },
+    {
+      "art": "decor_planet",
+      "scale": 1.0,
+      "x": 4.479452133178711,
+      "y": 0.4794520437717438
+    }
+  ],
+  "end on loss": -1,
+  "end on win": -1,
+  "goal": "points",
+  "goal text": "",
+  "hide goal": false,
+  "hole style": "pit",
+  "margin": 1,
+  "name": "Deux contre un !",
+  "opponent": "solver",
+  "player": "black",
+  "sprite black": "",
+  "sprite white": "",
+  "stop when ai blocked": false,
+  "stop when blocked": true,
+  "stop when targets short": false,
+  "targets": [],
+  "text": "Tu es notre dernier espoir, on compte sur toi",
+  "theme": "",
+  "tiles": {},
+  "time index": 1,
+  "to move": "black"
+}
