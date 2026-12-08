@@ -151,7 +151,7 @@ details.mobile-toc ol { columns: 1; }
   <h1>The Puzzle Generator</h1>
   <p class="lede">How <code>puzzle_gen</code> finds candidate puzzles for the application's editor in real games: what it looks for, how to build and run it, every option, how it ranks what it finds, and how to bring the results into the editor.</p>
   <div class="stat-row">
-    <div class="stat"><b>3</b><span>goals: points, collect, first target</span></div>
+    <div class="stat"><b>4</b><span>goals: points, collect, first target, all targets</span></div>
     <div class="stat"><b>exact</b><span>every legal move solved to the end of the game</span></div>
     <div class="stat"><b>1</b><span>key move: the only one that reaches the best value</span></div>
     <div class="stat"><b>JSON</b><span>the editor's puzzle format, ready to open</span></div>
@@ -166,16 +166,28 @@ details.mobile-toc ol { columns: 1; }
 <p>The positions come from the games of <code>data/games</code> (the format of <code>data/generate_games</code>). From each game picked, one position with a number of free squares in the chosen range is drawn at random.</p>
 </div>
 
-<h3 id="s1-goals"><span class="num">1.1</span>The three goals</h3>
+<h3 id="s1-goals"><span class="num">1.1</span>The four goals</h3>
 <div class="tbl wide"><table>
 <thead><tr><th>Goal (<code>--goals</code>)</th><th>Value of a move</th><th>The puzzle</th><th>Targets drawn</th></tr></thead>
 <tbody>
 <tr><td><code>points</code></td><td>the final score difference, player − opponent; the scores so far become the bonuses (the smaller one set to 0)</td><td>"win by V" (editor: Gagner de V+)</td><td>none</td></tr>
 <tr><td><code>collect</code></td><td>targets taken, player − opponent</td><td>"take V more targets" (V cibles de plus)</td><td>2 to 5 free squares, at random, <code>--tries</code> sets per position</td></tr>
 <tr><td><code>first</code></td><td>+1 if the player lands on a target first, −1 if the opponent does, 0 if nobody</td><td>"be first on a target" (Première cible)</td><td>1 to 3 free squares; a set is skipped when a target can be reached at once by either side</td></tr>
+<tr><td><code>all</code></td><td>+1 if the player takes all its targets first, −1 if the opponent takes all its own first, 0 if nobody does</td><td>"take all your targets first" (Toutes ses cibles)</td><td>2 to 5 targets of the player and 0 to 2 of the opponent, each side's a wall for the other; numbered with <code>--order</code></td></tr>
 </tbody></table></div>
 <div class="col">
-<p>For <code>collect</code> and <code>first</code>, the generator tries up to <code>--tries</code> random sets of targets per position and keeps the first set that gives a candidate (one candidate per position and goal).</p>
+<p>For <code>collect</code>, <code>first</code> and <code>all</code>, the generator tries up to <code>--tries</code> random sets of targets per position and keeps the first set that gives a candidate (one candidate per position and goal).</p>
+</div>
+
+<h3 id="s1-walls"><span class="num">1.2</span>Numbered targets and targets of one side (<code>--order</code>, <code>--owners</code>)</h3>
+<div class="col">
+<p>The editor's targets can belong to one side and carry a number (<code>game/target_rules.h</code>). A target of one side counts for that side alone and is a <strong>wall</strong> for the other, which can neither land on it nor slide through it. A side takes its numbered targets in order: the ones beyond its next number are walls for it until then. The generator draws such targets too:</p>
+<ul>
+<li><code>--order</code>: the targets are numbered 1, 2, … within each group: the player's, the opponent's and nobody's. The squares are drawn at random, so the order is random too.</li>
+<li><code>--owners</code> (<code>collect</code>, <code>first</code>): each target is the player's, the opponent's or nobody's, at random. The goal <code>all</code> always has owners: the player's targets and the opponent's.</li>
+</ul>
+<p>The legal moves, the end of the game (both sides blocked, walls included) and the exact solver all follow the walls, so the key move and the measures are those of the puzzle as the application plays it. A side blocked only by walls passes; a wall can open when a target is taken. <code>--block</code> keeps plain targets.</p>
+<p>Checked: 15 puzzles generated this way (<code>all</code> with <code>--order</code> on random games, and <code>collect</code>, <code>first</code>, <code>all</code> with <code>--owners --order</code> on real games) were each found feasible with the same single key move by the application's own verifier (<code>yolah_app --verify-puzzle FILE</code>, the editor's "Vérifier").</p>
 </div>
 </section>
 
@@ -197,6 +209,12 @@ cmake --build . --target puzzle_gen
 <script type="text/x-code" data-lang="bash" data-title="first-target puzzles only, a wider range, more positions">
 ./puzzle_gen ../data/games --out ~/tmp/puzzles --goals first --free 12-24 --positions 3000 --tries 12 --n 10
 </script>
+<script type="text/x-code" data-lang="bash" data-title="all one's targets first, numbered (section 1.2)">
+./puzzle_gen --random --goals all --order --free 10-16 --positions 2000 --tries 6 --n 10 --out ~/tmp/puzzles
+</script>
+<script type="text/x-code" data-lang="bash" data-title="numbered targets of one side, every target goal, real games">
+./puzzle_gen ../data/games --goals collect,first,all --owners --order --free 12-16 --positions 2000 --n 10 --out ~/tmp/puzzles
+</script>
 <script type="text/x-code" data-lang="bash" data-title="block first, then race (section 4)">
 ./puzzle_gen ../data/games --out ~/tmp/puzzles --goals first --block --free 12-26 --positions 8000 --tries 20 --n 10 --min-rank 1
 </script>
@@ -205,7 +223,7 @@ cmake --build . --target puzzle_gen
 </div>
 <script type="text/x-code" data-lang="text" data-title="output">
 3000 positions (12 to 24 free squares) from 3000 games
-  50 / 3000 positions: 0 points, 0 collect, 4 first
+  50 / 3000 positions: 0 points, 0 collect, 4 first, 0 all
   ...
 first: 37 candidates, best 3 written
   gen_first_01.json  score 16  V 1 (other -1)  key f5-f4  rank 6/12  precise 1 in 4  23 free
@@ -213,7 +231,7 @@ first: 37 candidates, best 3 written
 </script>
 <div class="col">
 <p>Each line: the file, the sort score, the value V of the key move and the best value of the other moves, the key move, its naive rank among the legal moves, the number of precise moves, for <code>first</code> the number of moves to force a landing, and the free squares of the position (section 3).</p>
-<p>Times on 18 threads of a desktop CPU: about a minute for 3000 positions of 12 to 24 free squares with the goal <code>first</code>. Positions with more free squares cost much more: the solver's work grows by about 2.9 per free square, and a solve that reaches <code>--nodes</code> drops the position.</p>
+<p>Times on 18 threads of a desktop CPU: about a minute for 3000 positions of 12 to 24 free squares with the goal <code>first</code>; 2.4 s for 300 random positions of 10 to 14 free squares with <code>--goals all --order</code> (24 candidates), 4 s for 300 real positions of 12 to 16 with <code>--goals collect,first,all --owners --order</code> (21, 1 and 4 candidates). Positions with more free squares cost much more: the solver's work grows by about 2.9 per free square, and a solve that reaches <code>--nodes</code> drops the position.</p>
 </div>
 </section>
 
@@ -224,10 +242,10 @@ first: 37 candidates, best 3 written
 <tbody>
 <tr><td><code>GAMES…</code></td><td>(required)</td><td>game files or directories of them (<code>../data/games</code>)</td></tr>
 <tr><td><code>--out DIR</code></td><td><code>app/assets/puzzles</code></td><td>where the puzzles are written (created if missing)</td></tr>
-<tr><td><code>--goals LIST</code></td><td><code>points,collect,first</code></td><td>the goals to look for, separated by commas</td></tr>
+<tr><td><code>--goals LIST</code></td><td><code>points,collect,first</code></td><td>the goals to look for, separated by commas; <code>all</code> too (section 1.1)</td></tr>
 <tr><td><code>--free A-B</code></td><td><code>10-20</code></td><td>the free squares of the positions drawn; fewer: faster and simpler puzzles, more: longer and harder, slower to solve</td></tr>
 <tr><td><code>--positions N</code></td><td>600</td><td>positions examined, one per game</td></tr>
-<tr><td><code>--tries T</code></td><td>6</td><td>random target sets tried per position (<code>collect</code>, <code>first</code>)</td></tr>
+<tr><td><code>--tries T</code></td><td>6</td><td>random target sets tried per position (<code>collect</code>, <code>first</code>, <code>all</code>)</td></tr>
 <tr><td><code>--n N</code></td><td>20</td><td>puzzles written per goal, the best by score</td></tr>
 <tr><td><code>--threads T</code></td><td>the logical CPUs − 2</td><td>positions examined in parallel</td></tr>
 <tr><td><code>--nodes N</code></td><td>30 000 000</td><td>node budget of one solve; a position whose solve reaches it is dropped</td></tr>
@@ -239,6 +257,8 @@ first: 37 candidates, best 3 written
 <tr><td><code>--random</code></td><td>off</td><td>positions of random games (random moves from the start until the free squares are in <code>--free</code>), no <code>GAMES</code> needed</td></tr>
 <tr><td><code>--retro K</code></td><td>0 (off)</td><td>start from the goal and go back: each position drawn is the end of a line, and up to K plies are taken back at random (section 5); the puzzle has K more free squares than the position drawn, so draw positions near the end (<code>--free 8-16</code>)</td></tr>
 <tr><td><code>--walks W</code></td><td>8</td><td>with <code>--retro</code>: the walks back tried per position (one candidate per game is kept)</td></tr>
+<tr><td><code>--order</code></td><td>off</td><td>numbered targets, 1, 2, … in each group (section 1.2)</td></tr>
+<tr><td><code>--owners</code></td><td>off</td><td><code>collect</code>, <code>first</code>: each target the player's, the opponent's or nobody's, at random (section 1.2)</td></tr>
 <tr><td><code>--block-shut</code></td><td>off</td><td>as <code>--block</code>, the threatening piece shut in (no move left) rather than only cut off</td></tr>
 </tbody></table></div>
 
@@ -246,7 +266,7 @@ first: 37 candidates, best 3 written
 <div class="tbl wide"><table>
 <thead><tr><th>Measure</th><th>What it counts</th></tr></thead>
 <tbody>
-<tr><td><b>rank</b></td><td>the key move's rank for a naive player who looks one move ahead: its mobility minus the opponent's, plus, for the targets, taking one now or threatening one next. 1 = the obvious move; larger = a surprise. Every move ranked before the key move fails: they are the traps.</td></tr>
+<tr><td><b>rank</b></td><td>the key move's rank for a naive player who looks one move ahead: its mobility minus the opponent's, plus, for the targets, taking one now or threatening one next (<code>all</code>: taking one of its own now, then threatening the next one), its moves following the walls. 1 = the obvious move; larger = a surprise. Every move ranked before the key move fails: they are the traps.</td></tr>
 <tr><td><b>precise</b></td><td>along the main line (the key move, the solver's best reply, …), the player's turns, up to 4, where again a single move keeps the value: how many exact moves the puzzle asks for.</td></tr>
 <tr><td><b>in</b></td><td><code>first</code> only: the fewest player moves to force a landing, found by a small search up to 5 moves (0 = not within 5).</td></tr>
 <tr><td><b>score</b></td><td>3 × precise + min(rank − 1, 8), plus 2 × in for <code>first</code>: the sort key; the <code>--n</code> best of each goal are written.</td></tr>
@@ -314,6 +334,7 @@ block: 355 unique key moves, 72 cut a threatening piece's way, 12 shut one in, 1
 <tr><td><code>board</code>, <code>to move</code>, <code>player</code></td><td>the position; the player is the side to move</td></tr>
 <tr><td><code>opponent</code></td><td>the exact solver</td></tr>
 <tr><td><code>goal</code>, <code>margin</code>, <code>targets</code></td><td>the goal, V, the targets</td></tr>
+<tr><td><code>target owners</code>, <code>target order</code></td><td>the targets of one side (<code>{"c3": "black"}</code>) and the numbers (<code>{"c3": 1}</code>), when there are some</td></tr>
 <tr><td><code>bonus black</code>, <code>bonus white</code></td><td>the scores of the position (points: the difference that matters)</td></tr>
 <tr><td>early end</td><td>played to the end on a win or a loss; stop when either side is blocked</td></tr>
 </tbody></table></div>

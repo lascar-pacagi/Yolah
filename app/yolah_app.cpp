@@ -55,7 +55,8 @@
 //                   side, the AI, the goal, the bonuses, theme, holes, sprites,
 //                   background, "Vérifier" (its verdict under the board);
 //                   shift + click in the list selects puzzles to delete together;
-//                   shift + drag on the board moves anything (piece, target, decoration, hole, square)
+//                   shift + drag on the board moves anything (piece, target, decoration, hole, square),
+//                   or shift + click on it then a click where it goes
 //   @@SCENE_STUDIO  the workshop: pixel editor (tools, colours, frames, undo,
 //                   import) and board editor (theme colours and drawings)
 //   @@MAIN          the SDL callbacks: SDL_AppInit, SDL_AppEvent,
@@ -4844,6 +4845,9 @@ public:
         // moves as arrows and glowing pieces (intent), the squares that weigh (matters).
         const PolicyPlayer::Insight* insight = nullptr;
         bool intent = false, matters = false;
+        // Drawn on the squares, below the legal moves and the pieces (a puzzle's targets:
+        // a figurine standing over the square above covers them).
+        std::function<void()> under_pieces;
     };
 
     // The theme's planet, under the board (the board stands on its top). It is wider than the
@@ -4951,6 +4955,7 @@ public:
                     float x = flipped ? 8 - d.x : d.x, y = flipped ? 8 - d.y : d.y, w = d.scale * q;
                     draw_art(*da, "idle", now + d.x * 0.37 + d.y * 0.61, {area.x + x * q - w / 2, area.y + y * q - w / 2, w, w});
                 }
+        if (look.under_pieces) look.under_pieces();
         // Selection and legal moves.
         const int me = pos.current_player();
         int sel = drag_from >= 0 ? drag_from : selected;
@@ -5565,8 +5570,10 @@ int puzzle_lead(EndgameSolver& solver, const Yolah& y0, const Puzzle& p, Targets
 // the order (a wall for now) is dimmed, with a padlock of the colour of each side it
 // is closed to.
 const Rgba TARGET_RED = hex(0xff4d4d);
+// Two layers: the targets still free under the pieces (a figurine standing over the
+// square above covers them: BoardView::Look::under_pieces), the badges (taken) above them.
 // force: also with the Points goal (the editor's "Cible" brush shows them).
-void draw_targets(const BoardView& board, const Puzzle& p, const Yolah& pos, const Match* m, bool force = false) {
+void draw_targets(const BoardView& board, const Puzzle& p, const Yolah& pos, const Match* m, bool badges, bool force = false) {
     if ((p.goal == Puzzle::Points && !force) || !p.targets) return;
     const float q = board.sq();
     const TargetRules walls = puzzle_walls(p);
@@ -5579,6 +5586,7 @@ void draw_targets(const BoardView& board, const Puzzle& p, const Yolah& pos, con
             for (size_t i = 0; i < m->history.size(); i++)
                 if (m->history[i] != Move::none() && m->history[i].to_sq() == sq) owner = m->side_of(i);
         const Box c = board.square(sq);
+        if ((owner >= 0) != badges) continue;
         if (owner >= 0) {
             const V2 b{c.right() - q * 0.17f, c.y + q * 0.17f};
             draw::circle(b, q * 0.14f, hex(0x000000, 140));
@@ -6523,57 +6531,59 @@ struct Settings {
 // ─── @@AUDIO ────────────────────────────────────────────────────────────────
 // The sounds: few on purpose (a piece moving; later the end of a game, a record, an
 // armour). Each is a WAV of assets/sounds, computed by app/tools/sounds/sounds.py, loaded
-// once and converted to 32-bit float mono at 44.1 kHz. SDL3 plays one stream; its callback,
-// on SDL's audio thread, mixes the sounds playing (Voice) into it, so several can overlap.
+// once and converted to 32-bit float mono at 44.1 kHz. SDL3 plays one stream, open for the
+// whole run; its callback, on SDL's audio thread, mixes the sounds playing (Voice) into it,
+// so several can overlap.
 // Off (Settings::sound, the speaker button next to the language): play() does nothing.
 // No audio device, or the screenshot mode: never opened, play() does nothing either.
 struct Audio {
     static constexpr int RATE = 44100;
     bool on = true;
+    // The audio subsystem, the sounds and the stream, on a thread of their own: a sound
+    // server that does not answer (WSL's, now and then) makes SDL wait 30 s before it gives
+    // up, and the app must not wait with it.
     void open() {
-        if (stream || !SDL_InitSubSystem(SDL_INIT_AUDIO)) return;
-        const SDL_AudioSpec spec{SDL_AUDIO_F32, 1, RATE};
-        stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, &Audio::feed, this);
-        if (!stream) { SDL_Log("audio: %s", SDL_GetError()); return; }
-        std::error_code ec;
-        for (const auto& e : fs::directory_iterator(g_paths.assets / "sounds", ec))
-            if (e.path().extension() == ".wav") load(e.path());
-        SDL_ResumeAudioStreamDevice(stream);
+        if (state != NONE) return;
+        state = STARTING;
+        starter = std::thread([this] {
+            if (!SDL_InitSubSystem(SDL_INIT_AUDIO)) { state = FAILED; return; }
+            std::error_code ec;
+            for (const auto& e : fs::directory_iterator(g_paths.assets / "sounds", ec))
+                if (e.path().extension() == ".wav") load(e.path());
+            const SDL_AudioSpec spec{SDL_AUDIO_F32, 1, RATE};
+            stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, &Audio::feed, this);
+            if (!stream) { SDL_Log("audio: %s", SDL_GetError()); state = FAILED; return; }
+            SDL_ResumeAudioStreamDevice(stream);
+            state = READY;   // clips and stream are only read from here on
+        });
     }
     void close() {
+        if (starter.joinable()) {
+            if (state == STARTING) { starter.detach(); return; }   // still waiting for the sound server: see stuck()
+            starter.join();
+        }
         if (stream) SDL_DestroyAudioStream(stream);   // stops the callback first
         stream = nullptr;
     }
+    // Still waiting for the sound server at the end: the app leaves at once (std::_Exit in
+    // SDL_AppQuit) rather than wait for it, or quit SDL under the thread that is in it.
+    bool stuck() const { return state == STARTING; }
     // Plays the sound `name` (the WAV's name without .wav) at `gain`, `delay` seconds from now.
     void play(const std::string& name, float gain = 1.0f, float delay = 0.0f) {
-        if (!on || !stream) return;
+        if (!on || state != READY) return;
         auto it = clips.find(name);
         if (it == clips.end()) return;
-        {
-            std::lock_guard lk(mu);
-            if (voices.size() < 16) voices.push_back({&it->second, -int64_t(std::max(0.0f, delay) * RATE), gain * VOLUME});
-        }
-        if (paused) { SDL_ResumeAudioStreamDevice(stream); paused = false; }
-        last_busy = now_seconds();
-    }
-    // Each frame (main thread): with nothing to play for 3 s, the device is paused rather
-    // than fed silence (some systems, WSL's sound among them, crackle now and then on a
-    // stream of silence); play() resumes it.
-    void update() {
-        if (!stream || paused) return;
-        bool busy;
-        {
-            std::lock_guard lk(mu);
-            busy = !voices.empty();
-        }
-        const double now = now_seconds();
-        if (busy) last_busy = now;
-        else if (now - last_busy > 3.0) { SDL_PauseAudioStreamDevice(stream); paused = true; }
-    }
-    // Every sound playing or waiting to play stops (a change of scene, the sound switched off).
-    void clear() {
         std::lock_guard lk(mu);
-        voices.clear();
+        if (voices.size() < 16) voices.push_back({&it->second, -int64_t(std::max(0.0f, delay) * RATE), gain * VOLUME});
+    }
+    // Every sound playing or waiting to play stops (a change of scene, the sound switched off),
+    // with what the stream already holds.
+    void clear() {
+        {
+            std::lock_guard lk(mu);
+            voices.clear();
+        }
+        if (state == READY) SDL_ClearAudioStream(stream);
     }
     // The length of a sound in seconds (0 if there is none).
     float length(const std::string& name) const {
@@ -6584,9 +6594,10 @@ struct Audio {
 private:
     static constexpr float VOLUME = 0.55f;   // all the sounds: discreet by default
     struct Voice { const std::vector<float>* clip; int64_t pos; float gain; };   // pos < 0: not started yet
-    SDL_AudioStream* stream = nullptr;
-    bool paused = false;                               // the device, after 3 s of silence (update)
-    double last_busy = 0;
+    SDL_AudioStream* stream = nullptr;                 // set by `starter`, for the whole run
+    enum { NONE, STARTING, READY, FAILED };
+    std::atomic<int> state{NONE};                      // the subsystem and the sounds (open, on `starter`)
+    std::thread starter;
     std::map<std::string, std::vector<float>> clips;   // filled before the stream starts, then read only
     std::mutex mu;                                     // voices: added by play(), read by the callback
     std::vector<Voice> voices;
@@ -6858,9 +6869,11 @@ struct App {
         bool painting = false;            // the button went down on the board
         int painted = -1;                 // the last square painted by a drag
         bool erasing = false;             // this stroke removes (right button, or it started on what the brush puts)
-        // Shift + left button, whatever the brush: what is under the mouse is grabbed and moved.
+        // Shift + left button, whatever the brush: what is under the mouse is grabbed and moved
+        // (dragged, or Shift + click then a click where it goes).
         int move_from = -1;               // the square grabbed (-1: none; a decoration uses decor_drag)
         int move_kind = 0;                // what moves: 1 its piece or hole, 2 its target, 3 its drawn square
+        bool move_held = false;           // grabbed by a Shift + click: it follows the mouse until the next click
         std::string drag_pid, drag_level; // the puzzle pressed on in the list, and the level of its row ("" = none)
         V2 drag_start{};                  // where the press was
         bool dragging = false;            // the mouse has moved: the puzzle follows it
@@ -11040,8 +11053,9 @@ void scene_game(App& a) {
         g.board.area.x += amp * float(std::sin(st * 97));
         g.board.area.y += amp * 0.7f * float(std::sin(st * 71 + 1.3));
     }
+    if (g.puzzle_mode) look.under_pieces = [&] { draw_targets(g.board, g.puzzle, g.match.pos, &g.match, false); };
     g.board.draw(a.text, a.board_textures, a.game_theme(), g.match.pos, look, a.time, s);
-    if (g.puzzle_mode) draw_targets(g.board, g.puzzle, g.match.pos, &g.match);
+    if (g.puzzle_mode) draw_targets(g.board, g.puzzle, g.match.pos, &g.match, true);
     draw_power_marks(a);
     a.fx.update(float(a.ui.dt));
     a.fx.draw(a.text);
@@ -12283,6 +12297,8 @@ void editor_open(App& a, const Puzzle& p, const std::string& level) {
     ed.level = level;
     ed.saved = puzzle_to_json(p).dump();
     ed.confirm_delete = false;
+    ed.move_from = -1;        // nothing held from the other puzzle
+    ed.move_held = false;
 }
 // A new puzzle in `level`: the starting position, or a copy of `model` (its
 // board, its settings and its look) under a new name.
@@ -12642,10 +12658,10 @@ const std::vector<HelpStep>& editor_help_steps() {
          "Ils peignent le plateau : Libre (une case vide), Trou, Noir et Blanc (les pions), Case (une case dessin\xC3\xA9" "e), D\xC3\xA9" "cor (un ornement pos\xC3\xA9 n'importe o\xC3\xB9), Cible. Les touches 1 \xC3\xA0 7 les choisissent aussi.",
          "tools", "Choisis le pinceau Noir.", C::ToolBlack},
         {"Peindre le plateau",
-         "Clique ou glisse sur le plateau pour peindre. Un clic sur ce que le pinceau pose d\xC3\xA9j\xC3\xA0 le retire, et le clic droit efface. Pour d\xC3\xA9placer quoi que ce soit (un pion, un trou, une cible, une case dessin\xC3\xA9" "e, un d\xC3\xA9" "cor), garde Maj enfonc\xC3\xA9" "e et fais-le glisser, quel que soit le pinceau.",
+         "Clique ou glisse sur le plateau pour peindre. Un clic sur ce que le pinceau pose d\xC3\xA9j\xC3\xA0 le retire, et le clic droit efface. Pour d\xC3\xA9placer quoi que ce soit (un pion, un trou, une cible, une case dessin\xC3\xA9" "e, un d\xC3\xA9" "cor), garde Maj enfonc\xC3\xA9" "e et fais-le glisser, ou Maj + clic dessus puis un clic sur sa nouvelle case, quel que soit le pinceau.",
          "board", "Reprends le pinceau Trou et creuse un trou.", C::NewHole},
         {"Les pions",
-         "Chaque camp doit avoir exactement 4 pions. Avec le pinceau Noir ou Blanc, un clic pose un pion et un second clic le retire. Pour en d\xC3\xA9placer un, Maj + glisser jusqu'\xC3\xA0 une autre case ; sur un autre pion, les deux \xC3\xA9" "changent leur place.",
+         "Chaque camp doit avoir exactement 4 pions. Avec le pinceau Noir ou Blanc, un clic pose un pion et un second clic le retire. Pour en d\xC3\xA9placer un, Maj + glisser jusqu'\xC3\xA0 une autre case (ou Maj + clic dessus, puis un clic sur la case) ; sur un autre pion, les deux \xC3\xA9" "changent leur place.",
          "board", ""},
         {"Partir vite",
          "Tout noircir remplit le plateau de trous : il ne reste qu'\xC3\xA0 sculpter les cases libres. Tout vider repart d'un plateau vide. D\xC3\xA9part remet la position de d\xC3\xA9part du jeu.",
@@ -13057,7 +13073,17 @@ void scene_editor(App& a) {
     } else if (ed.tool == 6) {
         // The brush: whose target it is (nobody: anyone's; a side's: a wall for the other) and its number
         // (each side takes its numbered targets in order; the next ones are walls until then).
-        ed.target_owner = a.ui.cycler("ed_towner", {row2.x, row2.y, row2.w * 0.31f, row2.h}, "Pour", {"tous", "Noirs", "Blancs"}, ed.target_owner, 14);
+        const int owner = a.ui.cycler("ed_towner", {row2.x, row2.y, row2.w * 0.31f, row2.h}, "Pour", {"tous", "Noirs", "Blancs"}, ed.target_owner, 14);
+        if (owner != ed.target_owner && ed.target_order > 0) {   // numbering: the number after this owner's last
+            int last = 0;
+            for (int sq = 0; sq < 64; sq++) {
+                const uint64_t bit = uint64_t(1) << sq;
+                const int o = p.target_only[BLACK] & bit ? 1 : p.target_only[WHITE] & bit ? 2 : 0;
+                if ((p.targets & bit) && o == owner) last = std::max(last, int(p.target_order[size_t(sq)]));
+            }
+            ed.target_order = std::min(9, last + 1);
+        }
+        ed.target_owner = owner;
         std::vector<std::string> nums{"non"};
         for (int k = 1; k <= 9; k++) nums.push_back(std::to_string(k));
         ed.target_order = a.ui.cycler("ed_torder", {row2.x + row2.w * 0.32f, row2.y, row2.w * 0.29f, row2.h}, "Ordre", nums, ed.target_order, 14);
@@ -13096,7 +13122,8 @@ void scene_editor(App& a) {
         }
     };
     // Moving, the same for everything and whatever the brush: Shift + left button pressed on
-    // a thing, held, released where it goes. The thing grabbed is the one drawn on top: a
+    // a thing, held, released where it goes; or Shift + click on it (released on its own
+    // square), then a click where it goes (a right click puts it back). The thing grabbed is the one drawn on top: a
     // piece, a target, a decoration, a hole, a drawn square. Onto a square that has the same
     // kind of thing, the two swap places (two pieces, two targets, two drawn squares, a hole
     // and a piece); a target never goes under a piece, and one that a piece or a hole comes
@@ -13142,9 +13169,15 @@ void scene_editor(App& a) {
         }
     };
     bool click = a.in.pressed && !shift;   // the press that paints
-    if (a.in.pressed && shift && !modal) {   // grabbing
+    if (ed.move_held && ed.move_from >= 0 && (a.in.pressed || a.in.rpressed)) {   // put down (or back)
+        if (a.in.pressed && hover_sq >= 0) move_square(p, ed.move_kind, ed.move_from, hover_sq);
+        ed.move_from = -1;
+        ed.move_held = false;
+        click = false;   // this click only puts down
+    } else if (a.in.pressed && shift && !modal) {   // grabbing
         ed.painting = false;
         ed.move_from = -1;
+        ed.move_held = false;
         const uint64_t bit = hover_sq >= 0 ? uint64_t(1) << hover_sq : 0;
         const char c = hover_sq >= 0 ? p.cells[size_t(hover_sq)] : '?';
         if (c == 'B' || c == 'W') ed.move_kind = 1, ed.move_from = hover_sq;
@@ -13152,13 +13185,16 @@ void scene_editor(App& a) {
         else if (decor_hit >= 0) ed.decor_drag = decor_hit;
         else if (c == '#') ed.move_kind = 1, ed.move_from = hover_sq;
         else if (hover_sq >= 0 && p.tiles.count(hover_sq)) ed.move_kind = 3, ed.move_from = hover_sq;
-    } else if ((a.in.pressed && !shift) || a.in.rpressed) {
+    } else if (click || a.in.rpressed) {
         ed.painting = hover_sq >= 0;
         stroke_mode(hover_sq, a.in.rpressed);
     }
-    if (ed.move_from >= 0 && !a.in.down) {   // released: put down where the mouse is
-        if (hover_sq >= 0) move_square(p, ed.move_kind, ed.move_from, hover_sq);
-        ed.move_from = -1;
+    if (ed.move_from >= 0 && !ed.move_held && !a.in.down) {   // released: put down where the mouse is
+        if (hover_sq == ed.move_from) ed.move_held = true;   // released on its own square: a Shift + click, held until the next click
+        else {
+            if (hover_sq >= 0) move_square(p, ed.move_kind, ed.move_from, hover_sq);
+            ed.move_from = -1;
+        }
     }
     if (!a.in.down && !a.in.rdown && !click) { ed.painting = false; ed.painted = -1; }
     if (ed.tool <= 3 && ed.painting && hover_sq >= 0 && hover_sq != ed.painted && (click || ed.tool <= 1 || ed.erasing)) {
@@ -13179,12 +13215,16 @@ void scene_editor(App& a) {
         ed.painted = hover_sq;
         const uint64_t bit = uint64_t(1) << hover_sq;
         // the brush's target as it would be: a click on one just like it removes it; on another
-        // target, it takes the brush's owner and number
-        auto same = [&] {
-            const int owner = p.target_only[BLACK] & bit ? 1 : p.target_only[WHITE] & bit ? 2 : 0;
-            return owner == ed.target_owner && p.target_order[size_t(hover_sq)] == ed.target_order;
-        };
-        if (click) ed.erasing = ed.erasing || ((p.targets & bit) && same());
+        // target, it takes the brush's owner and number. Numbering (the brush's number goes up
+        // at each target put): a click on a numbered target of the brush's owner removes it,
+        // and the brush takes its number back.
+        const int owner = p.target_only[BLACK] & bit ? 1 : p.target_only[WHITE] & bit ? 2 : 0;
+        const int num = p.target_order[size_t(hover_sq)];
+        const bool same = owner == ed.target_owner && (num == ed.target_order || (ed.target_order > 0 && num > 0));
+        if (click && (p.targets & bit) && same) {
+            ed.erasing = true;
+            if (num > 0) ed.target_order = num;
+        }
         if (ed.erasing) p.targets &= ~bit;
         else if (p.cells[hover_sq] == '.' || p.cells[hover_sq] == '#') {   // on a hole: the hole goes, the square becomes free
             p.cells[hover_sq] = '.';
@@ -13192,6 +13232,7 @@ void scene_editor(App& a) {
             p.target_only[BLACK] = (p.target_only[BLACK] & ~bit) | (ed.target_owner == 1 ? bit : 0);
             p.target_only[WHITE] = (p.target_only[WHITE] & ~bit) | (ed.target_owner == 2 ? bit : 0);
             p.target_order[size_t(hover_sq)] = uint8_t(ed.target_order);
+            if (ed.target_order > 0) ed.target_order = std::min(9, ed.target_order + 1);   // numbering: the next target gets the next number
         }
     }
     {   // a target lives on a free square only: covered by a hole or a piece, it goes
@@ -13273,8 +13314,8 @@ void scene_editor(App& a) {
     look.hole_style = p.hole_style;
     look.tiles = &view->tiles;
     look.decor = &p.decor;
+    look.under_pieces = [&] { draw_targets(ed.board, *view, shown, nullptr, false, ed.tool == 6); };
     ed.board.draw(a.text, a.board_textures, a.puzzle_theme(p), shown, look, a.time, s);
-    draw_targets(ed.board, *view, shown, nullptr, ed.tool == 6);
     if (hover_sq >= 0 && (ed.tool <= 4 || ed.tool == 6)) draw::round_frame(ed.board.square(hover_sq).inset(2 * s), 6 * s, 3 * s, hex(0xffd36b, 220));
     if (ed.move_from >= 0) {   // the square it was taken from, and where it would go
         draw::round_frame(ed.board.square(ed.move_from).inset(2 * s), 6 * s, 2.5f * s, hex(0x5ee7ff, 230));
@@ -15108,7 +15149,6 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
     if (a->fixed_dt && a->time > 0) t = a->time + 1.0 / 60;   // --fixed-dt (screenshots): every frame 1/60 s, whatever it takes to draw
     a->dt = std::min(0.1, t - a->time);
     a->time = t;
-    a->audio.update();
     SDL_GetRenderOutputSize(a->renderer, &a->w, &a->h);
     a->s = std::min(a->w / DESIGN_W, a->h / DESIGN_H);
     a->ui.s = a->s;
@@ -15272,6 +15312,7 @@ void SDL_AppQuit(void* appstate, SDL_AppResult) {
         if (a->studio.theme_modified) studio_theme_save(*a);
     }
     a->audio.close();
+    const bool audio_stuck = a->audio.stuck();
     a->leave_game();
     for (auto& sl : a->game.slot) sl.agent.reset();
     stop_art_stream();
@@ -15282,5 +15323,6 @@ void SDL_AppQuit(void* appstate, SDL_AppResult) {
     for (auto& sp : a->sprites)
         if (sp.texture) SDL_DestroyTexture(sp.texture);
     if (g_cout_buf) std::cout.rdbuf(g_cout_buf);
+    if (audio_stuck) { std::fflush(nullptr); std::_Exit(0); }   // everything saved; SDL's audio still starting on its thread
     delete a;
 }

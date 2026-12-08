@@ -1,9 +1,10 @@
 // puzzle_gen_main.cpp — candidate puzzles from real games, for the app's editor
 // (a human then keeps the good ones).
 //
-//   ./puzzle_gen GAMES... [--out DIR] [--goals points,collect,first] [--free 10-20]
+//   ./puzzle_gen GAMES... [--out DIR] [--goals points,collect,first,all] [--free 10-20]
 //                [--positions 600] [--tries 6] [--n 20] [--threads T] [--nodes 30000000]
 //                [--min-rank 2] [--seed 1] [--block | --block-shut] [--retro K] [--walks W] [--random | --scenes]
+//                [--order] [--owners]
 //
 // GAMES: game files of data/generate_games (or directories of them). From each of
 // --positions games picked at random, one position with a number of free squares
@@ -15,9 +16,18 @@
 //   collect  targets taken, player − opponent (--tries random sets of 2 to 5
 //            target squares per position);
 //   first    +1 the player lands on a target first, −1 the opponent, 0 nobody
-//            (--tries random sets of 1 to 3 targets; none reachable at once).
+//            (--tries random sets of 1 to 3 targets; none reachable at once);
+//   all      +1 the player takes all its targets first, −1 the opponent does, 0
+//            nobody (--tries random sets: 2 to 5 targets of the player, 0 to 2 of
+//            the opponent; each side's targets are walls for the other).
+// --order: the targets are numbered, 1, 2, ... for each side's (with --owners, for
+// each group: the player's, the opponent's, nobody's): a side takes its numbered
+// targets in order, the next ones being walls until then (game/target_rules.h).
+// --owners (collect, first): each target is the player's, the opponent's or nobody's,
+// at random. The moves, the end of the game and the solver all follow the walls.
 // A candidate keeps the position only if exactly ONE move reaches the best value
-// V ≥ 1 (the puzzle: "win by V", "take V more targets", "be first on a target").
+// V ≥ 1 (the puzzle: "win by V", "take V more targets", "be first on a target",
+// "take all one's targets first").
 //
 // What makes it interesting, measured:
 //   rank      the key move's rank for a naive player (one ply, mobility; for
@@ -47,6 +57,7 @@
 // the key move, to be rewritten), and a summary line each on stdout.
 #include "game.h"
 #include "endgame_solver.h"
+#include "target_rules.h"
 #include "magic.h"
 #include "zobrist.h"
 #include <algorithm>
@@ -67,14 +78,16 @@
 using std::string, std::vector;
 namespace fs = std::filesystem;
 
-enum Goal { POINTS, COLLECT, FIRST };
-static const char* GOAL_NAME[] = {"points", "collect", "first"};
-static const char* GOAL_FR[] = {"points", "collecte", "premi\xC3\xA8re cible"};   // in the puzzle's name
+enum Goal { POINTS, COLLECT, FIRST, ALL };
+static const int NB_GOALS = 4;
+static const char* GOAL_NAME[] = {"points", "collect", "first", "all"};
+static const char* GOAL_FR[] = {"points", "collecte", "premi\xC3\xA8re cible", "toutes ses cibles"};   // in the puzzle's name
 
 struct Candidate {
     Yolah pos;          // the puzzle's position: the bonuses as its scores
     int goal = POINTS;
     uint64_t targets = 0;
+    TargetRules walls;  // the targets with their owners and numbers (none: plain targets)
     int value = 0;      // V: the best value, reached by the key move only
     int second = 0;     // the best value of the other moves
     Move key = Move::none();
@@ -87,14 +100,35 @@ static string move_name(Move m) { return m == Move::none() ? "passe" : sq_name(m
 static bool on(uint64_t bb, int sq) { return bb >> sq & 1; }
 static bool hits(Move m, uint64_t targets) { return m != Move::none() && on(targets, m.to_sq()); }
 
-static int nb_moves_of(const Yolah& y, uint8_t player) {
+// The walls of a target puzzle (game/target_rules.h: targets of one side, numbered
+// targets): the legal moves and the end of the game follow them. Without owners or
+// numbers (TargetRules::active() false), the game's own.
+static void legal(const Yolah& y, const TargetRules& w, Yolah::MoveList& l) { if (w.active()) w.moves(y, l); else y.moves(l); }
+static void legal(const Yolah& y, uint8_t side, const TargetRules& w, Yolah::MoveList& l) { if (w.active()) w.moves(y, side, l); else y.moves(side, l); }
+static bool over(const Yolah& y, const TargetRules& w) { return w.active() ? w.over(y) : y.game_over(); }
+// all: does move m of the side to move take the last of its targets (its own and those
+// of nobody), having taken them all itself (dead: bit side set when a target of nobody
+// was taken by its opponent)?
+static bool finishes_all(const Yolah& y, const TargetRules& w, uint8_t dead, Move m) {
+    if (!hits(m, w.targets)) return false;
+    const int me = y.current_player();
+    return !(dead >> me & 1) && (w.eligible(me) & y.free_squares() & ~(uint64_t(1) << m.to_sq())) == 0;
+}
+// all: the dead flags after move m of the side to move (a target of nobody taken).
+static uint8_t dead_after(const Yolah& y, const TargetRules& w, uint8_t dead, Move m) {
+    const int me = y.current_player();
+    if (hits(m, w.targets) && !on(w.only[me], m.to_sq())) dead |= uint8_t(1 << (1 - me));
+    return dead;
+}
+
+static int nb_moves_of(const Yolah& y, uint8_t player, const TargetRules& w) {
     Yolah::MoveList l;
-    y.moves(player, l);
+    legal(y, player, w, l);
     return l.size() == 1 && l[0] == Move::none() ? 0 : int(l.size());
 }
-static bool can_hit(const Yolah& y, uint8_t player, uint64_t targets) {
+static bool can_hit(const Yolah& y, uint8_t player, uint64_t targets, const TargetRules& w) {
     Yolah::MoveList l;
-    y.moves(player, l);
+    legal(y, player, w, l);
     for (const Move m : l)
         if (hits(m, targets)) return true;
     return false;
@@ -102,24 +136,26 @@ static bool can_hit(const Yolah& y, uint8_t player, uint64_t targets) {
 
 // Every move of the side to move and its exact value for the goal, from the side
 // to move's view; acc = what it has already gained (collect: targets taken,
-// its own − the opponent's). ok = false: a solve hit the node budget.
+// its own − the opponent's; all: dead, the flags of TargetsTaken in the app). ok = false:
+// a solve hit the node budget.
 struct MoveValues {
     vector<Move> moves, replies;
     vector<int> values;
     bool ok = true;
 };
-static MoveValues move_values(EndgameSolver& s, const Yolah& y, int goal, uint64_t targets, int acc) {
+static MoveValues move_values(EndgameSolver& s, const Yolah& y, int goal, const TargetRules& w, int acc, uint8_t dead = 0) {
+    const uint64_t targets = w.targets;
     MoveValues r;
     Yolah::MoveList l;
-    y.moves(l);
+    legal(y, w, l);
     for (const Move m : l) {
         const bool hit = goal != POINTS && hits(m, targets);
         r.moves.push_back(m);
-        if (goal == FIRST && hit) { r.values.push_back(1); r.replies.push_back(Move::none()); continue; }
+        if ((goal == FIRST && hit) || (goal == ALL && finishes_all(y, w, dead, m))) { r.values.push_back(1); r.replies.push_back(Move::none()); continue; }
         Yolah c = y;
         c.play(m);
         const int gained = acc + (goal == COLLECT && hit);
-        if (c.game_over()) {
+        if (over(c, w)) {
             const auto [b, w] = c.score();
             const int me = y.current_player();
             r.values.push_back(goal == POINTS ? (me == Yolah::BLACK ? b - w : w - b) : goal == COLLECT ? gained : 0);
@@ -127,7 +163,7 @@ static MoveValues move_values(EndgameSolver& s, const Yolah& y, int goal, uint64
             continue;
         }
         const int current = goal == COLLECT ? -gained : 0;   // for the opponent, who moves in c
-        const EndgameSolver::Result res = goal == POINTS ? s.solve(c, false) : s.solve(c, false, nullptr, &current);
+        const EndgameSolver::Result res = goal == POINTS ? s.solve(c, false) : s.solve(c, false, nullptr, &current, goal == ALL ? dead_after(y, w, dead, m) : 0);
         r.ok &= res.complete;
         r.values.push_back(-res.value);
         r.replies.push_back(res.move);
@@ -136,27 +172,28 @@ static MoveValues move_values(EndgameSolver& s, const Yolah& y, int goal, uint64
 }
 
 // first: can the side to move force a landing on a target within d of its moves?
-static bool first_within(const Yolah& y, uint64_t targets, int d, uint64_t& budget) {
-    if (budget == 0 || y.game_over()) return false;
+static bool first_within(const Yolah& y, const TargetRules& w, int d, uint64_t& budget) {
+    const uint64_t targets = w.targets;
+    if (budget == 0 || over(y, w)) return false;
     budget--;
     const uint8_t me = y.current_player(), opp = Yolah::other_player(me);
     Yolah::MoveList l;
-    y.moves(l);
+    legal(y, w, l);
     for (const Move m : l)
         if (hits(m, targets)) return true;
     if (d <= 1) return false;
     for (const Move m : l) {
         Yolah c = y;
         c.play(m);
-        if (c.game_over()) continue;
-        if (can_hit(c, opp, targets)) continue;               // the opponent lands first
+        if (over(c, w)) continue;
+        if (can_hit(c, opp, targets, w)) continue;            // the opponent lands first
         Yolah::MoveList rl;
-        c.moves(rl);
+        legal(c, w, rl);
         bool all = true;
         for (const Move rm : rl) {
             Yolah g = c;
             g.play(rm);
-            if (!first_within(g, targets, d - 1, budget)) { all = false; break; }
+            if (!first_within(g, w, d - 1, budget)) { all = false; break; }
         }
         if (all) return true;
     }
@@ -164,13 +201,16 @@ static bool first_within(const Yolah& y, uint64_t targets, int d, uint64_t& budg
 }
 
 // The naive player's preference for a move (larger = played first).
-static int naive(const Yolah& y, Move m, int goal, uint64_t targets) {
+// all: taking one of its targets now, then threatening the next one.
+static int naive(const Yolah& y, Move m, int goal, const TargetRules& w) {
+    const uint64_t targets = w.targets;
     const uint8_t me = y.current_player(), opp = Yolah::other_player(me);
     Yolah c = y;
     c.play(m);
-    int h = nb_moves_of(c, me) - nb_moves_of(c, opp);
+    int h = nb_moves_of(c, me, w) - nb_moves_of(c, opp, w);
     if (goal == COLLECT) h += 100 * hits(m, targets);
-    if (goal == FIRST) h += 100 * can_hit(c, me, targets) - 100 * can_hit(c, opp, targets);
+    if (goal == FIRST) h += 100 * can_hit(c, me, targets, w) - 100 * can_hit(c, opp, targets, w);
+    if (goal == ALL) h += 100 * hits(m, w.eligible(me)) + 50 * can_hit(c, me, w.eligible(me), w);
     return h;
 }
 
@@ -369,6 +409,8 @@ static bool block_then_race(EndgameSolver& s, const Yolah& y, Move key, uint64_t
     // first): the blocker stays where it blocks, another piece races. Then the blocker
     // must not be a faster racer: its fewest moves to a target (on the board after the
     // key move, alone) must be more than the racer's moves.
+    TargetRules plain;   // (--block: plain targets, no walls)
+    plain.targets = targets;
     const int blocker = key.to_sq();
     const int blocker_dist = moves_to_target(after, blocker, targets, 4);
     int my_moves = 0;
@@ -376,7 +418,7 @@ static bool block_then_race(EndgameSolver& s, const Yolah& y, Move key, uint64_t
     for (int ply = 0; ply < 40 && !p.game_over(); ply++) {
         Move m;
         if (p.current_player() == me) {
-            const MoveValues mv = move_values(s, p, FIRST, targets, 0);
+            const MoveValues mv = move_values(s, p, FIRST, plain, 0);
             if (!mv.ok) { why_incomplete++; return false; }
             int pick = -1;
             for (size_t i = 0; i < mv.moves.size(); i++) {
@@ -418,8 +460,9 @@ static bool block_then_race(EndgameSolver& s, const Yolah& y, Move key, uint64_t
 
 // The candidate of position y for a goal and its targets, if it has exactly one key move.
 static bool block_mode = false;
-static bool examine(EndgameSolver& s, const Yolah& y, int goal, uint64_t targets, int min_rank, Candidate& out) {
-    const MoveValues mv = move_values(s, y, goal, targets, 0);
+static bool examine(EndgameSolver& s, const Yolah& y, int goal, const TargetRules& w, int min_rank, Candidate& out) {
+    const uint64_t targets = w.targets;
+    const MoveValues mv = move_values(s, y, goal, w, 0);
     if (!mv.ok || mv.moves.size() < 2) return false;
     const int n = int(mv.moves.size());
     const int best = *std::max_element(mv.values.begin(), mv.values.end());
@@ -429,29 +472,34 @@ static bool examine(EndgameSolver& s, const Yolah& y, int goal, uint64_t targets
     for (int i = 0; i < n; i++)
         if (i != k) second = std::max(second, mv.values[i]);
     // The naive rank: 1 + the moves it prefers to the key move (ties count against it).
-    const int hk = naive(y, mv.moves[k], goal, targets);
+    const int hk = naive(y, mv.moves[k], goal, w);
     int rank = 1;
     for (int i = 0; i < n; i++)
-        if (i != k && naive(y, mv.moves[i], goal, targets) >= hk) rank++;
+        if (i != k && naive(y, mv.moves[i], goal, w) >= hk) rank++;
     if (rank < min_rank) return false;
-    if (block_mode && goal == FIRST && !block_then_race(s, y, mv.moves[k], targets)) return false;
+    if (block_mode && goal == FIRST && !w.active() && !block_then_race(s, y, mv.moves[k], targets)) return false;
     // Precise moves along the main line.
     int precise = 1;
     {
         const uint8_t me = y.current_player();
         Yolah p = y;
         int acc = 0;
+        uint8_t dead = 0;
         Move m = mv.moves[k], reply = mv.replies[k];
         for (int turn = 1; turn < 4; turn++) {
             if (goal == FIRST && hits(m, targets)) break;
+            if (goal == ALL && finishes_all(p, w, dead, m)) break;
             acc += goal == COLLECT && hits(m, targets);
+            dead = dead_after(p, w, dead, m);
             p.play(m);
-            if (p.game_over()) break;
+            if (over(p, w)) break;
             if (goal == FIRST && hits(reply, targets)) break;
+            if (goal == ALL && finishes_all(p, w, dead, reply)) break;
             acc -= goal == COLLECT && hits(reply, targets);
+            dead = dead_after(p, w, dead, reply);
             p.play(reply);
-            if (p.game_over() || p.current_player() != me) break;
-            const MoveValues next = move_values(s, p, goal, targets, acc);
+            if (over(p, w) || p.current_player() != me) break;
+            const MoveValues next = move_values(s, p, goal, w, acc, dead);
             if (!next.ok || next.moves.size() < 2) break;
             int keep = 0, idx = 0;
             for (size_t i = 0; i < next.moves.size(); i++)
@@ -466,11 +514,12 @@ static bool examine(EndgameSolver& s, const Yolah& y, int goal, uint64_t targets
     if (goal == FIRST)
         for (int d = 1; d <= 5 && !in; d++) {
             uint64_t budget = 20'000'000;
-            if (first_within(y, targets, d, budget)) in = d;
+            if (first_within(y, w, d, budget)) in = d;
         }
     out.pos = y;
     out.goal = goal;
     out.targets = targets;
+    out.walls = w;
     out.value = best;
     out.second = second;
     out.key = mv.moves[k];
@@ -497,7 +546,7 @@ static void write_puzzle(const Candidate& c, const string& path, int k) {
     text << "Coup cl\xC3\xA9 : " << move_name(c.key) << " \xC2\xB7 rang na\xC3\xAF" "f " << c.rank << "/" << c.nb_moves
          << " \xC2\xB7 " << c.precise << " coup(s) pr\xC3\xA9" "cis";
     if (c.goal == FIRST) text << " \xC2\xB7 " << (c.in ? "cible forc\xC3\xA9" "e en " + std::to_string(c.in) + " coup(s)" : string("cible forc\xC3\xA9" "e en plus de 5 coups"));
-    else text << " \xC2\xB7 meilleur autre coup : " << c.second;
+    else if (c.goal != ALL) text << " \xC2\xB7 meilleur autre coup : " << c.second;
     std::ofstream f(path);
     f << "{\n  \"name\": \"G\xC3\xA9n\xC3\xA9r\xC3\xA9 " << GOAL_FR[c.goal] << " " << k << "\",\n";
     f << "  \"text\": \"" << json_escape(text.str()) << "\",\n  \"board\": [\n";
@@ -515,7 +564,25 @@ static void write_puzzle(const Candidate& c, const string& path, int k) {
     bool first = true;
     for (int sq = 0; sq < 64; sq++)
         if (on(c.targets, sq)) f << (first ? "" : ", ") << "\"" << sq_name(sq) << "\"", first = false;
-    f << "],\n  \"time index\": 1,\n  \"end on win\": -1,\n  \"end on loss\": -1,\n"
+    f << "],\n";
+    if (c.walls.only[0] | c.walls.only[1]) {   // {"c3": "black"}: the targets of one side
+        f << "  \"target owners\": {";
+        first = true;
+        for (int sq = 0; sq < 64; sq++)
+            for (int sd : {Yolah::BLACK, Yolah::WHITE})
+                if (on(c.walls.only[sd] & c.targets, sq)) f << (first ? "" : ", ") << "\"" << sq_name(sq) << "\": \"" << (sd == Yolah::BLACK ? "black" : "white") << "\"", first = false;
+        f << "},\n";
+    }
+    bool numbered = false;
+    for (int sq = 0; sq < 64; sq++) numbered |= on(c.targets, sq) && c.walls.order[sq];
+    if (numbered) {   // {"c3": 1}: the numbers
+        f << "  \"target order\": {";
+        first = true;
+        for (int sq = 0; sq < 64; sq++)
+            if (on(c.targets, sq) && c.walls.order[sq]) f << (first ? "" : ", ") << "\"" << sq_name(sq) << "\": " << int(c.walls.order[sq]), first = false;
+        f << "},\n";
+    }
+    f << "  \"time index\": 1,\n  \"end on win\": -1,\n  \"end on loss\": -1,\n"
          "  \"stop when blocked\": true,\n  \"stop when ai blocked\": true,\n  \"goal text\": \"\",\n  \"hide goal\": false,\n"
          "  \"theme\": \"\",\n  \"hole style\": \"pit\",\n  \"sprite black\": \"\",\n  \"sprite white\": \"\",\n"
          "  \"background\": \"\",\n  \"tiles\": {},\n  \"decor\": []\n}\n";
@@ -530,6 +597,8 @@ int main(int argc, char* argv[]) {
     int free_lo = 10, free_hi = 20, tries = 6, n_out = 20, min_rank = 2, retro = 0, walks = 8;
     bool random_games = false;   // --random: positions of random games instead of real ones (no GAMES needed)
     bool scenes = false;         // --scenes: block-then-race scenes built square by square (no GAMES needed)
+    bool order = false;          // --order: numbered targets (each side takes its own in order)
+    bool owners = false;         // --owners (collect, first): targets of one side (walls for the other)
     size_t nb_positions = 600;
     uint64_t node_limit = 30'000'000, seed = 1;
     int threads = std::max(1u, std::thread::hardware_concurrency() - 2);
@@ -541,7 +610,7 @@ int main(int argc, char* argv[]) {
             goals.clear();
             std::stringstream ss(val());
             for (string t; std::getline(ss, t, ',');)
-                for (int g = 0; g < 3; g++)
+                for (int g = 0; g < NB_GOALS; g++)
                     if (t == GOAL_NAME[g]) goals.push_back(g);
         } else if (a == "--free") { const string v = val(); const auto d = v.find('-'); free_lo = std::stoi(v.substr(0, d)); free_hi = std::stoi(v.substr(d + 1)); }
         else if (a == "--positions") nb_positions = std::stoul(val());
@@ -558,12 +627,14 @@ int main(int argc, char* argv[]) {
         else if (a == "--walks") walks = std::stoi(val());
         else if (a == "--block-shut") block_mode = block_shut = true;
         else if (a == "--block-same") block_mode = block_same = true;
+        else if (a == "--order") order = true;
+        else if (a == "--owners") owners = true;
         else if (a.rfind("--", 0) == 0) { std::cerr << "unknown option " << a << "\n"; return 1; }
         else inputs.push_back(a);
     }
     if (inputs.empty() && !random_games && !scenes) {
-        std::cerr << "usage: puzzle_gen GAMES... [--out DIR] [--goals points,collect,first] [--free 10-20] [--positions N]\n"
-                     "       [--tries T] [--n N] [--threads T] [--nodes N] [--min-rank R] [--seed S]\n";
+        std::cerr << "usage: puzzle_gen GAMES... [--out DIR] [--goals points,collect,first,all] [--free 10-20] [--positions N]\n"
+                     "       [--tries T] [--n N] [--threads T] [--nodes N] [--min-rank R] [--seed S] [--order] [--owners]\n";
         return 1;
     }
     // The games (record: nb moves, nb random moves, (from, to) per move, black score, white score).
@@ -618,7 +689,7 @@ int main(int argc, char* argv[]) {
     }
     std::printf("%zu positions (%d to %d free squares) from %zu games\n", jobs.size(), free_lo, free_hi, game_no);
 
-    vector<vector<Candidate>> found(3);
+    vector<vector<Candidate>> found(NB_GOALS);
     std::mutex mu;
     std::atomic<size_t> next{0}, done{0};
     auto worker = [&](int t) {
@@ -651,7 +722,25 @@ int main(int argc, char* argv[]) {
                 const int nb_tries = goal == POINTS ? 1 : tries;
                 for (int tr = 0; tr < nb_tries; tr++) {
                     uint64_t targets = 0;
-                    if (goal != POINTS) {
+                    TargetRules w;
+                    if (goal == ALL) {
+                        // the player's targets (2 to 5) and the opponent's (0 to 2), each side's
+                        // a wall for the other; with --order, each side's numbered 1, 2, ... (its
+                        // squares are drawn at random, so their order is too)
+                        vector<int> free;
+                        for (int sq = 0; sq < 64; sq++)
+                            if (on(y.free_squares(), sq)) free.push_back(sq);
+                        std::shuffle(free.begin(), free.end(), r);
+                        const int kp = 2 + int(r() % 4), ko = int(r() % 3);
+                        if (kp + ko + 2 > int(free.size())) continue;
+                        const uint8_t me = y.current_player();
+                        for (int i = 0; i < kp + ko; i++) {
+                            const int side = i < kp ? me : Yolah::other_player(me);
+                            targets |= uint64_t(1) << free[i];
+                            w.only[side] |= uint64_t(1) << free[i];
+                            if (order) w.order[free[i]] = uint8_t(i < kp ? i + 1 : i - kp + 1);
+                        }
+                    } else if (goal != POINTS) {
                         vector<int> free;
                         for (int sq = 0; sq < 64; sq++)
                             if (on(y.free_squares(), sq)) free.push_back(sq);
@@ -697,19 +786,35 @@ int main(int argc, char* argv[]) {
                             if (!targets) break;   // no such square in this position
                         } else
                         for (int i = 0; i < k && i < int(free.size()); i++) targets |= uint64_t(1) << free[i];
+                        if ((owners || order) && !(goal == FIRST && block_mode)) {
+                            // --owners: each target the player's, the opponent's or nobody's, at
+                            // random; --order: numbered 1, 2, ... within each of these groups
+                            int count[3] = {0, 0, 0};
+                            const uint8_t me = y.current_player();
+                            for (int i = 0; i < k && i < int(free.size()); i++) {
+                                const int g = owners ? int(r() % 3) : 2;   // 0 the player's, 1 the opponent's, 2 nobody's
+                                if (g < 2) w.only[g == 0 ? me : Yolah::other_player(me)] |= uint64_t(1) << free[i];
+                                if (order) w.order[free[i]] = uint8_t(++count[g]);
+                            }
+                        }
                         // first: no target reachable at once, by either side
-                        if (goal == FIRST && (can_hit(y, y.current_player(), targets) || can_hit(y, Yolah::other_player(y.current_player()), targets))) continue;
+                        w.targets = targets;
+                        if (goal == FIRST && (can_hit(y, y.current_player(), targets, w) || can_hit(y, Yolah::other_player(y.current_player()), targets, w))) continue;
                     }
+                    w.targets = targets;
                     EndgameSolver::Options opt;
                     opt.pass_rule = false;
                     opt.regions = true;
                     opt.tt_bits = 20;
-                    opt.goal = goal == COLLECT ? EndgameGoal::Collect : goal == FIRST ? EndgameGoal::First : EndgameGoal::Points;
+                    opt.goal = goal == COLLECT ? EndgameGoal::Collect : goal == FIRST ? EndgameGoal::First : goal == ALL ? EndgameGoal::All : EndgameGoal::Points;
                     opt.targets = targets;
+                    opt.only[0] = w.only[0];
+                    opt.only[1] = w.only[1];
+                    for (int sq = 0; sq < 64; sq++) opt.order[size_t(sq)] = w.order[sq];
                     EndgameSolver s(opt);
                     s.set_node_limit(node_limit);
                     Candidate c;
-                    if (examine(s, y, goal, targets, min_rank, c)) {
+                    if (examine(s, y, goal, w, min_rank, c)) {
                         c.game = g;
                         std::lock_guard lk(mu);
                         found[goal].push_back(c);
@@ -723,7 +828,7 @@ int main(int argc, char* argv[]) {
             const size_t d = ++done;
             if (d % 50 == 0) {
                 std::lock_guard lk(mu);
-                std::printf("  %zu / %zu positions: %zu points, %zu collect, %zu first\n", d, jobs.size(), found[0].size(), found[1].size(), found[2].size());
+                std::printf("  %zu / %zu positions: %zu points, %zu collect, %zu first, %zu all\n", d, jobs.size(), found[0].size(), found[1].size(), found[2].size(), found[3].size());
                 std::fflush(stdout);
             }
         }
