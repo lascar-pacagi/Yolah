@@ -10,26 +10,44 @@
 // symmetric positions is solved (a task), the others take its value.
 //
 //   ./sixsix_solve --list                         the tasks: their number, then one line each
-//   ./sixsix_solve --task I [--tt BITS] [--out F] [--progress S]
+//   ./sixsix_solve --task I [--tt BITS] [--out F] [--value F] [--progress S]
 //                                                 solve task I (Black to move); appends
-//                                                 "I value nodes seconds" to F (or stdout);
+//                                                 "I value nodes seconds" to F (or stdout), and
+//                                                 writes it alone to the --value file at once
+//                                                 (a stop during the policy keeps the solve);
 //                                                 every S seconds (1800) a line "progress: …
 //                                                 nodes" on stdout (the log)
-//                 [--strategy F] [--stop N]    then the strategy: the proof tree down to N
-//                                                 free squares (16), written to F (Strategy below;
-//                                                 default with --out: strategy_I.bin next to it)
-//   ./sixsix_solve --check-strategy K SEED STOP   the strategy's check on a smaller position: K
-//                                                 random plies from the start, solved, its strategy
+//                 [--policy F] [--stop N] [--track M]
+//                                                 then the policy down to N free squares (16),
+//                                                 the opponent's mistakes followed at M free
+//                                                 squares and fewer (0: never; 22 for the tasks
+//                                                 the program plays, sixsix_solve.sh track),
+//                                                 written to F (Policy below; default with --out:
+//                                                 policy_I.bin next to it)
+//   ./sixsix_solve --convert DIR                  the older strategy_I.bin (27-byte records, 2026-12-05
+//                                                 to 12-08) to policy_I.bin: the same walk with no
+//                                                 mistake followed, the value byte added
+//   ./sixsix_solve --check-policy K SEED STOP [--track M] [--no-check]
+//                                                 the policy's check on a smaller position: K
+//                                                 random plies from the start, solved, its policy
 //                                                 down to STOP free squares, then every record
-//                                                 checked by a fresh solver, and the tree closed
-//                                                 (every opponent move leads to a stored position
-//                                                 or to the end of the walk)
+//                                                 checked by a fresh solver (its value, its move
+//                                                 keeps it), the trees closed (every opponent move
+//                                                 leads to a stored position or to the walk's end);
+//                                                 --no-check: the cost alone
 //   ./sixsix_solve --combine F...                 the results back up the tree (minimax): each
 //                                                 Black first move's value, and the start's
-//   ./sixsix_solve --open F...                    the tasks not solved yet under the Black first
-//                                                 moves that can still win (no White reply holds
-//                                                 the draw yet), one line: the ones that decide
-//                                                 whether Black wins (sixsix_solve.sh prioritize)
+//   ./sixsix_solve --open F...                    the tasks that decide the start's value, not
+//                                                 solved yet, one line (sixsix_solve.sh prioritize):
+//                                                 every one under the Black first moves that can
+//                                                 still win (no White reply holds the draw yet),
+//                                                 and the missing ones of the first move closest
+//                                                 to a proven value (the fewest missing)
+//   ./sixsix_solve --top DIR                      the first two plies of the policies, from the
+//                                                 values (DIR/task_*.txt): each Black first move's
+//                                                 value, White's mistakes and best replies there;
+//                                                 Black's first move (the best, then the largest
+//                                                 share of White's mistakes)
 //
 // Values are for the side to move: +1 win, 0 draw, −1 loss. A local measure (2026-12-03,
 // positions k plies in): median nodes 6 M at 20 free squares, about 230 M at 22, ×6 per free
@@ -48,6 +66,8 @@
 #include <condition_variable>
 #include <mutex>
 #include <thread>
+#include <unistd.h>
+#include <filesystem>
 #include <fstream>
 #include <map>
 #include <random>
@@ -58,25 +78,30 @@
 
 namespace {
 
-// ── The strategy (the weak solution is the value AND how to reach it) ─────────
-// After the solve, while the table still holds the proof, the proof tree is walked down to
-// `stop` free squares (16: below that, a solver finds the move live at once; at 20 free
-// squares it may take up to a minute). The side whose strategy it is (S, aiming at least t: +1 a win, 0 a
-// draw): at S's positions one move, checked by the solver (the table's move first, then
-// the fewest replies first); at the opponent's, every move. A won task gives the winner's
-// strategy, a drawn one both sides' (each holds the draw). Positions where a side is
-// blocked are not stored: the result is then decided, whatever is played.
-// The file: one record per S position, 27 bytes, little endian: Black's, White's and the
-// holes' bitboards (3 × uint64, a1 = bit 0), the side to move (0 Black, 1 White), the
-// move's from and to squares (uint8 each). The positions are the real ones of the task's
-// tree (no symmetry applied: the task is the representative of its class).
-struct Strategy {
+// ── The policy (the weak solution is the value AND how to play it) ─────────────
+// After the solve, while the table still holds much of the proof, the tree is walked down to
+// `stop` free squares (16: below that, a solver finds the move live at once), for the side S
+// that gets the task's value: the winner, or both sides of a draw (each holding it). At S's
+// positions one move, at the opponent's every reply: the opponent's mistakes are in the tree.
+// The value t S plays for follows the game: after an opponent's reply, if S now gets more
+// (a mistake in a drawn line), S plays for the win from there (a null-window test per reply;
+// only at positions with at most `track_max` free squares, the test costing a search of its
+// own where the proof did not go: above, S keeps the value it had). S's move: the table's
+// (mapped back from the canonical frame), checked with a null window, else the next one,
+// those leaving the fewest replies first. Positions where a side is blocked are not stored:
+// the result is then decided whatever is played.
+// The file: one record per position of S, 28 bytes, little endian: Black's, White's and the
+// holes' bitboards (3 × uint64, a1 = bit 0), the side to move (0 Black, 1 White), the move's
+// from and to squares (uint8 each), the value S plays for (int8: +1, 0). Both sides' records in
+// one file for a draw (told apart by the side to move). The positions are the real ones of the
+// task's tree (no symmetry applied: the task is the representative of its class).
+struct Policy {
     NormalPlaySolver& solver;
     int stop;
+    int track_max;
     std::ofstream& out;
-    uint64_t records = 0, checks = 0;
+    uint64_t records = 0, checks = 0, tracks = 0, raised = 0;
     std::unordered_set<uint64_t> seen;   // positions already expanded (the tree has transpositions)
-    std::string error;
 
     static uint64_t hash(const Yolah& y) {
         uint64_t h = y.bitboard(Yolah::BLACK) * 0x9e3779b97f4a7c15ULL;
@@ -89,49 +114,70 @@ struct Strategy {
         y.moves(uint8_t(side), l);
         return l.size() == 1 && l[0] == Move::none();
     }
-    void write(const Yolah& y, Move m) {
+    static bool end(const Yolah& y, int stop) {
+        return std::popcount(y.free_squares()) <= stop || blocked(y, Yolah::BLACK) || blocked(y, Yolah::WHITE);
+    }
+    void write(const Yolah& y, Move m, int t) {
         const uint64_t bb[3] = {y.bitboard(Yolah::BLACK), y.bitboard(Yolah::WHITE), y.empty_bitboard()};
         out.write(reinterpret_cast<const char*>(bb), sizeof bb);
-        const uint8_t t[3] = {uint8_t(y.current_player()), uint8_t(m.from_sq()), uint8_t(m.to_sq())};
-        out.write(reinterpret_cast<const char*>(t), 3);
+        const uint8_t b[4] = {uint8_t(y.current_player()), uint8_t(m.from_sq()), uint8_t(m.to_sq()), uint8_t(int8_t(t))};
+        out.write(reinterpret_cast<const char*>(b), 4);
         records++;
     }
-    void walk(const Yolah& y, int side, int t) {
-        if (!error.empty()) return;
-        if (std::popcount(y.free_squares()) <= stop) return;
-        if (blocked(y, Yolah::BLACK) || blocked(y, Yolah::WHITE)) return;
-        if (!seen.insert(hash(y)).second) return;
+    // S's move at y (S to move, S gets at least t): the table's, then the fewest replies first
+    Move choose(const Yolah& y, int t) {
+        Yolah::MoveList l;
+        y.moves(l);
+        std::vector<std::pair<int, Move>> cand;
+        const Move h = solver.hint(y);
+        for (Move m : l) {
+            Yolah c = y;
+            c.play(m);
+            const auto [b0, b1, b2, b3] = c.moves_bb(c.current_player());
+            cand.push_back({m == h ? -1 : std::popcount(b0) + std::popcount(b1) + std::popcount(b2) + std::popcount(b3), m});
+        }
+        std::stable_sort(cand.begin(), cand.end(), [](auto& a, auto& b) { return a.first < b.first; });
+        for (auto& [r, m] : cand) {
+            Yolah c = y;
+            c.play(m);
+            checks++;
+            if (!solver.at_least(c, 1 - t)) return m;   // the opponent gets at most −t
+        }
+        return Move::none();
+    }
+    // returns false on a bug (no move keeps the value the solve gave)
+    bool walk(const Yolah& y, int side, int t) {
+        if (end(y, stop)) return true;
+        if (!seen.insert(hash(y)).second) return true;
         Yolah::MoveList l;
         y.moves(l);
         if (int(y.current_player()) == side) {
-            // the candidates: the table's move, then the fewest replies first
-            std::vector<std::pair<int, Move>> cand;
-            const Move h = solver.hint(y);
-            for (Move m : l) {
-                Yolah c = y;
-                c.play(m);
-                const auto [b0, b1, b2, b3] = c.moves_bb(c.current_player());
-                cand.push_back({m == h ? -1 : std::popcount(b0) + std::popcount(b1) + std::popcount(b2) + std::popcount(b3), m});
-            }
-            std::stable_sort(cand.begin(), cand.end(), [](auto& a, auto& b) { return a.first < b.first; });
-            for (auto& [r, m] : cand) {
-                Yolah c = y;
-                c.play(m);
-                checks++;
-                if (!solver.at_least(c, 1 - t)) {   // the opponent gets at most −t: S at least t
-                    write(y, m);
-                    walk(c, side, t);
-                    return;
-                }
-            }
-            error = "no move keeps the value";   // a bug: the solve said S gets at least t here
-        } else {
-            for (Move m : l) {
-                Yolah c = y;
-                c.play(m);
-                walk(c, side, t);
-            }
+            const Move m = choose(y, t);
+            if (m == Move::none()) return false;
+            write(y, m, t);
+            Yolah c = y;
+            c.play(m);
+            return walk(c, side, t);
         }
+        for (Move m : l) {
+            Yolah c = y;
+            c.play(m);
+            int nt = t;
+            if (t < 1 && !end(c, stop) && std::popcount(c.free_squares()) <= track_max) {   // an opponent's mistake?
+                tracks++;
+                if (solver.at_least(c, t + 1)) { nt = t + 1; raised++; }
+            }
+            if (!walk(c, side, nt)) return false;
+        }
+        return true;
+    }
+    // the policies of y's value v for Black (Black to move at y): the winner's, or both for a draw
+    bool run(const Yolah& y, int v) {
+        if (v == 1) return walk(y, Yolah::BLACK, 1);
+        if (v == -1) return walk(y, Yolah::WHITE, 1);
+        if (!walk(y, Yolah::BLACK, 0)) return false;
+        seen.clear();
+        return walk(y, Yolah::WHITE, 0);
     }
 };
 
@@ -233,20 +279,21 @@ int main(int argc, char** argv) {
     }
     if (mode == "--task") {
         const int i = std::atoi(argv[2]);
-        int tt = 27, progress = 1800, stop = 16;
-        std::string out, strategy;
+        int tt = 27, progress = 1800, stop = 16, track_max = 0;
+        std::string out, policy, value;
         for (int a = 3; a + 1 < argc; a += 2) {
             if (!std::strcmp(argv[a], "--tt")) tt = std::atoi(argv[a + 1]);
             else if (!std::strcmp(argv[a], "--out")) out = argv[a + 1];
+            else if (!std::strcmp(argv[a], "--value")) value = argv[a + 1];
             else if (!std::strcmp(argv[a], "--progress")) progress = std::atoi(argv[a + 1]);
-            else if (!std::strcmp(argv[a], "--strategy")) strategy = argv[a + 1];
+            else if (!std::strcmp(argv[a], "--policy")) policy = argv[a + 1];
             else if (!std::strcmp(argv[a], "--stop")) stop = std::atoi(argv[a + 1]);
+            else if (!std::strcmp(argv[a], "--track")) track_max = std::atoi(argv[a + 1]);
         }
-        // The strategy by default next to the value (results/strategy_I.bin): the array tasks
-        // already queued run the batch script of their submission, but build this program anew.
-        if (strategy.empty() && !out.empty()) {
+        // The policy by default next to the value: results/policy_I.bin
+        if (policy.empty() && !out.empty()) {
             const size_t slash = out.rfind('/');
-            strategy = (slash == std::string::npos ? std::string() : out.substr(0, slash + 1)) + "strategy_" + std::to_string(i) + ".bin";
+            policy = (slash == std::string::npos ? std::string() : out.substr(0, slash + 1)) + "policy_" + std::to_string(i) + ".bin";
         }
         if (i < 0 || i >= int(tree.tasks.size())) { std::fprintf(stderr, "task %d out of range (0..%zu)\n", i, tree.tasks.size() - 1); return 1; }
         NormalPlaySolver::Options o;
@@ -267,37 +314,51 @@ int main(int argc, char** argv) {
                 std::fflush(stdout);
             }
         });
-        const int v = solver.solve(tree.tasks[i]);
-        { std::lock_guard lk(mu); done = true; }
-        cv.notify_all();
-        watcher.join();
+        const Yolah& y = tree.tasks[i];   // Black to move
+        const int v = solver.solve(y);
         const double sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
         char line[128];
         std::snprintf(line, sizeof line, "%d %d %llu %.1f\n", i, v, (unsigned long long)solver.nodes, sec);
         if (out.empty()) std::fputs(line, stdout);
-        else std::ofstream(out, std::ios::app) << line;   // the value first: the strategy may take a while
+        else std::ofstream(out, std::ios::app) << line;
+        // --value F: the value alone, written at once (F.tmp, then renamed): a stop during the
+        // policy (a time limit, a maintenance) keeps the solve
+        if (!value.empty()) {
+            std::ofstream(value + ".tmp") << line;
+            std::rename((value + ".tmp").c_str(), value.c_str());
+        }
         std::fflush(stdout);
-        if (!strategy.empty()) {
+        int rc = 0;
+        if (!policy.empty()) {
             const uint64_t n0 = solver.nodes;
             const auto t1 = std::chrono::steady_clock::now();
-            std::ofstream f(strategy + ".tmp", std::ios::binary);
-            Strategy st{solver, stop, f};
-            const Yolah& y = tree.tasks[i];   // Black to move
-            if (v == 1)  st.walk(y, Yolah::BLACK, 1);                                  // Black wins
-            if (v == -1) st.walk(y, Yolah::WHITE, 1);                                  // White wins
-            if (v == 0) { st.walk(y, Yolah::BLACK, 0); st.seen.clear(); st.walk(y, Yolah::WHITE, 0); }   // both hold
+            std::ofstream f(policy + ".tmp", std::ios::binary);
+            Policy pol{solver, stop, track_max, f};
+            const bool ok = pol.run(y, v);
             f.close();
             const double s2 = std::chrono::duration<double>(std::chrono::steady_clock::now() - t1).count();
-            // an error leaves no strategy file but keeps the task's success: its value is right
-            if (!st.error.empty()) { std::fprintf(stderr, "task %d: strategy: %s\n", i, st.error.c_str()); return 0; }
-            std::rename((strategy + ".tmp").c_str(), strategy.c_str());
-            std::printf("strategy: task %d, %llu positions (down to %d free squares), %llu checks, %.3g nodes, %.1f s\n", i,
-                        (unsigned long long)st.records, stop, (unsigned long long)st.checks, double(solver.nodes - n0), s2);
+            // a bug leaves no policy file but keeps the task's success: its value is right
+            if (!ok) std::fprintf(stderr, "task %d: policy: no move keeps the value\n", i);
+            else {
+                std::rename((policy + ".tmp").c_str(), policy.c_str());
+                std::printf("policy: task %d, %llu positions (down to %d free squares), %llu checks, %llu mistakes tested (at most %d free squares), %llu found, %.3g nodes, %.1f s\n",
+                            i, (unsigned long long)pol.records, stop, (unsigned long long)pol.checks, (unsigned long long)pol.tracks, track_max,
+                            (unsigned long long)pol.raised, double(solver.nodes - n0), s2);
+            }
         }
-        return 0;
+        { std::lock_guard lk(mu); done = true; }
+        cv.notify_all();
+        watcher.join();
+        return rc;
     }
-    if (mode == "--check-strategy" && argc >= 5) {
+    if (mode == "--check-policy" && argc >= 5) {
         const int k = std::atoi(argv[2]), stop = std::atoi(argv[4]);
+        int track_max = 22;
+        bool no_check = false;
+        for (int a = 5; a < argc; a++) {
+            if (!std::strcmp(argv[a], "--no-check")) no_check = true;
+            else if (!std::strcmp(argv[a], "--track") && a + 1 < argc) track_max = std::atoi(argv[++a]);
+        }
         std::mt19937_64 rng(std::strtoull(argv[3], nullptr, 10));
         Yolah y = start_position();
         for (int p = 0; p < k; p++) {
@@ -309,45 +370,60 @@ int main(int argc, char** argv) {
         NormalPlaySolver::Options o;
         o.tt_bits = 24;
         NormalPlaySolver solver(o);
+        const auto t0 = std::chrono::steady_clock::now();
         int v = solver.solve(y);
-        if (y.current_player() == Yolah::WHITE) v = -v;   // for Black from here on
-        const std::string file = "/tmp/sixsix_check_strategy.bin";
+        const double s1 = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+        if (y.current_player() == Yolah::WHITE) v = -v;   // for Black
+        const uint64_t n0 = solver.nodes;
+        const std::string file = "/tmp/sixsix_check_policy_" + std::to_string(getpid()) + ".bin";   // one per run: checks may run side by side
         std::ofstream f(file, std::ios::binary);
-        Strategy st{solver, stop, f};
-        if (v == 1) st.walk(y, Yolah::BLACK, 1);
-        if (v == -1) st.walk(y, Yolah::WHITE, 1);
-        if (v == 0) { st.walk(y, Yolah::BLACK, 0); st.seen.clear(); st.walk(y, Yolah::WHITE, 0); }
+        Policy pol{solver, stop, track_max, f};
+        // run() takes Black to move: from White to move, the sides as the value say
+        bool ok;
+        if (v == 1) ok = pol.walk(y, Yolah::BLACK, 1);
+        else if (v == -1) ok = pol.walk(y, Yolah::WHITE, 1);
+        else { ok = pol.walk(y, Yolah::BLACK, 0); pol.seen.clear(); ok = ok && pol.walk(y, Yolah::WHITE, 0); }
         f.close();
-        std::printf("%d free squares, value %+d for Black, %llu records, %llu checks%s%s\n", std::popcount(y.free_squares()), v,
-                    (unsigned long long)st.records, (unsigned long long)st.checks, st.error.empty() ? "" : ", ERROR: ", st.error.c_str());
-        // read back; each record checked by a fresh solver; the tree closed
+        const double s2 = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() - s1;
+        std::printf("%d free squares, value %+d for Black; solve %.3g nodes %.1f s; policy %llu records, %llu checks, %llu mistakes tested, %llu found, %.3g nodes, %.1f s%s\n",
+                    std::popcount(y.free_squares()), v, double(n0), s1, (unsigned long long)pol.records, (unsigned long long)pol.checks,
+                    (unsigned long long)pol.tracks, (unsigned long long)pol.raised, double(solver.nodes - n0), s2, ok ? "" : ", ERROR: no move keeps the value");
+        if (no_check) { std::remove(file.c_str()); return !ok; }   // the cost alone
+        // read back; each record checked by a fresh solver: its value (exact where mistakes are
+        // tracked, at least that above), its move keeps it; the trees closed
         std::ifstream in(file, std::ios::binary);
-        std::map<std::tuple<uint64_t, uint64_t, uint64_t, int>, Move> rec;
+        std::map<std::tuple<uint64_t, uint64_t, uint64_t, int>, std::pair<Move, int>> rec;
         uint64_t bb[3];
-        uint8_t t[3];
-        while (in.read(reinterpret_cast<char*>(bb), sizeof bb) && in.read(reinterpret_cast<char*>(t), 3))
-            rec[{bb[0], bb[1], bb[2], t[0]}] = Move(Square(t[1]), Square(t[2]));
+        uint8_t t[4];
+        while (in.read(reinterpret_cast<char*>(bb), sizeof bb) && in.read(reinterpret_cast<char*>(t), 4))
+            rec[{bb[0], bb[1], bb[2], t[0]}] = {Move(Square(t[1]), Square(t[2])), int(int8_t(t[3]))};
+        std::remove(file.c_str());
         NormalPlaySolver fresh(o);
-        int bad = 0, open_ends = 0;
-        for (auto& [key, m] : rec) {
+        int bad_value = 0, bad_move = 0, open_ends = 0;
+        for (auto& [key, mv] : rec) {
+            const auto [m, val] = mv;
             Yolah p;
             p.set_state(std::get<0>(key), std::get<1>(key), std::get<2>(key), 0, 0, uint16_t(std::get<3>(key)));
-            const int side = std::get<3>(key), target = v == 0 ? 0 : 1;
+            const int exact = fresh.solve(p);
+            // exact where the mistakes are tracked (and at the root), at least the value above
+            if (std::popcount(p.free_squares()) <= track_max ? exact != val : exact < val) bad_value++;
             Yolah c = p;
             c.play(m);
-            if (fresh.solve(c) > -target) bad++;   // the opponent must get at most −target
-            // closure: after m, every opponent reply reaches a record of `side` (or the walk's end)
+            if (-fresh.solve(c) < val) bad_move++;
+            // closure: after m, every opponent reply reaches a record of this side (or the end)
             Yolah::MoveList l;
             c.moves(l);
             for (Move r : l) {
                 Yolah g = c;
                 g.play(r);
-                const bool end = std::popcount(g.free_squares()) <= stop || Strategy::blocked(g, 0) || Strategy::blocked(g, 1);
-                if (!end && !rec.count({g.bitboard(Yolah::BLACK), g.bitboard(Yolah::WHITE), g.empty_bitboard(), side})) open_ends++;
+                if (!Policy::end(g, stop) && !rec.count({g.bitboard(Yolah::BLACK), g.bitboard(Yolah::WHITE), g.empty_bitboard(), std::get<3>(key)}))
+                    open_ends++;
             }
         }
-        std::printf("check: %zu positions, %d wrong moves, %d open ends -> %s\n", rec.size(), bad, open_ends, bad || open_ends || !st.error.empty() ? "FAILED" : "ok");
-        return bad || open_ends || !st.error.empty();
+        const bool failed = !ok || bad_value || bad_move || open_ends;
+        std::printf("check: %zu positions, %d wrong values, %d moves below their value, %d open ends -> %s\n",
+                    rec.size(), bad_value, bad_move, open_ends, failed ? "FAILED" : "ok");
+        return failed;
     }
     if (mode == "--combine" || mode == "--open") {
         std::map<int, int> val;                     // task → value for Black to move
@@ -361,6 +437,16 @@ int main(int argc, char** argv) {
         }
         if (mode == "--open") {
             std::set<int> open;
+            // the first move closest to a proven value: every reply solved but the fewest
+            int closest = -1, fewest = 1 << 30;
+            for (size_t b = 0; b < tree.black.size(); b++) {
+                int missing = 0;
+                for (int t : tree.task[b]) missing += !val.count(t);
+                if (missing > 0 && missing < fewest) { fewest = missing; closest = int(b); }
+            }
+            if (closest >= 0)
+                for (int t : tree.task[closest])
+                    if (!val.count(t)) open.insert(t);
             for (size_t b = 0; b < tree.black.size(); b++) {
                 const bool capped = std::any_of(tree.task[b].begin(), tree.task[b].end(),
                                                 [&](int t) { auto it = val.find(t); return it != val.end() && it->second <= 0; });
@@ -399,6 +485,90 @@ int main(int argc, char** argv) {
         else std::printf("not known yet (best known so far for Black: %s)\n", best == 0 ? "draw" : best == -1 ? "loss" : "none");
         return 0;
     }
-    std::fprintf(stderr, "usage: sixsix_solve --list | --task I [--tt BITS] [--out FILE] | --combine FILE... | --open FILE...\n");
+    if (mode == "--convert" && argc >= 3) {
+        // strategy_I.bin, written by the walk before 2026-12-08: Policy's walk with no mistake
+        // followed (S plays for the task's value all along): each record gets that value.
+        const std::string dir = argv[2];
+        int converted = 0;
+        for (size_t i = 0; i < tree.tasks.size(); i++) {
+            const std::string base = dir + "/", n = std::to_string(i);
+            std::ifstream task(base + "task_" + n + ".txt"), in(base + "strategy_" + n + ".bin", std::ios::binary);
+            int a, v;
+            if (!(task >> a >> v) || !in || std::filesystem::exists(base + "policy_" + n + ".bin")) continue;
+            const int8_t t = int8_t(v == 0 ? 0 : 1);   // the winner plays for the win, both sides of a draw for the draw
+            std::ofstream out(base + "policy_" + n + ".bin.tmp", std::ios::binary);
+            char r[27];
+            uint64_t records = 0;
+            while (in.read(r, 27)) { out.write(r, 27); out.write(reinterpret_cast<const char*>(&t), 1); records++; }
+            out.close();
+            std::filesystem::rename(base + "policy_" + n + ".bin.tmp", base + "policy_" + n + ".bin");
+            std::printf("task %zu: %llu records\n", i, (unsigned long long)records);
+            converted++;
+        }
+        std::printf("%d strategies converted\n", converted);
+        return 0;
+    }
+    if (mode == "--top" && argc >= 3) {
+        // The first two plies of the policies, from the tasks' values (Black to move at each).
+        const std::string dir = argv[2];
+        std::map<int, int> val;
+        for (size_t i = 0; i < tree.tasks.size(); i++) {
+            std::ifstream f(dir + "/task_" + std::to_string(i) + ".txt");
+            int a, v;
+            if (f >> a >> v) val[int(i)] = v;
+        }
+        // After each Black first move: its value (White's best reply), White's optimal replies
+        // (any of them is White's policy there: each task holds White's moves when it is a draw
+        // or a win for White), and White's mistakes (replies that leave Black more).
+        std::vector<int> value(tree.black.size(), 2), mistakes(tree.black.size(), 0);
+        std::vector<bool> known(tree.black.size(), true);   // every reply's task solved
+        std::set<int> played;                               // the tasks the program's policies go through
+        bool complete = true;
+        for (size_t b = 0; b < tree.black.size(); b++) {
+            for (int t : tree.task[b]) {
+                if (!val.count(t)) { known[b] = false; complete = false; continue; }
+                value[b] = std::min(value[b], val[t]);
+            }
+            // White's reply: an optimal one, the one leaving Black the fewest moves (Black's
+            // mistakes there would need the values three plies deep, not computed)
+            int reply = -1, fewest = 1 << 30;
+            for (size_t r = 0; r < tree.task[b].size(); r++) {
+                const int t = tree.task[b][r];
+                if (!val.count(t)) continue;
+                if (val[t] > value[b]) { mistakes[b]++; continue; }
+                Yolah::MoveList l;
+                tree.tasks[t].moves(l);
+                if (int(l.size()) < fewest) { fewest = int(l.size()); reply = int(r); }
+            }
+            const Move m = tree.black[b];
+            std::printf("%s-%s: value %s%s for Black, White's mistakes %d of %zu", name(m.from_sq()).c_str(), name(m.to_sq()).c_str(),
+                        known[b] || value[b] == 2 ? "" : "at most ", value[b] == 2 ? "?" : value[b] == 1 ? "+1" : value[b] == 0 ? "0" : "-1",
+                        mistakes[b], tree.task[b].size());
+            if (reply >= 0 && value[b] <= 0) {   // White's policy goes on in that task (a draw, or a win for White)
+                const Move w = tree.white[b][reply];
+                std::printf("; White plays %s-%s (task %d)", name(w.from_sq()).c_str(), name(w.to_sq()).c_str(), tree.task[b][reply]);
+                played.insert(tree.task[b][reply]);
+            }
+            std::printf("\n");
+        }
+        // Black's first move: among the best known (every reply solved), the largest share of
+        // White's mistakes, then the most
+        int best = -1;
+        auto score = [&](size_t x) { return std::tuple<int, double, int>{value[x], double(mistakes[x]) / tree.task[x].size(), mistakes[x]}; };
+        for (size_t b = 0; b < tree.black.size(); b++)
+            if (known[b] && (best < 0 || score(b) > score(size_t(best)))) best = int(b);
+        if (best >= 0) {
+            const Move m = tree.black[best];
+            std::printf("Black's first move: %s-%s (value %+d, White's mistakes %d of %zu)%s\n", name(m.from_sq()).c_str(), name(m.to_sq()).c_str(),
+                        value[best], mistakes[best], tree.task[best].size(), complete ? "" : "; not every task known yet: a better one may come");
+            if (value[best] >= 0) played.insert(tree.task[best].begin(), tree.task[best].end());   // Black's policy goes on in every reply's task
+        } else std::printf("Black's first move: none with every reply solved yet\n");
+        // the tasks the program plays through, for sixsix_solve.sh track (the mistakes followed there)
+        std::printf("tasks played:");
+        for (int t : played) std::printf(" %d", t);
+        std::printf("\n");
+        return 0;
+    }
+    std::fprintf(stderr, "usage: sixsix_solve --list | --task I [--tt BITS] [--out FILE] [--policy FILE] [--stop N] | --check-policy K SEED STOP [--no-check] | --combine FILE... | --open FILE... | --top DIR | --convert DIR\n");
     return 1;
 }

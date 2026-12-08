@@ -9,17 +9,24 @@
 #
 #     bash nnue/sixsix_solve.sh            # on the login node: submits the array
 #     bash nnue/sixsix_solve.sh status     # tasks solved, running, the values so far
-#     bash nnue/sixsix_solve.sh resubmit   # the tasks with no result and not queued (time limit, node failure)
-#     bash nnue/sixsix_solve.sh prioritize # the pending tasks that decide whether Black wins go first
-#     bash nnue/sixsix_solve.sh restrategy # the solved tasks with no strategy, solved again for it
+#     bash nnue/sixsix_solve.sh resubmit   # the tasks with no result and not queued (time limit, node failure,
+#                                          # maintenance); a value left in task_<i>.tmp is kept first
+#     bash nnue/sixsix_solve.sh prioritize # the pending tasks that decide the start's value go first
+#     bash nnue/sixsix_solve.sh restrategy # older strategies converted; the solved tasks with no policy, solved again for it
+#     bash nnue/sixsix_solve.sh track [I,J…] # the tasks the program plays (sixsix_solve --top), solved again
+#                                          # with the opponent's mistakes followed (a drawn line won after one)
 #
 # Estimate (local measures, 2026-12-03, one thread): median nodes 6 M at 20 free squares,
 # about 230 M at 22 (36 M to 733 M), ×6 per free square → about 10^10 nodes per task at 26,
 # an hour or so each (heavy tail); the 304 tasks, a few hundred CPU hours.
 # Results: OUT_DIR/results/task_<i>.txt ("i value nodes seconds"), logs in OUT_DIR/logs.
-# Each task then writes its strategy, OUT_DIR/results/strategy_<i>.bin (the proof tree down to
-# 16 free squares: test/sixsix_solve_main.cpp, Strategy); the tasks solved before 2026-12-05
-# have none (their table is gone): to be extracted again, along the winning strategy only.
+# Each task writes its value to task_<i>.txt as soon as it is known, then its policy,
+# OUT_DIR/results/policy_<i>.bin (test/sixsix_solve_main.cpp, Policy): the moves of the side
+# that gets the value (the winner, both sides for a draw) down to 16 free squares, the
+# opponent's mistakes followed (a drawn line where the opponent errs is played for the win).
+# The first two plies come from the values alone (sixsix_solve --top). The tasks started
+# before 2026-12-08 wrote an older strategy_<i>.bin (mistakes not followed) or none: restrategy
+# solves them again for their policy.
 # ────────────────────────────────────────────────────────────────────────────
 #SBATCH --job-name=sixsix
 set -euo pipefail
@@ -35,10 +42,17 @@ EXCLUDE="${EXCLUDE:-crn04,crn05,crn06,crn07,crn13,crn14,crn15}"   # broken for c
 STAGE="${STAGE:-${1:-submit}}"
 mkdir -p "${OUT_DIR}/logs" "${OUT_DIR}/results"
 
-submit() {   # $1: the array indices, $2: REDO (1: solved again for the strategy), $3: nice, $4: job name
+submit() {   # $1: the array indices, $2: REDO (1: solved again for the policy, 2: for the policy with
+             # the mistakes followed), $3: nice, $4: job name
     sbatch -p insa-cpu --exclude="${EXCLUDE}" --array="$1%${CONCURRENT}" --cpus-per-task=1 --mem="${MEM}" --time="${TIME}" \
         --nice="${3:-0}" --export=ALL,STAGE=run,OUT_DIR="${OUT_DIR}",TT_BITS="${TT_BITS}",REDO="${2:-0}" \
         --job-name="${4:-sixsix}" --output="${OUT_DIR}/logs/run_%A_%a.out" "${SCRIPT}"
+}
+
+login_solver() {   # sixsix_solve on the login node (in the container), for the stages that read the results
+    export WORK_DIR="${OUT_DIR}"
+    source "${YOLAH_DIR}/nnue/alphazero_common.sh"
+    SLURM_CPUS_PER_TASK=4 build_alphazero_learn sixsix_solve > /dev/null
 }
 
 if [[ "${STAGE}" == "submit" ]]; then
@@ -47,6 +61,12 @@ if [[ "${STAGE}" == "submit" ]]; then
 fi
 
 if [[ "${STAGE}" == "resubmit" ]]; then
+    # A task stopped during its strategy (older programs: the value written to task_<i>.tmp
+    # and moved at the very end) keeps its value.
+    for f in "${OUT_DIR}"/results/task_*.tmp; do
+        [[ -s "${f}" && ! -s "${f%.tmp}.txt" ]] || continue
+        cp "${f}" "${f%.tmp}.txt" && echo "kept the value of ${f##*/}"
+    done
     queued=$(squeue -u "${USER}" -n sixsix -h -o "%K" 2>/dev/null | tr ',' '\n' || true)
     todo=()
     for i in $(seq 0 $((NB_TASKS - 1))); do
@@ -61,34 +81,55 @@ if [[ "${STAGE}" == "resubmit" ]]; then
 fi
 
 if [[ "${STAGE}" == "restrategy" ]]; then
-    # The tasks solved before the strategy existed (2026-12-05), or whose strategy failed: a
-    # result, no strategy_<i>.bin, not queued. Solved again (the table is needed warm), the
-    # value written to redo_<i>.txt and checked against task_<i>.txt, the strategy to
-    # strategy_<i>.bin. Job name sixsix_redo, nice 5000: the tasks never solved start first.
+    # The older strategy_<i>.bin (2026-12-05 to 12-08) are the same walk: converted to
+    # policy_<i>.bin. The tasks solved before any strategy, or whose policy failed: a result,
+    # no policy_<i>.bin, not queued. Solved again (the table is needed warm), the value written
+    # to redo_<i>.txt and checked against task_<i>.txt, the policy to policy_<i>.bin. Job name
+    # sixsix_redo, nice 5000: the tasks never solved start first.
+    login_solver
+    run bash -c "${BUILD_DIR}/sixsix_solve --convert /work/results" | tail -1
     queued=$(squeue -u "${USER}" -n sixsix_redo -h -o "%K" 2>/dev/null | tr ',' '\n' || true)
     todo=()
     for i in $(seq 0 $((NB_TASKS - 1))); do
         [[ -s "${OUT_DIR}/results/task_${i}.txt" ]] || continue
-        [[ -s "${OUT_DIR}/results/strategy_${i}.bin" ]] && continue
+        [[ -s "${OUT_DIR}/results/policy_${i}.bin" ]] && continue
         grep -qx "${i}" <<< "${queued}" && continue
         todo+=("${i}")
     done
-    if [[ ${#todo[@]} -eq 0 ]]; then echo "no solved task without its strategy"; exit 0; fi
-    echo "solving ${#todo[@]} tasks again for their strategy"
+    if [[ ${#todo[@]} -eq 0 ]]; then echo "no solved task without its policy"; exit 0; fi
+    echo "solving ${#todo[@]} tasks again for their policy"
     submit "$(IFS=,; echo "${todo[*]}")" 1 5000 sixsix_redo
     exit 0
 fi
 
+if [[ "${STAGE}" == "track" ]]; then
+    # The tasks the program plays through (sixsix_solve --top: the replies to Black's first
+    # move, White's reply to each first move), or the list given: solved again with the
+    # opponent's mistakes followed at 22 free squares and fewer (a drawn line where the
+    # opponent errs is then played for the win). It costs some six solves per drawn task,
+    # nothing more for a won one: kept to these tasks. The value goes to tracked_<i>.txt
+    # (checked), the policy replaces policy_<i>.bin. Job name sixsix_track.
+    login_solver
+    list="${2:-}"
+    if [[ -z "${list}" ]]; then
+        run bash -c "${BUILD_DIR}/sixsix_solve --top /work/results" | tail -2
+        list=$(run bash -c "${BUILD_DIR}/sixsix_solve --top /work/results" | grep '^tasks played:' | cut -d: -f2 | xargs | tr ' ' ',')
+    fi
+    if [[ -z "${list}" ]]; then echo "no task to track yet"; exit 0; fi
+    echo "solving again, the mistakes followed: ${list}"
+    submit "${list}" 2 0 sixsix_track
+    exit 0
+fi
+
 if [[ "${STAGE}" == "prioritize" ]]; then
-    # The tasks still open under the Black first moves that can still win (sixsix_solve --open)
-    # keep nice 0; the other pending tasks get a nice of 10000: Slurm starts them after. Run it
+    # The tasks that decide the start's value (sixsix_solve --open: every one under the Black
+    # first moves that can still win, and the missing ones of the first move closest to a
+    # proven value) keep nice 0; the other pending tasks get a nice of 10000: Slurm starts them after. Run it
     # again as results come in (a move capped by a draw no longer needs its tasks first). Only the
     # order changes: every task still runs, the optimal policy needs every position's value.
-    export WORK_DIR="${OUT_DIR}"
-    source "${YOLAH_DIR}/nnue/alphazero_common.sh"
-    SLURM_CPUS_PER_TASK=4 build_alphazero_learn sixsix_solve > /dev/null
+    login_solver
     open=" $(run bash -c "shopt -s nullglob; ${BUILD_DIR}/sixsix_solve --open /work/results/task_*.txt") "
-    echo "open tasks under the moves that can still win: $(wc -w <<< "${open}")"
+    echo "tasks that decide the start's value: $(wc -w <<< "${open}")"
     first=0; later=0
     while read -r job i; do
         [[ -n "${job}" ]] || continue
@@ -117,8 +158,11 @@ print(f'values for Black to move: +1 {v.count(1)}, 0 {v.count(0)}, -1 {v.count(-
     redo_r=$(squeue -u "${USER}" -n sixsix_redo -h -t R 2>/dev/null | wc -l || true)
     redo_p=$(squeue -u "${USER}" -n sixsix_redo -h -t PD -r 2>/dev/null | wc -l || true)
     redo_d=$(find "${OUT_DIR}/results" -name 'redo_*.txt' 2>/dev/null | wc -l)
-    nstrat=$(find "${OUT_DIR}/results" -name 'strategy_*.bin' 2>/dev/null | wc -l)
-    echo "strategies ${nstrat} / ${NB_TASKS}; solved again for their strategy: ${redo_d} done, ${redo_r} running, ${redo_p} pending"
+    npol=$(find "${OUT_DIR}/results" -name 'policy_*.bin' 2>/dev/null | wc -l)
+    echo "policies ${npol} / ${NB_TASKS}; solved again for their policy: ${redo_d} done, ${redo_r} running, ${redo_p} pending"
+    track_d=$(find "${OUT_DIR}/results" -name 'tracked_*.txt' 2>/dev/null | wc -l)
+    track_q=$(squeue -u "${USER}" -n sixsix_track -h -r 2>/dev/null | wc -l || true)
+    echo "policies with the mistakes followed: ${track_d} done, ${track_q} queued or running"
     grep -l "VALUE MISMATCH" "${OUT_DIR}"/logs/run_*.out 2>/dev/null | sed 's/^/    VALUE MISMATCH in /' || true
     last=$(ls -t "${OUT_DIR}"/logs/run_*.out 2>/dev/null | head -1 || true)
     # the tasks still running: their latest progress line (written every 30 min by sixsix_solve)
@@ -145,16 +189,16 @@ i=${SLURM_ARRAY_TASK_ID:-0}
 build_alphazero_learn sixsix_solve
 run bash -c "${BUILD_DIR}/sixsix_solve --list | head -1"
 echo "[$(date '+%F %T')] task ${i}: node $(hostname), tt 2^${TT_BITS}"
-if [[ "${REDO:-0}" == "1" ]]; then   # solved again for the strategy: the value must not change
-    rm -f "${OUT_DIR}/results/redo_${i}.tmp"
-    run bash -c "${BUILD_DIR}/sixsix_solve --task ${i} --tt ${TT_BITS} --out /work/results/redo_${i}.tmp --strategy /work/results/strategy_${i}.bin && mv /work/results/redo_${i}.tmp /work/results/redo_${i}.txt"
-    old=$(awk '{print $2}' "${OUT_DIR}/results/task_${i}.txt"); new=$(awk '{print $2}' "${OUT_DIR}/results/redo_${i}.txt")
+if [[ "${REDO:-0}" != "0" ]]; then   # solved again for the policy: the value must not change
+    if [[ "${REDO}" == "2" ]]; then name=tracked; track=22; else name=redo; track=0; fi
+    run bash -c "${BUILD_DIR}/sixsix_solve --task ${i} --tt ${TT_BITS} --value /work/results/${name}_${i}.txt --policy /work/results/policy_${i}.bin --track ${track}"
+    old=$(awk '{print $2}' "${OUT_DIR}/results/task_${i}.txt"); new=$(awk '{print $2}' "${OUT_DIR}/results/${name}_${i}.txt")
     if [[ "${old}" != "${new}" ]]; then echo "task ${i}: VALUE MISMATCH, ${old} before, ${new} now"; exit 1; fi
-    [[ -s "${OUT_DIR}/results/strategy_${i}.bin" ]] || { echo "task ${i}: no strategy written"; exit 1; }
-    echo "[$(date '+%F %T')] task ${i}: same value ${new}, strategy written"
+    [[ -s "${OUT_DIR}/results/policy_${i}.bin" ]] || { echo "task ${i}: no policy written"; exit 1; }
+    echo "[$(date '+%F %T')] task ${i}: same value ${new}, policy written"
     exit 0
 fi
-run bash -c "${BUILD_DIR}/sixsix_solve --task ${i} --tt ${TT_BITS} --out /work/results/task_${i}.tmp && mv /work/results/task_${i}.tmp /work/results/task_${i}.txt"
+run bash -c "${BUILD_DIR}/sixsix_solve --task ${i} --tt ${TT_BITS} --value /work/results/task_${i}.txt --policy /work/results/policy_${i}.bin"
 cat "${OUT_DIR}/results/task_${i}.txt"
 run bash -c "${BUILD_DIR}/sixsix_solve --combine /work/results/task_*.txt > /work/combined.tmp && mv /work/combined.tmp /work/combined.txt"   # the values so far
 echo "[$(date '+%F %T')] task ${i}: done"
