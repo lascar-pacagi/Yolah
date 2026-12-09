@@ -194,9 +194,13 @@ public:
     // -------------------------------------------------------------------------
     // Pas de tampon de profondeur en 2D : ce qui est dessiné après recouvre ce
     // qui est dessiné avant. L'ordre ci-dessous EST donc la superposition :
-    //   cadre → cases → dernier coup → trous → décors → sélection et coups
-    //   légaux → pièces (de haut en bas de l'écran) → flèches d'analyse →
-    //   pièce en mouvement → pièce traînée.
+    //   cadre → cases → dernier coup → trous → décors → cibles des puzzles →
+    //   sélection et coups légaux → pièces (de haut en bas de l'écran) →
+    //   flèches d'analyse → pièce en mouvement → pièce traînée.
+    // Les cibles appartiennent aux puzzles, pas au plateau : la scène les donne
+    // dans `look.under_pieces`, une fonction que le plateau appelle au bon
+    // moment, sous les pièces. Dessinées après le plateau, elles recouvriraient
+    // une figurine qui dépasse sur la case du dessus.
     // (Extrait raccourci : le cadre dessiné, les coordonnées, les décors des
     // puzzles et les flèches de l'analyse sont résumés par un commentaire.)
     void draw(TextEngine& text, BoardTextures& textures, const Theme& t, const Yolah& pos, const Look& look, double now, float s) {
@@ -238,6 +242,9 @@ public:
             if (now < hole_since[s2]) continue;   // pas encore apparu (heure dans le futur)
             draw_hole(square(s2), t, k, s, look.hole_style, now, s2);
         }
+        // (… les décors des puzzles …) Puis ce que la scène pose sur les cases,
+        // sous les pièces : les cibles d'un puzzle.
+        if (look.under_pieces) look.under_pieces();
         // La sélection et ses coups légaux : un point au milieu de chaque case
         // d'arrivée, un anneau sur celle que la souris survole.
         const int me = pos.current_player();

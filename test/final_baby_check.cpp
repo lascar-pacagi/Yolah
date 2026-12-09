@@ -9,16 +9,43 @@
 //     by one of the 4 symmetries, and no two tasks are images of each other;
 //   • the combination: with every task known, the start's value is the minimax of the tree
 //     computed directly; with some unknown, a value it gives as known never changes
-//     however the unknown tasks are filled.
+//     however the unknown tasks are filled;
+//   • the policy: on Baby Yolah positions at 18–20 free squares, solved by each solver, the
+//     doc's Policy (with the mistakes followed or not) writes the same bytes as the real
+//     program's (test/sixsix_solve_main.cpp, included here in a namespace of its own, its
+//     main renamed), with the same counts of checks, tracks and raised values.
 // Built and run by test/final_baby_check.sh.
 #include "final_baby.h"
 #include "normal_play_solver.h"
 #include "magic.h"
 #include "zobrist.h"
+#include <algorithm>
 #include <bit>
+#include <chrono>
+#include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <map>
+#include <mutex>
 #include <random>
+#include <set>
+#include <sstream>
+#include <string>
+#include <thread>
+#include <tuple>
+#include <unistd.h>
+#include <unordered_set>
+#include <vector>
+
+// The real program, its headers already included above (their guards keep them out here).
+#define main sixsix_main
+namespace real {
+#include "../test/sixsix_solve_main.cpp"
+}
+#undef main
 
 namespace {
 std::mt19937_64 rng(20261203);
@@ -127,6 +154,48 @@ int main(int argc, char** argv) {
     }
     std::printf("combine: 2000 trials: %d wrong with every task known; %d starts known early, %d of them wrong\n", bad_full, known_partial, bad_partial);
     fails += bad_full + bad_partial > 0;
+
+    // ── the policy ──
+    int pol_positions = 0, pol_bad = 0;
+    long long pol_records = 0, pol_raised = 0, pol_values[3] = {0, 0, 0};
+    const std::string tmp = (std::filesystem::temp_directory_path() / ("final_baby_check_" + std::to_string(getpid()) + ".bin")).string();
+    for (int free = 18; free <= 20; free += 2)
+        for (int p = 0; p < per_size / 2; p++) {
+            Yolah y = final_baby::start_position();
+            if (!play_to(y, free)) { p--; continue; }
+            for (int track : {0, 14}) {
+                NormalPlaySolver::Options o;
+                o.tt_bits = 20;
+                NormalPlaySolver rs(o);
+                final_baby::Solver ds(20);
+                // the policy is for Black to move's value (as in a task); White to move: its view
+                const int sign = y.current_player() == Yolah::BLACK ? 1 : -1;
+                const int vr = sign * rs.solve(y), vd = sign * ds.solve(y);
+                bool ok = vr == vd, okr, okd;
+                std::string real_bytes;
+                {
+                    std::ofstream f(tmp, std::ios::binary);
+                    real::Policy rp{rs, 10, track, f};
+                    okr = rp.run(y, vr);
+                    f.close();
+                    std::ifstream in(tmp, std::ios::binary);
+                    real_bytes.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+                    std::ostringstream os(std::ios::binary);
+                    final_baby::Policy dp{ds, 10, track, os};
+                    okd = dp.run(y, vd);
+                    ok = ok && okr && okd && os.str() == real_bytes && rp.checks == dp.checks && rp.tracks == dp.tracks && rp.raised == dp.raised;
+                    pol_records += dp.records;
+                    pol_raised += dp.raised;
+                }
+                pol_positions++;
+                pol_values[vd + 1]++;
+                pol_bad += !ok;
+            }
+        }
+    std::remove(tmp.c_str());
+    std::printf("policy: %d runs (values for Black -1 %lld, 0 %lld, +1 %lld; %lld records, %lld values raised by a mistake): %d different\n",
+                pol_positions, pol_values[0], pol_values[1], pol_values[2], pol_records, pol_raised, pol_bad);
+    fails += pol_bad > 0;
 
     std::printf(fails ? "FAILED\n" : "OK: doc/final_baby.cpp gives the same results\n");
     return fails ? 1 : 0;

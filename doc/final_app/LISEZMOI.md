@@ -1,6 +1,6 @@
 # doc/final_app — l'application Yolah, épurée et commentée
 
-L'application (`app/yolah_app.cpp`, environ 13 300 lignes, un seul fichier
+L'application (`app/yolah_app.cpp`, environ 15 300 lignes, un seul fichier
 découpé en sections repérées par des balises `@@NOM`) est reprise ici section
 par section, avec des commentaires en français qui expliquent **chaque**
 choix : ce que fait le code, pourquoi il est écrit ainsi, et la technique de

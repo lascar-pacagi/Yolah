@@ -334,6 +334,11 @@ void SDL_AppQuit(void* appstate, SDL_AppResult) {
         if (a->studio.theme_modified) studio_theme_save(*a);
     }
     a->audio.close();                                    // le son d'abord : son fil lit nos échantillons
+    // Le son démarre dans un fil à lui (Audio::open) : un serveur de son qui ne
+    // répond pas fait attendre SDL 30 s avant d'abandonner, et la fenêtre ne doit
+    // pas l'attendre. Si ce fil attend encore à la fermeture, on ne peut ni
+    // l'attendre (30 s) ni arrêter SDL sous ses pieds : on note qu'il est coincé…
+    const bool audio_stuck = a->audio.stuck();
     a->leave_game();                                     // les IA de la partie arrêtent de chercher
     for (auto& sl : a->game.slot) sl.agent.reset();
     stop_art_stream();                                   // les fils de chargement des dessins
@@ -347,5 +352,8 @@ void SDL_AppQuit(void* appstate, SDL_AppResult) {
     a->board_textures.clear();
     for (auto& sp : a->sprites)
         if (sp.texture) SDL_DestroyTexture(sp.texture);
+    // … et on quitte tout de suite, tout étant enregistré : std::_Exit termine le
+    // processus sans rien détruire de plus (ni destructeurs, ni SDL_Quit).
+    if (audio_stuck) { std::fflush(nullptr); std::_Exit(0); }
     delete a;
 }

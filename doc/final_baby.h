@@ -11,16 +11,18 @@
 //  résoudre BABY YOLAH, le Yolah sur un plateau 6 × 6 (le nom vient de
 //  l'utilisateur, décembre 2026) : le solveur exact qui donne le RÉSULTAT d'une
 //  position (gain, nul ou perte, sans le score), et le découpage du calcul en
-//  304 tâches pour le cluster, puis leur recombinaison. Le vrai code est dans :
+//  304 tâches pour le cluster, puis leur recombinaison, et la POLITIQUE (la
+//  façon de jouer la valeur, écrite par chaque tâche). Le vrai code est dans :
 //    player/normal_play_solver.{h,cpp}   le solveur (classe NormalPlaySolver)
 //    player/solo_region.{h,cpp}          la valeur des régions privées
 //                                        (commentée dans doc/final_retro.{h,cpp},
 //                                        que ce fichier utilise tel quel)
-//    test/sixsix_solve_main.cpp          les tâches et leur recombinaison
+//    test/sixsix_solve_main.cpp          les tâches, leur recombinaison, la politique (Policy)
 //    nnue/sixsix_solve.sh                le lancement sur le cluster
 //  Le programme test/final_baby_check.cpp vérifie que ce code-ci rend
 //  EXACTEMENT ce que rend le vrai : mêmes valeurs, et même nombre de nœuds
-//  (donc la même recherche, coup pour coup).
+//  (donc la même recherche, coup pour coup) ; et pour la politique, le même
+//  fichier, octet pour octet.
 //
 //  La page doc/solving.html (section 11 ; la méthode générale : section 2) raconte le projet en anglais :
 //  pourquoi un plus petit plateau, les mesures, l'état du calcul.
@@ -143,6 +145,8 @@
 #include "game.h"
 #include "final_retro.h"
 #include <cstdint>
+#include <ostream>
+#include <unordered_set>
 #include <vector>
 
 namespace final_baby {
@@ -157,6 +161,14 @@ public:
     // La valeur pour le camp au trait de y (+1, 0, −1). y doit être une vraie
     // position de partie dans laquelle personne n'a encore passé.
     int solve(const Yolah& y);
+    // Le camp au trait de y obtient-il AU MOINS t (−1, 0 ou +1) ? Une seule
+    // question oui / non (une fenêtre nulle), avec la table telle qu'elle est :
+    // juste après solve(), les positions de sa preuve y répondent aussitôt.
+    bool at_least(const Yolah& y, int t);
+    // Le meilleur coup que la table garde pour y, ramené du repère de la table
+    // (la plus petite des 8 images) à celui de y ; Move::none() si la table n'en
+    // a pas. Seulement une piste : on la vérifie avec at_least.
+    Move hint(const Yolah& y);
     // Le nombre de positions visitées (le vrai solveur compte de la même façon).
     uint64_t nodes = 0;
 
@@ -185,7 +197,8 @@ private:
     final_retro::Solver regions;   // la valeur des grappes privées (avec sa mémoire)
 
     void take_private_regions(State& s);
-    uint64_t key(const State& s) const;
+    // sym_used : reçoit la symétrie qui donne la clé (celle du repère de la table).
+    uint64_t key(const State& s, int* sym_used = nullptr) const;
     int search(State s, int alpha, int beta);
     Entry* probe(uint64_t k);
     void store(uint64_t k, int lo, int hi, Move m, uint64_t work);
@@ -216,6 +229,48 @@ struct Combined {
     int start;                     // la valeur du départ pour Noir (2 : pas encore connue)
 };
 Combined combine(const Tree& t, const std::vector<int>& values);
+
+// -----------------------------------------------------------------------------
+//  La politique : la valeur ET la façon de la jouer
+// -----------------------------------------------------------------------------
+// Une solution faible, c'est la valeur du départ plus une stratégie qui
+// l'obtient contre toute défense. Juste après la résolution d'une tâche, tant
+// que la table tient encore l'essentiel de la preuve, on parcourt l'arbre pour
+// le camp S qui obtient la valeur de la tâche (le gagnant ; les DEUX camps pour
+// une partie nulle, chacun tenant le nul) :
+//   • aux positions de S, UN coup, qui garde la valeur ;
+//   • aux positions de l'adversaire, TOUTES ses réponses : ses erreurs sont
+//     dans l'arbre, avec la réponse de S à chacune.
+// On s'arrête à `stop` cases libres (16 sur le cluster) : en dessous, un
+// solveur trouve le coup en direct, en une fraction de seconde. Les positions
+// où un camp est bloqué ne sont pas gardées : la fin y est décidée quoi qu'on
+// joue.
+// Le suivi des erreurs (track_max) : dans une ligne nulle, une réponse de
+// l'adversaire peut être une erreur qui donne le gain à S. Après chaque réponse,
+// à au plus track_max cases libres, une question oui / non le dit ; S joue alors
+// pour le gain à partir de là. Au-dessus, la question coûterait une recherche
+// entière là où la preuve n'est pas allée : S garde la valeur qu'il avait.
+// Le fichier : un enregistrement de 28 octets par position de S (les bitboards
+// des Noirs, des Blancs et des trous, 3 × 8 octets ; le camp au trait ; les
+// cases de départ et d'arrivée du coup ; la valeur que S vise, +1 ou 0).
+struct Policy {
+    Solver& solver;
+    int stop;                  // le parcours s'arrête à ce nombre de cases libres
+    int track_max;             // erreurs suivies à au plus ce nombre de cases libres (0 : jamais)
+    std::ostream& out;
+    uint64_t records = 0, checks = 0, tracks = 0, raised = 0;   // compteurs (le journal)
+    std::unordered_set<uint64_t> seen;   // les positions déjà développées (l'arbre a des transpositions)
+
+    // Les politiques de la valeur v de y pour Noir (Noir au trait en y) : celle
+    // du gagnant, ou les deux pour un nul. false : un bogue (aucun coup ne garde
+    // la valeur que la résolution a donnée).
+    bool run(const Yolah& y, int v);
+
+private:
+    Move choose(const Yolah& y, int t);
+    bool walk(const Yolah& y, int side, int t);
+    void write(const Yolah& y, Move m, int t);
+};
 
 }  // namespace final_baby
 

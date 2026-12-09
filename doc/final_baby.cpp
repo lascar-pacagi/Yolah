@@ -89,6 +89,15 @@ inline uint64_t symmetry(int t, uint64_t x) {
     if (t & 1) x = flip_v(x);
     return x;
 }
+// L'inverse de symmetry(t) : les mêmes trois étapes dans l'ordre inverse
+// (chacune est sa propre inverse). Sert à ramener le coup de la table dans le
+// repère de la vraie position (Solver::hint).
+inline uint64_t unsymmetry(int t, uint64_t x) {
+    if (t & 1) x = flip_v(x);
+    if (t & 2) x = mirror_h(x);
+    if (t & 4) x = transpose(x);
+    return x;
+}
 
 // Un brassage de 64 bits (la finale de « splitmix64 ») : deux entrées qui
 // diffèrent d'un bit donnent deux sorties sans rapport. Sert à fabriquer la clé
@@ -183,7 +192,7 @@ void Solver::take_private_regions(State& s) {
 }
 
 // La clé de la table : la position réduite à ce qui compte pour le résultat.
-uint64_t Solver::key(const State& s) const {
+uint64_t Solver::key(const State& s, int* sym_used) const {
     uint64_t free = ~(s.black | s.white | s.holes);
     // Les pièces encore vivantes : celles qui ont au moins une case libre
     // voisine (grow(free) : les cases libres et leurs voisines). Une pièce morte
@@ -197,11 +206,16 @@ uint64_t Solver::key(const State& s) const {
     // les 32 bits du bas, le camp au-dessus). La clé est la plus petite des 8 :
     // deux positions symétriques l'une de l'autre ont la même clé, donc la même
     // entrée de la table.
+    // sym_used reçoit la symétrie de la plus petite : le coup rangé dans la
+    // table est écrit dans CE repère-là.
     uint64_t best = ~0ULL;
     for (int t = 0; t < 8; t++) {
         const uint64_t k = mix(mix(mix(symmetry(t, b)) ^ symmetry(t, w)) ^ symmetry(t, free))
                          ^ mix((uint64_t(s.to_move) << 32) ^ uint64_t(uint32_t(s.credit + 1000)));
-        best = std::min(best, k);
+        if (k < best) {
+            best = k;
+            if (sym_used) *sym_used = t;
+        }
     }
     return best;
 }
@@ -362,6 +376,35 @@ int Solver::solve(const Yolah& y) {
     return search(s, -1, 0) >= 0 ? 0 : -1;
 }
 
+bool Solver::at_least(const Yolah& y, int t) {
+    if (t <= -1) return true;    // tout le monde obtient au moins une perte
+    if (t > 1) return false;     // personne n'obtient plus qu'un gain
+    const State s{y.bitboard(Yolah::BLACK), y.bitboard(Yolah::WHITE), y.empty_bitboard(), int(y.current_player()), 0};
+    // La fenêtre nulle ]t − 1, t[ : le résultat est ≥ t (oui) ou ≤ t − 1 (non).
+    // Juste après solve(), la table connaît déjà la plupart des positions de la
+    // preuve : la réponse ne coûte souvent qu'une poignée de nœuds.
+    return search(s, t - 1, t) >= t;
+}
+
+Move Solver::hint(const Yolah& y) {
+    // La position telle que la recherche l'a rangée : régions privées retirées,
+    // puis sa clé, qui dit aussi dans quel repère (quelle symétrie t) la table
+    // l'a vue.
+    State s{y.bitboard(Yolah::BLACK), y.bitboard(Yolah::WHITE), y.empty_bitboard(), int(y.current_player()), 0};
+    take_private_regions(s);
+    int t = 0;
+    const Entry* e = probe(key(s, &t));
+    if (!e || e->from == e->to) return Move::none();   // pas d'entrée, ou pas de coup gardé
+    // ATTENTION : le coup de l'entrée est celui de la position rangée, que search
+    // a joué sur la vraie position… mais une position symétrique a pu écrire
+    // l'entrée. On ramène donc les deux cases par l'inverse de la symétrie. Ce
+    // n'est qu'une piste (une autre position peut partager la case de la table) :
+    // Policy::choose la vérifie.
+    const int from = std::countr_zero(unsymmetry(t, uint64_t(1) << e->from));
+    const int to = std::countr_zero(unsymmetry(t, uint64_t(1) << e->to));
+    return Move(Square(from), Square(to));
+}
+
 // -----------------------------------------------------------------------------
 //  Baby Yolah
 // -----------------------------------------------------------------------------
@@ -489,6 +532,112 @@ Combined combine(const Tree& t, const std::vector<int>& values) {
     // quand tous les coups noirs le sont.
     c.start = best == 1 ? 1 : all_known ? best : 2;
     return c;
+}
+
+// -----------------------------------------------------------------------------
+//  La politique
+// -----------------------------------------------------------------------------
+namespace {
+// Une empreinte de position pour `seen` (les trois bitboards et le camp au trait).
+uint64_t position_hash(const Yolah& y) {
+    uint64_t h = y.bitboard(Yolah::BLACK) * 0x9e3779b97f4a7c15ULL;
+    h = (h ^ (h >> 29) ^ y.bitboard(Yolah::WHITE)) * 0xbf58476d1ce4e5b9ULL;
+    h = (h ^ (h >> 31) ^ y.empty_bitboard()) * 0x94d049bb133111ebULL;
+    return h ^ (h >> 30) ^ uint64_t(y.current_player());
+}
+bool blocked(const Yolah& y, int side) {
+    Yolah::MoveList l;
+    y.moves(uint8_t(side), l);
+    return l.size() == 1 && l[0] == Move::none();
+}
+// Le parcours s'arrête : assez peu de cases libres, ou un camp bloqué (la fin est
+// alors décidée : le camp bloqué perd, à moins que l'autre le soit aussi).
+bool end(const Yolah& y, int stop) {
+    return std::popcount(y.free_squares()) <= stop || blocked(y, Yolah::BLACK) || blocked(y, Yolah::WHITE);
+}
+}  // namespace
+
+// Un enregistrement de 28 octets, petit-boutiste (l'ordre de la machine x86).
+void Policy::write(const Yolah& y, Move m, int t) {
+    const uint64_t bb[3] = {y.bitboard(Yolah::BLACK), y.bitboard(Yolah::WHITE), y.empty_bitboard()};
+    out.write(reinterpret_cast<const char*>(bb), sizeof bb);
+    const uint8_t b[4] = {uint8_t(y.current_player()), uint8_t(m.from_sq()), uint8_t(m.to_sq()), uint8_t(int8_t(t))};
+    out.write(reinterpret_cast<const char*>(b), 4);
+    records++;
+}
+
+// Le coup de S en y (S au trait, S obtient au moins t). Les candidats dans un
+// ordre qui trouve vite : d'abord le coup de la table (celui que la preuve a
+// joué, presque toujours le bon), puis ceux qui laissent le moins de réponses à
+// l'adversaire (peu de réponses : un sous-arbre petit, et souvent un bon coup).
+// Chacun est vérifié : après lui, l'adversaire n'obtient-il PAS au moins 1 − t ?
+// (Il obtient alors au plus −t, donc S au moins t.) Le premier qui passe est
+// gardé : on ne cherche pas le « meilleur », seulement un coup qui tient.
+Move Policy::choose(const Yolah& y, int t) {
+    Yolah::MoveList l;
+    y.moves(l);
+    std::vector<std::pair<int, Move>> cand;
+    const Move h = solver.hint(y);
+    for (Move m : l) {
+        Yolah c = y;
+        c.play(m);
+        const auto [b0, b1, b2, b3] = c.moves_bb(c.current_player());   // les réponses, par paquets de directions
+        cand.push_back({m == h ? -1 : std::popcount(b0) + std::popcount(b1) + std::popcount(b2) + std::popcount(b3), m});
+    }
+    // stable_sort : à égalité, l'ordre du générateur de coups (le même que le vrai
+    // programme, donc le même fichier).
+    std::stable_sort(cand.begin(), cand.end(), [](auto& a, auto& b) { return a.first < b.first; });
+    for (auto& [r, m] : cand) {
+        Yolah c = y;
+        c.play(m);
+        checks++;
+        if (!solver.at_least(c, 1 - t)) return m;
+    }
+    return Move::none();
+}
+
+// Le parcours. side : le camp S ; t : la valeur qu'il vise à partir d'ici.
+bool Policy::walk(const Yolah& y, int side, int t) {
+    if (end(y, stop)) return true;
+    // Une position déjà développée (atteinte par un autre ordre de coups) : son
+    // sous-arbre est déjà dans le fichier.
+    if (!seen.insert(position_hash(y)).second) return true;
+    Yolah::MoveList l;
+    y.moves(l);
+    if (int(y.current_player()) == side) {   // S joue : un coup
+        const Move m = choose(y, t);
+        if (m == Move::none()) return false;
+        write(y, m, t);
+        Yolah c = y;
+        c.play(m);
+        return walk(c, side, t);
+    }
+    for (Move m : l) {                        // l'adversaire : toutes ses réponses
+        Yolah c = y;
+        c.play(m);
+        int nt = t;
+        // Une erreur de l'adversaire ? Seulement si S ne vise pas déjà le gain, et
+        // assez près de la fin (track_max) pour que la question soit bon marché.
+        if (t < 1 && !end(c, stop) && std::popcount(c.free_squares()) <= track_max) {
+            tracks++;
+            if (solver.at_least(c, t + 1)) {
+                nt = t + 1;   // S obtient mieux : il le jouera
+                raised++;
+            }
+        }
+        if (!walk(c, side, nt)) return false;
+    }
+    return true;
+}
+
+bool Policy::run(const Yolah& y, int v) {
+    if (v == 1) return walk(y, Yolah::BLACK, 1);    // Noir gagne : sa politique
+    if (v == -1) return walk(y, Yolah::WHITE, 1);   // Blanc gagne : la sienne
+    // Nul : celle de Noir, puis celle de Blanc (le même arbre vu de l'autre camp :
+    // `seen` est vidé entre les deux).
+    if (!walk(y, Yolah::BLACK, 0)) return false;
+    seen.clear();
+    return walk(y, Yolah::WHITE, 0);
 }
 
 }  // namespace final_baby
