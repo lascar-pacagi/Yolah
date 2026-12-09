@@ -1,4 +1,5 @@
 #include "solver_player.h"
+#include <algorithm>
 #include <bit>
 #include <chrono>
 #include <condition_variable>
@@ -16,7 +17,8 @@ EndgameSolver::Options solver_options(const json& j) {
     o.regions = j.value("regions", true);   // private regions as exact reserves (Points goal only)   // shared work (EndgameSolver::split); the app caps it to its cores
     // The app's target puzzles: "goal" collect / first, "targets" a 64-bit mask (a decimal string).
     const std::string goal = j.value("goal", std::string("points"));
-    o.goal = goal == "collect" ? EndgameGoal::Collect : goal == "first" ? EndgameGoal::First : goal == "all" ? EndgameGoal::All : EndgameGoal::Points;
+    o.goal = goal == "collect" ? EndgameGoal::Collect : goal == "first" ? EndgameGoal::First : goal == "all" ? EndgameGoal::All
+           : goal == "keys" ? EndgameGoal::Keys : EndgameGoal::Points;
     auto mask = [&](const char* k) -> uint64_t {
         if (!j.contains(k)) return 0;
         return j[k].is_string() ? std::stoull(j[k].get<std::string>()) : j[k].get<uint64_t>();
@@ -37,7 +39,7 @@ SolverPlayer::SolverPlayer(const json& j)
         f["microseconds"] = microseconds;   // the same time per move as the solver's
         fallback = Player::create(f);
     }
-    if (options.goal != EndgameGoal::Points) {
+    if (options.goal != EndgameGoal::Points && options.goal != EndgameGoal::Keys) {
         rules.targets = options.targets;
         rules.only[0] = options.only[0] & options.targets;
         rules.only[1] = options.only[1] & options.targets;
@@ -46,26 +48,38 @@ SolverPlayer::SolverPlayer(const json& j)
     }
 }
 
-// Goal "all": whether m takes the last target of the side to move (which can still finish),
-// and the dead flags after m (a target of nobody: the opponent can no longer finish).
-bool SolverPlayer::finishes(const Yolah& y, uint8_t d, Move m) const {
-    if (options.goal != EndgameGoal::All || m == Move::none() || !(options.targets >> m.to_sq() & 1)) return false;
+bool SolverPlayer::ends(const Yolah& y, const State& s, Move m, int& value) const {
     const int us = y.current_player();
-    return !(d >> us & 1) && (rules.eligible(us) & y.free_squares() & ~(uint64_t(1) << m.to_sq())) == 0;
+    const bool hit = m != Move::none() && (options.targets >> m.to_sq() & 1);
+    value = 1;
+    if (options.goal == EndgameGoal::First) return hit;
+    // "all": its last target, taken by itself all along (it can still finish)
+    if (options.goal == EndgameGoal::All)
+        return hit && !(s.dead >> us & 1) && (rules.eligible(us) & y.free_squares() & ~(uint64_t(1) << m.to_sq())) == 0;
+    if (options.goal == EndgameGoal::Keys) {
+        Yolah c = y;
+        c.play(m);
+        return s.keys.after(us, m).ends(c, us, value);
+    }
+    return false;
 }
-uint8_t SolverPlayer::dead_after(const Yolah& y, uint8_t d, Move m) const {
-    if (options.goal != EndgameGoal::All || m == Move::none() || !(options.targets >> m.to_sq() & 1)) return d;
+// The state after m: "all", a target of nobody taken (the opponent can no longer finish);
+// "keys", the key piece that moved.
+SolverPlayer::State SolverPlayer::after(const Yolah& y, const State& s, Move m) const {
     const int us = y.current_player();
-    return rules.only[us] >> m.to_sq() & 1 ? d : uint8_t(d | (1 << (1 - us)));
+    State a = s;
+    if (options.goal == EndgameGoal::Keys) a.keys = s.keys.after(us, m);
+    if (options.goal == EndgameGoal::All && m != Move::none() && (options.targets >> m.to_sq() & 1) && !(rules.only[us] >> m.to_sq() & 1))
+        a.dead |= uint8_t(1 << (1 - us));
+    return a;
 }
 
 // The value of move m for the side to move in y (the goal's: points, targets taken
 // from now on, first landing, or all its targets first), by the solver; ok = false when
-// it was stopped. d: the dead flags in y (goal "all").
-int SolverPlayer::move_value(const Yolah& y, uint8_t d, Move m, const std::atomic_bool* stop, bool& ok) {
+// it was stopped. s: what the board does not tell, in y.
+int SolverPlayer::move_value(const Yolah& y, const State& s, Move m, const std::atomic_bool* stop, bool& ok) {
     const bool hit = m != Move::none() && (options.targets >> m.to_sq() & 1);
-    if (options.goal == EndgameGoal::First && hit) return 1;
-    if (finishes(y, d, m)) return 1;
+    if (int v; ends(y, s, m, v)) return v;
     Yolah c = y;
     c.play(m);
     const int gain = options.goal == EndgameGoal::Collect && hit ? 1 : 0;
@@ -74,7 +88,8 @@ int SolverPlayer::move_value(const Yolah& y, uint8_t d, Move m, const std::atomi
         const auto [b, w] = c.score();
         return y.current_player() == Yolah::BLACK ? int(b) - int(w) : int(w) - int(b);
     }
-    const EndgameSolver::Result r = solver.solve(c, false, stop, nullptr, dead_after(y, d, m));
+    const State a = after(y, s, m);
+    const EndgameSolver::Result r = solver.solve(c, false, stop, nullptr, a.dead, &a.keys);
     ok = ok && r.complete;
     return gain - r.value;
 }
@@ -87,7 +102,7 @@ Move SolverPlayer::hardest(const Yolah& y, const Yolah::MoveList& moves, int bes
     std::vector<Move> equal;
     bool ok = true;
     for (Move m : moves) {
-        if (move_value(y, dead, m, stop, ok) == best) equal.push_back(m);
+        if (move_value(y, state, m, stop, ok) == best) equal.push_back(m);
         if (!ok) return found;   // out of time: the solver's own move
     }
     if (equal.size() < 2) return found;
@@ -98,13 +113,14 @@ Move SolverPlayer::hardest(const Yolah& y, const Yolah::MoveList& moves, int bes
         Yolah c = y;
         c.play(m);
         int good = 0;
-        if (!over(c) && !(options.goal == EndgameGoal::First && m != Move::none() && (options.targets >> m.to_sq() & 1)) && !finishes(y, dead, m)) {
+        int end_value;
+        if (!over(c) && !ends(y, state, m, end_value)) {
             Yolah::MoveList replies;
             gen_moves(c, replies);
             int opp_best = std::numeric_limits<int>::min();
             std::vector<int> vals;
             for (Move h : replies) {
-                vals.push_back(move_value(c, dead_after(y, dead, m), h, stop, ok));
+                vals.push_back(move_value(c, after(y, state, m), h, stop, ok));
                 if (!ok) return found;
                 opp_best = std::max(opp_best, vals.back());
             }
@@ -116,6 +132,50 @@ Move SolverPlayer::hardest(const Yolah& y, const Yolah::MoveList& moves, int bes
         const bool hit = m != Move::none() && (options.targets >> m.to_sq() & 1);
         const long key = -1000000L * good + 1000L * (options.goal != EndgameGoal::Points && hit) + (long(a.size()) - long(b.size()));
         if (key > best_key) best_key = key, pick = m;
+    }
+    return pick;
+}
+
+// Goal "keys" without a proof (the fallback plays for points, which means nothing here): the
+// move whose worst reply leaves the best room, two plies deep. The room of a side: its key
+// piece with the fewest free squares around it (the next to be shut in), from 0 to 8; a side
+// without key pieces counts 8. The value: our room − the opponent's; a move that ends the game
+// counts its result first (a win, a draw, a loss).
+Move SolverPlayer::keys_guess(const Yolah& y, const Yolah::MoveList& moves) const {
+    auto room = [](const KeyState& k, const Yolah& p, int side) {
+        int r = 8;
+        const uint64_t free = p.free_squares();
+        for (uint64_t b = k.pieces[side]; b; b &= b - 1) r = std::min(r, std::popcount(shift_all_directions(b & -b) & free));
+        return r;
+    };
+    const int us = y.current_player(), them = 1 - us;
+    Move pick = moves[0];
+    int best = std::numeric_limits<int>::min();
+    for (Move m : moves) {
+        int v;
+        int score;
+        if (ends(y, state, m, v)) score = 1000 * v;
+        else {
+            Yolah c = y;
+            c.play(m);
+            const State a = after(y, state, m);
+            Yolah::MoveList replies;
+            gen_moves(c, replies);
+            score = std::numeric_limits<int>::max();
+            for (Move h : replies) {
+                int w;
+                int sc;
+                if (ends(c, a, h, w)) sc = -1000 * w;
+                else {
+                    Yolah d = c;
+                    d.play(h);
+                    const KeyState k = after(c, a, h).keys;
+                    sc = room(k, d, us) - room(k, d, them);
+                }
+                score = std::min(score, sc);
+            }
+        }
+        if (score > best) best = score, pick = m;
     }
     return pick;
 }
@@ -136,7 +196,7 @@ Move SolverPlayer::play(Yolah yolah) {
             std::unique_lock lk(m);
             if (!cv.wait_for(lk, std::chrono::microseconds(microseconds), [&] { return done; })) stop = true;
         });
-        const EndgameSolver::Result r = solver.solve(yolah, false, &stop, nullptr, dead);
+        const EndgameSolver::Result r = solver.solve(yolah, false, &stop, nullptr, state.dead, &state.keys);
         Move chosen = r.move;
         if (r.complete && r.move != Move::none()) chosen = hardest(yolah, moves, r.value, r.move, &stop);
         {
@@ -149,6 +209,10 @@ Move SolverPlayer::play(Yolah yolah) {
             last = "exact: final lead " + std::to_string(r.value) + (chosen != r.move ? " (hardest of the equal moves)" : "");
             return chosen;
         }
+    }
+    if (options.goal == EndgameGoal::Keys) {   // no proof: two plies on the key pieces' room (keys_guess)
+        last = "no proof (key pieces' room)";
+        return keys_guess(yolah, moves);
     }
     if (options.goal != EndgameGoal::Points) {
         // No proof, a target goal: a move onto a target if there is one (First: it

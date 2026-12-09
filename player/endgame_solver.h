@@ -3,6 +3,7 @@
 #include "game.h"
 #include "solo_region.h"
 #include "target_rules.h"
+#include "key_rules.h"
 #include <array>
 #include <atomic>
 #include <condition_variable>
@@ -71,12 +72,19 @@ enum class EndgameOrdering {
 //            finishing: 0. Who took a target is not on the board (a hole), so the
 //            two dead flags are part of the search's state (Worker::dead, in the
 //            table's key); solve() takes those of the game so far.
+//   Keys     some pieces are key pieces (game/key_rules.h): a side wins when a key piece
+//            of the opponent can no longer move, after one of its moves, and loses when one
+//            of its own can no longer move (the side that moved wins when both happen); an
+//            optional limit of plies, after which the sides with key pieces have held (+1,
+//            −1, or 0 when both have some). Which pieces are the key ones, and the plies
+//            left, are not on the board: they are part of the search's state (Worker::keys,
+//            in the table's key); solve() takes those of the game so far.
 // The remaining value still depends on the board and the side to move only
 // (the targets are fixed for the solver's lifetime), so the table works as is.
 // Targets may also belong to one side and have an order (game/target_rules.h):
 // they are then walls for some side; the moves and the end follow them, and
 // they too depend on the board alone.
-enum class EndgameGoal { Points, Collect, First, All };
+enum class EndgameGoal { Points, Collect, First, All, Keys };
 struct EndgameSolverOptions {
     EndgameOrdering ordering = EndgameOrdering::Fastest;
     int brute_force_free = 6;   // at most this many free squares: no table, no ordering
@@ -136,7 +144,9 @@ public:
     // opponent, minus any handicap; First: 0). The result's value includes it.
     // dead (All): bit `side` set when that side can no longer take all its targets (a
     // target of nobody taken by its opponent so far).
-    Result solve(const Yolah& yolah, bool wld_only, const std::atomic_bool* stop = nullptr, const int* current = nullptr, uint8_t dead = 0);
+    // keys (Keys): the key pieces where they stand now, and the plies left before the limit.
+    Result solve(const Yolah& yolah, bool wld_only, const std::atomic_bool* stop = nullptr, const int* current = nullptr, uint8_t dead = 0,
+                 const KeyState* keys = nullptr);
     // A node budget for the next solves (0 = none): a solve that reaches it stops
     // like with the stop flag (complete = false). Used by the MCTS leaves
     // (player/leaf_minimax.h, "proven only"), where a clock per solve costs too much.
@@ -175,6 +185,7 @@ private:
         Yolah pos;                      // the node's position, its hash
         uint64_t hash = 0;
         uint8_t dead = 0;               // All: its dead flags (Worker::dead)
+        KeyState keys;                  // Keys: its key pieces (Worker::keys)
         // The moves (a plain array: a copied Yolah::MoveList would keep its end
         // pointer into the original list, on the master's stack).
         Move moves[Yolah::MAX_NB_MOVES];
@@ -198,6 +209,7 @@ private:
         SplitPoint* sp = nullptr;
         solo::Solver* solo = nullptr;   // the cluster solver of this thread (options.regions)
         uint8_t dead = 0;               // All: the sides that can no longer finish, at the node searched
+        KeyState keys;                  // Keys: the key pieces and the plies left, at the node searched
     };
     // One cluster solver per thread, kept from solve to solve (its memory grows).
     std::vector<std::unique_ptr<solo::Solver>> solos;
@@ -241,7 +253,7 @@ private:
         if (options.goal == EndgameGoal::Points) return m != Move::none();
         const bool hit = m != Move::none() && (options.targets >> m.to_sq() & 1);
         if (options.goal == EndgameGoal::Collect) return hit;
-        if (options.goal == EndgameGoal::All) return 0;   // (its win: in move_value, the last target taken)
+        if (options.goal == EndgameGoal::All || options.goal == EndgameGoal::Keys) return 0;   // (their wins: in move_value)
         return hit ? FIRST_WIN : 0;
     }
     // The search must stop: the stop flag, the node budget, or a cutoff at one of

@@ -166,7 +166,7 @@ details.mobile-toc ol { columns: 1; }
 <p>The positions come from the games of <code>data/games</code> (the format of <code>data/generate_games</code>). From each game picked, one position with a number of free squares in the chosen range is drawn at random.</p>
 </div>
 
-<h3 id="s1-goals"><span class="num">1.1</span>The four goals</h3>
+<h3 id="s1-goals"><span class="num">1.1</span>The five goals</h3>
 <div class="tbl wide"><table>
 <thead><tr><th>Goal (<code>--goals</code>)</th><th>Value of a move</th><th>The puzzle</th><th>Targets drawn</th></tr></thead>
 <tbody>
@@ -174,6 +174,7 @@ details.mobile-toc ol { columns: 1; }
 <tr><td><code>collect</code></td><td>targets taken, player − opponent</td><td>"take V more targets" (V cibles de plus)</td><td>2 to 5 free squares, at random, <code>--tries</code> sets per position</td></tr>
 <tr><td><code>first</code></td><td>+1 if the player lands on a target first, −1 if the opponent does, 0 if nobody</td><td>"be first on a target" (Première cible)</td><td>1 to 3 free squares; a set is skipped when a target can be reached at once by either side</td></tr>
 <tr><td><code>all</code></td><td>+1 if the player takes all its targets first, −1 if the opponent takes all its own first, 0 if nobody does</td><td>"take all your targets first" (Toutes ses cibles)</td><td>2 to 5 targets of the player and 0 to 2 of the opponent, each side's a wall for the other; numbered with <code>--order</code></td></tr>
+<tr><td><code>keys</code></td><td>+1 if the player wins by the key pieces (a key piece of the opponent shut in, or the limit held), −1 if it loses, 0 a draw</td><td>"hold N turns", "shut it in within N turns", or a race (Pièces clés)</td><td>no targets: key pieces and a limit (section 1.3)</td></tr>
 </tbody></table></div>
 <div class="col">
 <p>For <code>collect</code>, <code>first</code> and <code>all</code>, the generator tries up to <code>--tries</code> random sets of targets per position and keeps the first set that gives a candidate (one candidate per position and goal).</p>
@@ -188,6 +189,18 @@ details.mobile-toc ol { columns: 1; }
 </ul>
 <p>The legal moves, the end of the game (both sides blocked, walls included) and the exact solver all follow the walls, so the key move and the measures are those of the puzzle as the application plays it. A side blocked only by walls passes; a wall can open when a target is taken. <code>--block</code> keeps plain targets.</p>
 <p>Checked: 15 puzzles generated this way (<code>all</code> with <code>--order</code> on random games, and <code>collect</code>, <code>first</code>, <code>all</code> with <code>--owners --order</code> on real games) were each found feasible with the same single key move by the application's own verifier (<code>yolah_app --verify-puzzle FILE</code>, the editor's "Vérifier").</p>
+</div>
+
+<h3 id="s1-keys"><span class="num">1.3</span>Key pieces (<code>--goals keys</code>)</h3>
+<div class="col">
+<p>A key piece (<code>game/key_rules.h</code>) makes its side lose when it can no longer move: after every move, a key piece of the opponent shut in wins for the side that moved, one of its own loses (the side that moved wins when its move shuts in one of each). A limit of N turns ends the game after N moves of each side: the sides with key pieces have held (one side alone wins, both draw). For each position, <code>--tries</code> times, the generator draws one of the kinds given by <code>--keys</code> (all three by default) and a key piece at random among the pieces with room (at least 2 free squares around them):</p>
+<ul>
+<li><code>defend</code>: a key piece of the player, to hold. The limit is the <strong>largest</strong> number of turns the player still holds against the best attack (one more and it fails), found by solving the position for 1, 2, … turns; a position held for <code>--max-turns</code> (10) or not even for one turn is dropped.</li>
+<li><code>hunt</code>: a key piece of the opponent, to shut in. The limit is the <strong>smallest</strong> number of turns within which the player succeeds, up to <code>--max-turns</code>.</li>
+<li><code>race</code>: one key piece each, no limit: the first to shut in the other's wins.</li>
+</ul>
+<p>The position is then examined like the other goals: a single key move must reach +1. With a limit, the score gets the number of turns divided by 2 (a longer defence or hunt is a deeper puzzle), and the note in <code>text</code> names the kind and the turns. <code>--lone</code> (<code>defend</code>, <code>hunt</code>) makes it a 4 against 1: the other pieces of the side with the key piece are shut in from the start, the free squares around them turned into holes (a key piece left with less than 2 free squares around drops the try).</p>
+<p>The naive player of the rank (section 3.1) plays a move that wins at once, then the one that leaves its key pieces the most room against the opponent's, then mobility. Checked: 15 puzzles of the three kinds (8 mixed, 3 races, 4 with <code>--lone</code>, from random games) were each found feasible with the same single key move by the application's verifier. They come fast: 1.4 s for 300 random positions of 12 to 18 free squares (73 candidates).</p>
 </div>
 </section>
 
@@ -215,6 +228,9 @@ cmake --build . --target puzzle_gen
 <script type="text/x-code" data-lang="bash" data-title="numbered targets of one side, every target goal, real games">
 ./puzzle_gen ../data/games --goals collect,first,all --owners --order --free 12-16 --positions 2000 --n 10 --out ~/tmp/puzzles
 </script>
+<script type="text/x-code" data-lang="bash" data-title="key pieces: defence and hunt, 4 against 1 (section 1.3)">
+./puzzle_gen --random --goals keys --keys defend,hunt --lone --free 14-22 --positions 400 --tries 4 --n 10 --out ~/tmp/puzzles
+</script>
 <script type="text/x-code" data-lang="bash" data-title="block first, then race (section 4)">
 ./puzzle_gen ../data/games --out ~/tmp/puzzles --goals first --block --free 12-26 --positions 8000 --tries 20 --n 10 --min-rank 1
 </script>
@@ -223,7 +239,7 @@ cmake --build . --target puzzle_gen
 </div>
 <script type="text/x-code" data-lang="text" data-title="output">
 3000 positions (12 to 24 free squares) from 3000 games
-  50 / 3000 positions: 0 points, 0 collect, 4 first, 0 all
+  50 / 3000 positions: 0 points, 0 collect, 4 first, 0 all, 0 keys
   ...
 first: 37 candidates, best 3 written
   gen_first_01.json  score 16  V 1 (other -1)  key f5-f4  rank 6/12  precise 1 in 4  23 free
@@ -259,6 +275,9 @@ first: 37 candidates, best 3 written
 <tr><td><code>--walks W</code></td><td>8</td><td>with <code>--retro</code>: the walks back tried per position (one candidate per game is kept)</td></tr>
 <tr><td><code>--order</code></td><td>off</td><td>numbered targets, 1, 2, … in each group (section 1.2)</td></tr>
 <tr><td><code>--owners</code></td><td>off</td><td><code>collect</code>, <code>first</code>: each target the player's, the opponent's or nobody's, at random (section 1.2)</td></tr>
+<tr><td><code>--keys K,…</code></td><td>defend,hunt,race</td><td><code>keys</code>: the kinds drawn (section 1.3)</td></tr>
+<tr><td><code>--max-turns N</code></td><td>10</td><td><code>keys</code>: the longest limit tried for <code>defend</code> and <code>hunt</code></td></tr>
+<tr><td><code>--lone</code></td><td>off</td><td><code>keys</code> (<code>defend</code>, <code>hunt</code>): the other pieces of the side with the key piece shut in from the start, a 4 against 1</td></tr>
 <tr><td><code>--block-shut</code></td><td>off</td><td>as <code>--block</code>, the threatening piece shut in (no move left) rather than only cut off</td></tr>
 </tbody></table></div>
 
@@ -269,7 +288,7 @@ first: 37 candidates, best 3 written
 <tr><td><b>rank</b></td><td>the key move's rank for a naive player who looks one move ahead: its mobility minus the opponent's, plus, for the targets, taking one now or threatening one next (<code>all</code>: taking one of its own now, then threatening the next one), its moves following the walls. 1 = the obvious move; larger = a surprise. Every move ranked before the key move fails: they are the traps.</td></tr>
 <tr><td><b>precise</b></td><td>along the main line (the key move, the solver's best reply, …), the player's turns, up to 4, where again a single move keeps the value: how many exact moves the puzzle asks for.</td></tr>
 <tr><td><b>in</b></td><td><code>first</code> only: the fewest player moves to force a landing, found by a small search up to 5 moves (0 = not within 5).</td></tr>
-<tr><td><b>score</b></td><td>3 × precise + min(rank − 1, 8), plus 2 × in for <code>first</code>: the sort key; the <code>--n</code> best of each goal are written.</td></tr>
+<tr><td><b>score</b></td><td>3 × precise + min(rank − 1, 8), plus 2 × in for <code>first</code>, plus the turns / 2 for <code>keys</code> with a limit: the sort key; the <code>--n</code> best of each goal are written.</td></tr>
 </tbody></table></div>
 <div class="col">
 <p>The solver plays with the application's settings for puzzles: no pass rule, private regions solved apart. The values are therefore the values of the puzzle as the application plays it.</p>
@@ -335,6 +354,7 @@ block: 355 unique key moves, 72 cut a threatening piece's way, 12 shut one in, 1
 <tr><td><code>opponent</code></td><td>the exact solver</td></tr>
 <tr><td><code>goal</code>, <code>margin</code>, <code>targets</code></td><td>the goal, V, the targets</td></tr>
 <tr><td><code>target owners</code>, <code>target order</code></td><td>the targets of one side (<code>{"c3": "black"}</code>) and the numbers (<code>{"c3": 1}</code>), when there are some</td></tr>
+<tr><td><code>key pieces</code>, <code>turns</code></td><td><code>keys</code>: the squares of the key pieces (<code>["e4"]</code>) and the limit in turns (0: none)</td></tr>
 <tr><td><code>bonus black</code>, <code>bonus white</code></td><td>the scores of the position (points: the difference that matters)</td></tr>
 <tr><td>early end</td><td>played to the end on a win or a loss; stop when either side is blocked</td></tr>
 </tbody></table></div>

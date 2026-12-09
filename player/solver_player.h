@@ -19,7 +19,7 @@
 //
 //   { "name": "SolverPlayer", "microseconds": 5000000, "max free": 36,
 //     "tt bits": 22, "nb threads": 8, "fallback": { ...a player configuration... },
-//     "goal": "points" | "collect" | "first" | "all", "targets": "<64-bit mask>",
+//     "goal": "points" | "collect" | "first" | "all" | "keys", "targets": "<64-bit mask>",
 //     "only black": "<mask>", "only white": "<mask>", "order": [64 numbers] }
 //
 // "goal" and "targets" (the app's target puzzles, EndgameGoal): the solver then
@@ -27,6 +27,8 @@
 // that wins), else the fallback plays (for points). "only black" / "only white" (the
 // targets of one side) and "order" (by square, 0: none): the walls of game/target_rules.h;
 // every move then follows them (a fallback move that crosses a wall is replaced).
+// "keys" (game/key_rules.h): the key pieces and the limit come from the game (set_state);
+// without a proof, the move whose worst reply leaves its key pieces the most room (keys_guess).
 //
 // The solver's "pass rule" (a player who must pass has lost) is off: it only
 // holds for positions reached by normal play, and a puzzle's starting bonus
@@ -46,16 +48,25 @@ class SolverPlayer : public Player {
     std::unique_ptr<Player> fallback;
     std::atomic_bool stop_proof{false};   // the proof's stop: its watchdog or request_stop
     std::string last;   // what the last move came from (info)
-    // "all": the sides that can no longer take all their targets (set by the game, set_dead)
-    uint8_t dead = 0;
-    int move_value(const Yolah& y, uint8_t dead, Move m, const std::atomic_bool* stop, bool& ok);
-    uint8_t dead_after(const Yolah& y, uint8_t dead, Move m) const;
-    bool finishes(const Yolah& y, uint8_t dead, Move m) const;
+    // What the board does not tell (set by the game, set_state): "all", the sides that can
+    // no longer take all their targets; "keys", the key pieces and the plies left.
+    struct State {
+        uint8_t dead = 0;
+        KeyState keys;
+    };
+    State state;
+    int move_value(const Yolah& y, const State& s, Move m, const std::atomic_bool* stop, bool& ok);
+    State after(const Yolah& y, const State& s, Move m) const;
+    // Whether m ends the game at once ("first": a target; "all": its last target; "keys": a
+    // key piece blocked, or the limit), and its value for the side to move.
+    bool ends(const Yolah& y, const State& s, Move m, int& value) const;
+    Move keys_guess(const Yolah& y, const Yolah::MoveList& moves) const;
     Move hardest(const Yolah& y, const Yolah::MoveList& moves, int best, Move found, const std::atomic_bool* stop);
 public:
     // Goal "all": who took the targets is not on the board; the game tells, before play():
     // bit `side` set when a target of nobody was taken by that side's opponent.
-    void set_dead(uint8_t d) { dead = d; }
+    // Goal "keys": where the key pieces stand, and the plies left before the limit.
+    void set_state(uint8_t dead, const KeyState& keys) { state = {dead, keys}; }
     explicit SolverPlayer(const json& j);
     Move play(Yolah yolah) override;
     void request_stop() override { stop_proof = true; if (fallback) fallback->request_stop(); }

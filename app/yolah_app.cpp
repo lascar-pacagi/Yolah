@@ -853,8 +853,9 @@ public:
         }));
     }
 
-    // dead: the goal "all"'s flags of the game (TargetsTaken::dead), for the exact solver.
-    void think(const Yolah& pos, uint64_t token, uint8_t dead = 0) {
+    // dead, keys: the goal "all"'s flags and the goal Keys's key pieces of the game
+    // (TargetsTaken::dead, keys), for the exact solver.
+    void think(const Yolah& pos, uint64_t token, uint8_t dead = 0, KeyState keys = {}) {
         cancel();
         auto job = std::make_shared<Job>();
         job->token = token;
@@ -862,7 +863,7 @@ public:
         auto sh = sh_;
         const bool random = random_moves_ > 0 && std::uniform_real_distribution<double>(0, 1)(rng_) < random_moves_;
         const uint32_t seed = rng_();
-        thread_ = std::thread([sh, job, pos, random, seed, dead] {
+        thread_ = std::thread([sh, job, pos, random, seed, dead, keys] {
             std::lock_guard lock(sh->m);
             if (random) {   // a random move, after a short pause (as if it thought)
                 auto mv = legal_moves(pos);
@@ -877,7 +878,7 @@ public:
                     sh->player = Player::create(sh->cfg);
                     { std::lock_guard il(sh->info_m); sh->info = sh->player->info(); }
                 }
-                if (auto* sp = dynamic_cast<SolverPlayer*>(sh->player.get())) sp->set_dead(dead);
+                if (auto* sp = dynamic_cast<SolverPlayer*>(sh->player.get())) sp->set_state(dead, keys);
                 const double t0 = now_seconds();
                 // running: the player cancel() may ask to stop; a cancel that came before is
                 // seen here (play() clears the player's stop flag when it starts)
@@ -5277,6 +5278,7 @@ const std::vector<std::pair<std::string, std::string>> HOLE_STYLES = {
     {"pit", "Selon le th\xC3\xA8me"}, {"lava", "Lave"}, {"water", "Eau"}, {"void", "Vide \xC3\xA9toil\xC3\xA9"}, {"ice", "Glace"}, {"bush", "Buisson"}};
 
 constexpr int MAX_BONUS = 20;   // a puzzle's starting points per side: 0..MAX_BONUS
+constexpr int MAX_TURNS = 30;   // a puzzle's limit in turns (goal Keys): 0..MAX_TURNS
 constexpr int MAX_END_DELAY = 3;   // a puzzle stops at most this many player moves after its outcome is settled
 struct Puzzle {
     std::string id, name = "Nouveau puzzle", text;
@@ -5291,8 +5293,14 @@ struct Puzzle {
     // (puzzle_opponent): the other AIs play for points.
     // All: be the first to take ALL one's targets (one's own and those of nobody: a target of
     // nobody taken by the opponent makes it impossible); nobody: a draw.
-    enum Goal { Points = 0, Collect = 1, First = 2, All = 3 };
+    // Keys: some pieces are key pieces (game/key_rules.h); a side whose key piece can no
+    // longer move loses at once, the side that moved winning when one move blocks a key piece
+    // of each. With `turns` > 0: after that many moves of each side, the sides with key
+    // pieces have held (one side alone: it wins; both: a draw).
+    enum Goal { Points = 0, Collect = 1, First = 2, All = 3, Keys = 4 };
     int goal = Points;
+    uint64_t key_pieces = 0;        // Keys: the squares of the key pieces at the start (a1 = bit 0)
+    int turns = 0;                  // Keys: the limit, in moves of each side (0: none)
     uint64_t targets = 0;           // the target squares (a1 = bit 0)
     // The targets of one side (BLACK, WHITE; the others: of nobody) and their numbers (0: no
     // order): the walls of game/target_rules.h (puzzle_walls). Target goals only.
@@ -5349,7 +5357,14 @@ json puzzle_to_json(const Puzzle& p) {
     return {{"name", p.name}, {"text", p.text}, {"board", rows}, {"to move", p.to_move == BLACK ? "black" : "white"},
             {"player", p.human == BLACK ? "black" : "white"}, {"opponent", p.opponent}, {"margin", p.margin},
             {"bonus black", p.bonus[BLACK]}, {"bonus white", p.bonus[WHITE]},
-            {"goal", p.goal == Puzzle::Collect ? "collect" : p.goal == Puzzle::First ? "first" : p.goal == Puzzle::All ? "all" : "points"},
+            {"goal", p.goal == Puzzle::Collect ? "collect" : p.goal == Puzzle::First ? "first" : p.goal == Puzzle::All ? "all" : p.goal == Puzzle::Keys ? "keys" : "points"},
+            {"key pieces", [&] {      // ["e5"]: the squares of the key pieces at the start
+                 json t = json::array();
+                 for (int sq = 0; sq < 64; sq++)
+                     if ((p.key_pieces >> sq & 1) && (p.cells[sq] == 'B' || p.cells[sq] == 'W')) t.push_back(std::string{char('a' + sq % 8), char('1' + sq / 8)});
+                 return t;
+             }()},
+            {"turns", p.turns},
             {"targets", [&] {
                  json t = json::array();
                  for (int sq = 0; sq < 64; sq++)
@@ -5404,8 +5419,9 @@ Puzzle puzzle_from_json(const json& j, const std::string& id) {
     p.time_index = std::clamp(int(jnum(j, "time index", 1)), 0, int(TIMES.size()) - 1);
     {
         const std::string g = jstr(j, "goal", "points");
-        p.goal = g == "collect" ? Puzzle::Collect : g == "first" ? Puzzle::First : g == "all" ? Puzzle::All : Puzzle::Points;
+        p.goal = g == "collect" ? Puzzle::Collect : g == "first" ? Puzzle::First : g == "all" ? Puzzle::All : g == "keys" ? Puzzle::Keys : Puzzle::Points;
     }
+    p.turns = std::clamp(int(jnum(j, "turns", 0)), 0, MAX_TURNS);
     if (j.contains("targets") && j["targets"].is_array())
         for (auto& t : j["targets"])
             if (t.is_string() && t.get<std::string>().size() == 2) {
@@ -5418,6 +5434,9 @@ Puzzle puzzle_from_json(const json& j, const std::string& id) {
             const int sq = square_of(k);
             if (sq >= 0 && v.is_string()) p.target_only[v.get<std::string>() == "white" ? WHITE : BLACK] |= uint64_t(1) << sq;
         }
+    if (j.contains("key pieces") && j["key pieces"].is_array())
+        for (auto& k : j["key pieces"])
+            if (k.is_string() && square_of(k.get<std::string>()) >= 0) p.key_pieces |= uint64_t(1) << square_of(k.get<std::string>());
     if (j.contains("target order") && j["target order"].is_object())
         for (auto& [k, v] : j["target order"].items()) {
             const int sq = square_of(k);
@@ -5457,12 +5476,25 @@ Yolah puzzle_position(const Puzzle& p) {
     y.set_state(b, w, e, uint16_t(p.bonus[BLACK]), uint16_t(p.bonus[WHITE]), p.to_move == BLACK ? 0 : 1);
     return y;
 }
+// The key pieces at the start (goal Keys; none otherwise): those still on a piece of the
+// board (the editor may have moved or removed one), and the limit in plies.
+KeyState puzzle_keys(const Puzzle& p) {
+    KeyState k;
+    if (p.goal != Puzzle::Keys) return k;
+    for (int sq = 0; sq < 64; sq++)
+        if (p.key_pieces >> sq & 1) {
+            if (p.cells[sq] == 'B') k.pieces[BLACK] |= uint64_t(1) << sq;
+            else if (p.cells[sq] == 'W') k.pieces[WHITE] |= uint64_t(1) << sq;
+        }
+    k.left = p.turns > 0 ? 2 * p.turns : -1;
+    return k;
+}
 // Why the puzzle cannot be played ("" when it can).
 // The walls of a target puzzle (game/target_rules.h): its targets, their owners and
 // numbers. Inactive (no walls) with the Points goal or without owners and numbers.
 TargetRules puzzle_walls(const Puzzle& p) {
     TargetRules r;
-    if (p.goal == Puzzle::Points) return r;
+    if (p.goal == Puzzle::Points || p.goal == Puzzle::Keys) return r;
     r.targets = p.targets;
     for (int side : {BLACK, WHITE}) r.only[side] = p.target_only[size_t(side)] & p.targets;
     for (int s = 0; s < 64; s++) r.order[s] = p.targets >> s & 1 ? p.target_order[size_t(s)] : 0;
@@ -5489,7 +5521,14 @@ std::string puzzle_problem(const Puzzle& p) {
         if (const int n = side_mobility(puzzle_position(p), side); n > Yolah::MAX_NB_MOVES)
             return strf("Trop de coups possibles pour les %s (%d, au plus %d) : ajoutez des trous.", side == BLACK ? "Noirs" : "Blancs", n, int(Yolah::MAX_NB_MOVES));
     if (over_with(puzzle_position(p), walls_or_null(walls))) return "Personne ne peut bouger : la partie serait d\xC3\xA9j\xC3\xA0 finie.";
-    if (p.goal != Puzzle::Points && (p.targets & puzzle_position(p).free_squares()) == 0) return "Placez au moins une cible sur une case libre (pinceau Cible).";
+    if (p.goal == Puzzle::Keys) {
+        const KeyState k = puzzle_keys(p);
+        if (!k.active()) return "Pi\xC3\xA8" "ces cl\xC3\xA9" "s : d\xC3\xA9signez au moins une pi\xC3\xA8" "ce (pinceau Cl\xC3\xA9).";
+        if (KeyState::any_blocked(k.pieces[BLACK] | k.pieces[WHITE], puzzle_position(p).free_squares())) return "Une pi\xC3\xA8" "ce cl\xC3\xA9 est d\xC3\xA9j\xC3\xA0 bloqu\xC3\xA9" "e.";
+        if (p.turns == 0 && (k.pieces[BLACK] == 0 || k.pieces[WHITE] == 0))
+            return "Pi\xC3\xA8" "ces cl\xC3\xA9" "s d'un seul camp : fixez un nombre de tours (sans limite, ce camp finit toujours bloqu\xC3\xA9).";
+    }
+    else if (p.goal != Puzzle::Points && (p.targets & puzzle_position(p).free_squares()) == 0) return "Placez au moins une cible sur une case libre (pinceau Cible).";
     if (p.goal == Puzzle::All && all_targets_of(p, p.human) == 0) return "Toutes les cibles : il faut au moins une cible au joueur (la sienne ou \xC3\xA0 personne).";
     return "";
 }
@@ -5499,16 +5538,25 @@ std::string puzzle_opponent(const Puzzle& p) { return p.goal == Puzzle::Points ?
 // The targets taken so far by each side: the destinations of the moves on a target.
 // And, for the goal "all", the sides that can no longer take all their targets: a target
 // of nobody taken by their opponent (who took a target is not on the board: a hole).
+// And, for the goal Keys, where the key pieces stand and the plies left (KeyState).
 struct TargetsTaken {
     std::array<int, 2> n{0, 0};
     uint8_t dead = 0;
+    KeyState keys;
     int& operator[](int side) { return n[size_t(side)]; }
     int operator[](int side) const { return n[size_t(side)]; }
 };
-TargetsTaken targets_taken(const Puzzle& p, const Match& m) {
+// At the start of the puzzle: nothing taken, the key pieces where the puzzle puts them.
+TargetsTaken puzzle_start_state(const Puzzle& p) {
     TargetsTaken t;
+    t.keys = puzzle_keys(p);
+    return t;
+}
+TargetsTaken targets_taken(const Puzzle& p, const Match& m) {
+    TargetsTaken t = puzzle_start_state(p);
     for (size_t i = 0; i < m.history.size(); i++) {
         const Move mv = m.history[i];
+        if (p.goal == Puzzle::Keys) t.keys = t.keys.after(m.side_of(i), mv);
         if (mv == Move::none() || !(p.targets >> mv.to_sq() & 1)) continue;
         const int side = m.side_of(i);
         t[side]++;
@@ -5524,12 +5572,34 @@ bool finishes_all(const Puzzle& p, const Yolah& y, uint8_t dead, Move m) {
     const int us = y.current_player();
     return !(dead >> us & 1) && (all_targets_of(p, us) & y.free_squares() & ~(uint64_t(1) << m.to_sq())) == 0;
 }
+// The state after move m of the side to move of y: the targets it takes, the dead flags
+// (All), the key pieces (Keys).
+void advance(const Puzzle& p, TargetsTaken& t, const Yolah& y, Move m) {
+    const int side = y.current_player();
+    if (p.goal == Puzzle::Keys) { t.keys = t.keys.after(side, m); return; }
+    if (m == Move::none() || p.goal == Puzzle::Points || !(p.targets >> m.to_sq() & 1)) return;
+    t[side]++;
+    if (!(p.target_only[size_t(side)] >> m.to_sq() & 1)) t.dead |= uint8_t(1 << (1 - side));
+}
+// Whether move m of the side to move of y ends the game at once, and how for its player
+// (value: +1 won, −1 lost, 0 a draw): First, a target; All, its last target; Keys, a key
+// piece blocked or the limit (t: the state before m).
+bool ends_at_once(const Puzzle& p, const Yolah& y, const TargetsTaken& t, Move m, int& value) {
+    value = 1;
+    if (p.goal == Puzzle::First) return m != Move::none() && (p.targets >> m.to_sq() & 1);
+    if (p.goal == Puzzle::All) return finishes_all(p, y, t.dead, m);
+    if (p.goal != Puzzle::Keys) return false;
+    Yolah c = y;
+    c.play(m);
+    return t.keys.after(y.current_player(), m).ends(c, y.current_player(), value);
+}
 // The exact solver set for a puzzle's goal.
 EndgameSolver::Options puzzle_solver_options(const Puzzle& p, int tt_bits) {
     EndgameSolver::Options opt;
     opt.pass_rule = false;   // a puzzle's starting bonus can let a blocked player win
     opt.tt_bits = tt_bits;
-    opt.goal = p.goal == Puzzle::Collect ? EndgameGoal::Collect : p.goal == Puzzle::First ? EndgameGoal::First : p.goal == Puzzle::All ? EndgameGoal::All : EndgameGoal::Points;
+    opt.goal = p.goal == Puzzle::Collect ? EndgameGoal::Collect : p.goal == Puzzle::First ? EndgameGoal::First : p.goal == Puzzle::All ? EndgameGoal::All
+             : p.goal == Puzzle::Keys ? EndgameGoal::Keys : EndgameGoal::Points;
     // The private regions as exact reserves (Points goal): on positions of 22 to 26
     // free squares from real games, 2.5× faster on one thread, 4.4× on eight.
     opt.regions = true;
@@ -5557,7 +5627,7 @@ int puzzle_lead(EndgameSolver& solver, const Yolah& y0, const Puzzle& p, Targets
         r = solver.solve(y, true, stop);
     } else {
         const int current = p.goal == Puzzle::Collect ? sign * (taken[human] - taken[1 - human] - (p.margin - 1)) : 0;
-        r = solver.solve(y0, true, stop, &current, taken.dead);
+        r = solver.solve(y0, true, stop, &current, taken.dead, &taken.keys);
     }
     ok = r.complete;
     return sign * r.value;
@@ -5570,6 +5640,34 @@ int puzzle_lead(EndgameSolver& solver, const Yolah& y0, const Puzzle& p, Targets
 // the order (a wall for now) is dimmed, with a padlock of the colour of each side it
 // is closed to.
 const Rgba TARGET_RED = hex(0xff4d4d);
+const Rgba KEY_GOLD = hex(0xffc93c);   // the key pieces (goal Keys)
+// A key piece's mark: a small crown (a band and three points), of radius r around c.
+void draw_key_mark(V2 c, float r, Rgba col) {
+    const std::vector<V2> crown{{-1.0f, 0.55f}, {1.0f, 0.55f}, {1.0f, -0.55f}, {0.5f, -0.05f}, {0.0f, -0.75f}, {-0.5f, -0.05f}, {-1.0f, -0.55f}};
+    std::vector<V2> pts;
+    for (V2 v : crown) pts.push_back(c + v * r);
+    draw::poly_around(c + V2{0, 0.2f * r}, pts, col);
+}
+// The key pieces on a board, in two layers like the targets: a gold ring on their square
+// under the piece, and a crown in the square's corner over it. A key piece that can no
+// longer move (its side has lost, or will: KeyState::verdict) turns red.
+void draw_keys(const BoardView& board, const KeyState& k, const Yolah& pos, bool badges) {
+    const float q = board.sq();
+    for (int side : {BLACK, WHITE})
+        for (uint64_t b = k.pieces[side]; b; b &= b - 1) {
+            const int sq = __builtin_ctzll(b);
+            const Box c = board.square(sq);
+            const Rgba col = KeyState::any_blocked(b & -b, pos.free_squares()) ? TARGET_RED : KEY_GOLD;
+            if (!badges) {
+                draw::circle(c.center(), q * 0.44f, with_alpha(col, 0.2f));
+                draw::ring(c.center(), q * 0.44f, q * 0.045f, col);
+            } else {
+                const V2 o{c.x + q * 0.18f, c.y + q * 0.17f};
+                draw::circle(o, q * 0.14f, hex(0x000000, 150));
+                draw_key_mark(o, q * 0.09f, col);
+            }
+        }
+}
 // Two layers: the targets still free under the pieces (a figurine standing over the
 // square above covers them: BoardView::Look::under_pieces), the badges (taken) above them.
 // force: also with the Points goal (the editor's "Cible" brush shows them).
@@ -5659,16 +5757,12 @@ std::vector<int> prove_moves(const Puzzle& p, const Yolah& pos, TargetsTaken tak
         EndgameSolver s(puzzle_solver_options(p, 21));
         for (size_t i; (i = next.fetch_add(1)) < n;) {
             const Move m = moves[i];
-            const bool hit = m != Move::none() && (p.targets >> m.to_sq() & 1) && p.goal != Puzzle::Points;
-            if (hit && p.goal == Puzzle::First) { key[i] = 1; continue; }   // on a target: won at once
-            if (finishes_all(p, y, taken.dead, m)) { key[i] = 1; continue; }   // its last target: won at once
+            // won or lost at once: a target (First), its last one (All), a key piece blocked or the limit (Keys)
+            if (int v; ends_at_once(p, y, taken, m, v)) { key[i] = v > 0; continue; }
             Yolah c = y;
             c.play(m);
             TargetsTaken t = taken;
-            if (hit) {
-                t[p.human]++;
-                if (!(p.target_only[size_t(p.human)] >> m.to_sq() & 1)) t.dead |= uint8_t(1 << (1 - p.human));
-            }
+            advance(p, t, y, m);
             bool ok = false;
             const int d = puzzle_lead(s, c, p, t, stop, ok);
             key[i] = !ok ? -1 : d > 0;
@@ -5739,8 +5833,8 @@ struct PuzzleCheck {
 
 // What the verdict depends on: the board, who moves, who plays, the goal and the bonuses.
 std::string puzzle_check_key(const Puzzle& p) {
-    return std::string(p.cells.begin(), p.cells.end()) + strf("|%d|%d|%d|%d|%d|%d|%llx|%llx|%llx|", p.to_move, p.human, p.margin, p.bonus[BLACK], p.bonus[WHITE], p.goal, (unsigned long long)p.targets,
-                                                                     (unsigned long long)p.target_only[BLACK], (unsigned long long)p.target_only[WHITE])
+    return std::string(p.cells.begin(), p.cells.end()) + strf("|%d|%d|%d|%d|%d|%d|%llx|%llx|%llx|%llx|%d|", p.to_move, p.human, p.margin, p.bonus[BLACK], p.bonus[WHITE], p.goal, (unsigned long long)p.targets,
+                                                                     (unsigned long long)p.target_only[BLACK], (unsigned long long)p.target_only[WHITE], (unsigned long long)p.key_pieces, p.turns)
            + std::string(p.target_order.begin(), p.target_order.end());
 }
 
@@ -5759,16 +5853,12 @@ std::string puzzle_difficulty(const Puzzle& p, const Yolah& pos, const Yolah::Mo
     std::vector<Move> moves(first_moves.begin(), first_moves.end());
     const TargetRules walls = puzzle_walls(p);
     const TargetRules* wp = walls_or_null(walls);
-    auto play = [&](Yolah& y, TargetsTaken& tk, Move m) {   // a move, and the targets it takes
-        const int side = y.current_player();
-        if (m != Move::none() && p.goal != Puzzle::Points && (p.targets >> m.to_sq() & 1)) {
-            tk[side]++;
-            if (!(p.target_only[size_t(side)] >> m.to_sq() & 1)) tk.dead |= uint8_t(1 << (1 - side));
-        }
+    auto play = [&](Yolah& y, TargetsTaken& tk, Move m) {   // a move, and the targets it takes (the key pieces it moves)
+        advance(p, tk, y, m);
         y.play(m);
     };
     Yolah y = pos;
-    TargetsTaken taken{};
+    TargetsTaken taken = puzzle_start_state(p);
     std::vector<std::pair<int, int>> line;   // at each of the player's turns: good moves, possible moves
     bool partial = false, free_after = false;
     for (int turn = 0; turn < 64; turn++) {
@@ -5779,9 +5869,8 @@ std::string puzzle_difficulty(const Puzzle& p, const Yolah& pos, const Yolah::Mo
         if (good == 0) break;   // (cannot happen on the line of a feasible puzzle)
         line.push_back({good, int(moves.size())});
         if (moves.size() > 1 && good == int(moves.size())) { free_after = true; break; }
-        // the goal reached by this move: a target first, or the last of the player's targets
-        const bool hit = first != Move::none() && (p.targets >> first.to_sq() & 1);
-        if ((p.goal == Puzzle::First && hit) || finishes_all(p, y, taken.dead, first)) break;
+        // the goal reached by this move: a target first, the last of the player's targets, a key piece blocked
+        if (int v; ends_at_once(p, y, taken, first, v)) break;
         play(y, taken, first);
         if (over_with(y, wp)) break;
         // the opponent's most demanding defence
@@ -5795,6 +5884,7 @@ std::string puzzle_difficulty(const Puzzle& p, const Yolah& pos, const Yolah::Mo
         std::vector<int> best_key;
         bool any = false;
         for (Move mo : opp) {
+            if (int v; ends_at_once(p, y, taken, mo, v)) continue;   // (the opponent cannot win at once: the puzzle is feasible)
             Yolah c = y;
             TargetsTaken tc = taken;
             play(c, tc, mo);
@@ -5870,7 +5960,7 @@ std::shared_ptr<PuzzleCheck> puzzle_check_start(const Puzzle& p, double now) {
         // (puzzle_lead: > 0 reached, 0 draw, < 0 lost).
         auto lead = [&](const Yolah& y0, TargetsTaken taken, bool& ok) { return puzzle_lead(solver, y0, p, taken, &j->stop, ok); };
         bool ok = false;
-        const int d = lead(pos, {0, 0}, ok);
+        const int d = lead(pos, puzzle_start_state(p), ok);
         if (!ok) return unknown();
         const bool feasible = d > 0;
         std::string t;
@@ -5894,7 +5984,7 @@ std::shared_ptr<PuzzleCheck> puzzle_check_start(const Puzzle& p, double now) {
             // others: spread over the cores, each thread with its own solver (and
             // table), taking the next move to prove until there are none left.
             Yolah::MoveList moves;
-            const std::vector<int> key = prove_moves(p, pos, {0, 0}, &j->stop, moves);
+            const std::vector<int> key = prove_moves(p, pos, puzzle_start_state(p), &j->stop, moves);
             const size_t n = moves.size();
             std::vector<Move> keys;
             for (size_t i = 0; i < n; i++) {
@@ -6034,7 +6124,7 @@ std::unique_ptr<PuzzleOutcome> puzzle_outcome_start(const Puzzle& p, const Yolah
     job->player_moves = player_moves;
     PuzzleOutcome* j = job.get();   // the threads end before the job is destroyed (its destructor joins them)
     // "Won in advance" has no meaning for First: the game ends on the target.
-    const bool want_win = p.end_win >= 0 && p.goal != Puzzle::First && p.goal != Puzzle::All, want_loss = p.end_loss >= 0;
+    const bool want_win = p.end_win >= 0 && p.goal != Puzzle::First && p.goal != Puzzle::All && p.goal != Puzzle::Keys, want_loss = p.end_loss >= 0;
     j->worker = std::thread([j, pos, p, want_win, want_loss, taken] {
         // The player blocked for good: settled without a search, at any size. Its
         // lead can only shrink (lost if already below the goal; First: no target can
@@ -6045,7 +6135,7 @@ std::unique_ptr<PuzzleOutcome> puzzle_outcome_start(const Puzzle& p, const Yolah
         if (reachable_free(pos, p.human, walls) == 0) {
             const int me = p.goal == Puzzle::Collect ? taken[p.human] - taken[1 - p.human] : pos.score(uint8_t(p.human));
             const uint64_t mask = p.goal == Puzzle::Collect ? walls_.eligible(1 - p.human) : ~uint64_t(0);
-            if (want_loss && (p.goal == Puzzle::First || p.goal == Puzzle::All || me < p.margin)) return j->finish(PuzzleOutcome::Loss);
+            if (want_loss && (p.goal == Puzzle::First || p.goal == Puzzle::All || p.goal == Puzzle::Keys || me < p.margin)) return j->finish(PuzzleOutcome::Loss);
             if (want_win && me - std::popcount(reachable_free(pos, 1 - p.human, walls) & mask) >= p.margin) return j->finish(PuzzleOutcome::Win);
         }
         if (want_loss && std::popcount(pos.free_squares()) <= PuzzleOutcome::MAX_FREE) {
@@ -7495,7 +7585,7 @@ struct App {
                     sl.eff_seconds = seconds * eff.time_factor / sl.spec->time_factor * std::pow(std::max(1.0, t1) / std::max(1.0, t0), 0.5);
                 }
                 if (g.puzzle_mode && g.puzzle.goal != Puzzle::Points) {   // the solver plays for the puzzle's goal
-                    cfg["goal"] = g.puzzle.goal == Puzzle::Collect ? "collect" : g.puzzle.goal == Puzzle::All ? "all" : "first";
+                    cfg["goal"] = g.puzzle.goal == Puzzle::Collect ? "collect" : g.puzzle.goal == Puzzle::All ? "all" : g.puzzle.goal == Puzzle::Keys ? "keys" : "first";
                     cfg["targets"] = std::to_string(g.puzzle.targets);
                     cfg["only black"] = std::to_string(g.walls.only[BLACK]);
                     cfg["only white"] = std::to_string(g.walls.only[WHITE]);
@@ -9514,7 +9604,7 @@ bool puzzle_goal_met(const App& a) {
         const auto t = targets_taken(p, g.match);
         return t[p.human] - t[1 - p.human] >= p.margin;
     }
-    if (p.goal == Puzzle::First || p.goal == Puzzle::All) return false;   // the game ended without a target reached / nobody took all theirs
+    if (p.goal == Puzzle::First || p.goal == Puzzle::All || p.goal == Puzzle::Keys) return false;   // the game ended without a target reached / nobody took all theirs / no key piece blocked
     return g.match.score(p.human) - g.match.score(1 - p.human) >= p.margin;
 }
 
@@ -9959,6 +10049,17 @@ void game_logic(App& a) {
                 if (sl.agent) sl.agent->cancel();
         }
     }
+    // Keys: the move that blocks a key piece ends the game (won by the side that moved when it
+    // blocks one of the opponent's, else lost), and so does the limit of turns.
+    if (g.puzzle_mode && g.puzzle.goal == Puzzle::Keys && !g.match.stopped && !g.over && !g.match.history.empty()) {
+        const int mover = g.match.side_of(g.match.history.size() - 1);
+        if (int v; targets_taken(g.puzzle, g.match).keys.ends(g.match.pos, mover, v)) {
+            g.settled = v == 0 ? PuzzleOutcome::Open : (v > 0) == (mover == g.puzzle.human) ? PuzzleOutcome::Win : PuzzleOutcome::Loss;
+            g.match.stopped = true;
+            for (auto& sl : g.slot)
+                if (sl.agent) sl.agent->cancel();
+        }
+    }
     // "N more targets" settled by counting: won (always) when the player's lead stays at the
     // goal even if the opponent took every target still within its reach; lost (Puzzle::stop_short)
     // when the lead plus every target still within the player's reach is below the goal. (The
@@ -10009,7 +10110,7 @@ void game_logic(App& a) {
     // The player can no longer take a target (Puzzle::stop_no_target): stop, lost. First, All: the
     // goal is out of reach. Collect: its lead can only shrink; below the goal, lost; else lost if
     // the opponent, playing its best, catches up (exact solver; a win or no answer: play on).
-    if (g.puzzle_mode && g.puzzle.goal != Puzzle::Points && g.puzzle.stop_no_target && !g.match.over() && g.no_target_checked != g.token) {
+    if (g.puzzle_mode && g.puzzle.goal != Puzzle::Points && g.puzzle.goal != Puzzle::Keys && g.puzzle.stop_no_target && !g.match.over() && g.no_target_checked != g.token) {
         g.no_target_checked = g.token;
         const Puzzle& p = g.puzzle;
         const uint64_t reach = reachable_free(g.match.pos, p.human, g.match.walls), free = g.match.pos.free_squares();
@@ -10144,7 +10245,10 @@ void game_logic(App& a) {
     }
     if (!sl.human() && !g.paused) {
         if (!sl.agent->thinking(g.token)) {
-            sl.agent->think(g.match.pos, g.token, g.puzzle_mode ? targets_taken(g.puzzle, g.match).dead : uint8_t(0));
+            if (g.puzzle_mode) {
+                const TargetsTaken t = targets_taken(g.puzzle, g.match);
+                sl.agent->think(g.match.pos, g.token, t.dead, t.keys);
+            } else sl.agent->think(g.match.pos, g.token);
             g.think_t0 = a.time;
         }
         // The intuitive player shows its network on the board: its move waits until what it
@@ -10240,6 +10344,11 @@ void draw_player_card(App& a, Box b, int side, bool active) {
         const int total = std::popcount(all_targets_of(g.puzzle, side));
         a.text.draw(Font::Black, 40 * s, strf("%d/%d", t[side], total), {b.right() - 20 * s, b.center().y - 34 * s}, t.dead >> side & 1 ? pal::faint : TARGET_RED, Align::Right);
         a.text.draw(Font::Regular, 13 * s, t.dead >> side & 1 ? std::string(tr("ne peut plus finir")) : strf("cibles \xE2\x80\xA2 %d points", g.match.score(side)), {b.right() - 20 * s, b.center().y + 14 * s}, pal::faint, Align::Right);
+    } else if (g.puzzle_mode && g.puzzle.goal == Puzzle::Keys && g.puzzle.turns > 0) {   // what counts: the moves still to play before the limit
+        const KeyState ks = targets_taken(g.puzzle, g.match).keys;
+        const int left = g.match.to_move() == side ? (std::max(ks.left, 0) + 1) / 2 : std::max(ks.left, 0) / 2;
+        a.text.draw(Font::Black, 40 * s, std::to_string(left), {b.right() - 20 * s, b.center().y - 34 * s}, KEY_GOLD, Align::Right);
+        a.text.draw(Font::Regular, 13 * s, strf("%s \xE2\x80\xA2 %d points", tr(left > 1 ? "coups restants" : "coup restant").c_str(), g.match.score(side)), {b.right() - 20 * s, b.center().y + 14 * s}, pal::faint, Align::Right);
     } else if (g.puzzle_mode && g.puzzle.goal == Puzzle::Collect) {   // what counts: the targets taken (the points below them)
         const auto t = targets_taken(g.puzzle, g.match);
         a.text.draw(Font::Black, 40 * s, std::to_string(t[side]), {b.right() - 20 * s, b.center().y - 34 * s}, TARGET_RED, Align::Right);
@@ -10511,6 +10620,17 @@ void draw_puzzle_over(App& a, Box area, float k) {
                                                          : "Il ne reste que {} cible(s) \xC3\xA0 ta port\xC3\xA9" "e : m\xC3\xAAme en les prenant toutes, tu finirais \xC3\xA0 {}, il faut {}.",
                                                     left, strf("%+d", lead + left), strf("%+d", p.margin)),
                          {card.x + 30 * s, card.y + 140 * s, card.w - 60 * s, 60 * s}, with_alpha(pal::dim, k), 1.25f, Align::Center);
+    }
+    else if (p.goal == Puzzle::Keys && g.match.stopped && g.settled != PuzzleOutcome::Win && g.settled != PuzzleOutcome::Loss)   // the limit, both held
+        a.text.draw(Font::Regular, 16 * s, trf("Les deux camps ont tenu {} tours : match nul.", p.turns), {card.center().x, card.y + 150 * s}, with_alpha(pal::dim, k), Align::Center);
+    else if (p.goal == Puzzle::Keys && g.match.stopped) {
+        const uint64_t free = g.match.pos.free_squares();
+        const bool shut[2] = {KeyState::any_blocked(taken.keys.pieces[BLACK], free), KeyState::any_blocked(taken.keys.pieces[WHITE], free)};
+        const int winner = g.settled == PuzzleOutcome::Win ? p.human : 1 - p.human;
+        std::string t = shut[1 - winner] ? strf("Une pi\xC3\xA8" "ce cl\xC3\xA9 des %s ne peut plus bouger.", side_name(1 - winner))
+                                         : strf("Les %s ont tenu %d tours.", side_name(winner), p.turns);
+        if (shut[0] && shut[1]) t += tr(" (Celui qui joue gagne.)");
+        a.text.paragraph(Font::Regular, 16 * s, t, {card.x + 24 * s, card.y + 140 * s, card.w - 48 * s, 60 * s}, with_alpha(pal::dim, k), 1.2f, Align::Center);
     }
     else if (p.goal == Puzzle::Collect && !g.match.stopped)
         a.text.draw(Font::Regular, 16 * s, strf("Cibles prises (Noirs \xE2\x80\x93 Blancs) \xE2\x80\xA2 objectif : %+d pour le joueur", p.margin), {card.center().x, card.y + 150 * s}, with_alpha(pal::dim, k), Align::Center);
@@ -11053,9 +11173,16 @@ void scene_game(App& a) {
         g.board.area.x += amp * float(std::sin(st * 97));
         g.board.area.y += amp * 0.7f * float(std::sin(st * 71 + 1.3));
     }
-    if (g.puzzle_mode) look.under_pieces = [&] { draw_targets(g.board, g.puzzle, g.match.pos, &g.match, false); };
+    const KeyState keys_now = g.puzzle_mode ? targets_taken(g.puzzle, g.match).keys : KeyState{};
+    if (g.puzzle_mode) look.under_pieces = [&] {
+        draw_targets(g.board, g.puzzle, g.match.pos, &g.match, false);
+        draw_keys(g.board, keys_now, g.match.pos, false);
+    };
     g.board.draw(a.text, a.board_textures, a.game_theme(), g.match.pos, look, a.time, s);
-    if (g.puzzle_mode) draw_targets(g.board, g.puzzle, g.match.pos, &g.match, true);
+    if (g.puzzle_mode) {
+        draw_targets(g.board, g.puzzle, g.match.pos, &g.match, true);
+        draw_keys(g.board, keys_now, g.match.pos, true);
+    }
     draw_power_marks(a);
     a.fx.update(float(a.ui.dt));
     a.fx.draw(a.text);
@@ -12085,6 +12212,18 @@ std::string auto_goal_text(const App& a, const Puzzle& p) {
                              : strf("Prends au moins %d cibles de plus que %s avec les %s : une cible est \xC3\xA0 celui qui s'y pose le premier.", p.margin, vs.c_str(), side_name(p.human));
     if (p.goal == Puzzle::First)
         return strf("Pose-toi sur une cible avant %s, avec les %s.", vs.c_str(), side_name(p.human));
+    if (p.goal == Puzzle::Keys) {   // who has key pieces, and the limit
+        const KeyState k = puzzle_keys(p);
+        const bool mine = k.pieces[p.human] != 0, theirs = k.pieces[1 - p.human] != 0;
+        const std::string rule = tr("Une pi\xC3\xA8" "ce cl\xC3\xA9 (couronne) qui ne peut plus bouger fait perdre son camp.");
+        if (mine && !theirs)
+            return strf("Avec les %s, tiens %d tour%s sans que %s enferme ta pi\xC3\xA8" "ce cl\xC3\xA9.", side_name(p.human), p.turns, p.turns > 1 ? "s" : "", vs.c_str()) + " " + rule;
+        if (theirs && !mine)
+            return strf("Avec les %s, enferme une pi\xC3\xA8" "ce cl\xC3\xA9 de %s en %d tour%s au plus.", side_name(p.human), vs.c_str(), p.turns, p.turns > 1 ? "s" : "") + " " + rule;
+        std::string t = strf("Avec les %s, enferme une pi\xC3\xA8" "ce cl\xC3\xA9 de %s avant qu'il enferme une des tiennes.", side_name(p.human), vs.c_str()) + " " + rule;
+        if (p.turns > 0) t += " " + strf("Au bout de %d tour%s : match nul.", p.turns, p.turns > 1 ? "s" : "");
+        return t;
+    }
     if (p.goal == Puzzle::All) {   // the targets of nobody are told only when there are some
         const uint64_t nobody = p.targets & ~p.target_only[BLACK] & ~p.target_only[WHITE], mine = p.targets & p.target_only[p.human];
         if (!nobody) return strf("Prends toutes tes cibles avant %s, avec les %s.", vs.c_str(), side_name(p.human));
@@ -12255,6 +12394,7 @@ void scene_puzzles(App& a) {
                 a.text.draw(Font::Bold, fs, name, {c.x + 44 * s, c.bottom() - 76 * s + (17 * s - fs) * 0.6f}, pal::text);
             }
             a.text.draw(Font::Regular, 13 * s, ok ? "r\xC3\xA9ussi" : p->goal == Puzzle::First ? std::string("premi\xC3\xA8re cible") : p->goal == Puzzle::All ? std::string("toutes les cibles")
+                                                    : p->goal == Puzzle::Keys ? std::string("pi\xC3\xA8" "ces cl\xC3\xA9" "s")
                                                     : p->goal == Puzzle::Collect ? (p->margin > 1 ? strf("%d cibles de plus", p->margin) : std::string(p->margin == 1 ? "plus de cibles" : "autant de cibles"))
                                                     : (p->margin > 1 ? strf("gagner de %d+", p->margin) : std::string(p->margin == 1 ? "gagner" : "\xC3\xA9galit\xC3\xA9")),
                         {c.x + 44 * s, c.bottom() - 50 * s}, ok ? pal::good : pal::dim);
@@ -12655,7 +12795,7 @@ const std::vector<HelpStep>& editor_help_steps() {
          "Son nom se modifie ici. Les fl\xC3\xA8" "ches \xE2\x86\x91 \xE2\x86\x93 sur sa ligne changent l'ordre dans lequel les niveaux se jouent. \xC2\xAB Supprimer le niveau \xC2\xBB ne supprime que le niveau : ses puzzles restent. \xC2\xAB + Nouveau niveau \xC2\xBB en cr\xC3\xA9" "e un.",
          "levelbox", ""},
         {"Les pinceaux",
-         "Ils peignent le plateau : Libre (une case vide), Trou, Noir et Blanc (les pions), Case (une case dessin\xC3\xA9" "e), D\xC3\xA9" "cor (un ornement pos\xC3\xA9 n'importe o\xC3\xB9), Cible. Les touches 1 \xC3\xA0 7 les choisissent aussi.",
+         "Ils peignent le plateau : Libre (une case vide), Trou, Noir et Blanc (les pions), Case (une case dessin\xC3\xA9" "e), D\xC3\xA9" "cor (un ornement pos\xC3\xA9 n'importe o\xC3\xB9), Cible, Cl\xC3\xA9 (une pi\xC3\xA8" "ce cl\xC3\xA9). Les touches 1 \xC3\xA0 8 les choisissent aussi.",
          "tools", "Choisis le pinceau Noir.", C::ToolBlack},
         {"Peindre le plateau",
          "Clique ou glisse sur le plateau pour peindre. Un clic sur ce que le pinceau pose d\xC3\xA9j\xC3\xA0 le retire, et le clic droit efface. Pour d\xC3\xA9placer quoi que ce soit (un pion, un trou, une cible, une case dessin\xC3\xA9" "e, un d\xC3\xA9" "cor), garde Maj enfonc\xC3\xA9" "e et fais-le glisser, ou Maj + clic dessus puis un clic sur sa nouvelle case, quel que soit le pinceau.",
@@ -12679,10 +12819,13 @@ const std::vector<HelpStep>& editor_help_steps() {
          "Le niveau du puzzle, son th\xC3\xA8me (plateau et pions), le style des trous, l'image de fond, et les pions de chaque camp.",
          "settings", "Ouvre l'onglet Pr\xC3\xA9sentation.", C::TabLook},
         {"Les r\xC3\xA8gles",
-         "L'IA adverse, le camp du joueur, qui commence, l'objectif (gagner, gagner de plusieurs points, prendre plus de cibles, atteindre la premi\xC3\xA8re cible), les points de bonus de d\xC3\xA9part, le temps de r\xC3\xA9" "flexion de l'IA, et quand la partie s'arr\xC3\xAAte (gagn\xC3\xA9" "e ou perdue d'avance, un camp bloqu\xC3\xA9).",
+         "L'IA adverse, le camp du joueur, qui commence, l'objectif (gagner, gagner de plusieurs points, prendre plus de cibles, atteindre la premi\xC3\xA8re cible, enfermer ou prot\xC3\xA9ger une pi\xC3\xA8" "ce cl\xC3\xA9), les points de bonus de d\xC3\xA9part, le temps de r\xC3\xA9" "flexion de l'IA, et quand la partie s'arr\xC3\xAAte (gagn\xC3\xA9" "e ou perdue d'avance, un camp bloqu\xC3\xA9).",
          "settings", "Reviens \xC3\xA0 l'onglet R\xC3\xA8gles.", C::TabRules},
         {"Les cibles",
          "Avec un objectif \xC3\xA0 cibles, pose-les avec le pinceau Cible, sur une case libre ou sur un trou (le trou dispara\xC3\xAEt) : le joueur doit en prendre plus que l'IA, ou atteindre la premi\xC3\xA8re. Le solveur exact joue alors l'adversaire, sans erreur.",
+         "settings", ""},
+        {"Les pi\xC3\xA8" "ces cl\xC3\xA9" "s",
+         "Avec l'objectif Pi\xC3\xA8" "ces cl\xC3\xA9" "s, le pinceau Cl\xC3\xA9 couronne un pion d'un clic (un second clic le retire). Un camp dont une pi\xC3\xA8" "ce cl\xC3\xA9 ne peut plus bouger perd aussit\xC3\xB4t ; si un coup en bloque une de chaque camp, celui qui l'a jou\xC3\xA9 gagne. La limite fixe un nombre de tours : au bout, les camps qui ont des pi\xC3\xA8" "ces cl\xC3\xA9" "s ont tenu (un seul : il gagne ; les deux : match nul). Des pions enferm\xC3\xA9s d\xC3\xA8s le d\xC3\xA9part font un 4 contre 1.",
          "settings", ""},
         {"Tester",
          "\xC2\xAB Moi contre l'IA \xC2\xBB : tu joues le puzzle comme un joueur. \xC2\xAB IA contre IA \xC2\xBB : deux IA de ton choix le jouent, pour voir s'il est trop facile ou trop dur. Tester enregistre le puzzle.",
@@ -12826,8 +12969,8 @@ void scene_editor(App& a) {
         return;
     }
     if (a.ui.focus.empty() && !modal)
-        for (int k = 0; k < 7; k++)
-            if (a.in.key(SDLK_1 + k)) ed.tool = k;   // keys 1-7: the brushes
+        for (int k = 0; k < 8; k++)
+            if (a.in.key(SDLK_1 + k)) ed.tool = k;   // keys 1-8: the brushes
 
     const float margin = 26 * s, tree_w = 330 * s, panel_w = 440 * s, top = 100 * s;
     Box tree{margin, top, tree_w, a.h - top - margin};
@@ -13006,9 +13149,9 @@ void scene_editor(App& a) {
     if (a.ui.button("lv_new", {tree.x + 12 * s, tree.bottom() - 60 * s, tree.w - 24 * s, 48 * s}, "+ Nouveau niveau", Style::Normal, true, 16)) action = "newlevel";
 
     // ── middle: brushes and board ──
-    const char* names[7] = {"Libre", "Trou", "Noir", "Blanc", "Case", "D\xC3\xA9" "cor", "Cible"};
-    float tbw = (mid.w - 6 * 6 * s) / 7;
-    for (int i = 0; i < 7; i++) {
+    const char* names[8] = {"Libre", "Trou", "Noir", "Blanc", "Case", "D\xC3\xA9" "cor", "Cible", "Cl\xC3\xA9"};
+    float tbw = (mid.w - 7 * 6 * s) / 8;
+    for (int i = 0; i < 8; i++) {
         Box r{mid.x + i * (tbw + 6 * s), mid.y, tbw, 44 * s};
         if (a.ui.button("tool" + std::to_string(i), r, "", ed.tool == i ? Style::Primary : Style::Normal)) ed.tool = i;
         V2 ic{r.x + 20 * s, r.center().y};
@@ -13019,14 +13162,17 @@ void scene_editor(App& a) {
             draw::ring(ic, 9 * s, 2.5f * s, TARGET_RED);
             draw::ring(ic, 5 * s, 2 * s, hex(0xffffff));
             draw::circle(ic, 2.5f * s, TARGET_RED);
-        } else {
+        } else if (i == 7) draw_key_mark(ic, 10 * s, KEY_GOLD);   // a key piece's crown
+        else {
             Art* ia = find_art(i == 4 ? ed.tile_art : ed.decor_art);
             Box ib{ic.x - 11 * s, ic.y - 11 * s, 22 * s, 22 * s};
             if (ia) draw_art(*ia, "idle", a.time, ib);
             else if (i == 4) draw::round_box(ib.inset(1 * s), 4 * s, a.puzzle_theme(p).light);   // the theme's square
             else draw::round_frame(ib, 4 * s, 1.5f * s, pal::dim);
         }
-        a.text.draw(Font::Bold, 15 * s, names[i], {r.x + 38 * s, r.center().y - 9 * s}, ed.tool == i ? hex(0x1a1206) : pal::text);
+        // (the name's size: what fits beside the icon)
+        const float fs = std::min(15 * s, 15 * s * (r.w - 42 * s) / std::max(1.0f, a.text.width(Font::Bold, 15 * s, names[i])));
+        a.text.draw(Font::Bold, fs, names[i], {r.x + 38 * s, r.center().y - fs * 0.6f}, ed.tool == i ? hex(0x1a1206) : pal::text);
     }
     ed.spots["tools"] = {mid.x, mid.y, mid.w, 44 * s};
     // The second row: what the brush does.
@@ -13090,6 +13236,12 @@ void scene_editor(App& a) {
         if (p.goal == Puzzle::Points) a.text.draw(Font::Regular, 12 * s, "sans effet avec l'objectif Gagner", {row2.x + row2.w * 0.63f, row2.y + 12 * s}, pal::faint);
         else hint2(row2.x + row2.w * 0.63f, "re-clic ou", "clic droit : retirer");
         if (a.ui.button("ed_targets_clear", {row2.right() - 120 * s, row2.y, 120 * s, row2.h}, "Tout retirer", Style::Ghost, p.targets != 0, 13)) p.targets = 0;
+    } else if (ed.tool == 7) {
+        // Key pieces: a click on a piece marks it, a second click unmarks it.
+        if (p.goal != Puzzle::Keys) a.text.draw(Font::Regular, 12 * s, "sans effet sans l'objectif Pi\xC3\xA8" "ces cl\xC3\xA9" "s", {row2.x, row2.y + 12 * s}, pal::faint);
+        else hint2(row2.x, "clic sur une pi\xC3\xA8" "ce : pi\xC3\xA8" "ce cl\xC3\xA9 (re-clic : retirer) ;",
+                   "bloqu\xC3\xA9" "e, son camp perd");
+        if (a.ui.button("ed_keys_clear", {row2.right() - 120 * s, row2.y, 120 * s, row2.h}, "Tout retirer", Style::Ghost, p.key_pieces != 0, 13)) p.key_pieces = 0;
     } else {
         {   // the decoration: a button with its picture and name, opening the decoration window
             const Box db{row2.x, row2.y, row2.w * 0.33f, row2.h};
@@ -13153,6 +13305,10 @@ void scene_editor(App& a) {
             const char moved = c, there = d;
             d = moved;
             c = (there == 'B' || there == 'W' || there == '#') ? there : '.';
+            {   // a key piece keeps its mark (two pieces swap theirs)
+                const bool kf = q.key_pieces & bf, kt = q.key_pieces & bt;
+                q.key_pieces = (q.key_pieces & ~(bf | bt)) | (kf ? bt : 0) | (kt && c != '.' ? bf : 0);
+            }
             if ((q.targets & bt) && !(q.targets & bf) && c == '.') swap_targets();   // the covered target makes room
         } else if (kind == 2) {   // a target: onto a free square or a hole (which goes), or onto another target (they swap)
             char& d = q.cells[size_t(to)];
@@ -13235,6 +13391,13 @@ void scene_editor(App& a) {
             if (ed.target_order > 0) ed.target_order = std::min(9, ed.target_order + 1);   // numbering: the next target gets the next number
         }
     }
+    if (ed.tool == 7 && click && hover_sq >= 0 && (p.cells[hover_sq] == 'B' || p.cells[hover_sq] == 'W'))   // key pieces: marked or unmarked
+        p.key_pieces ^= uint64_t(1) << hover_sq;
+    {   // a key piece is a piece: a square left empty loses its mark
+        uint64_t pieces = 0;
+        for (int sq = 0; sq < 64; sq++) if (p.cells[sq] == 'B' || p.cells[sq] == 'W') pieces |= uint64_t(1) << sq;
+        p.key_pieces &= pieces;
+    }
     {   // a target lives on a free square only: covered by a hole or a piece, it goes
         uint64_t free = 0;
         for (int sq = 0; sq < 64; sq++) if (p.cells[sq] == '.') free |= uint64_t(1) << sq;
@@ -13314,9 +13477,18 @@ void scene_editor(App& a) {
     look.hole_style = p.hole_style;
     look.tiles = &view->tiles;
     look.decor = &p.decor;
-    look.under_pieces = [&] { draw_targets(ed.board, *view, shown, nullptr, false, ed.tool == 6); };
+    const KeyState shown_keys = [&] {   // the key pieces shown: those of the goal, or all marked while the "Clé" brush is in hand
+        Puzzle v = *view;
+        v.goal = Puzzle::Keys;
+        return p.goal == Puzzle::Keys || ed.tool == 7 ? puzzle_keys(v) : KeyState{};
+    }();
+    look.under_pieces = [&] {
+        draw_targets(ed.board, *view, shown, nullptr, false, ed.tool == 6);
+        draw_keys(ed.board, shown_keys, shown, false);
+    };
     ed.board.draw(a.text, a.board_textures, a.puzzle_theme(p), shown, look, a.time, s);
-    if (hover_sq >= 0 && (ed.tool <= 4 || ed.tool == 6)) draw::round_frame(ed.board.square(hover_sq).inset(2 * s), 6 * s, 3 * s, hex(0xffd36b, 220));
+    draw_keys(ed.board, shown_keys, shown, true);
+    if (hover_sq >= 0 && (ed.tool <= 4 || ed.tool >= 6)) draw::round_frame(ed.board.square(hover_sq).inset(2 * s), 6 * s, 3 * s, hex(0xffd36b, 220));
     if (ed.move_from >= 0) {   // the square it was taken from, and where it would go
         draw::round_frame(ed.board.square(ed.move_from).inset(2 * s), 6 * s, 2.5f * s, hex(0x5ee7ff, 230));
         if (hover_sq >= 0 && hover_sq != ed.move_from) draw::round_frame(ed.board.square(hover_sq).inset(2 * s), 6 * s, 3 * s, hex(0x5ee7ff, 230));
@@ -13417,18 +13589,26 @@ void scene_editor(App& a) {
             for (int m = 0; m <= 3; m++) goals.push_back(m == 0 ? "Autant de cibles" : m == 1 ? "Plus de cibles" : strf("%d cibles de plus", m));
             goals.push_back("Premi\xC3\xA8re cible");
             goals.push_back("Toutes les cibles");
+            goals.push_back("Pi\xC3\xA8" "ces cl\xC3\xA9" "s");
             const int cur = p.goal == Puzzle::Points ? std::clamp(p.margin, 0, MAX_MARGIN)
-                          : p.goal == Puzzle::Collect ? MAX_MARGIN + 1 + std::clamp(p.margin, 0, 3) : p.goal == Puzzle::First ? MAX_MARGIN + 5 : MAX_MARGIN + 6;
+                          : p.goal == Puzzle::Collect ? MAX_MARGIN + 1 + std::clamp(p.margin, 0, 3) : p.goal == Puzzle::First ? MAX_MARGIN + 5
+                          : p.goal == Puzzle::All ? MAX_MARGIN + 6 : MAX_MARGIN + 7;
             const int gi = a.ui.cycler("ed_goal", {x, y, w, 34 * s}, "Objectif", goals, cur);
             if (gi != cur) {
                 if (gi <= MAX_MARGIN) { p.goal = Puzzle::Points; p.margin = gi; }
                 else if (gi <= MAX_MARGIN + 4) { p.goal = Puzzle::Collect; p.margin = gi - MAX_MARGIN - 1; }
                 else if (gi == MAX_MARGIN + 5) { p.goal = Puzzle::First; p.margin = 1; }
-                else { p.goal = Puzzle::All; p.margin = 1; }
+                else if (gi == MAX_MARGIN + 6) { p.goal = Puzzle::All; p.margin = 1; }
+                else { p.goal = Puzzle::Keys; p.margin = 1; }
             }
         }
         y += 37 * s;
-        if (p.goal != Puzzle::Points) {   // the bonus counts points: nothing to do with the targets
+        if (p.goal == Puzzle::Keys) {   // the limit: hold that many turns (the sides with key pieces win there)
+            std::vector<std::string> turns{"sans limite"};
+            for (int k = 1; k <= MAX_TURNS; k++) turns.push_back(strf("%d tour%s", k, k > 1 ? "s" : ""));
+            p.turns = a.ui.cycler("ed_turns", {x, y, w, 34 * s}, "Limite", turns, std::clamp(p.turns, 0, MAX_TURNS), 14);
+            y += 37 * s;
+        } else if (p.goal != Puzzle::Points) {   // the bonus counts points: nothing to do with the targets
             a.text.paragraph(Font::Regular, 13 * s, "Cibles : posez-les avec le pinceau Cible. Les bonus de points sont sans effet ici.", {x, y + 2 * s, w, 34 * s}, pal::faint);
             y += 37 * s;
         } else {   // the starting points of each side (a handicap, or "win by N" that the AI really defends)
@@ -13451,9 +13631,11 @@ void scene_editor(App& a) {
                 a.text.draw(Font::Regular, 14 * s, "Premi\xC3\xA8re cible : la partie s'arr\xC3\xAAte sur la cible.", {x, y + 9 * s}, pal::faint);
             else if (p.goal == Puzzle::All)
                 a.text.draw(Font::Regular, 14 * s, "Toutes les cibles : la partie s'arr\xC3\xAAte sur la derni\xC3\xA8re.", {x, y + 9 * s}, pal::faint);
+            else if (p.goal == Puzzle::Keys)
+                a.text.draw(Font::Regular, 14 * s, "Pi\xC3\xA8" "ces cl\xC3\xA9" "s : la partie s'arr\xC3\xAAte sur la pi\xC3\xA8" "ce bloqu\xC3\xA9" "e.", {x, y + 9 * s}, pal::faint);
             else p.end_win = a.ui.cycler("ed_end_win", {x, y, w, 34 * s}, "Si gagn\xC3\xA9" " d'avance", ends, p.end_win + 1) - 1;
             y += 37 * s;
-            if (p.goal != Puzzle::Points) {   // more choices: Collect, when the targets left can no longer make up the lead;
+            if (p.goal != Puzzle::Points && p.goal != Puzzle::Keys) {   // more choices: Collect, when the targets left can no longer make up the lead;
                                               // every target goal, when the player can no longer take a target
                 const int short_k = p.goal == Puzzle::Collect ? int(ends.size()) : -1;
                 if (p.goal == Puzzle::Collect) ends.push_back("cibles insuffisantes");   // (the end card says it in full)
@@ -13593,7 +13775,8 @@ void scene_editor(App& a) {
         }
         const float cy = tb.y + 72 * s;
         if (p.goal != Puzzle::Points) {
-            a.text.draw(Font::Regular, 13 * s, "Objectif \xC3\xA0 cibles : le solveur exact joue des deux c\xC3\xB4t\xC3\xA9s.", {tb.x + 12 * s, cy + 18 * s}, pal::faint);
+            a.text.draw(Font::Regular, 13 * s, p.goal == Puzzle::Keys ? "Pi\xC3\xA8" "ces cl\xC3\xA9" "s : le solveur exact joue des deux c\xC3\xB4t\xC3\xA9s."
+                                                                   : "Objectif \xC3\xA0 cibles : le solveur exact joue des deux c\xC3\xB4t\xC3\xA9s.", {tb.x + 12 * s, cy + 18 * s}, pal::faint);
         } else {
             ed.tester = me_ids[a.ui.cycler("ed_tester", {tb.x + 10 * s, cy, tb.w - 20 * s, 26 * s}, "IA du joueur", me_names, me_idx, 13)];
             const int k = a.ui.cycler("ed_tester_opp", {tb.x + 10 * s, cy + 30 * s, tb.w - 20 * s, 26 * s}, "IA adverse", me_names, opp_idx, 13);

@@ -6,7 +6,7 @@
 #include <thread>
 
 EndgameSolver::EndgameSolver(Options options) : options(options) {
-    if (options.goal != EndgameGoal::Points) {
+    if (options.goal != EndgameGoal::Points && options.goal != EndgameGoal::Keys) {
         rules.targets = options.targets;
         rules.only[0] = options.only[0] & options.targets;
         rules.only[1] = options.only[1] & options.targets;
@@ -162,7 +162,9 @@ int EndgameSolver::search(Worker& w, Yolah& yolah, uint64_t hash, int alpha, int
     //     remaining ∈ [1, reach(us)].
     // Without them, the solver would search every order of the lone player's
     // moves to find their exact number.
-    if (options.goal != EndgameGoal::Points) {
+    if (options.goal == EndgameGoal::Keys) {
+        // (no bound: the game ends on a key piece blocked, or at the limit, in move_value)
+    } else if (options.goal != EndgameGoal::Points) {
         // Targets: only the free squares next to a side's pieces can still be landed on.
         // No target left there for either side: nothing more to win (exact 0).
         // Collect, one side blocked for good: the other takes at most the targets it
@@ -326,6 +328,19 @@ int EndgameSolver::move_value(Worker& w, Yolah& yolah, uint64_t hash, Move m, in
     const int gain = move_gain(m);
     if (gain == FIRST_WIN) return 1;   // First: on a target, the game is won
     uint64_t child = zobrist::update(hash, yolah.current_player(), m);
+    if (options.goal == EndgameGoal::Keys) {
+        // The key pieces follow the move; the game ends there on a key piece blocked, or at
+        // the limit. The table's key: the old state out, the new one in.
+        const int us = yolah.current_player();
+        const KeyState saved = w.keys;
+        w.keys = saved.after(us, m);
+        yolah.play(m);
+        int v;
+        if (!w.keys.ends(yolah, us, v)) v = -search(w, yolah, child ^ saved.hash() ^ w.keys.hash(), -beta, -alpha);
+        yolah.undo(m);
+        w.keys = saved;
+        return v;
+    }
     if (options.goal == EndgameGoal::All && m != Move::none() && (options.targets >> m.to_sq() & 1)) {
         const int us = yolah.current_player(), them = 1 - us;
         const uint64_t bit = uint64_t(1) << m.to_sq();
@@ -366,6 +381,7 @@ void EndgameSolver::split(Worker& w, Yolah& yolah, uint64_t hash, const Yolah::M
     sp.pos = yolah;
     sp.hash = hash;
     sp.dead = w.dead;
+    sp.keys = w.keys;
     sp.nb_moves = moves.size();
     std::copy(moves.begin(), moves.end(), sp.moves);
     sp.next = first;
@@ -407,13 +423,15 @@ void EndgameSolver::split(Worker& w, Yolah& yolah, uint64_t hash, const Yolah::M
 }
 
 void EndgameSolver::work_on(Worker& w, SplitPoint& sp) {
-    // (All) the worker's dead flags are those of sp while it works here; its own back after:
-    // a master that helps another split point while it waits goes on with its node's.
+    // (All, Keys) the worker's dead flags and key pieces are those of sp while it works here;
+    // its own back after: a master that helps another split point while it waits goes on
+    // with its node's.
     struct Keep {
         Worker& w;
         uint8_t dead;
-        ~Keep() { w.dead = dead; }
-    } keep{w, w.dead};
+        KeyState keys;
+        ~Keep() { w.dead = dead; w.keys = keys; }
+    } keep{w, w.dead, w.keys};
     for (;;) {
         size_t i;
         int a;
@@ -425,6 +443,7 @@ void EndgameSolver::work_on(Worker& w, SplitPoint& sp) {
         }
         Yolah y = sp.pos;
         w.dead = sp.dead;
+        w.keys = sp.keys;
         const int v = move_value(w, y, sp.hash, sp.moves[i], a, sp.beta);
         if (stopped(w)) return;   // the stop flag, or a cutoff here or above: the value is not wanted
         std::lock_guard lk(sp.m);
@@ -490,7 +509,8 @@ void EndgameSolver::helper_loop(Worker& w) {
 // Root: the same loop, keeping the best move. Values are converted between the
 // final score difference (what the caller wants) and the remaining part (what
 // the search computes): final = current difference + remaining.
-EndgameSolver::Result EndgameSolver::solve(const Yolah& position, bool wld_only, const std::atomic_bool* stop_flag, const int* current_value, uint8_t dead) {
+EndgameSolver::Result EndgameSolver::solve(const Yolah& position, bool wld_only, const std::atomic_bool* stop_flag, const int* current_value, uint8_t dead,
+                                           const KeyState* keys_now) {
     stop = stop_flag;
     limit_hit.store(false, std::memory_order_relaxed);
     Yolah yolah = position;
@@ -517,7 +537,13 @@ EndgameSolver::Result EndgameSolver::solve(const Yolah& position, bool wld_only,
     int alpha = wld_only ? -1 - current : -127;
     const int beta = wld_only ? 1 - current : 127;
     if (options.goal != EndgameGoal::All) dead = 0;
-    const uint64_t hash = zobrist::hash(yolah) ^ (dead & 1 ? DEAD_KEY[0] : 0) ^ (dead & 2 ? DEAD_KEY[1] : 0);
+    const KeyState keys = options.goal == EndgameGoal::Keys && keys_now ? *keys_now : KeyState{};
+    if (options.goal == EndgameGoal::Keys && keys.left == 0) {   // at the limit already
+        res.value = current + keys.at_limit(yolah.current_player());
+        res.complete = true;
+        return res;
+    }
+    const uint64_t hash = zobrist::hash(yolah) ^ (dead & 1 ? DEAD_KEY[0] : 0) ^ (dead & 2 ? DEAD_KEY[1] : 0) ^ (options.goal == EndgameGoal::Keys ? keys.hash() : 0);
     Yolah::MoveList moves;
     gen_moves(yolah, moves);
     Move tt_move = Move::none();
@@ -539,6 +565,7 @@ EndgameSolver::Result EndgameSolver::solve(const Yolah& position, bool wld_only,
     for (size_t k = 1; k < workers.size(); k++) helpers.emplace_back([this, &workers, k] { helper_loop(workers[k]); });
     Worker& w = workers[0];
     w.dead = dead;
+    w.keys = keys;
     int best = -127;
     bool complete = true;
     for (size_t i = 0; i < moves.size(); i++) {

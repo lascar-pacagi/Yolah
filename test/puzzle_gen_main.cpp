@@ -1,10 +1,10 @@
 // puzzle_gen_main.cpp — candidate puzzles from real games, for the app's editor
 // (a human then keeps the good ones).
 //
-//   ./puzzle_gen GAMES... [--out DIR] [--goals points,collect,first,all] [--free 10-20]
+//   ./puzzle_gen GAMES... [--out DIR] [--goals points,collect,first,all,keys] [--free 10-20]
 //                [--positions 600] [--tries 6] [--n 20] [--threads T] [--nodes 30000000]
 //                [--min-rank 2] [--seed 1] [--block | --block-shut] [--retro K] [--walks W] [--random | --scenes]
-//                [--order] [--owners]
+//                [--order] [--owners] [--keys defend,hunt,race] [--max-turns 10] [--lone]
 //
 // GAMES: game files of data/generate_games (or directories of them). From each of
 // --positions games picked at random, one position with a number of free squares
@@ -20,6 +20,18 @@
 //   all      +1 the player takes all its targets first, −1 the opponent does, 0
 //            nobody (--tries random sets: 2 to 5 targets of the player, 0 to 2 of
 //            the opponent; each side's targets are walls for the other).
+//   keys     key pieces (game/key_rules.h): a side whose key piece can no longer move
+//            loses, the side that moved winning when one move blocks one of each; +1 the
+//            player wins, −1 it loses, 0 a draw. --tries random choices of one of the
+//            --keys kinds:
+//              defend  a key piece of the player (one with room), to hold for N turns:
+//                      N is the LARGEST limit the player still holds (one more and the best
+//                      defence fails), up to --max-turns (holding that long: dropped);
+//              hunt    a key piece of the opponent, to shut in within N turns: N is the
+//                      SMALLEST limit within which the player succeeds (up to --max-turns);
+//              race    one key piece each, no limit: the first to shut in the other's wins.
+//            --lone (defend, hunt): the other pieces of the side with the key piece are shut in
+//            from the start (the free squares around them become holes): 4 against 1.
 // --order: the targets are numbered, 1, 2, ... for each side's (with --owners, for
 // each group: the player's, the opponent's, nobody's): a side takes its numbered
 // targets in order, the next ones being walls until then (game/target_rules.h).
@@ -58,6 +70,7 @@
 #include "game.h"
 #include "endgame_solver.h"
 #include "target_rules.h"
+#include "key_rules.h"
 #include "magic.h"
 #include "zobrist.h"
 #include <algorithm>
@@ -78,16 +91,20 @@
 using std::string, std::vector;
 namespace fs = std::filesystem;
 
-enum Goal { POINTS, COLLECT, FIRST, ALL };
-static const int NB_GOALS = 4;
-static const char* GOAL_NAME[] = {"points", "collect", "first", "all"};
-static const char* GOAL_FR[] = {"points", "collecte", "premi\xC3\xA8re cible", "toutes ses cibles"};   // in the puzzle's name
+enum Goal { POINTS, COLLECT, FIRST, ALL, KEYS };
+static const int NB_GOALS = 5;
+static const char* GOAL_NAME[] = {"points", "collect", "first", "all", "keys"};
+static const char* GOAL_FR[] = {"points", "collecte", "premi\xC3\xA8re cible", "toutes ses cibles", "pi\xC3\xA8" "ces cl\xC3\xA9" "s"};   // in the puzzle's name
+enum KeysKind { DEFEND, HUNT, RACE };
+static const char* KEYS_KIND_NAME[] = {"defend", "hunt", "race"};
 
 struct Candidate {
     Yolah pos;          // the puzzle's position: the bonuses as its scores
     int goal = POINTS;
     uint64_t targets = 0;
     TargetRules walls;  // the targets with their owners and numbers (none: plain targets)
+    KeyState keys;      // keys: the key pieces, the limit in plies (−1: none)
+    int kind = 0;       // keys: DEFEND, HUNT or RACE
     int value = 0;      // V: the best value, reached by the key move only
     int second = 0;     // the best value of the other moves
     Move key = Move::none();
@@ -121,6 +138,25 @@ static uint8_t dead_after(const Yolah& y, const TargetRules& w, uint8_t dead, Mo
     return dead;
 }
 
+// Does move m of the side to move end the game at once, and with what value for it: first, a
+// target (+1); all, its last target (+1); keys, a key piece blocked or the limit (ks: the key
+// pieces before m).
+static bool ends_now(const Yolah& y, int goal, const TargetRules& w, uint8_t dead, const KeyState& ks, Move m, int& v) {
+    v = 1;
+    if (goal == FIRST) return hits(m, w.targets);
+    if (goal == ALL) return finishes_all(y, w, dead, m);
+    if (goal != KEYS) return false;
+    Yolah c = y;
+    c.play(m);
+    return ks.after(y.current_player(), m).ends(c, y.current_player(), v);
+}
+// keys: the room of a side, the fewest free squares around one of its key pieces (8: none).
+static int key_room(const Yolah& y, const KeyState& ks, int side) {
+    int r = 8;
+    for (uint64_t b = ks.pieces[side]; b; b &= b - 1) r = std::min(r, std::popcount(shift_all_directions(b & -b) & y.free_squares()));
+    return r;
+}
+
 static int nb_moves_of(const Yolah& y, uint8_t player, const TargetRules& w) {
     Yolah::MoveList l;
     legal(y, player, w, l);
@@ -143,7 +179,7 @@ struct MoveValues {
     vector<int> values;
     bool ok = true;
 };
-static MoveValues move_values(EndgameSolver& s, const Yolah& y, int goal, const TargetRules& w, int acc, uint8_t dead = 0) {
+static MoveValues move_values(EndgameSolver& s, const Yolah& y, int goal, const TargetRules& w, int acc, uint8_t dead = 0, const KeyState& ks = {}) {
     const uint64_t targets = w.targets;
     MoveValues r;
     Yolah::MoveList l;
@@ -151,7 +187,7 @@ static MoveValues move_values(EndgameSolver& s, const Yolah& y, int goal, const 
     for (const Move m : l) {
         const bool hit = goal != POINTS && hits(m, targets);
         r.moves.push_back(m);
-        if ((goal == FIRST && hit) || (goal == ALL && finishes_all(y, w, dead, m))) { r.values.push_back(1); r.replies.push_back(Move::none()); continue; }
+        if (int v; ends_now(y, goal, w, dead, ks, m, v)) { r.values.push_back(v); r.replies.push_back(Move::none()); continue; }
         Yolah c = y;
         c.play(m);
         const int gained = acc + (goal == COLLECT && hit);
@@ -163,7 +199,8 @@ static MoveValues move_values(EndgameSolver& s, const Yolah& y, int goal, const 
             continue;
         }
         const int current = goal == COLLECT ? -gained : 0;   // for the opponent, who moves in c
-        const EndgameSolver::Result res = goal == POINTS ? s.solve(c, false) : s.solve(c, false, nullptr, &current, goal == ALL ? dead_after(y, w, dead, m) : 0);
+        const KeyState ka = ks.after(y.current_player(), m);
+        const EndgameSolver::Result res = goal == POINTS ? s.solve(c, false) : s.solve(c, false, nullptr, &current, goal == ALL ? dead_after(y, w, dead, m) : 0, &ka);
         r.ok &= res.complete;
         r.values.push_back(-res.value);
         r.replies.push_back(res.move);
@@ -202,7 +239,7 @@ static bool first_within(const Yolah& y, const TargetRules& w, int d, uint64_t& 
 
 // The naive player's preference for a move (larger = played first).
 // all: taking one of its targets now, then threatening the next one.
-static int naive(const Yolah& y, Move m, int goal, const TargetRules& w) {
+static int naive(const Yolah& y, Move m, int goal, const TargetRules& w, const KeyState& ks = {}) {
     const uint64_t targets = w.targets;
     const uint8_t me = y.current_player(), opp = Yolah::other_player(me);
     Yolah c = y;
@@ -211,6 +248,12 @@ static int naive(const Yolah& y, Move m, int goal, const TargetRules& w) {
     if (goal == COLLECT) h += 100 * hits(m, targets);
     if (goal == FIRST) h += 100 * can_hit(c, me, targets, w) - 100 * can_hit(c, opp, targets, w);
     if (goal == ALL) h += 100 * hits(m, w.eligible(me)) + 50 * can_hit(c, me, w.eligible(me), w);
+    if (goal == KEYS) {   // keys: a win at once first, then the room of the key pieces (ours − theirs)
+        int v;
+        if (ends_now(y, goal, w, 0, ks, m, v)) h += 1000 * v;
+        const KeyState a = ks.after(me, m);
+        h += 10 * (key_room(c, a, me) - key_room(c, a, opp));
+    }
     return h;
 }
 
@@ -460,9 +503,9 @@ static bool block_then_race(EndgameSolver& s, const Yolah& y, Move key, uint64_t
 
 // The candidate of position y for a goal and its targets, if it has exactly one key move.
 static bool block_mode = false;
-static bool examine(EndgameSolver& s, const Yolah& y, int goal, const TargetRules& w, int min_rank, Candidate& out) {
+static bool examine(EndgameSolver& s, const Yolah& y, int goal, const TargetRules& w, int min_rank, Candidate& out, const KeyState& ks0 = {}) {
     const uint64_t targets = w.targets;
-    const MoveValues mv = move_values(s, y, goal, w, 0);
+    const MoveValues mv = move_values(s, y, goal, w, 0, 0, ks0);
     if (!mv.ok || mv.moves.size() < 2) return false;
     const int n = int(mv.moves.size());
     const int best = *std::max_element(mv.values.begin(), mv.values.end());
@@ -472,10 +515,10 @@ static bool examine(EndgameSolver& s, const Yolah& y, int goal, const TargetRule
     for (int i = 0; i < n; i++)
         if (i != k) second = std::max(second, mv.values[i]);
     // The naive rank: 1 + the moves it prefers to the key move (ties count against it).
-    const int hk = naive(y, mv.moves[k], goal, w);
+    const int hk = naive(y, mv.moves[k], goal, w, ks0);
     int rank = 1;
     for (int i = 0; i < n; i++)
-        if (i != k && naive(y, mv.moves[i], goal, w) >= hk) rank++;
+        if (i != k && naive(y, mv.moves[i], goal, w, ks0) >= hk) rank++;
     if (rank < min_rank) return false;
     if (block_mode && goal == FIRST && !w.active() && !block_then_race(s, y, mv.moves[k], targets)) return false;
     // Precise moves along the main line.
@@ -485,21 +528,23 @@ static bool examine(EndgameSolver& s, const Yolah& y, int goal, const TargetRule
         Yolah p = y;
         int acc = 0;
         uint8_t dead = 0;
+        KeyState ks = ks0;
         Move m = mv.moves[k], reply = mv.replies[k];
         for (int turn = 1; turn < 4; turn++) {
-            if (goal == FIRST && hits(m, targets)) break;
-            if (goal == ALL && finishes_all(p, w, dead, m)) break;
+            int v;
+            if (ends_now(p, goal, w, dead, ks, m, v)) break;
             acc += goal == COLLECT && hits(m, targets);
             dead = dead_after(p, w, dead, m);
+            ks = ks.after(p.current_player(), m);
             p.play(m);
             if (over(p, w)) break;
-            if (goal == FIRST && hits(reply, targets)) break;
-            if (goal == ALL && finishes_all(p, w, dead, reply)) break;
+            if (ends_now(p, goal, w, dead, ks, reply, v)) break;
             acc -= goal == COLLECT && hits(reply, targets);
             dead = dead_after(p, w, dead, reply);
+            ks = ks.after(p.current_player(), reply);
             p.play(reply);
             if (over(p, w) || p.current_player() != me) break;
-            const MoveValues next = move_values(s, p, goal, w, acc, dead);
+            const MoveValues next = move_values(s, p, goal, w, acc, dead, ks);
             if (!next.ok || next.moves.size() < 2) break;
             int keep = 0, idx = 0;
             for (size_t i = 0; i < next.moves.size(); i++)
@@ -520,6 +565,7 @@ static bool examine(EndgameSolver& s, const Yolah& y, int goal, const TargetRule
     out.goal = goal;
     out.targets = targets;
     out.walls = w;
+    out.keys = ks0;
     out.value = best;
     out.second = second;
     out.key = mv.moves[k];
@@ -527,7 +573,8 @@ static bool examine(EndgameSolver& s, const Yolah& y, int goal, const TargetRule
     out.rank = rank;
     out.precise = precise;
     out.in = in;
-    out.score = 3 * precise + std::min(rank - 1, 8) + (goal == FIRST ? 2 * in : 0);
+    // (keys with a limit: the turns, a longer defence or hunt being a deeper puzzle)
+    out.score = 3 * precise + std::min(rank - 1, 8) + (goal == FIRST ? 2 * in : 0) + (goal == KEYS && ks0.left > 0 ? ks0.left / 2 : 0);
     return true;
 }
 
@@ -546,6 +593,8 @@ static void write_puzzle(const Candidate& c, const string& path, int k) {
     text << "Coup cl\xC3\xA9 : " << move_name(c.key) << " \xC2\xB7 rang na\xC3\xAF" "f " << c.rank << "/" << c.nb_moves
          << " \xC2\xB7 " << c.precise << " coup(s) pr\xC3\xA9" "cis";
     if (c.goal == FIRST) text << " \xC2\xB7 " << (c.in ? "cible forc\xC3\xA9" "e en " + std::to_string(c.in) + " coup(s)" : string("cible forc\xC3\xA9" "e en plus de 5 coups"));
+    else if (c.goal == KEYS) text << " \xC2\xB7 " << (c.kind == DEFEND ? "d\xC3\xA9" "fense" : c.kind == HUNT ? "chasse" : "course")
+                                  << (c.keys.left > 0 ? " en " + std::to_string(c.keys.left / 2) + " tour(s)" : string());
     else if (c.goal != ALL) text << " \xC2\xB7 meilleur autre coup : " << c.second;
     std::ofstream f(path);
     f << "{\n  \"name\": \"G\xC3\xA9n\xC3\xA9r\xC3\xA9 " << GOAL_FR[c.goal] << " " << k << "\",\n";
@@ -573,6 +622,13 @@ static void write_puzzle(const Candidate& c, const string& path, int k) {
                 if (on(c.walls.only[sd] & c.targets, sq)) f << (first ? "" : ", ") << "\"" << sq_name(sq) << "\": \"" << (sd == Yolah::BLACK ? "black" : "white") << "\"", first = false;
         f << "},\n";
     }
+    if (c.goal == KEYS) {   // the key pieces and the limit in turns (0: none)
+        f << "  \"key pieces\": [";
+        first = true;
+        for (int sq = 0; sq < 64; sq++)
+            if (on(c.keys.pieces[0] | c.keys.pieces[1], sq)) f << (first ? "" : ", ") << "\"" << sq_name(sq) << "\"", first = false;
+        f << "],\n  \"turns\": " << (c.keys.left > 0 ? c.keys.left / 2 : 0) << ",\n";
+    }
     bool numbered = false;
     for (int sq = 0; sq < 64; sq++) numbered |= on(c.targets, sq) && c.walls.order[sq];
     if (numbered) {   // {"c3": 1}: the numbers
@@ -588,6 +644,71 @@ static void write_puzzle(const Candidate& c, const string& path, int k) {
          "  \"background\": \"\",\n  \"tiles\": {},\n  \"decor\": []\n}\n";
 }
 
+// keys: one try on position y (the player to move) for a kind of key-piece puzzle. The key
+// pieces drawn at random among those with room (at least 2 free squares around), then the
+// limit: defend, the largest number of turns the player still holds (one more and it fails);
+// hunt, the smallest within which it shuts the opponent's key piece in; race, none. Then the
+// position is examined like the other goals (a single key move). Found: added to `out`.
+static bool keys_lone = false;   // --lone
+static bool keys_try(const Yolah& y0, int kind, int max_turns, uint64_t node_limit, int min_rank, std::mt19937_64& r, size_t game,
+                     std::mutex& mu, vector<Candidate>& out) {
+    Yolah y = y0;
+    const int me = y.current_player(), them = 1 - me;
+    auto pick = [&](int side) -> uint64_t {   // a random piece of `side` with room
+        vector<int> ok;
+        for (uint64_t b = y.bitboard(uint8_t(side)); b; b &= b - 1)
+            if (std::popcount(shift_all_directions(b & -b) & y.free_squares()) >= 2) ok.push_back(std::countr_zero(b));
+        return ok.empty() ? 0 : uint64_t(1) << ok[r() % ok.size()];
+    };
+    KeyState ks;
+    if (kind != HUNT) ks.pieces[me] = pick(me);
+    if (kind != DEFEND) ks.pieces[them] = pick(them);
+    if ((kind != HUNT && !ks.pieces[me]) || (kind != DEFEND && !ks.pieces[them])) return false;
+    if (keys_lone && kind != RACE) {   // the other pieces of the key's side shut in: their free neighbours become holes
+        const int side = kind == DEFEND ? me : them;
+        const uint64_t key = ks.pieces[side];
+        uint64_t holes = y.empty_bitboard();
+        for (uint64_t b = y.bitboard(uint8_t(side)) & ~key; b; b &= b - 1) holes |= shift_all_directions(b & -b) & y.free_squares();
+        holes &= ~(y.bitboard(Yolah::BLACK) | y.bitboard(Yolah::WHITE));
+        const auto [sb, sw] = y.score();
+        y.set_state(y.bitboard(Yolah::BLACK), y.bitboard(Yolah::WHITE), holes, sb, sw, y.nb_plies());
+        if (std::popcount(shift_all_directions(key) & y.free_squares()) < 2 || y.game_over()) return false;
+    }
+    EndgameSolver::Options opt;
+    opt.pass_rule = false;
+    opt.tt_bits = 20;
+    opt.goal = EndgameGoal::Keys;
+    EndgameSolver s(opt);
+    s.set_node_limit(node_limit);
+    if (kind != RACE) {
+        // the value for the player with a limit of n turns (> 0: the player gets its way)
+        auto value = [&](int n, bool& ok) {
+            KeyState k = ks;
+            k.left = 2 * n;
+            const EndgameSolver::Result res = s.solve(y, true, nullptr, nullptr, 0, &k);
+            ok = res.complete;
+            return res.value;
+        };
+        int n = 0;
+        bool ok = true;
+        if (kind == DEFEND) {   // holds n turns, not n + 1
+            while (n < max_turns && ok && value(n + 1, ok) > 0) n++;
+            if (!ok || n == 0 || n == max_turns) return false;
+        } else {                // shuts it in within n turns, not n − 1
+            for (n = 1; n <= max_turns && ok && value(n, ok) <= 0; n++) {}
+            if (!ok || n > max_turns) return false;
+        }
+        ks.left = 2 * n;
+    }
+    Candidate c;
+    if (!examine(s, y, KEYS, TargetRules{}, min_rank, c, ks)) return false;
+    c.kind = kind;
+    c.game = game;
+    std::lock_guard lk(mu);
+    out.push_back(c);
+    return true;
+}
+
 int main(int argc, char* argv[]) {
     magic::init();
     zobrist::init();
@@ -599,6 +720,8 @@ int main(int argc, char* argv[]) {
     bool scenes = false;         // --scenes: block-then-race scenes built square by square (no GAMES needed)
     bool order = false;          // --order: numbered targets (each side takes its own in order)
     bool owners = false;         // --owners (collect, first): targets of one side (walls for the other)
+    vector<int> keys_kinds = {DEFEND, HUNT, RACE};   // --keys: the kinds of key-piece puzzles
+    int max_turns = 10;          // --max-turns: the longest limit tried (keys)
     size_t nb_positions = 600;
     uint64_t node_limit = 30'000'000, seed = 1;
     int threads = std::max(1u, std::thread::hardware_concurrency() - 2);
@@ -629,12 +752,22 @@ int main(int argc, char* argv[]) {
         else if (a == "--block-same") block_mode = block_same = true;
         else if (a == "--order") order = true;
         else if (a == "--owners") owners = true;
+        else if (a == "--max-turns") max_turns = std::stoi(val());
+        else if (a == "--lone") keys_lone = true;
+        else if (a == "--keys") {
+            keys_kinds.clear();
+            std::stringstream ss(val());
+            for (string t; std::getline(ss, t, ',');)
+                for (int k = 0; k < 3; k++)
+                    if (t == KEYS_KIND_NAME[k]) keys_kinds.push_back(k);
+        }
         else if (a.rfind("--", 0) == 0) { std::cerr << "unknown option " << a << "\n"; return 1; }
         else inputs.push_back(a);
     }
     if (inputs.empty() && !random_games && !scenes) {
-        std::cerr << "usage: puzzle_gen GAMES... [--out DIR] [--goals points,collect,first,all] [--free 10-20] [--positions N]\n"
-                     "       [--tries T] [--n N] [--threads T] [--nodes N] [--min-rank R] [--seed S] [--order] [--owners]\n";
+        std::cerr << "usage: puzzle_gen GAMES... [--out DIR] [--goals points,collect,first,all,keys] [--free 10-20] [--positions N]\n"
+                     "       [--tries T] [--n N] [--threads T] [--nodes N] [--min-rank R] [--seed S] [--order] [--owners]\n"
+                     "       [--keys defend,hunt,race] [--max-turns 10] [--lone]\n";
         return 1;
     }
     // The games (record: nb moves, nb random moves, (from, to) per move, black score, white score).
@@ -723,6 +856,11 @@ int main(int argc, char* argv[]) {
                 for (int tr = 0; tr < nb_tries; tr++) {
                     uint64_t targets = 0;
                     TargetRules w;
+                    if (goal == KEYS) {
+                        if (keys_kinds.empty()) break;
+                        if (keys_try(y, keys_kinds[r() % keys_kinds.size()], max_turns, node_limit, min_rank, r, g, mu, found[KEYS])) { found_any = true; break; }
+                        continue;
+                    }
                     if (goal == ALL) {
                         // the player's targets (2 to 5) and the opponent's (0 to 2), each side's
                         // a wall for the other; with --order, each side's numbered 1, 2, ... (its
@@ -828,7 +966,7 @@ int main(int argc, char* argv[]) {
             const size_t d = ++done;
             if (d % 50 == 0) {
                 std::lock_guard lk(mu);
-                std::printf("  %zu / %zu positions: %zu points, %zu collect, %zu first, %zu all\n", d, jobs.size(), found[0].size(), found[1].size(), found[2].size(), found[3].size());
+                std::printf("  %zu / %zu positions: %zu points, %zu collect, %zu first, %zu all, %zu keys\n", d, jobs.size(), found[0].size(), found[1].size(), found[2].size(), found[3].size(), found[4].size());
                 std::fflush(stdout);
             }
         }
