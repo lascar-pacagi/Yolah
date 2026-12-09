@@ -83,12 +83,14 @@ fi
 if [[ "${STAGE}" == "restrategy" ]]; then
     # The older strategy_<i>.bin (2026-12-05 to 12-08) are the same walk: converted to
     # policy_<i>.bin. The tasks solved before any strategy, or whose policy failed: a result,
-    # no policy_<i>.bin, not queued. Solved again (the table is needed warm), the value written
+    # no policy_<i>.bin, not queued (nor running in the main array). Solved again (the table is needed warm), the value written
     # to redo_<i>.txt and checked against task_<i>.txt, the policy to policy_<i>.bin. Job name
     # sixsix_redo, nice 5000: the tasks never solved start first.
     login_solver
     run bash -c "${BUILD_DIR}/sixsix_solve --convert /work/results" | tail -1
-    queued=$(squeue -u "${USER}" -n sixsix_redo -h -o "%K" 2>/dev/null | tr ',' '\n' || true)
+    # Not queued: in sixsix_redo, nor in the main array (a task there writes its value first,
+    # then its policy: one with a value and no policy yet may still be writing it).
+    queued=$(squeue -u "${USER}" -n sixsix,sixsix_redo -h -o "%K" 2>/dev/null | tr ',' '\n' || true)
     todo=()
     for i in $(seq 0 $((NB_TASKS - 1))); do
         [[ -s "${OUT_DIR}/results/task_${i}.txt" ]] || continue
