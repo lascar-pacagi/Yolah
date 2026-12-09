@@ -5290,6 +5290,8 @@ const std::vector<std::pair<std::string, std::string>> HOLE_STYLES = {
 constexpr int MAX_BONUS = 20;   // a puzzle's starting points per side: 0..MAX_BONUS
 constexpr int MAX_TURNS = 30;   // a puzzle's limit in turns (goal Keys): 0..MAX_TURNS
 constexpr int MAX_END_DELAY = 3;   // a puzzle stops at most this many player moves after its outcome is settled
+// The largest number of a target (the editor's "Ordre", the wheel, the files).
+constexpr int MAX_TARGET_NUM = 16;
 struct Puzzle {
     std::string id, name = "Nouveau puzzle", text;
     std::array<char, 64> cells{};   // by square (a1 = 0): '.' free, '#' hole, 'B' black, 'W' white
@@ -5450,7 +5452,7 @@ Puzzle puzzle_from_json(const json& j, const std::string& id) {
     if (j.contains("target order") && j["target order"].is_object())
         for (auto& [k, v] : j["target order"].items()) {
             const int sq = square_of(k);
-            if (sq >= 0 && v.is_number()) p.target_order[sq] = uint8_t(std::clamp(v.get<int>(), 0, 9));
+            if (sq >= 0 && v.is_number()) p.target_order[sq] = uint8_t(std::clamp(v.get<int>(), 0, MAX_TARGET_NUM));
         }
     p.end_win = std::clamp(int(jnum(j, "end on win", -1)), -1, MAX_END_DELAY);
     p.end_loss = std::clamp(int(jnum(j, "end on loss", -1)), -1, MAX_END_DELAY);
@@ -5533,10 +5535,10 @@ std::string puzzle_problem(const Puzzle& p) {
     if (over_with(puzzle_position(p), walls_or_null(walls))) return "Personne ne peut bouger : la partie serait d\xC3\xA9j\xC3\xA0 finie.";
     if (p.goal == Puzzle::Keys) {
         const KeyState k = puzzle_keys(p);
-        if (!k.active()) return "Pi\xC3\xA8" "ces cl\xC3\xA9" "s : d\xC3\xA9signez au moins une pi\xC3\xA8" "ce (pinceau Cl\xC3\xA9).";
-        if (KeyState::any_blocked(k.pieces[BLACK] | k.pieces[WHITE], puzzle_position(p).free_squares())) return "Une pi\xC3\xA8" "ce cl\xC3\xA9 est d\xC3\xA9j\xC3\xA0 bloqu\xC3\xA9" "e.";
+        if (!k.active()) return "Rois : d\xC3\xA9signez au moins un roi (pinceau Roi).";
+        if (KeyState::any_blocked(k.pieces[BLACK] | k.pieces[WHITE], puzzle_position(p).free_squares())) return "Un roi est d\xC3\xA9j\xC3\xA0 bloqu\xC3\xA9.";
         if (p.turns == 0 && (k.pieces[BLACK] == 0 || k.pieces[WHITE] == 0))
-            return "Pi\xC3\xA8" "ces cl\xC3\xA9" "s d'un seul camp : fixez un nombre de tours (sans limite, ce camp finit toujours bloqu\xC3\xA9).";
+            return "Rois d'un seul camp : fixez un nombre de tours (sans limite, ce camp finit toujours bloqu\xC3\xA9).";
     }
     else if (p.goal != Puzzle::Points && (p.targets & puzzle_position(p).free_squares()) == 0) return "Placez au moins une cible sur une case libre (pinceau Cible).";
     if (p.goal == Puzzle::All && all_targets_of(p, p.human) == 0) return "Toutes les cibles : il faut au moins une cible au joueur (la sienne ou \xC3\xA0 personne).";
@@ -5717,7 +5719,10 @@ void draw_targets(const BoardView& board, const Puzzle& p, const Yolah& pos, con
                 const V2 b{c.x + q * 0.19f, c.y + q * 0.19f};
                 draw::circle(b, q * 0.15f, hex(0x000000, 150));
                 draw::circle(b, q * 0.13f, hex(0xffd34a));
-                if (g_text) g_text->draw(Font::Black, q * 0.2f, std::to_string(walls.order[sq]), {b.x, b.y - q * 0.12f}, hex(0x141820), Align::Center);
+                if (g_text) {   // two digits a little smaller, to stay in the badge
+                    const float fs = walls.order[sq] >= 10 ? q * 0.16f : q * 0.2f;
+                    g_text->draw(Font::Black, fs, std::to_string(walls.order[sq]), {b.x, b.y - fs * 0.6f}, hex(0x141820), Align::Center);
+                }
             }
             for (int side : {BLACK, WHITE}) {   // a padlock for each side it is closed to (bottom right; White's left of Black's)
                 if (!shut[side]) continue;
@@ -5789,7 +5794,7 @@ std::vector<int> prove_moves(const Puzzle& p, const Yolah& pos, TargetsTaken tak
 // The puzzle's "Indice": the moves that still reach the goal from the position
 // the player has to play, proved in a thread (prove_moves), within a budget.
 struct PuzzleHint {
-    static constexpr double BUDGET = 20.0;   // seconds
+    static constexpr double BUDGET = 600.0;   // seconds (long: a second click on the button stops it)
     uint64_t token = 0;                      // the position (GameState::token)
     std::atomic_bool stop{false}, done{false};
     std::vector<Move> keys;                  // written before `done`
@@ -5799,6 +5804,7 @@ struct PuzzleHint {
     bool counted = false;                    // counted in the hints of the attempt (@@MEDALS)
     Move ai_move = Move::none();             // the engine's move (fallback), shown while no move is proved
     bool ai_shown = false;                   // it has been told (notify)
+    double start = now_seconds();            // when it was asked (the button shows the time spent)
     std::thread worker, watchdog;
     std::mutex m;
     std::condition_variable cv;
@@ -7117,6 +7123,7 @@ struct App {
         float scroll = 0;
         bool confirm_replace = false;
         bool remember = true;               // its folder is where the browser opens next time
+        fs::path own;                       // save mode: the file being saved again (no "Remplacer ?" for it)
         // What the disk said, read again only when the folder changes or every 2 s (file_browser
         // is drawn 60 times a second, and on WSL a folder of Windows costs milliseconds to list)
         std::vector<std::pair<std::string, fs::path>> places;
@@ -7144,6 +7151,7 @@ struct App {
         browser.title = title;
         browser.name = name;
         browser.remember = false;
+        browser.own = dir / name;
         std::error_code ec;
         if (fs::is_directory(dir, ec)) browser.dir = dir;
         else open_browser_dir();
@@ -10657,7 +10665,7 @@ void draw_puzzle_over(App& a, Box area, float k) {
         const uint64_t free = g.match.pos.free_squares();
         const bool shut[2] = {KeyState::any_blocked(taken.keys.pieces[BLACK], free), KeyState::any_blocked(taken.keys.pieces[WHITE], free)};
         const int winner = g.settled == PuzzleOutcome::Win ? p.human : 1 - p.human;
-        std::string t = shut[1 - winner] ? strf("Une pi\xC3\xA8" "ce cl\xC3\xA9 des %s ne peut plus bouger.", side_name(1 - winner))
+        std::string t = shut[1 - winner] ? strf("Un roi des %s ne peut plus bouger.", side_name(1 - winner))
                                          : strf("Les %s ont tenu %d tours.", side_name(winner), p.turns);
         if (shut[0] && shut[1]) t += tr(" (Celui qui joue gagne.)");
         a.text.paragraph(Font::Regular, 16 * s, t, {card.x + 24 * s, card.y + 140 * s, card.w - 48 * s, 60 * s}, with_alpha(pal::dim, k), 1.2f, Align::Center);
@@ -11143,12 +11151,12 @@ void scene_game(App& a) {
         };
         // On a goal in points without walls, the analysis engine (the dev minimax, which knows
         // neither targets nor walls) searches at the same time as the proof: its move is shown
-        // after about 4 s when no move is proved yet, and replaced by the proved ones if the
-        // proof ends within its budget (20 s): no long wait when the position is too open.
+        // after about 4 s when no move is proved yet (it goes on searching, up to 60 s), and
+        // replaced by the proved ones when the proof ends (up to 10 min, or until stopped).
         const bool plain = p_points_plain(g);
         if (plain && !h.fallback) {
             h.fallback = true;   // the engine runs for this hint
-            if (!(snap.token == g.token && (snap.valid || snap.running))) g.analyzer.analyse(g.match.pos, g.token, 4.0);
+            if (!(snap.token == g.token && (snap.valid || snap.running))) g.analyzer.analyse(g.match.pos, g.token, 60.0);
         }
         const bool proved = h.done && !h.keys.empty();   // moves proved (all of them, or those proved in time)
         const bool settled = h.done && !h.unknown;        // the proof's whole answer
@@ -11248,9 +11256,29 @@ void scene_game(App& a) {
         if (a.ui.button("g_pause", bbox(0), g.paused ? "Reprendre" : "Pause", g.paused ? Style::Primary : Style::Normal, true, 16)) g.paused = !g.paused;
     } else if (g.puzzle_mode) {
         // The puzzle's hint: the exact solver on the position the player has to play.
+        // While its search runs, the button says so (a turning wheel, the seconds spent) and a
+        // second click stops it; once answered, a second click only hides the hint.
         const bool can = human_turn && !g.match.over();
-        if (a.ui.button("g_hintb", bbox(0), "Indice", g.hint_on ? Style::Primary : Style::Normal, can, 16)) {
-            if (g.hint_on) g.hint_on = false;
+        const bool searching = g.hint_on && g.hint_job && !g.hint_job->done;
+        const Box hb = bbox(0);
+        const bool clicked = a.ui.button("g_hintb", hb, searching ? "Arr\xC3\xAAter" : "Indice", g.hint_on ? Style::Primary : Style::Normal, can, 16);
+        if (searching) {   // above the buttons: a turning wheel (8 dots, the brightest one turning) and the seconds spent
+            const float r = 7 * s, t = float(now_seconds() * 1.4);
+            const V2 c{hb.x + r + 2 * s, hb.y - 14 * s};
+            for (int i = 0; i < 8; i++) {
+                const float ang = i * 0.785398f, k = float(std::fmod(t - i / 8.0f + 8.0f, 1.0f));
+                draw::circle(c + V2{std::cos(ang), std::sin(ang)} * r, 1.6f * s, with_alpha(pal::accent, 0.25f + 0.75f * (1 - k)));
+            }
+            a.text.draw(Font::Regular, 13 * s, strf("%s %.0f s", tr("Indice : recherche en cours\xE2\x80\xA6").c_str(), now_seconds() - g.hint_job->start),
+                        {c.x + r + 8 * s, c.y - a.text.line_height(Font::Regular, 13 * s) * 0.5f}, pal::text);
+        }
+        if (clicked) {
+            if (searching) {   // stopped: the search ends (its destructor stops and joins it), the engine too
+                if (g.hint_job->fallback) g.analyzer.stop();
+                g.hint_job.reset();
+                g.hint_on = false;
+                a.notify_at("Indice : recherche arr\xC3\xAAt\xC3\xA9" "e.", g.board.area.center());
+            } else if (g.hint_on) g.hint_on = false;
             else {
                 if (!g.hint_job || g.hint_job->token != g.token)   // (counted once it gives a move: count_hint)
                     g.hint_job = puzzle_hint_start(g.puzzle, g.match.pos, g.token, targets_taken(g.puzzle, g.match));
@@ -12245,12 +12273,12 @@ std::string auto_goal_text(const App& a, const Puzzle& p) {
     if (p.goal == Puzzle::Keys) {   // who has key pieces, and the limit
         const KeyState k = puzzle_keys(p);
         const bool mine = k.pieces[p.human] != 0, theirs = k.pieces[1 - p.human] != 0;
-        const std::string rule = tr("Une pi\xC3\xA8" "ce cl\xC3\xA9 (couronne) qui ne peut plus bouger fait perdre son camp.");
+        const std::string rule = tr("Un roi (couronne) qui ne peut plus bouger fait perdre son camp.");
         if (mine && !theirs)
-            return strf("Avec les %s, tiens %d tour%s sans que %s enferme ta pi\xC3\xA8" "ce cl\xC3\xA9.", side_name(p.human), p.turns, p.turns > 1 ? "s" : "", vs.c_str()) + " " + rule;
+            return strf("Avec les %s, tiens %d tour%s sans que %s enferme ton roi.", side_name(p.human), p.turns, p.turns > 1 ? "s" : "", vs.c_str()) + " " + rule;
         if (theirs && !mine)
-            return strf("Avec les %s, enferme une pi\xC3\xA8" "ce cl\xC3\xA9 de %s en %d tour%s au plus.", side_name(p.human), vs.c_str(), p.turns, p.turns > 1 ? "s" : "") + " " + rule;
-        std::string t = strf("Avec les %s, enferme une pi\xC3\xA8" "ce cl\xC3\xA9 de %s avant qu'il enferme une des tiennes.", side_name(p.human), vs.c_str()) + " " + rule;
+            return strf("Avec les %s, enferme un roi de %s en %d tour%s au plus.", side_name(p.human), vs.c_str(), p.turns, p.turns > 1 ? "s" : "") + " " + rule;
+        std::string t = strf("Avec les %s, enferme un roi de %s avant qu'il enferme un des tiens.", side_name(p.human), vs.c_str()) + " " + rule;
         if (p.turns > 0) t += " " + strf("Au bout de %d tour%s : match nul.", p.turns, p.turns > 1 ? "s" : "");
         return t;
     }
@@ -12424,7 +12452,7 @@ void scene_puzzles(App& a) {
                 a.text.draw(Font::Bold, fs, name, {c.x + 44 * s, c.bottom() - 76 * s + (17 * s - fs) * 0.6f}, pal::text);
             }
             a.text.draw(Font::Regular, 13 * s, ok ? "r\xC3\xA9ussi" : p->goal == Puzzle::First ? std::string("premi\xC3\xA8re cible") : p->goal == Puzzle::All ? std::string("toutes les cibles")
-                                                    : p->goal == Puzzle::Keys ? std::string("pi\xC3\xA8" "ces cl\xC3\xA9" "s")
+                                                    : p->goal == Puzzle::Keys ? std::string("rois")
                                                     : p->goal == Puzzle::Collect ? (p->margin > 1 ? strf("%d cibles de plus", p->margin) : std::string(p->margin == 1 ? "plus de cibles" : "autant de cibles"))
                                                     : (p->margin > 1 ? strf("gagner de %d+", p->margin) : std::string(p->margin == 1 ? "gagner" : "\xC3\xA9galit\xC3\xA9")),
                         {c.x + 44 * s, c.bottom() - 50 * s}, ok ? pal::good : pal::dim);
@@ -12742,7 +12770,7 @@ void file_browser(App& a) {
         if (!n.empty() && fs::path(n).extension() != ".json") n += ".json";
         const bool ok = !n.empty() && n.find('/') == std::string::npos && n.find('\\') == std::string::npos;
         const fs::path target = b.dir / n;
-        const bool exists = ok && fs::exists(target, ec);
+        const bool exists = ok && fs::exists(target, ec) && !(!b.own.empty() && fs::equivalent(target, b.own, ec));
         if (a.ui.button("fb_save", {bot.right() - 210 * s, bot.y, 210 * s, 44 * s}, b.confirm_replace ? "Remplacer ?" : "Enregistrer", Style::Primary, ok, 16) ||
             (ok && a.ui.focus.empty() && a.in.key(SDLK_RETURN))) {
             if (exists && !b.confirm_replace) b.confirm_replace = true;
@@ -12869,7 +12897,7 @@ const std::vector<HelpStep>& editor_help_steps() {
          "Son nom se modifie ici. Les fl\xC3\xA8" "ches \xE2\x86\x91 \xE2\x86\x93 sur sa ligne changent l'ordre dans lequel les niveaux se jouent. \xC2\xAB Supprimer le niveau \xC2\xBB ne supprime que le niveau : ses puzzles restent. \xC2\xAB + Nouveau niveau \xC2\xBB en cr\xC3\xA9" "e un.",
          "levelbox", ""},
         {"Les pinceaux",
-         "Ils peignent le plateau : Libre (une case vide), Trou, Noir et Blanc (les pions), Case (une case dessin\xC3\xA9" "e), D\xC3\xA9" "cor (un ornement pos\xC3\xA9 n'importe o\xC3\xB9), Cible, Cl\xC3\xA9 (une pi\xC3\xA8" "ce cl\xC3\xA9). Les touches 1 \xC3\xA0 8 les choisissent aussi.",
+         "Ils peignent le plateau : Libre (une case vide), Trou, Noir et Blanc (les pions), Case (une case dessin\xC3\xA9" "e), D\xC3\xA9" "cor (un ornement pos\xC3\xA9 n'importe o\xC3\xB9), Cible, Roi (une pi\xC3\xA8" "ce \xC3\xA0 prot\xC3\xA9ger). Les touches 1 \xC3\xA0 8 les choisissent aussi.",
          "tools", "Choisis le pinceau Noir.", C::ToolBlack},
         {"Peindre le plateau",
          "Clique ou glisse sur le plateau pour peindre. Un clic sur ce que le pinceau pose d\xC3\xA9j\xC3\xA0 le retire, et le clic droit efface. Pour d\xC3\xA9placer quoi que ce soit (un pion, un trou, une cible, une case dessin\xC3\xA9" "e, un d\xC3\xA9" "cor), garde Maj enfonc\xC3\xA9" "e et fais-le glisser, ou Maj + clic dessus puis un clic sur sa nouvelle case, quel que soit le pinceau.",
@@ -12893,13 +12921,13 @@ const std::vector<HelpStep>& editor_help_steps() {
          "Le niveau du puzzle, son th\xC3\xA8me (plateau et pions), le style des trous, l'image de fond, et les pions de chaque camp.",
          "settings", "Ouvre l'onglet Pr\xC3\xA9sentation.", C::TabLook},
         {"Les r\xC3\xA8gles",
-         "L'IA adverse, le camp du joueur, qui commence, l'objectif (gagner, gagner de plusieurs points, prendre plus de cibles, atteindre la premi\xC3\xA8re cible, enfermer ou prot\xC3\xA9ger une pi\xC3\xA8" "ce cl\xC3\xA9), les points de bonus de d\xC3\xA9part, le temps de r\xC3\xA9" "flexion de l'IA, et quand la partie s'arr\xC3\xAAte (gagn\xC3\xA9" "e ou perdue d'avance, un camp bloqu\xC3\xA9).",
+         "L'IA adverse, le camp du joueur, qui commence, l'objectif (gagner, gagner de plusieurs points, prendre plus de cibles, atteindre la premi\xC3\xA8re cible, enfermer ou prot\xC3\xA9ger un roi), les points de bonus de d\xC3\xA9part, le temps de r\xC3\xA9" "flexion de l'IA, et quand la partie s'arr\xC3\xAAte (gagn\xC3\xA9" "e ou perdue d'avance, un camp bloqu\xC3\xA9).",
          "settings", "Reviens \xC3\xA0 l'onglet R\xC3\xA8gles.", C::TabRules},
         {"Les cibles",
          "Avec un objectif \xC3\xA0 cibles, pose-les avec le pinceau Cible, sur une case libre ou sur un trou (le trou dispara\xC3\xAEt) : le joueur doit en prendre plus que l'IA, ou atteindre la premi\xC3\xA8re. Le solveur exact joue alors l'adversaire, sans erreur.",
          "settings", ""},
-        {"Les pi\xC3\xA8" "ces cl\xC3\xA9" "s",
-         "Avec l'objectif Pi\xC3\xA8" "ces cl\xC3\xA9" "s, le pinceau Cl\xC3\xA9 couronne un pion d'un clic (un second clic le retire). Un camp dont une pi\xC3\xA8" "ce cl\xC3\xA9 ne peut plus bouger perd aussit\xC3\xB4t ; si un coup en bloque une de chaque camp, celui qui l'a jou\xC3\xA9 gagne. La limite fixe un nombre de tours : au bout, les camps qui ont des pi\xC3\xA8" "ces cl\xC3\xA9" "s ont tenu (un seul : il gagne ; les deux : match nul). Des pions enferm\xC3\xA9s d\xC3\xA8s le d\xC3\xA9part font un 4 contre 1.",
+        {"Les rois",
+         "Avec l'objectif Rois, le pinceau Roi couronne un pion d'un clic (un second clic le retire). Un camp dont un roi ne peut plus bouger perd aussit\xC3\xB4t ; si un coup en bloque un de chaque camp, celui qui l'a jou\xC3\xA9 gagne. La limite fixe un nombre de tours : au bout, les camps qui ont des rois ont tenu (un seul : il gagne ; les deux : match nul). Des pions enferm\xC3\xA9s d\xC3\xA8s le d\xC3\xA9part font un 4 contre 1.",
          "settings", ""},
         {"Tester",
          "\xC2\xAB Moi contre l'IA \xC2\xBB : tu joues le puzzle comme un joueur. \xC2\xAB IA contre IA \xC2\xBB : deux IA de ton choix le jouent, pour voir s'il est trop facile ou trop dur. Tester enregistre le puzzle.",
@@ -13223,7 +13251,7 @@ void scene_editor(App& a) {
     if (a.ui.button("lv_new", {tree.x + 12 * s, tree.bottom() - 60 * s, tree.w - 24 * s, 48 * s}, "+ Nouveau niveau", Style::Normal, true, 16)) action = "newlevel";
 
     // ── middle: brushes and board ──
-    const char* names[8] = {"Libre", "Trou", "Noir", "Blanc", "Case", "D\xC3\xA9" "cor", "Cible", "Cl\xC3\xA9"};
+    const char* names[8] = {"Libre", "Trou", "Noir", "Blanc", "Case", "D\xC3\xA9" "cor", "Cible", "Roi"};
     float tbw = (mid.w - 7 * 6 * s) / 8;
     for (int i = 0; i < 8; i++) {
         Box r{mid.x + i * (tbw + 6 * s), mid.y, tbw, 44 * s};
@@ -13301,19 +13329,19 @@ void scene_editor(App& a) {
                 const int o = p.target_only[BLACK] & bit ? 1 : p.target_only[WHITE] & bit ? 2 : 0;
                 if ((p.targets & bit) && o == owner) last = std::max(last, int(p.target_order[size_t(sq)]));
             }
-            ed.target_order = std::min(9, last + 1);
+            ed.target_order = std::min(MAX_TARGET_NUM, last + 1);
         }
         ed.target_owner = owner;
         std::vector<std::string> nums{"non"};
-        for (int k = 1; k <= 9; k++) nums.push_back(std::to_string(k));
+        for (int k = 1; k <= MAX_TARGET_NUM; k++) nums.push_back(std::to_string(k));
         ed.target_order = a.ui.cycler("ed_torder", {row2.x + row2.w * 0.32f, row2.y, row2.w * 0.29f, row2.h}, "Ordre", nums, ed.target_order, 14);
         if (p.goal == Puzzle::Points) a.text.draw(Font::Regular, 12 * s, "sans effet avec l'objectif Gagner", {row2.x + row2.w * 0.63f, row2.y + 12 * s}, pal::faint);
         else hint2(row2.x + row2.w * 0.63f, "re-clic ou", "clic droit : retirer");
         if (a.ui.button("ed_targets_clear", {row2.right() - 120 * s, row2.y, 120 * s, row2.h}, "Tout retirer", Style::Ghost, p.targets != 0, 13)) p.targets = 0;
     } else if (ed.tool == 7) {
         // Key pieces: a click on a piece marks it, a second click unmarks it.
-        if (p.goal != Puzzle::Keys) a.text.draw(Font::Regular, 12 * s, "sans effet sans l'objectif Pi\xC3\xA8" "ces cl\xC3\xA9" "s", {row2.x, row2.y + 12 * s}, pal::faint);
-        else hint2(row2.x, "clic sur une pi\xC3\xA8" "ce : pi\xC3\xA8" "ce cl\xC3\xA9 (re-clic : retirer) ;",
+        if (p.goal != Puzzle::Keys) a.text.draw(Font::Regular, 12 * s, "sans effet sans l'objectif Rois", {row2.x, row2.y + 12 * s}, pal::faint);
+        else hint2(row2.x, "clic sur une pi\xC3\xA8" "ce : roi (re-clic : retirer) ;",
                    "bloqu\xC3\xA9" "e, son camp perd");
         if (a.ui.button("ed_keys_clear", {row2.right() - 120 * s, row2.y, 120 * s, row2.h}, "Tout retirer", Style::Ghost, p.key_pieces != 0, 13)) p.key_pieces = 0;
     } else {
@@ -13444,17 +13472,14 @@ void scene_editor(App& a) {
     if (ed.tool == 6 && ed.painting && hover_sq >= 0 && hover_sq != ed.painted) {   // targets: put, or removed by a stroke started on one
         ed.painted = hover_sq;
         const uint64_t bit = uint64_t(1) << hover_sq;
-        // the brush's target as it would be: a click on one just like it removes it; on another
-        // target, it takes the brush's owner and number. Numbering (the brush's number goes up
-        // at each target put): a click on a numbered target of the brush's owner removes it,
-        // and the brush takes its number back.
+        // A click on a target just like the brush's (same owner, same number) removes it; on another
+        // target, it takes the brush's owner and number (a target renumbered). Numbering (the
+        // brush's number goes up at each target put): a numbered target removed (that click, or
+        // the right button) gives the brush its number back, the next one put takes it again.
         const int owner = p.target_only[BLACK] & bit ? 1 : p.target_only[WHITE] & bit ? 2 : 0;
         const int num = p.target_order[size_t(hover_sq)];
-        const bool same = owner == ed.target_owner && (num == ed.target_order || (ed.target_order > 0 && num > 0));
-        if (click && (p.targets & bit) && same) {
-            ed.erasing = true;
-            if (num > 0) ed.target_order = num;
-        }
+        if (click && (p.targets & bit) && owner == ed.target_owner && num == ed.target_order) ed.erasing = true;
+        if (ed.erasing && (p.targets & bit) && num > 0 && (click || a.in.rpressed)) ed.target_order = num;
         if (ed.erasing) p.targets &= ~bit;
         else if (p.cells[hover_sq] == '.' || p.cells[hover_sq] == '#') {   // on a hole: the hole goes, the square becomes free
             p.cells[hover_sq] = '.';
@@ -13462,13 +13487,13 @@ void scene_editor(App& a) {
             p.target_only[BLACK] = (p.target_only[BLACK] & ~bit) | (ed.target_owner == 1 ? bit : 0);
             p.target_only[WHITE] = (p.target_only[WHITE] & ~bit) | (ed.target_owner == 2 ? bit : 0);
             p.target_order[size_t(hover_sq)] = uint8_t(ed.target_order);
-            if (ed.target_order > 0) ed.target_order = std::min(9, ed.target_order + 1);   // numbering: the next target gets the next number
+            if (ed.target_order > 0) ed.target_order = std::min(MAX_TARGET_NUM, ed.target_order + 1);   // numbering: the next target gets the next number
         }
     }
-    // The wheel over a target (any brush): its number, 0 (none), 1 … 9, round (up: the next one).
+    // The wheel over a target (any brush): its number, 0 (none), 1 … MAX_TARGET_NUM, round (up: the next one).
     if (hover_sq >= 0 && (p.targets >> hover_sq & 1) && a.in.wheel != 0 && !a.ui.blocked) {
         uint8_t& n = p.target_order[size_t(hover_sq)];
-        n = uint8_t((n + (a.in.wheel > 0 ? 1 : 9)) % 10);
+        n = uint8_t((n + (a.in.wheel > 0 ? 1 : MAX_TARGET_NUM)) % (MAX_TARGET_NUM + 1));
         a.in.wheel = 0;
     }
     if (ed.tool == 7 && click && hover_sq >= 0 && (p.cells[hover_sq] == 'B' || p.cells[hover_sq] == 'W'))   // key pieces: marked or unmarked
@@ -13669,7 +13694,7 @@ void scene_editor(App& a) {
             for (int m = 0; m <= 3; m++) goals.push_back(m == 0 ? "Autant de cibles" : m == 1 ? "Plus de cibles" : strf("%d cibles de plus", m));
             goals.push_back("Premi\xC3\xA8re cible");
             goals.push_back("Toutes les cibles");
-            goals.push_back("Pi\xC3\xA8" "ces cl\xC3\xA9" "s");
+            goals.push_back("Rois");
             const int cur = p.goal == Puzzle::Points ? std::clamp(p.margin, 0, MAX_MARGIN)
                           : p.goal == Puzzle::Collect ? MAX_MARGIN + 1 + std::clamp(p.margin, 0, 3) : p.goal == Puzzle::First ? MAX_MARGIN + 5
                           : p.goal == Puzzle::All ? MAX_MARGIN + 6 : MAX_MARGIN + 7;
@@ -13712,7 +13737,7 @@ void scene_editor(App& a) {
             else if (p.goal == Puzzle::All)
                 a.text.draw(Font::Regular, 14 * s, "Toutes les cibles : la partie s'arr\xC3\xAAte sur la derni\xC3\xA8re.", {x, y + 9 * s}, pal::faint);
             else if (p.goal == Puzzle::Keys)
-                a.text.draw(Font::Regular, 14 * s, "Pi\xC3\xA8" "ces cl\xC3\xA9" "s : la partie s'arr\xC3\xAAte sur la pi\xC3\xA8" "ce bloqu\xC3\xA9" "e.", {x, y + 9 * s}, pal::faint);
+                a.text.draw(Font::Regular, 14 * s, "Rois : la partie s'arr\xC3\xAAte sur le roi bloqu\xC3\xA9.", {x, y + 9 * s}, pal::faint);
             else p.end_win = a.ui.cycler("ed_end_win", {x, y, w, 34 * s}, "Si gagn\xC3\xA9" " d'avance", ends, p.end_win + 1) - 1;
             y += 37 * s;
             if (p.goal != Puzzle::Points && p.goal != Puzzle::Keys) {   // more choices: Collect, when the targets left can no longer make up the lead;
@@ -13855,7 +13880,7 @@ void scene_editor(App& a) {
         }
         const float cy = tb.y + 72 * s;
         if (p.goal != Puzzle::Points) {
-            a.text.draw(Font::Regular, 13 * s, p.goal == Puzzle::Keys ? "Pi\xC3\xA8" "ces cl\xC3\xA9" "s : le solveur exact joue des deux c\xC3\xB4t\xC3\xA9s."
+            a.text.draw(Font::Regular, 13 * s, p.goal == Puzzle::Keys ? "Rois : le solveur exact joue des deux c\xC3\xB4t\xC3\xA9s."
                                                                    : "Objectif \xC3\xA0 cibles : le solveur exact joue des deux c\xC3\xB4t\xC3\xA9s.", {tb.x + 12 * s, cy + 18 * s}, pal::faint);
         } else {
             ed.tester = me_ids[a.ui.cycler("ed_tester", {tb.x + 10 * s, cy, tb.w - 20 * s, 26 * s}, "IA du joueur", me_names, me_idx, 13)];
