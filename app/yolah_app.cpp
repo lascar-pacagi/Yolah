@@ -5209,9 +5209,19 @@ private:
         } else if (style == "water") {
             round_box(h.inset(-1.5f * s), r + 1.5f * s, hex(0x0a2a40));
             round_box(h, r, hex(0x0f4f7a), hex(0x062033));
-            for (int i = 0; i < 2; i++) {
-                float f = float(std::fmod(now * 0.5 + seed + i * 0.5, 1.0));
-                ring(c, h.w * (0.08f + 0.36f * f), std::max(1.0f, h.w * 0.03f), hex(0x9fdcff, uint8_t(170 * (1 - f))));
+            // Calm water: three short ripples placed differently in each hole, each swaying a
+            // little, slowly and out of step (no rings spreading from the centre: they drew the eye).
+            for (int i = 0; i < 3; i++) {
+                const float ph = float(now * 0.6 + seed * 6.3 + i * 2.1);
+                const V2 o{h.x + h.w * (0.22f + 0.5f * hash2(sq, i, 31)) + h.w * 0.03f * std::sin(ph),
+                           h.y + h.h * (0.24f + 0.18f * i + 0.06f * hash2(sq, i, 37))};
+                const float half = h.w * (0.09f + 0.05f * hash2(sq, i, 41));
+                std::vector<V2> wave;
+                for (int k = 0; k <= 8; k++) {
+                    const float u = k / 8.0f;
+                    wave.push_back(o + V2{(2 * u - 1) * half, -std::sin(u * 6.28318f) * half * 0.22f});   // a flat "~"
+                }
+                polyline(wave, std::max(1.0f, h.w * 0.028f), hex(0x9fdcff, uint8_t(70 + 30 * std::sin(ph * 0.7f))));
             }
             deep();
         } else if (style == "void") {
@@ -6183,12 +6193,17 @@ std::vector<Puzzle> load_puzzles() {
     }
     return list;
 }
-// Saves the puzzle; a new one gets an id from its name.
-bool save_puzzle(Puzzle& p) {
+// Saves the puzzle; a new one gets an id: base_1, base_2, … (the first free one) when a
+// base is given (the editor: the level's name), else from its name.
+bool save_puzzle(Puzzle& p, const std::string& base = "") {
     fs::path dir = g_paths.assets / "puzzles";
-    if (p.id.empty()) {
-        std::string base = slug(p.name), id = base;
-        for (int k = 2; fs::exists(dir / (id + ".json")); k++) id = base + "_" + std::to_string(k);
+    if (p.id.empty() && !base.empty()) {
+        int k = 1;
+        while (fs::exists(dir / (base + "_" + std::to_string(k) + ".json"))) k++;
+        p.id = base + "_" + std::to_string(k);
+    } else if (p.id.empty()) {
+        std::string b = slug(p.name), id = b;
+        for (int k = 2; fs::exists(dir / (id + ".json")); k++) id = b + "_" + std::to_string(k);
         p.id = id;
     }
     return write_file(dir / (p.id + ".json"), puzzle_to_json(p).dump(2));
@@ -7101,6 +7116,7 @@ struct App {
         std::vector<std::string> exts{".json"};   // the files shown (lower-case extensions)
         float scroll = 0;
         bool confirm_replace = false;
+        bool remember = true;               // its folder is where the browser opens next time
         // What the disk said, read again only when the folder changes or every 2 s (file_browser
         // is drawn 60 times a second, and on WSL a folder of Windows costs milliseconds to list)
         std::vector<std::pair<std::string, fs::path>> places;
@@ -7117,6 +7133,20 @@ struct App {
         browser.title = save ? "Exporter le puzzle" : "Importer un puzzle";
         browser.name = default_file;
         open_browser_dir();
+    }
+    // The browser in save mode, opened in `dir` with `name` proposed (not remembered as the
+    // next folder: "Enregistrer" always starts from the app's puzzles).
+    void choose_save_file(const std::string& purpose, const std::string& title, const fs::path& dir, const std::string& name) {
+        browser = {};
+        browser.open = true;
+        browser.save = true;
+        browser.purpose = purpose;
+        browser.title = title;
+        browser.name = name;
+        browser.remember = false;
+        std::error_code ec;
+        if (fs::is_directory(dir, ec)) browser.dir = dir;
+        else open_browser_dir();
     }
     void open_browser_dir() {
         std::error_code ec;
@@ -12415,7 +12445,11 @@ void scene_puzzles(App& a) {
 // puzzle is left or tested.
 bool editor_save(App& a) {
     auto& ed = a.editor;
-    if (!save_puzzle(ed.p)) { a.notify("Impossible d'enregistrer le puzzle."); return false; }
+    // A new puzzle's file: <level>_1, <level>_2, … (puzzle_1, … out of a level); "Enregistrer" renames it.
+    std::string base = "puzzle";
+    for (auto& l : a.levels)
+        if (l.id == ed.level && !slug(l.name).empty()) base = slug(l.name);
+    if (!save_puzzle(ed.p, base)) { a.notify("Impossible d'enregistrer le puzzle."); return false; }
     ed.saved = puzzle_to_json(ed.p).dump();
     // A puzzle created in a level belongs to it.
     for (auto& l : a.levels)
@@ -12429,6 +12463,46 @@ bool editor_save(App& a) {
     return true;
 }
 bool editor_dirty(const App& a) { return puzzle_to_json(a.editor.p).dump() != a.editor.saved; }
+// "Enregistrer" chose `target`. In assets/puzzles: the puzzle's file there, under that name
+// (a new name renames the file, and the levels follow: the old id becomes the new one).
+// Elsewhere: saved in place, and a copy of its file written to `target` (to keep or send;
+// "Exporter" also brings the drawings, theme and image it uses).
+void editor_save_as(App& a, fs::path target) {
+    auto& ed = a.editor;
+    if (target.extension() != ".json") target += ".json";
+    std::error_code ec;
+    const fs::path dir = g_paths.assets / "puzzles";
+    const bool in_app = fs::equivalent(target.parent_path(), dir, ec);
+    if (!in_app) {
+        if (!editor_save(a)) return;
+        if (write_file(target, puzzle_to_json(ed.p).dump(2))) a.notify(tr("Copie enregistr\xC3\xA9" "e : ") + target.string());
+        else a.notify(tr("Impossible d'\xC3\xA9" "crire ") + target.string());
+        return;
+    }
+    const std::string old_id = ed.p.id, new_id = target.stem().string();
+    if (new_id.empty()) return;
+    if (new_id != old_id) {
+        // Replacing another puzzle's file (the browser asked first): it goes, so do its places in the levels.
+        Puzzle moved = ed.p;
+        moved.id = new_id;
+        if (!save_puzzle(moved)) { a.notify("Impossible d'enregistrer le puzzle."); return; }
+        if (!old_id.empty()) fs::remove(dir / (old_id + ".json"), ec);
+        for (auto& l : a.levels) {
+            bool changed = false;
+            if (!old_id.empty())
+                for (auto& id : l.puzzles)
+                    if (id == old_id) { id = new_id; changed = true; }
+            // One place per puzzle in a level (the replaced one may have been there too).
+            std::vector<std::string> once;
+            for (auto& id : l.puzzles)
+                if (std::find(once.begin(), once.end(), id) == once.end()) once.push_back(id);
+            if (once.size() != l.puzzles.size()) { l.puzzles = once; changed = true; }
+            if (changed) save_level(l);
+        }
+        ed.p.id = new_id;
+    }
+    if (editor_save(a)) a.notify(tr("Enregistr\xC3\xA9 : assets/puzzles/") + ed.p.id + ".json");
+}
 void editor_open(App& a, const Puzzle& p, const std::string& level) {
     auto& ed = a.editor;
     if (ed.check && !ed.check->done) ed.check->signal(false);   // "Vérifier" was for the other puzzle
@@ -12546,7 +12620,7 @@ void file_browser(App& a) {
     Box p{a.w * 0.5f - 470 * s, 60 * s, 940 * s, a.h - 120 * s};
     a.ui.panel(p, 22, hex(0x1a202b));
     a.text.draw(Font::Black, 24 * s, b.title, {p.x + 28 * s, p.y + 20 * s}, pal::text);
-    auto close = [&] { a.browser_last_dir = b.dir; b.open = false; };
+    auto close = [&] { if (b.remember) a.browser_last_dir = b.dir; b.open = false; };
     auto choose = [&](const fs::path& f) { a.push_file(b.purpose, f.string()); close(); };
     if (a.ui.button("fb_cancel", {p.right() - 150 * s, p.y + 16 * s, 122 * s, 42 * s}, "Annuler", Style::Ghost) ||
         (a.ui.focus.empty() && a.in.key(SDLK_ESCAPE))) {
@@ -13391,6 +13465,12 @@ void scene_editor(App& a) {
             if (ed.target_order > 0) ed.target_order = std::min(9, ed.target_order + 1);   // numbering: the next target gets the next number
         }
     }
+    // The wheel over a target (any brush): its number, 0 (none), 1 … 9, round (up: the next one).
+    if (hover_sq >= 0 && (p.targets >> hover_sq & 1) && a.in.wheel != 0 && !a.ui.blocked) {
+        uint8_t& n = p.target_order[size_t(hover_sq)];
+        n = uint8_t((n + (a.in.wheel > 0 ? 1 : 9)) % 10);
+        a.in.wheel = 0;
+    }
     if (ed.tool == 7 && click && hover_sq >= 0 && (p.cells[hover_sq] == 'B' || p.cells[hover_sq] == 'W'))   // key pieces: marked or unmarked
         p.key_pieces ^= uint64_t(1) << hover_sq;
     {   // a key piece is a piece: a square left empty loses its mark
@@ -13787,7 +13867,15 @@ void scene_editor(App& a) {
     Box fb{x, panel.bottom() - 62 * s, w, 46 * s};
     ed.spots["files"] = fb;
     float fw = (w - 3 * 8 * s) / 4;
-    if (a.ui.button("ed_save", {fb.x, fb.y, fw, fb.h}, "Enregistrer", Style::Normal, true, 13)) { if (editor_save(a)) a.notify(tr("Enregistr\xC3\xA9 : assets/puzzles/") + p.id + ".json"); }
+    // "Enregistrer": where and under what name (the app's puzzles and the file's name proposed); Ctrl+S: in place.
+    if (a.ui.button("ed_save", {fb.x, fb.y, fw, fb.h}, "Enregistrer", Style::Normal, true, 13)) {
+        editor_save(a);   // a new puzzle gets its <level>_<n> name, proposed in the browser
+        a.choose_save_file("puzzle-save", "Enregistrer le puzzle", g_paths.assets / "puzzles", p.id + ".json");
+    }
+    if (!a.browser.open && a.ui.focus.empty() && (SDL_GetModState() & (SDL_KMOD_CTRL | SDL_KMOD_GUI)) && a.in.key(SDLK_S)) {
+        a.in.eat(SDLK_S);
+        if (editor_save(a)) a.notify(tr("Enregistr\xC3\xA9 : assets/puzzles/") + p.id + ".json");
+    }
     if (a.ui.button("ed_dup", {fb.x + fw + 8 * s, fb.y, fw, fb.h}, "Dupliquer", Style::Normal, true, 13)) action = "dup";
     // Export: one file with the puzzle and the drawings, theme and image it uses (puzzle_export), to send.
     if (a.ui.button("ed_export", {fb.x + 2 * (fw + 8 * s), fb.y, fw, fb.h}, "Exporter", Style::Normal, problem.empty(), 13)) {
@@ -13808,6 +13896,7 @@ void scene_editor(App& a) {
             a.notify(tr("Puzzle import\xC3\xA9 : ") + imported.name + " (assets/puzzles/" + imported.id + ".json)");
             continue;
         }
+        if (purpose == "puzzle-save") { editor_save_as(a, fs::path(path)); continue; }
         if (purpose == "puzzle-export") {
             fs::path f = fs::path(path);
             if (f.extension() != ".json") f += ".json";
@@ -15113,6 +15202,7 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[]) {
     // Start scene (command line).
     std::string scene = arg_value(argc, argv, "--scene", "menu");
     if (const std::string br = arg_value(argc, argv, "--browse"); br == "image") a->choose_image("studio-import");   // the file browser open (tests)
+    else if (br == "save") a->choose_save_file("puzzle-save", "Enregistrer le puzzle", g_paths.assets / "puzzles", "debutant_3.json");
     else if (!br.empty()) a->choose_puzzle_file(br == "export", "deux_d_avance.json");
     a->debug_fx = arg_value(argc, argv, "--fx");
     for (std::string c = arg_value(argc, argv, "--clicks"); !c.empty();) {
