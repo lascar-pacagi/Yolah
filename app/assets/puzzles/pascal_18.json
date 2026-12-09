@@ -3,11 +3,11 @@
   "board": [
     "########",
     "########",
-    "########",
-    "########",
-    "########",
-    "########",
-    "########",
+    "#W....B#",
+    "#W....B#",
+    "#W.##.B#",
+    "#W....B#",
+    "...##...",
     "########"
   ],
   "bonus black": 0,
@@ -19,13 +19,15 @@
   "goal text": "",
   "hide goal": false,
   "hole style": "pit",
-  "key pieces": [],
+  "key pieces": [
+    "g4"
+  ],
   "margin": 1,
   "name": "Protégeons le roi !",
   "opponent": "dev",
   "player": "black",
   "sprite black": "",
-  "sprite white": "",
+  "sprite white": "fig_leg_basic_minmax",
   "stop when ai blocked": false,
   "stop when blocked": false,
   "stop when no target": false,
@@ -34,9 +36,9 @@
   "target owners": {},
   "targets": [],
   "text": "Ne laisse pas ton roi se faire attraper, laisse lui le temps de s'échapper",
-  "theme": "",
+  "theme": "legendes",
   "tiles": {},
   "time index": 1,
   "to move": "black",
-  "turns": 5
+  "turns": 10
 }

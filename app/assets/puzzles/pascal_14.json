@@ -19,6 +19,7 @@
   "goal text": "",
   "hide goal": false,
   "hole style": "pit",
+  "key pieces": [],
   "margin": 1,
   "name": "Est-ce possible de gagner ?!",
   "opponent": "solver",
@@ -33,8 +34,9 @@
   "target owners": {},
   "targets": [],
   "text": "Va falloir jouer serré sur ce coup-là",
-  "theme": "",
+  "theme": "espace",
   "tiles": {},
   "time index": 1,
-  "to move": "black"
+  "to move": "black",
+  "turns": 0
 }

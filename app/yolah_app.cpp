@@ -4640,10 +4640,10 @@ public:
             if (h && in.released) idx = (idx + (k ? 1 : int(names.size()) - 1)) % int(names.size());
         }
         // The mouse wheel anywhere over the control (label, arrows, value) steps through the
-        // choices, up like "›" (long lists: the goals go up to 50).
+        // choices, up like "›", and round like the arrows (long lists: the goals go up to 50).
         if (hover(b) && in.wheel != 0 && !blocked) {
             const int step = in.wheel > 0 ? 1 : -1, n = int(names.size());
-            idx = std::clamp(idx + step, 0, n - 1);
+            idx = ((idx + step) % n + n) % n;
             in.wheel = 0;
         }
         std::string shown = names[std::clamp(idx, 0, int(names.size()) - 1)];
@@ -9508,12 +9508,14 @@ void scene_setup(App& a) {
     std::vector<std::string> time_labels = TIME_LABELS;
     time_labels.push_back("Autre");
     a.settings.time_index = a.ui.segmented("time", {bar.x + 24 * s, bar.y + 42 * s, 400 * s, 40 * s}, time_labels, a.settings.time_index);
-    // The wheel over the time controls: one step of CUSTOM_TIMES per notch (up: longer),
+    // The wheel over the time controls: one step of CUSTOM_TIMES per notch (up: longer; round,
+    // the longest then the shortest),
     // from the time in use, which becomes the time of one's choice ("Autre").
     if (!a.ui.blocked && a.in.wheel != 0 && a.ui.hover({bar.x + 16 * s, bar.y + 4 * s, 416 * s, bar.h - 8 * s})) {
         const double cur = a.settings.ai_seconds();
         int ci = int(std::min_element(CUSTOM_TIMES.begin(), CUSTOM_TIMES.end(), [&](double x, double y) { return std::abs(x - cur) < std::abs(y - cur); }) - CUSTOM_TIMES.begin());
-        ci = std::clamp(ci + (a.in.wheel > 0 ? 1 : -1), 0, int(CUSTOM_TIMES.size()) - 1);
+        const int nt = int(CUSTOM_TIMES.size());
+        ci = ((ci + (a.in.wheel > 0 ? 1 : -1)) % nt + nt) % nt;
         a.settings.custom_time = CUSTOM_TIMES[ci];
         a.settings.time_index = int(TIMES.size());
         a.in.wheel = 0;
@@ -12418,8 +12420,32 @@ void scene_puzzles(App& a) {
         const float cw = 230 * s, ch = 290 * s, gap = 22 * s;
         int cols = std::max(1, int((area.w + gap) / (cw + gap)));
         Box grid{area.x, area.y + 40 * s, area.w, area.h - 40 * s};
-        if (a.ui.hover(grid)) st.scroll = std::max(0.0f, st.scroll - a.in.wheel * 60 * s);
+        // The scroll stops at the last row. In the Informatique room only, the page goes on far
+        // below it (25 heights of the grid, some 300 notches of the wheel): at the very bottom,
+        // a note for whoever scrolls that far.
+        const bool den = a.theme().id == "informatique";
+        const float content_h = float((l.puzzles.size() + cols - 1) / cols) * (ch + gap);
+        const float far = 25 * grid.h, bottom = den ? content_h + far : std::max(0.0f, content_h - grid.h);
+        if (a.ui.hover(grid)) st.scroll = std::clamp(st.scroll - a.in.wheel * 60 * s, 0.0f, bottom);
         draw::clip(&grid);
+        if (const float y = grid.y + bottom + grid.h * 0.5f - st.scroll; den && y > grid.y - grid.h && y < grid.bottom() + grid.h) {
+            // A terminal's look for the room of computers: the monospace font, phosphor green.
+            const char* lines[4] = {"Coucou c'est Pascal,", "je me demandais si un jour quelqu'un viendrait",
+                                    "me rendre visite dans ce recoin de l'application :-)",
+                                    "C'est ma salle favorite, j'y suis tout le temps."};
+            const float fs = 24 * s, lh = a.text.line_height(Font::Mono, fs) * 1.4f;
+            float tw = 0;
+            for (const char* t : lines) tw = std::max(tw, a.text.width(Font::Mono, fs, tr(t)));
+            const Box screen{grid.center().x - tw * 0.5f - 40 * s, y - 2.0f * lh - 30 * s, tw + 80 * s, 4 * lh + 60 * s};   // a terminal's screen behind
+            draw::round_box(screen.inset(-4 * s), 18 * s, hex(0x1d2a22, 235));
+            draw::round_box(screen, 14 * s, hex(0x020805, 245));
+            for (int i = 0; i < 4; i++)
+                a.text.draw(Font::Mono, fs, tr(lines[i]), {grid.center().x, y + (i - 2.0f) * lh}, hex(0x5cff8a), Align::Center);
+            if (std::fmod(a.time, 1.0) < 0.55) {   // the blinking cursor after the last line
+                const float w = a.text.width(Font::Mono, fs, tr(lines[3]));
+                draw::rect({grid.center().x + w * 0.5f + 6 * s, y + 1.0f * lh + fs * 0.1f, fs * 0.55f, fs}, hex(0x5cff8a));
+            }
+        }
         for (size_t i = 0; i < l.puzzles.size(); i++) {
             const Puzzle* p = a.find_puzzle(l.puzzles[i]);
             Box c{grid.x + (i % cols) * (cw + gap), grid.y + (i / cols) * (ch + gap) - st.scroll, cw, ch};
@@ -15609,6 +15635,12 @@ void SDL_AppQuit(void* appstate, SDL_AppResult) {
         if (a->studio.modified) studio_save(*a);
         if (a->studio.theme_modified) studio_theme_save(*a);
     }
+    // Everything is saved: the app leaves at once. Stopping the rest could take long: the
+    // AI's or the hint's search finishing its step, an old search joined (g_graveyard), and
+    // above all a sound server that answers badly (WSL's, after a while: closing the stream
+    // or SDL's audio waited some 20 s). The system frees the memory, the threads, the window.
+    // The test runs (screenshots) still stop everything in order.
+    if (a->screenshot.empty()) { std::cout.flush(); std::cerr.flush(); std::fflush(nullptr); std::_Exit(0); }
     a->audio.close();
     const bool audio_stuck = a->audio.stuck();
     a->leave_game();

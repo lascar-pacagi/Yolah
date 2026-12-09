@@ -324,15 +324,25 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
 void SDL_AppQuit(void* appstate, SDL_AppResult) {
     App* a = static_cast<App*>(appstate);
     if (!a) return;
-    a->save_settings();                                  // réglages, campagne, records
+    if (a->screenshot.empty()) a->save_settings();       // réglages, campagne, records (les tests n'y touchent pas)
     // La fenêtre fermée en plein travail : le puzzle ouvert dans l'éditeur, le
     // dessin ou le thème de l'Atelier sont enregistrés aussi (comme le ferait
     // le bouton « Retour »), sinon ils seraient perdus sans avertissement.
-    if (a->scene == Scene::Editor && !a->editor.p.id.empty() && editor_dirty(*a)) editor_save(*a);
-    if (a->scene == Scene::Studio) {
+    if (a->screenshot.empty() && a->scene == Scene::Editor && !a->editor.p.id.empty() && editor_dirty(*a)) editor_save(*a);
+    if (a->screenshot.empty() && a->scene == Scene::Studio) {
         if (a->studio.modified) studio_save(*a);
         if (a->studio.theme_modified) studio_theme_save(*a);
     }
+    // Tout est enregistré : on quitte tout de suite. Arrêter le reste dans
+    // l'ordre pouvait prendre une vingtaine de secondes : la recherche d'une IA
+    // ou de l'indice qui finit son étape, un vieux fil d'IA attendu, et surtout
+    // un serveur de son qui répond mal (celui de WSL, au bout d'un moment) :
+    // fermer le flux ou le son de SDL attendait. std::_Exit termine le
+    // processus sans rien détruire ; le système libère la mémoire, les fils et
+    // la fenêtre. On vide d'abord les tampons d'écriture (cout, cerr, stdio).
+    // Les captures d'écran (tests) gardent l'arrêt complet ci-dessous, qui
+    // vérifie à chaque essai que tout s'arrête bien dans l'ordre.
+    if (a->screenshot.empty()) { std::cout.flush(); std::cerr.flush(); std::fflush(nullptr); std::_Exit(0); }
     a->audio.close();                                    // le son d'abord : son fil lit nos échantillons
     // Le son démarre dans un fil à lui (Audio::open) : un serveur de son qui ne
     // répond pas fait attendre SDL 30 s avant d'abandonner, et la fenêtre ne doit

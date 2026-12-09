@@ -19,6 +19,7 @@
   "goal text": "",
   "hide goal": false,
   "hole style": "pit",
+  "key pieces": [],
   "margin": 27,
   "name": "Collecte toutes les cases !",
   "opponent": "solver",
@@ -27,11 +28,15 @@
   "sprite white": "",
   "stop when ai blocked": false,
   "stop when blocked": true,
+  "stop when no target": false,
   "stop when targets short": false,
+  "target order": {},
+  "target owners": {},
   "targets": [],
   "text": "Trouve le chemin qui te permet de noircir tout le plateau. Tes compagnons ne seront libérés qu'à cette condition",
-  "theme": "",
+  "theme": "espace",
   "tiles": {},
   "time index": 1,
-  "to move": "black"
+  "to move": "black",
+  "turns": 0
 }
