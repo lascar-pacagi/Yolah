@@ -275,31 +275,6 @@ def background(W=2560, H=1440):
     save_rgb(img, os.path.join(ASSETS, "backgrounds", "manga.jpg"))
 
 
-def sanctuary(S=2048):
-    """The board's platform: a round slab of veined white marble with a gold
-    rim seen from above at an angle, a sculpted rocky underside, two waterfalls."""
-    x, y = grid(S, S)
-    X = x
-    c, a = island(X, y, S, 0.5, 0.2, 0.49, 30.0, falls=(-0.55, 0.55), trees=0, grassy=False)
-    q, s = (X - 0.5) / 0.49, (y - 0.2) / 0.49
-    pe = 2.0 / (S * 0.49)
-    slab_e = q * q + (s / 0.2) ** 2
-    rim = smoothstep(1 + pe, 1 - pe, q * q + ((s - 0.06) / 0.2) ** 2) * (s > -0.0).float()
-    lit = (0.5 + 0.4 * q).clamp(0, 1)
-    rimc = C("#b07a1a") * (1 - lit)[None] + C("#ffe08a") * lit[None]
-    rimc = rimc * (0.85 + 0.3 * smoothstep(0.03, 0.0, (s - 0.03).abs()))[None]
-    c = c * (1 - rim)[None] + rimc * rim[None]
-    a = a * (1 - rim) + rim
-    slab = smoothstep(1 + pe, 1 - pe, slab_e)
-    vein = smoothstep(0.03, 0.0, (noise2(q * 3, s * 9, 31.0, 5) - 0.5).abs()) * 0.25
-    mc = C("#fbf8ff") * (0.85 + 0.15 * (0.5 - s / 0.4))[None] * (1 - vein)[None] + C("#b8b0d8") * vein[None]
-    c = c * (1 - slab)[None] + mc * slab[None]
-    a = a * (1 - slab) + slab
-    fade = 1 - ((y - 0.85) / 0.15).clamp(0, 1)
-    rgb = c / a.clamp_min(1e-4)[None]
-    Image.fromarray(to_rgba(rgb, a * fade)).save(os.path.join(ASSETS, "backgrounds", "manga_sanctuaire.png"), optimize=True)
-
-
 def tatami(S=128):
     """Light square of the sanctuary: white marble, a thin gold inlay, inked edge."""
     x, y = grid(S, S)
@@ -385,7 +360,7 @@ def theme():
         "last move": "#ffe08a66", "selection": "#ff8ab48c", "legal move": "#1b1420aa", "hint": "#5aff8adc",
         "accent": "#ffc83a",
         "tile light": "manga_clair", "tile dark": "manga_sombre", "hole art": "manga_trou", "frame art": "manga_cadre",
-        "background image": "manga.jpg", "planet image": "manga_sanctuaire.png", "planet size": 1.7, "planet top": 0.72,
+        "background image": "manga.jpg",
         "petals": True, "piece set": "manga", "break fx": "ink",
     }
     with open(os.path.join(ASSETS, "themes", "9_manga.json"), "w") as f:
@@ -397,7 +372,6 @@ if __name__ == "__main__":
     what = sys.argv[1:] or ["background", "tiles", "hole", "frame", "theme"]
     if "background" in what:
         background()
-        sanctuary()
     if "tiles" in what:
         write_art("manga_clair", "Manga : marbre", "tile", [("idle", [tatami()])], 128)
         write_art("manga_sombre", "Manga : lapis", "tile", [("idle", [lacquer()])], 128)

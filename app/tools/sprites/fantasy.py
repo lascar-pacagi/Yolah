@@ -189,7 +189,7 @@ def tile_dark(S=128, frames=12):
     return out
 
 
-def chasm(S=128, frames=12, opening=False):
+def chasm(S=128, frames=48, opening=False):
     out = []
     x, y = grid(S, S)
     u, v = (x - 0.5) * 2, (y - 0.5) * 2
@@ -205,7 +205,12 @@ def chasm(S=128, frames=12, opening=False):
         R = jag * k
         inside = (r < R).float()
         depth = (r / R.clamp_min(1e-3)).clamp(0, 1)
-        lava = (noise2(u * 3 + ph * 2, v * 3, 4.0 + ph, 4) * 1.2 - 0.2).clamp(0, 1)
+        # The lava turns: the noise read in coordinates rotated by a full turn over the loop
+        # (periodic: the last frame leads back to the first; small steps, 7.5° at 48 frames).
+        # The opening uses the first frame's pattern, the one the idle loop starts from.
+        a = 0.0 if opening else TAU * ph
+        ur, vr = u * math.cos(a) + v * math.sin(a), -u * math.sin(a) + v * math.cos(a)
+        lava = (noise2(ur * 3, vr * 3, 4.0, 4) * 1.2 - 0.2).clamp(0, 1)
         glow_k = 0.7 + 0.3 * math.sin(TAU * ph)
         c = srgb("#0a0606")[:, None, None] * torch.ones_like(x)[None]
         c = c + srgb("#ff4a10")[:, None, None] * ((1 - depth) ** 2 * lava * glow_k * 2.2)[None]
@@ -276,7 +281,7 @@ if __name__ == "__main__":
         write_art("legendes_sombre", "Légendes : dalle runique", "tile", [("idle", tile_dark())], 128, fps={"idle": 6})
     if "hole" in what:
         write_art("legendes_trou", "Légendes : gouffre", "hole", [("idle", chasm()), ("open", chasm(opening=True))], 128,
-                  fps={"idle": 8, "open": 24}, loops={"idle": True, "open": False})
+                  fps={"idle": 16, "open": 24}, loops={"idle": True, "open": False})
     if "frame" in what:
         write_art("legendes_cadre", "Légendes : cadre", "frame", [("idle", frame_art())], 96, fps={"idle": 8})
     if "theme" in what:

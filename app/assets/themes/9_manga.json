@@ -24,9 +24,6 @@
   "hole art": "manga_trou",
   "frame art": "manga_cadre",
   "background image": "manga.jpg",
-  "planet image": "manga_sanctuaire.png",
-  "planet size": 1.7,
-  "planet top": 0.72,
   "petals": true,
   "piece set": "manga",
   "break fx": "ink"

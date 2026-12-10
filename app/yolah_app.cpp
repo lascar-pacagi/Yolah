@@ -15588,6 +15588,7 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
     if (!a->ui.focus.empty() != SDL_TextInputActive(a->window)) {
         if (!a->ui.focus.empty()) SDL_StartTextInput(a->window);
         else SDL_StopTextInput(a->window);
+        if (a->key_log) std::fprintf(stderr, "text input %s (field \"%s\")\n", a->ui.focus.empty() ? "off" : "on", a->ui.focus.c_str());
     }
 
     if (a->frames_left >= 0) {

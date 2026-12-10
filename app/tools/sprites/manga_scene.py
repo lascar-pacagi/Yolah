@@ -1,7 +1,7 @@
 """
 manga_scene.py — the Manga background in 3D (scenery.py): a celestial realm
-above the clouds, in the bright style of anime skies (the sanctuary itself
-is drawn by the app under the board: assets/backgrounds/manga_sanctuaire.png).
+above the clouds, in the bright style of anime skies (the board floats over it,
+with no platform under it: a platform wider than the board showed only as a white disc).
 
   the islands   floating islands: rock tapering downwards (strata, roots,
                 hanging vines), a lawn on top, trees with round crowns,

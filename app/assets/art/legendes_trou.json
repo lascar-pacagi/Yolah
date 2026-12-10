@@ -7,9 +7,9 @@
   "animations": [
     {
       "name": "idle",
-      "fps": 8,
+      "fps": 16,
       "loop": true,
-      "frames": 12
+      "frames": 48
     },
     {
       "name": "open",
