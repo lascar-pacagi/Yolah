@@ -13,13 +13,16 @@ EndgameSolver::EndgameSolver(Options options) : options(options) {
         for (int s = 0; s < 64; s++) rules.order[s] = options.order[size_t(s)];
         walled = rules.active();
     }
-    if (options.tt_bits > 0) {
+    if (options.reduced && options.goal == EndgameGoal::Points && options.regions && !options.pass_rule)
+        points = std::make_unique<PointsSolver>(options.tt_bits, options.threads, options.split_min_free);
+    else if (options.tt_bits > 0) {
         table_size = size_t(1) << options.tt_bits;
         table = std::make_unique<Entry[]>(table_size);
     }
 }
 
 void EndgameSolver::clear() {
+    if (points) points->clear();
     for (size_t i = 0; i < table_size; i++) {
         table[i].check.store(0, std::memory_order_relaxed);
         table[i].data.store(0, std::memory_order_relaxed);
@@ -838,6 +841,12 @@ EndgameSolver::Result EndgameSolver::solve(const Yolah& position, bool wld_only,
     // at_least t: final ≥ t ⇔ remaining ≥ t − current, the null window (t − 1 − current, t − current).
     int alpha = at_least ? *at_least - 1 - current : wld_only ? -1 - current : -127;
     const int beta = at_least ? *at_least - current : wld_only ? 1 - current : 127;
+    if (points) {
+        const int v = points->solve(yolah, alpha, beta, !at_least, stop, node_limit, res.complete, res.move, res.nodes);
+        res.value = current + v;
+        nb_nodes += res.nodes;
+        return res;
+    }
     if (options.goal != EndgameGoal::All) dead = 0;
     const KeyState keys = options.goal == EndgameGoal::Keys && keys_now ? *keys_now : KeyState{};
     if (options.goal == EndgameGoal::Keys && keys.left == 0) {   // at the limit already

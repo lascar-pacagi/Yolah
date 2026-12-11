@@ -4,6 +4,7 @@
 #include "solo_region.h"
 #include "target_rules.h"
 #include "key_rules.h"
+#include "points_solver.h"
 #include <array>
 #include <atomic>
 #include <condition_variable>
@@ -147,6 +148,11 @@ struct EndgameSolverOptions {
     // (its value ≤ 0); asked of the side whose win would matter, within this many nodes
     // (0: never asked).
     int64_t lone_nodes = 2000;
+    // Points goal with regions and without the pass rule: the whole solve goes to
+    // PointsSolver (player/points_solver.h: private regions as a tempo credit, a key over
+    // 16 symmetries, buckets of 2 entries, mobility order). pascal_15 (32 free squares,
+    // 8 threads): 470 to 600 s → 0.9 s for the verdict. Off: this solver's own search.
+    bool reduced = true;
 };
 
 class EndgameSolver {
@@ -173,6 +179,8 @@ public:
     // at_least: a single question, "is the final value ≥ *at_least?", in a null window
     // (cheaper than wld_only, which also tells a draw from a loss): the value returned is
     // ≥ *at_least if yes, < *at_least if no (a bound, not the exact value); wld_only ignored.
+    // With PointsSolver (options.reduced), no move then (Move::none()): finding one costs a
+    // second search, and the callers of this question want the answer alone.
     Result solve(const Yolah& yolah, bool wld_only, const std::atomic_bool* stop = nullptr, const int* current = nullptr, uint8_t dead = 0,
                  const KeyState* keys = nullptr, const int* at_least = nullptr);
     // A node budget for the next solves (0 = none): a solve that reaches it stops
@@ -295,6 +303,7 @@ private:
     }
     std::unique_ptr<Entry[]> table;
     size_t table_size = 0;
+    std::unique_ptr<PointsSolver> points;   // options.reduced: the Points solves (then no table here)
     uint64_t nb_nodes = 0;
     const std::atomic_bool* stop = nullptr;
     uint64_t node_limit = 0;   // the budget of a solve, per thread

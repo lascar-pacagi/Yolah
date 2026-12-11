@@ -90,7 +90,7 @@ set(ENGINE_SOURCES
     ${R}/player/minmax_player.cpp ${R}/player/minmax_player2.cpp ${R}/player/minmax_nnue_player.cpp
     ${R}/player/minmax_nnue_quantized_player.cpp ${R}/player/yolah_features.cpp
     ${R}/player/minmax_nnue_baseline_player.cpp ${R}/player/minmax_nnue_dev_player.cpp
-    ${R}/player/endgame_solver.cpp ${R}/player/solo_region.cpp ${R}/player/search_table.cpp
+    ${R}/player/endgame_solver.cpp ${R}/player/points_solver.cpp ${R}/player/solo_region.cpp ${R}/player/search_table.cpp
     ${R}/player/features_net_player.cpp
     ${R}/player/alphazero_mcts.cpp ${R}/player/alphazero_mcts_player.cpp ${R}/player/hybrid_player.cpp ${R}/player/leaf_minimax.cpp ${R}/player/solver_player.cpp ${R}/player/policy_player.cpp
     ${R}/nnue/nnue.cpp ${R}/nnue/nnue_quantized.cpp ${R}/nnue/nnue_persp.cpp ${R}/nnue/ffnn.cpp ${R}/nnue/ffnn_float.cpp

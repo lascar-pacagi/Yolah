@@ -189,6 +189,17 @@ int Solver::search(Worker& w, Yolah& yolah, uint64_t hash, int alpha, int beta) 
         // peuvent encore recevoir un de ses coups.
         const uint64_t r_us = reach(yolah.bitboard(us), free), r_them = reach(yolah.bitboard(Yolah::other_player(us)), free);
         if (((r_us | r_them) & options.targets) == 0) return 0;   // plus aucune cible prenable : 0 exactement
+        if (options.goal == Goal::First) {
+            // un camp qui n'atteint plus aucune cible ne peut plus gagner (valeur ≤ 0)
+            if (0 <= alpha && (r_us & options.targets) == 0) return 0;
+            if (0 >= beta && (r_them & options.targets) == 0) return 0;
+        }
+        if (options.goal == Goal::Collect) {
+            // chaque camp prend au plus les cibles qu'il atteint encore, quel que soit le trait
+            const int upper = std::popcount(r_us & options.targets), lower = -std::popcount(r_them & options.targets);
+            if (upper <= alpha) return upper;
+            if (lower >= beta) return lower;
+        }
         if (options.goal == Goal::Collect) {
             if (moves[0] == Move::none()) {          // nous sommes bloqués pour toujours : restant ∈ [−cibles(eux), 0]
                 if (0 <= alpha) return 0;

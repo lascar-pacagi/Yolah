@@ -5288,6 +5288,7 @@ const std::vector<std::pair<std::string, std::string>> HOLE_STYLES = {
     {"pit", "Selon le th\xC3\xA8me"}, {"lava", "Lave"}, {"water", "Eau"}, {"void", "Vide \xC3\xA9toil\xC3\xA9"}, {"ice", "Glace"}, {"bush", "Buisson"}};
 
 constexpr int MAX_BONUS = 20;   // a puzzle's starting points per side: 0..MAX_BONUS
+constexpr int MAX_MARGIN = 50;   // a puzzle's margin: 0..50 (the editor's goal list; a file's value is clamped)
 constexpr int MAX_TURNS = 30;   // a puzzle's limit in turns (goal Keys): 0..MAX_TURNS
 constexpr int MAX_END_DELAY = 3;   // a puzzle stops at most this many player moves after its outcome is settled
 // The largest number of a target (the editor's "Ordre", the wheel, the files).
@@ -5425,7 +5426,7 @@ Puzzle puzzle_from_json(const json& j, const std::string& id) {
     p.to_move = jstr(j, "to move", "black") == "white" ? WHITE : BLACK;
     p.human = jstr(j, "player", "black") == "white" ? WHITE : BLACK;
     p.opponent = jstr(j, "opponent", p.opponent);
-    p.margin = std::max(0, int(jnum(j, "margin", 1)));   // 0: at least a draw (« Égalité », « Autant de cibles »)
+    p.margin = std::clamp(int(jnum(j, "margin", 1)), 0, MAX_MARGIN);   // 0: at least a draw (« Égalité », « Autant de cibles »)
     p.bonus[BLACK] = std::clamp(int(jnum(j, "bonus black", 0)), 0, MAX_BONUS);
     p.bonus[WHITE] = std::clamp(int(jnum(j, "bonus white", 0)), 0, MAX_BONUS);
     p.time_index = std::clamp(int(jnum(j, "time index", 1)), 0, int(TIMES.size()) - 1);
@@ -5628,18 +5629,25 @@ EndgameSolver::Options puzzle_solver_options(const Puzzle& p, int tt_bits) {
     opt.order = p.target_order;
     return opt;
 }
+// The solver of "Vérifier" (and of the Points goal's proofs of moves): 2^23 entries of
+// 16 bytes (128 MB), its work shared between threads (EndgameSolver::split): measured
+// ≈ 3× faster with 4 to 8 threads; beyond 8 the work searched in vain (after a winning
+// move) grows faster than the cores it uses.
+EndgameSolver::Options puzzle_check_options(const Puzzle& p) {
+    EndgameSolver::Options opt = puzzle_solver_options(p, 23);
+    opt.threads = std::clamp(hardware_threads() - 2, 1, 8);
+    return opt;
+}
 // Whether the player reaches the goal from y with perfect play on both sides:
-// > 0 reached, ≤ 0 not; with draw_or_loss, 0 is a draw and < 0 a loss (else ≤ 0 tells
-// nothing more). taken: the targets taken so far (Collect).
+// > 0 reached, ≤ 0 not. taken: the targets taken so far (Collect).
 // "At least N more" is "more", the opponent given N − 1 more: then only the
-// sign is needed (win / draw / loss), far cheaper than the exact value.
-int puzzle_lead(EndgameSolver& solver, const Yolah& y0, const Puzzle& p, TargetsTaken taken, const std::atomic_bool* stop, bool& ok, bool draw_or_loss = false) {
+// sign is needed, far cheaper than the exact value.
+int puzzle_lead(EndgameSolver& solver, const Yolah& y0, const Puzzle& p, TargetsTaken taken, const std::atomic_bool* stop, bool& ok) {
     const int human = p.human, stm = y0.current_player();
     const int sign = stm == human ? 1 : -1;
-    // Reached or not: one null window ("the player's value ≥ 1?", or "the opponent's ≥ 0?"),
-    // cheaper than telling a draw from a loss as well (draw_or_loss).
+    // Reached or not: one null window ("the player's value ≥ 1?", or "the opponent's ≥ 0?").
     const int t = sign > 0 ? 1 : 0;
-    const int* at_least = draw_or_loss ? nullptr : &t;
+    const int* at_least = &t;
     EndgameSolver::Result r;
     if (p.goal == Puzzle::Points) {
         Yolah y = y0;
@@ -5771,13 +5779,18 @@ uint64_t reachable_free(const Yolah& y, int side, const TargetRules* walls = nul
 // still reached with perfect play: 1 yes, 0 no, −1 no proof (stopped). taken:
 // the targets taken so far. One proof per move, independent of the others:
 // spread over the cores, each thread with its own solver (and table), taking
-// the next move until none is left. Used by "Vérifier" (the key moves) and by
+// the next move until none is left. Points goal: one move after the other with a
+// single solver on all the threads instead, `shared` when given (its table already
+// holds most of the work: the verdict's, the previous defences'), else a new one —
+// its table's symmetries and buckets make the proofs after the first nearly free
+// (pascal_15: the 6 key moves 0.9 s after the verdict, the whole difficulty line 1.6 s).
+// Used by "Vérifier" (the key moves) and by
 // the puzzle's "Indice". `moves` receives the moves, in the same order.
 // beat_good, beat_n (hardest_defence): the count is abandoned (*gave_up) as soon as this
 // position can no longer have fewer good moves than beat_good, or as few in a smaller
 // share than beat_good / beat_n (the count only grows); then `key` is incomplete.
 std::vector<int> prove_moves(const Puzzle& p, const Yolah& pos, TargetsTaken taken, const std::atomic_bool* stop, Yolah::MoveList& moves,
-                             int beat_good = 0, int beat_n = 0, bool* gave_up = nullptr) {
+                             int beat_good = 0, int beat_n = 0, bool* gave_up = nullptr, EndgameSolver* shared = nullptr) {
     Yolah y = pos;
     const TargetRules walls = puzzle_walls(p);
     if (walls.active()) walls.moves(y, moves);
@@ -5788,8 +5801,15 @@ std::vector<int> prove_moves(const Puzzle& p, const Yolah& pos, TargetsTaken tak
     const int limit = beat_good <= 0 ? 1 << 30 : size_t(beat_n) >= n ? beat_good : beat_good + 1;
     std::atomic<int> good{0};
     std::atomic<size_t> next{0};
+    std::unique_ptr<EndgameSolver> own;
+    if (p.goal == Puzzle::Points && !shared) {
+        own = std::make_unique<EndgameSolver>(puzzle_check_options(p));
+        shared = own.get();
+    }
     auto prove = [&] {
-        EndgameSolver s(puzzle_solver_options(p, 21));
+        std::unique_ptr<EndgameSolver> mine;
+        if (!shared) mine = std::make_unique<EndgameSolver>(puzzle_solver_options(p, 21));
+        EndgameSolver& s = shared ? *shared : *mine;
         for (size_t i; good.load(std::memory_order_relaxed) < limit && (i = next.fetch_add(1)) < n;) {
             const Move m = moves[i];
             // won or lost at once: a target (First), its last one (All), a key piece blocked or the limit (Keys)
@@ -5804,7 +5824,7 @@ std::vector<int> prove_moves(const Puzzle& p, const Yolah& pos, TargetsTaken tak
             good += key[i] > 0;
         }
     };
-    const int nb_threads = std::clamp(hardware_threads() - 2, 1, int(std::max<size_t>(n, 1)));
+    const int nb_threads = shared ? 1 : std::clamp(hardware_threads() - 2, 1, int(std::max<size_t>(n, 1)));
     std::vector<std::thread> helpers;
     for (int k = 1; k < nb_threads; k++) helpers.emplace_back(prove);
     prove();
@@ -5889,7 +5909,7 @@ struct PuzzleDefence {
     std::vector<Move> moves;
     std::vector<int> key;
 };
-int hardest_defence(const Puzzle& p, const Yolah& y, const TargetsTaken& taken, const std::atomic_bool* stop, PuzzleDefence& out) {
+int hardest_defence(const Puzzle& p, const Yolah& y, const TargetsTaken& taken, const std::atomic_bool* stop, PuzzleDefence& out, EndgameSolver* shared = nullptr) {
     const TargetRules walls = puzzle_walls(p);
     const TargetRules* wp = walls_or_null(walls);
     Yolah::MoveList opp;
@@ -5914,7 +5934,7 @@ int hardest_defence(const Puzzle& p, const Yolah& y, const TargetsTaken& taken, 
         }
         Yolah::MoveList pm;
         bool beaten = false;
-        const std::vector<int> pk = prove_moves(p, c, tc, stop, pm, any ? best_good : 0, best_n, &beaten);
+        const std::vector<int> pk = prove_moves(p, c, tc, stop, pm, any ? best_good : 0, best_n, &beaten, shared);
         if (std::find(pk.begin(), pk.end(), -1) != pk.end()) return -1;
         if (beaten) continue;
         const int g = int(std::count(pk.begin(), pk.end(), 1));
@@ -5943,7 +5963,7 @@ int hardest_defence(const Puzzle& p, const Yolah& y, const TargetsTaken& taken, 
 // the opponent moves first). Told as "3 coups forcés sur 5 : 1/14 · 1/9 · 3/8 · 1/6
 // · 1/4, puis tout gagne" (good moves / possible moves at each turn), with the proof's
 // time. Stopped (budget, "Arrêter"): what was measured so far, marked "au moins".
-std::string puzzle_difficulty(const Puzzle& p, const Yolah& pos, TargetsTaken taken, std::vector<Move> moves, std::vector<int> key, const std::atomic_bool* stop, double proof_s) {
+std::string puzzle_difficulty(const Puzzle& p, const Yolah& pos, TargetsTaken taken, std::vector<Move> moves, std::vector<int> key, const std::atomic_bool* stop, double proof_s, EndgameSolver* shared) {
     const TargetRules walls = puzzle_walls(p);
     const TargetRules* wp = walls_or_null(walls);
     Yolah y = pos;
@@ -5963,7 +5983,7 @@ std::string puzzle_difficulty(const Puzzle& p, const Yolah& pos, TargetsTaken ta
         y.play(first);
         if (over_with(y, wp)) break;
         PuzzleDefence d;
-        const int r = hardest_defence(p, y, taken, stop, d);
+        const int r = hardest_defence(p, y, taken, stop, d, shared);
         if (r < 0) partial = true;
         if (r <= 0) break;
         y = d.y;
@@ -6001,12 +6021,7 @@ std::shared_ptr<PuzzleCheck> puzzle_check_start(const Puzzle& p, double now) {
     const int human = p.human, margin = p.margin;
     PuzzleCheck* j = job.get();   // the threads end before the job is destroyed (its destructor joins them)
     j->worker = std::thread([j, pos, human, margin, free_sq, p] {
-        // The main proof shares its work between threads (EndgameSolver::split):
-        // measured ≈ 3× faster with 4 to 8 threads; beyond 8 the work searched in
-        // vain (after a winning move) grows faster than the cores it uses.
-        EndgameSolver::Options opt = puzzle_solver_options(p, 23);   // 2^23 entries of 16 bytes: 128 MB
-        opt.threads = std::clamp(hardware_threads() - 2, 1, 8);
-        EndgameSolver solver(opt);
+        EndgameSolver solver(puzzle_check_options(p));
         auto finish = [&](PuzzleCheck::Verdict v, std::string t) {
             j->text = std::move(t);
             j->verdict = v;
@@ -6019,13 +6034,18 @@ std::shared_ptr<PuzzleCheck> puzzle_check_start(const Puzzle& p, double now) {
                                                                              : strf("Inconnu : pas de preuve en %.0f s (%d cases libres).", PuzzleCheck::BUDGET, free_sq));
         };
         // Whether the player reaches the goal with perfect play on both sides
-        // (puzzle_lead: > 0 reached, 0 draw, < 0 lost).
-        // A draw told from a loss only where the text says which ("la meilleure défense obtient le nul")
-        const bool draw_or_loss = p.goal == Puzzle::Points && margin == 1;
-        auto lead = [&](const Yolah& y0, TargetsTaken taken, bool& ok) { return puzzle_lead(solver, y0, p, taken, &j->stop, ok, draw_or_loss); };
+        // (puzzle_lead: > 0 reached). Not reached, a draw is told from a loss where the
+        // text says which ("la meilleure défense obtient le nul"): a second question,
+        // at least a draw (margin 0), on the same table.
         bool ok = false;
-        const int d = lead(pos, puzzle_start_state(p), ok);
+        int d = puzzle_lead(solver, pos, p, puzzle_start_state(p), &j->stop, ok);
         if (!ok) return unknown();
+        if (d <= 0 && p.goal == Puzzle::Points && margin == 1) {
+            Puzzle p0 = p;
+            p0.margin = 0;
+            d = puzzle_lead(solver, pos, p0, puzzle_start_state(p), &j->stop, ok) > 0 ? 0 : -1;
+            if (!ok) return unknown();
+        }
         const bool feasible = d > 0;
         std::string t;
         if (p.goal == Puzzle::First) t = feasible ? tr("le joueur atteint une cible le premier contre toute d\xC3\xA9" "fense") : tr("la meilleure d\xC3\xA9" "fense l'en emp\xC3\xAA" "che");
@@ -6038,30 +6058,35 @@ std::shared_ptr<PuzzleCheck> puzzle_check_start(const Puzzle& p, double now) {
         else t = feasible ? strf("le joueur gagne de %d ou plus contre toute d\xC3\xA9" "fense", margin) : strf("la meilleure d\xC3\xA9" "fense emp\xC3\xAA" "che de gagner de %d", margin);
         // The opponent blocked from the start: there is no defence, only a number of moves.
         if (p.goal == Puzzle::Points && reachable_free(pos, 1 - human) == 0) {
-            const int needed = margin - (p.bonus[human] - p.bonus[1 - human]);
-            t = feasible ? strf("le joueur peut jouer les %d coups demand\xC3\xA9s", needed)
-                         : strf("le joueur ne peut pas jouer %d coups, m\xC3\xAAme au mieux", needed);
+            const int needed = margin - (p.bonus[human] - p.bonus[1 - human]);   // (not feasible: ≥ 1)
+            t = !feasible ? strf("le joueur ne peut pas jouer %d coup%s, m\xC3\xAAme au mieux", needed, needed > 1 ? "s" : "")
+              : needed <= 0 ? std::string(tr("les bonus donnent d\xC3\xA9j\xC3\xA0 l'avance demand\xC3\xA9" "e"))
+              : needed == 1 ? std::string(tr("le joueur peut jouer le coup demand\xC3\xA9"))
+                            : strf("le joueur peut jouer les %d coups demand\xC3\xA9s", needed);
         }
         if (feasible) {
-            // The key moves: those after which the goal is still reached. One proof per
-            // move, independent of the others: spread over the cores, each thread with
-            // its own solver (and table), taking the next move to prove until there are
-            // none left. When the opponent moves first, they are counted after its most
+            // The key moves: those after which the goal is still reached (prove_moves;
+            // Points: with the verdict's solver and table). When the opponent moves first, they are counted after its most
             // demanding defence (hardest_defence), which is named.
+            EndgameSolver* shared = p.goal == Puzzle::Points ? &solver : nullptr;
             Yolah start = pos;
             TargetsTaken taken = puzzle_start_state(p);
             std::vector<Move> moves;
             std::vector<int> key;
             std::string after;
-            const std::string not_counted = std::string(tr("Faisable : ")) + t + tr(" (coups cl\xC3\xA9s non compt\xC3\xA9s : temps \xC3\xA9" "coul\xC3\xA9).");
+            auto not_counted = [&] {   // stopped while counting: by the budget, or by the "Arrêter" button before it (as unknown())
+                const double el = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+                return std::string(tr("Faisable : ")) + t + (el < PuzzleCheck::BUDGET - 0.2 ? tr(" (coups cl\xC3\xA9s non compt\xC3\xA9s : v\xC3\xA9rification arr\xC3\xAAt\xC3\xA9" "e).")
+                                                                                         : tr(" (coups cl\xC3\xA9s non compt\xC3\xA9s : temps \xC3\xA9" "coul\xC3\xA9)."));
+            };
             if (pos.current_player() == human) {
                 Yolah::MoveList ml;
-                key = prove_moves(p, pos, taken, &j->stop, ml);
+                key = prove_moves(p, pos, taken, &j->stop, ml, 0, 0, nullptr, shared);
                 moves.assign(ml.begin(), ml.end());
             } else {
                 PuzzleDefence d;
-                const int r = hardest_defence(p, pos, taken, &j->stop, d);
-                if (r < 0) return finish(PuzzleCheck::Verdict::Feasible, not_counted);
+                const int r = hardest_defence(p, pos, taken, &j->stop, d, shared);
+                if (r < 0) return finish(PuzzleCheck::Verdict::Feasible, not_counted());
                 if (r > 0) {
                     start = d.y;
                     taken = d.taken;
@@ -6072,7 +6097,7 @@ std::shared_ptr<PuzzleCheck> puzzle_check_start(const Puzzle& p, double now) {
             }
             std::vector<Move> keys;
             for (size_t i = 0; i < moves.size(); i++) {
-                if (key[i] < 0) return finish(PuzzleCheck::Verdict::Feasible, not_counted);
+                if (key[i] < 0) return finish(PuzzleCheck::Verdict::Feasible, not_counted());
                 if (key[i] > 0) keys.push_back(moves[i]);
             }
             if (!keys.empty()) {
@@ -6082,7 +6107,7 @@ std::shared_ptr<PuzzleCheck> puzzle_check_start(const Puzzle& p, double now) {
                 t += keys.size() == 1 ? strf(" \xE2\x80\xA2 un seul coup cl\xC3\xA9%s : %s", after.c_str(), list.c_str())
                                       : strf(" \xE2\x80\xA2 %zu coups cl\xC3\xA9s sur %zu%s : %s", keys.size(), moves.size(), after.c_str(), list.c_str());
                 const double proof_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-                j->details = puzzle_difficulty(p, start, taken, moves, key, &j->stop, proof_s);
+                j->details = puzzle_difficulty(p, start, taken, moves, key, &j->stop, proof_s, shared);
             }
         }
         finish(feasible ? PuzzleCheck::Verdict::Feasible : PuzzleCheck::Verdict::Impossible,
@@ -13794,7 +13819,6 @@ void scene_editor(App& a) {
         {   // the goal: at least a draw or win by N points (0..MAX_MARGIN: a puzzle played alone,
             // "make as many moves as you can", needs big ones), as many or N more targets (0..3),
             // or reach a target first
-            constexpr int MAX_MARGIN = 50;
             std::vector<std::string> goals;
             // margin 0 (first of each list): at least a draw, « Égalité » / « Autant de cibles »
             for (int m = 0; m <= MAX_MARGIN; m++) goals.push_back(m == 0 ? "\xC3\x89galit\xC3\xA9" : m == 1 ? "Gagner" : strf("Gagner de %d+", m));
