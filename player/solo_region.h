@@ -30,9 +30,10 @@
 // key is the smallest of the 8 transformed shapes, translated to the corner.
 namespace solo {
 
-// A cluster: its free squares and the pieces (of one side) next to them.
+// A cluster: its free squares and the pieces (of one side) next to them. No default
+// values: the arrays of clusters are not zeroed for nothing (Cluster{} is zero).
 struct Cluster {
-    uint64_t free = 0, pieces = 0;
+    uint64_t free, pieces;
 };
 
 // The canonical form of (free, pieces): two bitboards, compared as a pair.
@@ -57,8 +58,20 @@ int clusters(uint64_t free, uint64_t pieces, Cluster out[64]);
 // For a position: the free squares and pieces of the clusters private to each
 // side (regions touched by no piece of the other side), and the squares of the
 // contested regions (touched by both).
+// A list of clusters on the stack (at most one per piece, 64 at the very most): no
+// allocation in the solvers' hot path, where split runs at many nodes.
+struct ClusterList {
+    Cluster c[64];
+    int n = 0;
+    void push_back(const Cluster& x) { c[n++] = x; }
+    size_t size() const { return size_t(n); }
+    bool empty() const { return n == 0; }
+    const Cluster& operator[](size_t i) const { return c[i]; }
+    const Cluster* begin() const { return c; }
+    const Cluster* end() const { return c + n; }
+};
 struct Split {
-    std::vector<Cluster> priv[2];   // BLACK, WHITE
+    ClusterList priv[2];   // BLACK, WHITE
     uint64_t contested = 0;
 };
 Split split(const Yolah& y);

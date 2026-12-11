@@ -5525,10 +5525,18 @@ int side_mobility(const Yolah& y, int side) {
     for (uint64_t bb = y.bitboard(uint8_t(side)); bb;) n += std::popcount(attacks_bb(pop_lsb(bb), occupied) & ~occupied);
     return n;
 }
+// 4 pieces a side: any AI may play it. Fewer: only the exact solver (start_puzzle).
+bool puzzle_full(const Puzzle& p) { return p.count('B') == 4 && p.count('W') == 4; }
+std::string puzzle_opponent(const Puzzle& p);
 std::string puzzle_problem(const Puzzle& p) {
     const TargetRules walls = puzzle_walls(p);
-    if (p.count('B') != 4) return strf("Il faut exactement 4 pions noirs (il y en a %d).", p.count('B'));
-    if (p.count('W') != 4) return strf("Il faut exactement 4 pions blancs (il y en a %d).", p.count('W'));
+    // Up to 4 pieces a side (the engine's game); fewer only against the exact solver, the
+    // other AIs having learnt on games of 4 against 4 (puzzle_full).
+    if (p.count('B') > 4) return strf("Au plus 4 pions noirs (il y en a %d).", p.count('B'));
+    if (p.count('W') > 4) return strf("Au plus 4 pions blancs (il y en a %d).", p.count('W'));
+    if (p.count(p.human == BLACK ? 'B' : 'W') == 0) return "Le joueur doit avoir au moins un pion.";
+    if (!puzzle_full(p) && puzzle_opponent(p) != "solver")
+        return "Moins de 4 pions dans un camp : choisissez l'adversaire \xC2\xAB Solveur exact \xC2\xBB (page R\xC3\xA8gles).";
     for (int side : {BLACK, WHITE})   // the move lists of the engines hold Yolah::MAX_NB_MOVES moves
         if (const int n = side_mobility(puzzle_position(p), side); n > Yolah::MAX_NB_MOVES)
             return strf("Trop de coups possibles pour les %s (%d, au plus %d) : ajoutez des trous.", side == BLACK ? "Noirs" : "Blancs", n, int(Yolah::MAX_NB_MOVES));
@@ -5621,12 +5629,17 @@ EndgameSolver::Options puzzle_solver_options(const Puzzle& p, int tt_bits) {
     return opt;
 }
 // Whether the player reaches the goal from y with perfect play on both sides:
-// > 0 reached, ≤ 0 not (0: a draw). taken: the targets taken so far (Collect).
+// > 0 reached, ≤ 0 not; with draw_or_loss, 0 is a draw and < 0 a loss (else ≤ 0 tells
+// nothing more). taken: the targets taken so far (Collect).
 // "At least N more" is "more", the opponent given N − 1 more: then only the
 // sign is needed (win / draw / loss), far cheaper than the exact value.
-int puzzle_lead(EndgameSolver& solver, const Yolah& y0, const Puzzle& p, TargetsTaken taken, const std::atomic_bool* stop, bool& ok) {
+int puzzle_lead(EndgameSolver& solver, const Yolah& y0, const Puzzle& p, TargetsTaken taken, const std::atomic_bool* stop, bool& ok, bool draw_or_loss = false) {
     const int human = p.human, stm = y0.current_player();
     const int sign = stm == human ? 1 : -1;
+    // Reached or not: one null window ("the player's value ≥ 1?", or "the opponent's ≥ 0?"),
+    // cheaper than telling a draw from a loss as well (draw_or_loss).
+    const int t = sign > 0 ? 1 : 0;
+    const int* at_least = draw_or_loss ? nullptr : &t;
     EndgameSolver::Result r;
     if (p.goal == Puzzle::Points) {
         Yolah y = y0;
@@ -5636,10 +5649,10 @@ int puzzle_lead(EndgameSolver& solver, const Yolah& y0, const Puzzle& p, Targets
         if (p.margin >= 1) (human == BLACK ? w : b) += uint16_t(p.margin - 1);
         else (human == BLACK ? b : w) += uint16_t(1 - p.margin);
         y.set_state(y.bitboard(BLACK), y.bitboard(WHITE), y.empty_bitboard(), b, w, y.nb_plies());
-        r = solver.solve(y, true, stop);
+        r = solver.solve(y, true, stop, nullptr, 0, nullptr, at_least);
     } else {
         const int current = p.goal == Puzzle::Collect ? sign * (taken[human] - taken[1 - human] - (p.margin - 1)) : 0;
-        r = solver.solve(y0, true, stop, &current, taken.dead, &taken.keys);
+        r = solver.solve(y0, true, stop, &current, taken.dead, &taken.keys, at_least);
     }
     ok = r.complete;
     return sign * r.value;
@@ -5760,20 +5773,27 @@ uint64_t reachable_free(const Yolah& y, int side, const TargetRules* walls = nul
 // spread over the cores, each thread with its own solver (and table), taking
 // the next move until none is left. Used by "Vérifier" (the key moves) and by
 // the puzzle's "Indice". `moves` receives the moves, in the same order.
-std::vector<int> prove_moves(const Puzzle& p, const Yolah& pos, TargetsTaken taken, const std::atomic_bool* stop, Yolah::MoveList& moves) {
+// beat_good, beat_n (hardest_defence): the count is abandoned (*gave_up) as soon as this
+// position can no longer have fewer good moves than beat_good, or as few in a smaller
+// share than beat_good / beat_n (the count only grows); then `key` is incomplete.
+std::vector<int> prove_moves(const Puzzle& p, const Yolah& pos, TargetsTaken taken, const std::atomic_bool* stop, Yolah::MoveList& moves,
+                             int beat_good = 0, int beat_n = 0, bool* gave_up = nullptr) {
     Yolah y = pos;
     const TargetRules walls = puzzle_walls(p);
     if (walls.active()) walls.moves(y, moves);
     else y.moves(moves);
     const size_t n = moves.size();
     std::vector<int> key(n, 0);
+    // beaten at `limit` good moves: as many as beat_good when the share is not smaller, one more otherwise
+    const int limit = beat_good <= 0 ? 1 << 30 : size_t(beat_n) >= n ? beat_good : beat_good + 1;
+    std::atomic<int> good{0};
     std::atomic<size_t> next{0};
     auto prove = [&] {
         EndgameSolver s(puzzle_solver_options(p, 21));
-        for (size_t i; (i = next.fetch_add(1)) < n;) {
+        for (size_t i; good.load(std::memory_order_relaxed) < limit && (i = next.fetch_add(1)) < n;) {
             const Move m = moves[i];
             // won or lost at once: a target (First), its last one (All), a key piece blocked or the limit (Keys)
-            if (int v; ends_at_once(p, y, taken, m, v)) { key[i] = v > 0; continue; }
+            if (int v; ends_at_once(p, y, taken, m, v)) { key[i] = v > 0; good += key[i]; continue; }
             Yolah c = y;
             c.play(m);
             TargetsTaken t = taken;
@@ -5781,6 +5801,7 @@ std::vector<int> prove_moves(const Puzzle& p, const Yolah& pos, TargetsTaken tak
             bool ok = false;
             const int d = puzzle_lead(s, c, p, t, stop, ok);
             key[i] = !ok ? -1 : d > 0;
+            good += key[i] > 0;
         }
     };
     const int nb_threads = std::clamp(hardware_threads() - 2, 1, int(std::max<size_t>(n, 1)));
@@ -5788,6 +5809,7 @@ std::vector<int> prove_moves(const Puzzle& p, const Yolah& pos, TargetsTaken tak
     for (int k = 1; k < nb_threads; k++) helpers.emplace_back(prove);
     prove();
     for (auto& h : helpers) h.join();
+    if (gave_up) *gave_up = good.load() >= limit;
     return key;
 }
 
@@ -5854,27 +5876,77 @@ std::string puzzle_check_key(const Puzzle& p) {
            + std::string(p.target_order.begin(), p.target_order.end());
 }
 
+// The opponent's most demanding defence in `y` (opponent to move): the reply after which
+// the player has the fewest moves that still reach the goal, then the smallest share of
+// them. The replies that end the game, or reach the opponent's goal at once, are left
+// out (the puzzle is feasible: they do not exist or do not help). Fills `out` (the
+// position after the reply, its targets, the player's moves and which reach the goal)
+// and returns 1; 0 when no reply is left, -1 when a proof was stopped.
+struct PuzzleDefence {
+    Move reply = Move::none();
+    Yolah y;
+    TargetsTaken taken;
+    std::vector<Move> moves;
+    std::vector<int> key;
+};
+int hardest_defence(const Puzzle& p, const Yolah& y, const TargetsTaken& taken, const std::atomic_bool* stop, PuzzleDefence& out) {
+    const TargetRules walls = puzzle_walls(p);
+    const TargetRules* wp = walls_or_null(walls);
+    Yolah::MoveList opp;
+    if (wp) walls.moves(y, opp);
+    else y.moves(opp);
+    int best_good = 1 << 30, best_n = 1;
+    bool any = false;
+    for (Move mo : opp) {
+        if (int v; ends_at_once(p, y, taken, mo, v)) continue;
+        Yolah c = y;
+        TargetsTaken tc = taken;
+        advance(p, tc, c, mo);
+        c.play(mo);
+        if (over_with(c, wp)) continue;
+        // Beaten for sure: on a feasible line every reply leaves at least one good move, so
+        // after a defence with a single one, a reply leaving no more moves is not searched.
+        if (any && best_good == 1) {
+            Yolah::MoveList cm;
+            if (wp) walls.moves(c, cm);
+            else c.moves(cm);
+            if (int(cm.size()) <= best_n) continue;
+        }
+        Yolah::MoveList pm;
+        bool beaten = false;
+        const std::vector<int> pk = prove_moves(p, c, tc, stop, pm, any ? best_good : 0, best_n, &beaten);
+        if (std::find(pk.begin(), pk.end(), -1) != pk.end()) return -1;
+        if (beaten) continue;
+        const int g = int(std::count(pk.begin(), pk.end(), 1));
+        if (!any || g < best_good || (g == best_good && g * best_n < best_good * int(pm.size()))) {   // fewer good moves, then a smaller share
+            any = true;
+            best_good = g;
+            best_n = int(pm.size());
+            out.reply = mo;
+            out.y = c;
+            out.taken = tc;
+            out.moves.assign(pm.begin(), pm.end());
+            out.key = pk;
+        }
+    }
+    return any ? 1 : 0;
+}
+
 // How hard a feasible puzzle is, for its designer ("Vérifier"): the most demanding line of
 // play. At each of the player's turns, the moves that still reach the goal among those
 // possible (prove_moves); the player takes the first of them; the opponent then answers
 // with the most demanding defence, the reply after which the player has the fewest such
 // moves (then the smallest share of them). The line stops when every move of the player
 // reaches the goal (the rest is free), when the goal is reached, or at the end of the
-// game. A FORCED move: a turn with a single move that reaches the goal among several. `moves` and `key`:
-// the first turn, already proved. Told as "3 coups forcés sur 5 : 1/14 · 1/9 · 3/8 · 1/6
+// game. A FORCED move: a turn with a single move that reaches the goal among several. `pos`, `taken`, `moves`
+// and `key`: the player's first turn, already proved (after the opponent's defence when
+// the opponent moves first). Told as "3 coups forcés sur 5 : 1/14 · 1/9 · 3/8 · 1/6
 // · 1/4, puis tout gagne" (good moves / possible moves at each turn), with the proof's
 // time. Stopped (budget, "Arrêter"): what was measured so far, marked "au moins".
-std::string puzzle_difficulty(const Puzzle& p, const Yolah& pos, const Yolah::MoveList& first_moves, std::vector<int> key, const std::atomic_bool* stop, double proof_s) {
-    // (a MoveList cannot be copied: its end points into its own array; the turns are kept as vectors)
-    std::vector<Move> moves(first_moves.begin(), first_moves.end());
+std::string puzzle_difficulty(const Puzzle& p, const Yolah& pos, TargetsTaken taken, std::vector<Move> moves, std::vector<int> key, const std::atomic_bool* stop, double proof_s) {
     const TargetRules walls = puzzle_walls(p);
     const TargetRules* wp = walls_or_null(walls);
-    auto play = [&](Yolah& y, TargetsTaken& tk, Move m) {   // a move, and the targets it takes (the key pieces it moves)
-        advance(p, tk, y, m);
-        y.play(m);
-    };
     Yolah y = pos;
-    TargetsTaken taken = puzzle_start_state(p);
     std::vector<std::pair<int, int>> line;   // at each of the player's turns: good moves, possible moves
     bool partial = false, free_after = false;
     for (int turn = 0; turn < 64; turn++) {
@@ -5887,43 +5959,17 @@ std::string puzzle_difficulty(const Puzzle& p, const Yolah& pos, const Yolah::Mo
         if (moves.size() > 1 && good == int(moves.size())) { free_after = true; break; }
         // the goal reached by this move: a target first, the last of the player's targets, a key piece blocked
         if (int v; ends_at_once(p, y, taken, first, v)) break;
-        play(y, taken, first);
+        advance(p, taken, y, first);
+        y.play(first);
         if (over_with(y, wp)) break;
-        // the opponent's most demanding defence
-        Yolah::MoveList opp;
-        if (wp) walls.moves(y, opp);
-        else y.moves(opp);
-        int best_good = 1 << 30, best_n = 1;
-        Yolah best_y = y;
-        TargetsTaken best_taken = taken;
-        std::vector<Move> best_moves;
-        std::vector<int> best_key;
-        bool any = false;
-        for (Move mo : opp) {
-            if (int v; ends_at_once(p, y, taken, mo, v)) continue;   // (the opponent cannot win at once: the puzzle is feasible)
-            Yolah c = y;
-            TargetsTaken tc = taken;
-            play(c, tc, mo);
-            if (over_with(c, wp)) continue;
-            Yolah::MoveList pm;
-            const std::vector<int> pk = prove_moves(p, c, tc, stop, pm);
-            if (std::find(pk.begin(), pk.end(), -1) != pk.end()) { partial = true; break; }
-            const int g = int(std::count(pk.begin(), pk.end(), 1));
-            if (!any || g < best_good || (g == best_good && g * best_n < best_good * int(pm.size()))) {   // fewer good moves, then a smaller share
-                any = true;
-                best_good = g;
-                best_n = int(pm.size());
-                best_y = c;
-                best_taken = tc;
-                best_moves.assign(pm.begin(), pm.end());
-                best_key = pk;
-            }
-        }
-        if (partial || !any) break;
-        y = best_y;
-        taken = best_taken;
-        moves = best_moves;
-        key = best_key;
+        PuzzleDefence d;
+        const int r = hardest_defence(p, y, taken, stop, d);
+        if (r < 0) partial = true;
+        if (r <= 0) break;
+        y = d.y;
+        taken = d.taken;
+        moves = std::move(d.moves);
+        key = std::move(d.key);
     }
     int forced = 0;
     std::string seq;
@@ -5974,7 +6020,9 @@ std::shared_ptr<PuzzleCheck> puzzle_check_start(const Puzzle& p, double now) {
         };
         // Whether the player reaches the goal with perfect play on both sides
         // (puzzle_lead: > 0 reached, 0 draw, < 0 lost).
-        auto lead = [&](const Yolah& y0, TargetsTaken taken, bool& ok) { return puzzle_lead(solver, y0, p, taken, &j->stop, ok); };
+        // A draw told from a loss only where the text says which ("la meilleure défense obtient le nul")
+        const bool draw_or_loss = p.goal == Puzzle::Points && margin == 1;
+        auto lead = [&](const Yolah& y0, TargetsTaken taken, bool& ok) { return puzzle_lead(solver, y0, p, taken, &j->stop, ok, draw_or_loss); };
         bool ok = false;
         const int d = lead(pos, puzzle_start_state(p), ok);
         if (!ok) return unknown();
@@ -5994,27 +6042,47 @@ std::shared_ptr<PuzzleCheck> puzzle_check_start(const Puzzle& p, double now) {
             t = feasible ? strf("le joueur peut jouer les %d coups demand\xC3\xA9s", needed)
                          : strf("le joueur ne peut pas jouer %d coups, m\xC3\xAAme au mieux", needed);
         }
-        if (pos.current_player() == human && feasible) {
-            // The key moves: those after which the goal is still reached (none when
-            // the puzzle is impossible). One proof per move, independent of the
-            // others: spread over the cores, each thread with its own solver (and
-            // table), taking the next move to prove until there are none left.
-            Yolah::MoveList moves;
-            const std::vector<int> key = prove_moves(p, pos, puzzle_start_state(p), &j->stop, moves);
-            const size_t n = moves.size();
+        if (feasible) {
+            // The key moves: those after which the goal is still reached. One proof per
+            // move, independent of the others: spread over the cores, each thread with
+            // its own solver (and table), taking the next move to prove until there are
+            // none left. When the opponent moves first, they are counted after its most
+            // demanding defence (hardest_defence), which is named.
+            Yolah start = pos;
+            TargetsTaken taken = puzzle_start_state(p);
+            std::vector<Move> moves;
+            std::vector<int> key;
+            std::string after;
+            const std::string not_counted = std::string(tr("Faisable : ")) + t + tr(" (coups cl\xC3\xA9s non compt\xC3\xA9s : temps \xC3\xA9" "coul\xC3\xA9).");
+            if (pos.current_player() == human) {
+                Yolah::MoveList ml;
+                key = prove_moves(p, pos, taken, &j->stop, ml);
+                moves.assign(ml.begin(), ml.end());
+            } else {
+                PuzzleDefence d;
+                const int r = hardest_defence(p, pos, taken, &j->stop, d);
+                if (r < 0) return finish(PuzzleCheck::Verdict::Feasible, not_counted);
+                if (r > 0) {
+                    start = d.y;
+                    taken = d.taken;
+                    moves = std::move(d.moves);
+                    key = std::move(d.key);
+                    after = strf(" apr\xC3\xA8s la meilleure d\xC3\xA9" "fense (%s)", move_name(d.reply).c_str());
+                }
+            }
             std::vector<Move> keys;
-            for (size_t i = 0; i < n; i++) {
-                if (key[i] < 0) return finish(PuzzleCheck::Verdict::Feasible, std::string(tr("Faisable : ")) + t + tr(" (coups cl\xC3\xA9s non compt\xC3\xA9s : temps \xC3\xA9" "coul\xC3\xA9)."));
+            for (size_t i = 0; i < moves.size(); i++) {
+                if (key[i] < 0) return finish(PuzzleCheck::Verdict::Feasible, not_counted);
                 if (key[i] > 0) keys.push_back(moves[i]);
             }
-            if (feasible) {
+            if (!keys.empty()) {
                 std::string list;
                 for (size_t i = 0; i < keys.size() && i < 4; i++) list += (i ? ", " : "") + move_name(keys[i]);
                 if (keys.size() > 4) list += ", \xE2\x80\xA6";
-                t += keys.size() == 1 ? strf(" \xE2\x80\xA2 un seul coup cl\xC3\xA9 : %s", list.c_str())
-                                      : strf(" \xE2\x80\xA2 %zu coups cl\xC3\xA9s sur %zu : %s", keys.size(), moves.size(), list.c_str());
+                t += keys.size() == 1 ? strf(" \xE2\x80\xA2 un seul coup cl\xC3\xA9%s : %s", after.c_str(), list.c_str())
+                                      : strf(" \xE2\x80\xA2 %zu coups cl\xC3\xA9s sur %zu%s : %s", keys.size(), moves.size(), after.c_str(), list.c_str());
                 const double proof_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-                j->details = puzzle_difficulty(p, pos, moves, key, &j->stop, proof_s);
+                j->details = puzzle_difficulty(p, start, taken, moves, key, &j->stop, proof_s);
             }
         }
         finish(feasible ? PuzzleCheck::Verdict::Feasible : PuzzleCheck::Verdict::Impossible,
@@ -12211,8 +12279,9 @@ void start_puzzle(App& a, const Puzzle& p, const std::string& level, int pos, bo
     }
     std::string who[2];
     // The target goals: the exact solver on both sides that an AI plays (puzzle_opponent).
-    who[p.human] = player_ai.empty() ? "human" : (p.goal == Puzzle::Points ? player_ai : "solver");
-    who[1 - p.human] = p.goal == Puzzle::Points && !opponent_ai.empty() ? opponent_ai : puzzle_opponent(p);
+    // Fewer than 4 pieces a side: the exact solver too (puzzle_full).
+    who[p.human] = player_ai.empty() ? "human" : (p.goal == Puzzle::Points && puzzle_full(p) ? player_ai : "solver");
+    who[1 - p.human] = p.goal == Puzzle::Points && puzzle_full(p) && !opponent_ai.empty() ? opponent_ai : puzzle_opponent(p);
     a.game.puzzle_mode = true;   // before launch: the look of the first frames
     a.game.campaign = false;
     a.game.puzzle = p;
@@ -12929,7 +12998,7 @@ const std::vector<HelpStep>& editor_help_steps() {
          "Clique ou glisse sur le plateau pour peindre. Un clic sur ce que le pinceau pose d\xC3\xA9j\xC3\xA0 le retire, et le clic droit efface. Pour d\xC3\xA9placer quoi que ce soit (un pion, un trou, une cible, une case dessin\xC3\xA9" "e, un d\xC3\xA9" "cor), garde Maj enfonc\xC3\xA9" "e et fais-le glisser, ou Maj + clic dessus puis un clic sur sa nouvelle case, quel que soit le pinceau.",
          "board", "Reprends le pinceau Trou et creuse un trou.", C::NewHole},
         {"Les pions",
-         "Chaque camp doit avoir exactement 4 pions. Avec le pinceau Noir ou Blanc, un clic pose un pion et un second clic le retire. Pour en d\xC3\xA9placer un, Maj + glisser jusqu'\xC3\xA0 une autre case (ou Maj + clic dessus, puis un clic sur la case) ; sur un autre pion, les deux \xC3\xA9" "changent leur place.",
+         "Chaque camp a au plus 4 pions. Avec moins de 4 pions dans un camp, l'adversaire doit \xC3\xAA" "tre le Solveur exact : inutile d'enfermer des pions pour les mettre hors jeu. Avec le pinceau Noir ou Blanc, un clic pose un pion et un second clic le retire. Pour en d\xC3\xA9placer un, Maj + glisser jusqu'\xC3\xA0 une autre case (ou Maj + clic dessus, puis un clic sur la case) ; sur un autre pion, les deux \xC3\xA9" "changent leur place.",
          "board", ""},
         {"Partir vite",
          "Tout noircir remplit le plateau de trous : il ne reste qu'\xC3\xA0 sculpter les cases libres. Tout vider repart d'un plateau vide. D\xC3\xA9part remet la position de d\xC3\xA9part du jeu.",
@@ -13705,7 +13774,19 @@ void scene_editor(App& a) {
         else if (!ai_ids.empty()) p.opponent = ai_ids[a.ui.cycler("ed_ai", {x, y, w, 36 * s}, "IA adverse", ai_names, ai_idx)];
         y += 38 * s;
         a.text.draw(Font::Regular, 16 * s, "Le joueur a", {x, y + 8 * s}, pal::dim);
-        p.human = a.ui.segmented("ed_human", {x + w * 0.38f, y, w * 0.62f, 34 * s}, {"les Noirs", "les Blancs"}, p.human, 15);
+        if (const int human = a.ui.segmented("ed_human", {x + w * 0.38f, y, w * 0.62f, 34 * s}, {"les Noirs", "les Blancs"}, p.human, 15); human != p.human) {
+            // The player changes sides: the figurines swap sides, each square keeping its piece's
+            // colour. A side shows the other's figurine: its chosen sprite, or by default the
+            // figurine shown there, unless the theme's default for the new owner already is it.
+            const std::string shown[2] = {sb.id, sw.id}, chosen[2] = {p.sprite_black, p.sprite_white};
+            p.human = human;
+            for (int side : {BLACK, WHITE}) {
+                std::string& id = side == BLACK ? p.sprite_black : p.sprite_white;
+                const std::string& want = shown[1 - side];
+                id = chosen[1 - side];
+                if (id.empty() && a.board_units(a.puzzle_theme(p), side, p.human == side ? "human" : (opp ? opp->id : "dev")).front()->id != want) id = want;
+            }
+        }
         y += 37 * s;
         a.text.draw(Font::Regular, 16 * s, "Commence", {x, y + 8 * s}, pal::dim);
         p.to_move = a.ui.segmented("ed_tomove", {x + w * 0.38f, y, w * 0.62f, 34 * s}, {"Noirs", "Blancs"}, p.to_move, 15);

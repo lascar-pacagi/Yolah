@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <memory>
 #include <mutex>
+#include <unordered_map>
 #include <vector>
 
 // Exact endgame search for Yolah.
@@ -49,6 +50,22 @@
 //   YBWC + ETC + short searches, 1 / 4 / 8 (EndgameSolverPro) 17.7 / 7.5 / 7.0 s
 // The work sharing wins clearly; ETC and the ordering by short searches gain
 // 5 % alone and lose with threads (their short searches are wasted work too).
+//
+// December 2026, "Vérifier" on the app's puzzles (7 puzzles of 15 to 45 s, 8 threads):
+//   the table's move tried alone before sorting the others, replies counted with
+//   RAY_BEHIND (same nodes), solo::Split without allocation   kept (with the app's null
+//   window, −16 % in all; then −6 % more with the history ties of sort_moves, uneven:
+//   ÷3 on one puzzle, +13 % on another)
+//   stopped() looked at every 256 nodes only                  +4 %: not kept
+//   two entries per table bucket (the deeper first)           +3 %: not kept
+//   "all targets" with one side blocked for good: a path search (lone_wins), then for
+//   one piece alone the ways between targets (solo_wins)       france: over 300 s → 0.7 s
+//   both moving, a side that cannot win alone cannot win
+//   (lone_nodes, 2 000 nodes per question)                     pascal_17: 11.4 s → 0.6 s
+//   Collect: each side takes at most the targets it reaches, whoever moves; First: no
+//   wall opens before the end (the first target ends it), a side with no target
+//   reachable through squares that are not its walls cannot win   random positions,
+//   both moving: Collect nodes ÷39, First −3 % (the app's puzzles: unchanged)
 //
 
 // (Outside the class: a nested struct with default member initializers cannot
@@ -122,6 +139,14 @@ struct EndgameSolverOptions {
     // same; cut when the bound is beyond the window.
     bool regions_one_move = true;    // measured (games, regions on): 24 free −24 % nodes, −16 % time with both; 26 free (WLD) −25 %, −18 %
     bool regions_bounds = true;
+    // All goal: once one side is blocked for good (no free square next to its pieces:
+    // free squares never come back), the other plays alone; whether it takes all its
+    // targets is then a path search (EndgameSolver::lone_wins), not a game.
+    bool lone = true;
+    // All goal, both sides moving: a side that cannot take all its targets alone cannot win
+    // (its value ≤ 0); asked of the side whose win would matter, within this many nodes
+    // (0: never asked).
+    int64_t lone_nodes = 2000;
 };
 
 class EndgameSolver {
@@ -145,8 +170,11 @@ public:
     // dead (All): bit `side` set when that side can no longer take all its targets (a
     // target of nobody taken by its opponent so far).
     // keys (Keys): the key pieces where they stand now, and the plies left before the limit.
+    // at_least: a single question, "is the final value ≥ *at_least?", in a null window
+    // (cheaper than wld_only, which also tells a draw from a loss): the value returned is
+    // ≥ *at_least if yes, < *at_least if no (a bound, not the exact value); wld_only ignored.
     Result solve(const Yolah& yolah, bool wld_only, const std::atomic_bool* stop = nullptr, const int* current = nullptr, uint8_t dead = 0,
-                 const KeyState* keys = nullptr);
+                 const KeyState* keys = nullptr, const int* at_least = nullptr);
     // A node budget for the next solves (0 = none): a solve that reaches it stops
     // like with the stop flag (complete = false). Used by the MCTS leaves
     // (player/leaf_minimax.h, "proven only"), where a clock per solve costs too much.
@@ -204,13 +232,52 @@ private:
         bool open() const { return !cutoff.load(std::memory_order_relaxed) && next < nb_moves; }
     };
     // One thread of a solve: its node count, and the split point it works for.
+    // lone_wins' memory: (the lone side, its pieces, the free squares) → it takes all its
+    // targets or not (the walls and the targets left follow from the free squares).
+    struct LoneKey {
+        uint64_t pieces, free;
+        int side;
+        bool operator==(const LoneKey& o) const { return pieces == o.pieces && free == o.free && side == o.side; }
+    };
+    struct LoneHash {
+        size_t operator()(const LoneKey& k) const { return size_t((k.pieces * 0x9E3779B97F4A7C15ull) ^ (k.free + uint64_t(k.side)) * 0xC2B2AE3D27D4EB4Full); }
+    };
+    // One piece alone (solo_wins): by (its square, the side, the free targets), the free
+    // squares that are not targets of positions won and lost. More free squares never hurt
+    // it (every move stays legal): a position with more than a won one is won, one with
+    // fewer than a lost one is lost.
+    struct SoloKey {
+        uint64_t targets;
+        int at;   // its square + 64 × the side
+        bool operator==(const SoloKey& o) const { return targets == o.targets && at == o.at; }
+    };
+    struct SoloHash {
+        size_t operator()(const SoloKey& k) const { return size_t((k.targets + uint64_t(k.at)) * 0x9E3779B97F4A7C15ull); }
+    };
+    struct SoloSets {
+        uint64_t won[8], lost[24];
+        uint8_t nw = 0, nl = 0, rw = 0, rl = 0;   // counts, and the next slot to replace once full
+    };
+    struct LoneMemo {
+        std::unordered_map<LoneKey, bool, LoneHash> m;
+        std::unordered_map<SoloKey, SoloSets, SoloHash> solo;
+    };
     struct alignas(64) Worker {   // a cache line each: `nodes` is written at every node
         uint64_t nodes = 0;
         SplitPoint* sp = nullptr;
         solo::Solver* solo = nullptr;   // the cluster solver of this thread (options.regions)
         uint8_t dead = 0;               // All: the sides that can no longer finish, at the node searched
         KeyState keys;                  // Keys: the key pieces and the plies left, at the node searched
+        uint32_t hist[64][64] = {};     // by move (from, to): the cutoffs it made, weighted by depth (ties of sort_moves)
+        LoneMemo* lone = nullptr;       // the lone side's positions already settled (options.lone)
+        int64_t lone_left = 0;          // the nodes lone_wins may still search (below 0: gave up)
     };
+    std::vector<std::unique_ptr<LoneMemo>> lones;   // one per thread, kept from solve to solve
+    bool lone_wins(Worker& w, const Yolah& y, int side, bool general = false);
+    // One piece alone (the side's other pieces and the opponent's blocked for good): can it
+    // take its targets, from square `at`, the free squares `free`? (Too many paths to a
+    // target: move by move, lone_wins general.)
+    bool solo_wins(Worker& w, int at, uint64_t free, int side, uint64_t stuck_mine, uint64_t theirs);
     // One cluster solver per thread, kept from solve to solve (its memory grows).
     std::vector<std::unique_ptr<solo::Solver>> solos;
     // options.regions: the leaf value (true, in `value`) or the moves filtered.
@@ -279,7 +346,8 @@ private:
     void work_on(Worker& w, SplitPoint& sp);   // takes moves of sp until none is left
     bool help(Worker& w, const SplitPoint* under);   // joins an open split point (below `under` if given)
     void helper_loop(Worker& w);                // an extra thread of a solve
-    int  order_moves(Yolah& yolah, Move tt_move, Yolah::MoveList& moves) const;
+    int  order_moves(Move tt_move, Yolah::MoveList& moves) const;
+    void sort_moves(const Yolah& yolah, Yolah::MoveList& moves, int first, const Worker* w = nullptr) const;
     void store(uint64_t hash, int alpha, int beta, int value, Move move);
 };
 

@@ -2,6 +2,7 @@
 #define GAME_H
 
 #include <algorithm>
+#include <bit>
 #include <cstdint>
 #include <iostream>
 #include <vector>
@@ -95,6 +96,11 @@ public:
     std::tuple<uint64_t, uint64_t, uint64_t, uint64_t> moves_bb(uint8_t player) const {
       uint64_t occupied = black | white | empty;
       uint64_t bb = player == BLACK ? black : white;
+      if (std::popcount(bb) != 4) [[unlikely]] {   // fewer pieces (the app's puzzles)
+        uint64_t b[4] = {};
+        for (int i = 0; bb; i++) b[i] = attacks_bb(pop_lsb(bb), occupied) & ~occupied;
+        return { b[0], b[1], b[2], b[3] };
+      }
       Square from0 = pop_lsb(bb);
       Square from1 = pop_lsb(bb);
       Square from2 = pop_lsb(bb);

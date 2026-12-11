@@ -104,29 +104,34 @@ int Solver::gain(Move m) const {
 // de réponses à l'adversaire (souvent forts, et leur sous-arbre est petit, donc
 // peu cher à réfuter quand ils ne le sont pas). Tri par insertion : quelques
 // dizaines de coups au plus. Expliqué en détail dans doc/final_solver.cpp.
-void Solver::order_moves(Yolah& yolah, Move tt_move, Yolah::MoveList& moves) const {
-    const int n = int(moves.size());
-    int first = 0;
-    if (tt_move != Move::none()) {
-        for (int i = 0; i < n; i++) {
-            if (moves[i] == tt_move) {
-                std::swap(moves[0], moves[i]);
-                first = 1;
-                break;
-            }
+// Comme dans doc/final_solver.cpp, en deux temps : le coup de table seul
+// d'abord (tt_first), les autres triés seulement s'il n'a pas coupé
+// (sort_from), à égalité de réponses par l'historique du thread (w, pas à la
+// racine).
+int Solver::tt_first(Move tt_move, Yolah::MoveList& moves) const {
+    if (tt_move == Move::none()) return 0;
+    for (size_t i = 0; i < moves.size(); i++)
+        if (moves[i] == tt_move) {
+            std::swap(moves[0], moves[i]);
+            return 1;
         }
-    }
+    return 0;
+}
+
+void Solver::sort_from(Yolah& yolah, Yolah::MoveList& moves, int first, const Worker* w) const {
+    const int n = int(moves.size());
     if (n - first > 1) {
-        int replies[Yolah::MAX_NB_MOVES];
+        int64_t replies[Yolah::MAX_NB_MOVES];
         for (int i = first; i < n; i++) {
             yolah.play(moves[i]);
             const auto [b0, b1, b2, b3] = yolah.moves_bb(yolah.current_player());
-            replies[i] = std::popcount(b0) + std::popcount(b1) + std::popcount(b2) + std::popcount(b3);
+            replies[i] = int64_t(std::popcount(b0) + std::popcount(b1) + std::popcount(b2) + std::popcount(b3)) << 32;
+            if (w) replies[i] -= w->hist[moves[i].from_sq()][moves[i].to_sq()];
             yolah.undo(moves[i]);
         }
         for (int i = first + 1; i < n; i++) {
             const Move m = moves[i];
-            const int r = replies[i];
+            const int64_t r = replies[i];
             int j = i - 1;
             while (j >= first && replies[j] > r) {
                 moves[j + 1] = moves[j];
@@ -207,10 +212,12 @@ int Solver::search(Worker& w, Yolah& yolah, uint64_t hash, int alpha, int beta) 
             if (upper <= alpha) return upper;
         }
     }
-    if (!brute) order_moves(yolah, tt_move, moves);
+    const int first = brute ? -1 : tt_first(tt_move, moves);
+    if (first == 0) sort_from(yolah, moves, 0, &w);
     int best = -127;
     Move best_move = Move::none();
     for (size_t i = 0; i < moves.size(); i++) {
+        if (i == 1 && first == 1) sort_from(yolah, moves, 1, &w);   // le coup de table n'a pas coupé
         // NOUVEAU : le partage. L'aîné (i = 0) a été cherché seul et n'a pas coupé
         // (sinon on serait sorti de la boucle) ; si le nœud est assez gros et qu'un
         // thread est inactif, les cadets (à partir de i = 1) sont partagés. split()
@@ -229,7 +236,10 @@ int Solver::search(Worker& w, Yolah& yolah, uint64_t hash, int alpha, int beta) 
             best_move = m;
             if (v > alpha) {
                 alpha = v;
-                if (v >= beta) break;            // coupure
+                if (v >= beta) {                 // coupure
+                    if (m != Move::none()) w.hist[m.from_sq()][m.to_sq()] += uint32_t(nb_free * nb_free);
+                    break;
+                }
             }
         }
     }
@@ -418,7 +428,7 @@ Solver::Result Solver::solve(const Yolah& position, bool wld_only, const std::at
         Move m;
         if (probe(hash, lower, upper, m)) tt_move = m;
     }
-    order_moves(yolah, tt_move, moves);
+    sort_from(yolah, moves, tt_first(tt_move, moves), nullptr);
     // Les aides : threads − 1 threads qui attendent des points de partage.
     std::vector<Worker> workers(std::max(1, options.threads));
     std::vector<std::thread> helpers;

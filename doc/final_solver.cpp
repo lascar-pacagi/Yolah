@@ -11,6 +11,7 @@
 //    5. verify       le verdict d'un puzzle
 // =============================================================================
 
+#include <cstring>
 #include "final_solver.h"
 #include "zobrist.h"
 #include <algorithm>
@@ -82,34 +83,51 @@ void Solver::store(uint64_t hash, int alpha, int beta, int value, Move move) {
 // fait couper l'alpha-bêta au plus tôt.
 // Compter les réponses coûte une génération de coups par coup : rentable avec
 // beaucoup de cases libres, pas tout près de la fin (BRUTE_FORCE_FREE).
-void Solver::order_moves(Yolah& yolah, Move tt_move, Yolah::MoveList& moves) const {
-    const int n = int(moves.size());
-    int first = 0;
-    if (tt_move != Move::none()) {
-        for (int i = 0; i < n; i++) {
-            if (moves[i] == tt_move) {
-                std::swap(moves[0], moves[i]);
-                first = 1;                            // le coup de table reste en tête, hors du tri
-                break;
-            }
+// À nombre de réponses égal (c'est fréquent : seule la case d'arrivée compte),
+// with_hist met d'abord les coups qui ont le plus coupé ailleurs (l'historique,
+// hist) : un coup qui réfute une position réfute souvent ses voisines. Mesuré
+// sur les puzzles : −6 % de temps pour « Vérifier » au total, très inégal
+// (÷3 sur l'un, +13 % sur un autre). Pas à la racine.
+// Dans la recherche, le tri est fait en deux temps (tt_first puis sort_from) :
+// le coup de table est essayé seul d'abord, et les autres ne sont triés que
+// s'il n'a pas coupé (souvent il coupe : le tri est alors évité).
+void Solver::order_moves(Yolah& yolah, Move tt_move, Yolah::MoveList& moves, bool with_hist) const {
+    sort_from(yolah, moves, tt_first(tt_move, moves), with_hist);
+}
+
+// Met le coup de table en tête ; renvoie 1 s'il y était, 0 sinon.
+int Solver::tt_first(Move tt_move, Yolah::MoveList& moves) const {
+    if (tt_move == Move::none()) return 0;
+    for (size_t i = 0; i < moves.size(); i++)
+        if (moves[i] == tt_move) {
+            std::swap(moves[0], moves[i]);
+            return 1;                                 // le coup de table reste en tête, hors du tri
         }
-    }
+    return 0;
+}
+
+// Trie moves[first..] (voir order_moves).
+void Solver::sort_from(Yolah& yolah, Yolah::MoveList& moves, int first, bool with_hist) const {
+    const int n = int(moves.size());
     if (n - first > 1) {
-        int replies[Yolah::MAX_NB_MOVES];
+        // la clé du tri : le nombre de réponses (32 bits hauts), moins
+        // l'historique (départage : plus il est grand, plus tôt)
+        int64_t replies[Yolah::MAX_NB_MOVES];
         for (int i = first; i < n; i++) {
             yolah.play(moves[i]);
             // moves_bb : les destinations possibles de chacune des 4 pièces du
             // camp au trait (l'adversaire, après le coup) ; leur total = son
             // nombre de coups
             const auto [b0, b1, b2, b3] = yolah.moves_bb(yolah.current_player());
-            replies[i] = std::popcount(b0) + std::popcount(b1) + std::popcount(b2) + std::popcount(b3);
+            replies[i] = int64_t(std::popcount(b0) + std::popcount(b1) + std::popcount(b2) + std::popcount(b3)) << 32;
+            if (with_hist) replies[i] -= hist[moves[i].from_sq()][moves[i].to_sq()];
             yolah.undo(moves[i]);
         }
         // tri par insertion (quelques dizaines de coups au plus) ; stable :
         // à égalité, l'ordre du générateur est gardé
         for (int i = first + 1; i < n; i++) {
             const Move m = moves[i];
-            const int r = replies[i];
+            const int64_t r = replies[i];
             int j = i - 1;
             while (j >= first && replies[j] > r) {
                 moves[j + 1] = moves[j];
@@ -199,11 +217,14 @@ int Solver::search(Yolah& yolah, uint64_t hash, int alpha, int beta) {
     }
 
     // Étape 4 — le négamax sur les coups, les meilleurs d'abord.
-    if (!brute) order_moves(yolah, tt_move, moves);
+    const int first = brute ? -1 : tt_first(tt_move, moves);
+    if (first == 0) sort_from(yolah, moves, 0, true);
     const uint8_t player = yolah.current_player();
     int best = -127;                                  // « pire que tout » (le restant est ≥ −64)
     Move best_move = Move::none();
-    for (Move m : moves) {
+    for (size_t i = 0; i < moves.size(); i++) {
+        if (i == 1 && first == 1) sort_from(yolah, moves, 1, true);   // le coup de table n'a pas coupé
+        const Move m = moves[i];
         // un coup rapporte un point à son camp, un passe aucun
         const int gain = m != Move::none();
         const uint64_t child = zobrist::update(hash, player, m);
@@ -218,7 +239,10 @@ int Solver::search(Yolah& yolah, uint64_t hash, int alpha, int beta) {
             best_move = m;
             if (v > alpha) {
                 alpha = v;
-                if (v >= beta) break;                 // coupure : l'adversaire évitera cette position
+                if (v >= beta) {                      // coupure : l'adversaire évitera cette position
+                    if (m != Move::none()) hist[m.from_sq()][m.to_sq()] += uint32_t(nb_free * nb_free);
+                    break;
+                }
             }
         }
     }
@@ -232,6 +256,7 @@ int Solver::search(Yolah& yolah, uint64_t hash, int alpha, int beta) {
 // calcule la recherche) : final = écart actuel + restant.
 Solver::Result Solver::solve(const Yolah& position, bool wld_only, const std::atomic_bool* stop_flag) {
     stop = stop_flag;
+    std::memset(hist, 0, sizeof hist);                // l'historique ne vaut que pour ce solve
     const uint64_t nodes_before = nb_nodes;
     Yolah yolah = position;                           // une copie : la recherche joue et déjoue dessus
     Result res;
@@ -254,7 +279,7 @@ Solver::Result Solver::solve(const Yolah& position, bool wld_only, const std::at
         const Entry& e = table[hash & (table.size() - 1)];
         if (e.key == hash) tt_move = e.move;          // à la racine, seulement le coup (pas de coupure)
     }
-    order_moves(yolah, tt_move, moves);
+    order_moves(yolah, tt_move, moves, false);
     const uint8_t player = yolah.current_player();
     int best = -127;
     for (Move m : moves) {

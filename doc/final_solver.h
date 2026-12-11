@@ -223,10 +223,17 @@ private:
     std::vector<Entry> table;
     uint64_t nb_nodes = 0;
     const std::atomic_bool* stop = nullptr;
+    // L'historique : pour chaque coup (départ, arrivée), les coupures qu'il a
+    // faites pendant ce solve, pondérées par la profondeur (cases libres au
+    // carré). Sert seulement à départager les coups ex æquo du tri. Remis à zéro
+    // à chaque solve.
+    uint32_t hist[64][64] = {};
 
     bool stopped() const { return stop && stop->load(std::memory_order_relaxed); }
     int  search(Yolah& yolah, uint64_t hash, int alpha, int beta);
-    void order_moves(Yolah& yolah, Move tt_move, Yolah::MoveList& moves) const;
+    void order_moves(Yolah& yolah, Move tt_move, Yolah::MoveList& moves, bool with_hist) const;
+    int  tt_first(Move tt_move, Yolah::MoveList& moves) const;
+    void sort_from(Yolah& yolah, Yolah::MoveList& moves, int first, bool with_hist) const;
     void store(uint64_t hash, int alpha, int beta, int value, Move move);
 };
 

@@ -294,6 +294,9 @@ private:
     struct alignas(64) Worker {
         uint64_t nodes = 0;
         SplitPoint* sp = nullptr;
+        // L'historique de ce thread (voir doc/final_solver.h) : les coupures de
+        // chaque coup, pour départager les ex æquo du tri. Neuf à chaque solve.
+        uint32_t hist[64][64] = {};
     };
 
     // En dessous de ce nombre de cases libres : ni table ni tri (voir doc/final_solver.h).
@@ -319,7 +322,8 @@ private:
     bool stopped(const Worker& w) const;
     int  search(Worker& w, Yolah& yolah, uint64_t hash, int alpha, int beta);
     int  move_value(Worker& w, Yolah& yolah, uint64_t hash, Move m, int alpha, int beta);
-    void order_moves(Yolah& yolah, Move tt_move, Yolah::MoveList& moves) const;
+    int  tt_first(Move tt_move, Yolah::MoveList& moves) const;
+    void sort_from(Yolah& yolah, Yolah::MoveList& moves, int first, const Worker* w) const;
     void split(Worker& w, Yolah& yolah, uint64_t hash, const Yolah::MoveList& moves, size_t first,
                int& alpha, int beta, int& best, Move& best_move);
     void work_on(Worker& w, SplitPoint& sp);

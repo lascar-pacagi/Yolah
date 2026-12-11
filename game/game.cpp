@@ -111,6 +111,15 @@ void Yolah::moves(uint8_t player, Yolah::MoveList& moves) const {
     Move* move_list = moves.moveList;
     uint64_t occupied = black | white | empty;
     uint64_t bb = player == BLACK ? black : white;
+    if (std::popcount(bb) != 4) [[unlikely]] {   // fewer pieces (the app's puzzles): one by one
+        while (bb) {
+            const Square from = pop_lsb(bb);
+            for (uint64_t b = attacks_bb(from, occupied) & ~occupied; b;) *move_list++ = Move(from, pop_lsb(b));
+        }
+        if (move_list == moves.moveList) *move_list++ = Move::none();
+        moves.last = move_list;
+        return;
+    }
 
     Square from0 = pop_lsb(bb);
     Square from1 = pop_lsb(bb);

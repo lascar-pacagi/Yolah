@@ -38,8 +38,9 @@ struct TargetRules {
     uint64_t eligible(int side) const { return targets & ~only[1 - side]; }
     // The walls of `side` in y: the opponent's free targets, and its own sequence's free
     // targets whose number is beyond its next one.
-    uint64_t walls(const Yolah& y, int side) const {
-        const uint64_t free = y.free_squares();
+    uint64_t walls(const Yolah& y, int side) const { return walls(y.free_squares(), side); }
+    // The same from the free squares alone.
+    uint64_t walls(uint64_t free, int side) const {
         uint64_t w = only[1 - side] & free;
         uint64_t seq = 0;
         int next = 256;
@@ -66,10 +67,13 @@ struct TargetRules {
     // The legal moves of the side to move ({Move::none()}: it must pass).
     void moves(const Yolah& y, Yolah::MoveList& ml) const { walled(y, y.current_player()).moves(ml); }
     void moves(const Yolah& y, int side, Yolah::MoveList& ml) const { walled(y, side).moves(uint8_t(side), ml); }
+    // Blocked: no free square that is not a wall next to its pieces (a slide starts with a
+    // king step onto such a square), with no move generated.
     bool blocked(const Yolah& y, int side) const {
-        Yolah::MoveList ml;
-        moves(y, side, ml);
-        return ml.size() == 1 && ml[0] == Move::none();
+        constexpr uint64_t NOT_A = 0xfefefefefefefefeULL, NOT_H = 0x7f7f7f7f7f7f7f7fULL;
+        const uint64_t p = y.bitboard(uint8_t(side));
+        const uint64_t row = p | ((p << 1) & NOT_A) | ((p >> 1) & NOT_H);
+        return ((row | (row << 8) | (row >> 8)) & y.free_squares() & ~walls(y, side)) == 0;
     }
     bool over(const Yolah& y) const { return blocked(y, Yolah::BLACK) && blocked(y, Yolah::WHITE); }
 };

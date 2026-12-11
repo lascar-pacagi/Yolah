@@ -48,49 +48,86 @@ void EndgameSolver::store(uint64_t hash, int alpha, int beta, int value, Move mo
     e.check.store(hash ^ d, std::memory_order_relaxed);
 }
 
-// Puts the table's move first and, with Ordering::Fastest, sorts the others
-// by the number of replies they leave the opponent, fewest first. Why it works
-// in an exact search: a move that leaves few replies is often a strong one
-// (the opponent is cramped, maybe soon blocked), and the subtree after it is
-// small, so even when it is not the best it is cheap to refute. Counting the
-// replies costs one move generation per move: worth it with many free
-// squares, not near the very end (see brute_force_free).
-// Returns the number of moves.
-int EndgameSolver::order_moves(Yolah& yolah, Move tt_move, Yolah::MoveList& moves) const {
+// RAY_BEHIND[sq][to]: when `to` lies on one of the 8 queen rays from sq, the squares of
+// that ray from `to` on (away from sq); else none. A piece on sq that can slide through
+// `to` loses exactly these squares when `to` gets occupied.
+namespace {
+struct RayBehind {
+    uint64_t t[64][64] = {};
+    RayBehind() {
+        for (int sq = 0; sq < 64; sq++)
+            for (int dr = -1; dr <= 1; dr++)
+                for (int df = -1; df <= 1; df++) {
+                    if (!dr && !df) continue;
+                    for (int r = sq / 8 + dr, f = sq % 8 + df; r >= 0 && r < 8 && f >= 0 && f < 8; r += dr, f += df) {
+                        uint64_t behind = 0;
+                        for (int r2 = r, f2 = f; r2 >= 0 && r2 < 8 && f2 >= 0 && f2 < 8; r2 += dr, f2 += df) behind |= uint64_t(1) << (r2 * 8 + f2);
+                        t[sq][r * 8 + f] = behind;
+                    }
+                }
+    }
+};
+const RayBehind RAY_BEHIND;
+}   // namespace
+
+// Puts the table's move first (Ordering other than None). The others are sorted
+// later, by sort_moves, only if that move has not cut.
+// Returns 1 when the table's move was found and put first, else 0.
+int EndgameSolver::order_moves(Move tt_move, Yolah::MoveList& moves) const {
+    if (options.ordering == Ordering::None || tt_move == Move::none()) return 0;
+    for (size_t i = 0; i < moves.size(); i++)
+        if (moves[i] == tt_move) {
+            std::swap(moves[0], moves[i]);
+            return 1;
+        }
+    return 0;
+}
+
+// With Ordering::Fastest, sorts moves[first..] by the number of replies they
+// leave the opponent, fewest first. Why it works in an exact search: a move that
+// leaves few replies is often a strong one (the opponent is cramped, maybe soon
+// blocked), and the subtree after it is small, so even when it is not the best it
+// is cheap to refute. Counting the replies needs no move played: a move turns its
+// square of departure into a hole (still occupied) and fills its square of
+// arrival, so the opponent's moves after it are those of now minus the squares
+// each of its pieces loses behind `to` (RAY_BEHIND). The opponent's moves are
+// generated once per node instead of once per move.
+void EndgameSolver::sort_moves(const Yolah& yolah, Yolah::MoveList& moves, int first, const Worker* w) const {
     const int n = int(moves.size());
-    int first = 0;
-    if (options.ordering != Ordering::None && tt_move != Move::none()) {
-        for (int i = 0; i < n; i++) {
-            if (moves[i] == tt_move) {
-                std::swap(moves[0], moves[i]);
-                first = 1;
-                break;
-            }
-        }
+    if (options.ordering != Ordering::Fastest || n - first <= 1) return;
+    const uint64_t occ = yolah.occupied_squares();
+    uint64_t them = yolah.bitboard(Yolah::other_player(yolah.current_player()));
+    uint64_t atk[64];
+    uint8_t sq[64];
+    int k = 0, base = 0;
+    while (them) {
+        const Square s = pop_lsb(them);
+        atk[k] = attacks_bb(s, occ) & ~occ;
+        sq[k] = uint8_t(s);
+        base += std::popcount(atk[k]);
+        k++;
     }
-    if (options.ordering == Ordering::Fastest && n - first > 1) {
-        int replies[Yolah::MAX_NB_MOVES];
-        for (int i = first; i < n; i++) {
-            yolah.play(moves[i]);
-            const auto [b0, b1, b2, b3] = yolah.moves_bb(yolah.current_player());
-            replies[i] = std::popcount(b0) + std::popcount(b1) + std::popcount(b2) + std::popcount(b3);
-            yolah.undo(moves[i]);
-        }
-        // insertion sort: a few dozen moves at most
-        for (int i = first + 1; i < n; i++) {
-            const Move m = moves[i];
-            const int r = replies[i];
-            int j = i - 1;
-            while (j >= first && replies[j] > r) {
-                moves[j + 1] = moves[j];
-                replies[j + 1] = replies[j];
-                j--;
-            }
-            moves[j + 1] = m;
-            replies[j + 1] = r;
-        }
+    // the key: fewest replies first, then (ties) the moves that cut most often elsewhere
+    int64_t replies[Yolah::MAX_NB_MOVES];
+    for (int i = first; i < n; i++) {
+        const int to = moves[i].to_sq();
+        int lost = 0;
+        for (int p = 0; p < k; p++) lost += std::popcount(atk[p] & RAY_BEHIND.t[sq[p]][to]);
+        replies[i] = (int64_t(base - lost) << 32) - (w ? int64_t(w->hist[moves[i].from_sq()][to]) : 0);
     }
-    return n;
+    // insertion sort: a few dozen moves at most
+    for (int i = first + 1; i < n; i++) {
+        const Move m = moves[i];
+        const int64_t r = replies[i];
+        int j = i - 1;
+        while (j >= first && replies[j] > r) {
+            moves[j + 1] = moves[j];
+            replies[j + 1] = replies[j];
+            j--;
+        }
+        moves[j + 1] = m;
+        replies[j + 1] = r;
+    }
 }
 
 // The free squares that `pieces` can still reach, through free squares
@@ -109,11 +146,243 @@ static uint64_t reach(uint64_t pieces, uint64_t free) {
     return r;
 }
 
+// The All goal with one side alone (the other blocked for good, passing): can `side`
+// (to move in y) take all its targets? A path search with memory, no opponent. Exact cuts:
+// every target left must be within its reach (the opponent's targets are walls for good;
+// its own later steps are counted as open, they may open); one of its next step's targets
+// must be within reach now, the later steps being walls until a next one is taken (only
+// its own moves can take one). The moves landing on a target are tried first.
+// The ordered steps of `left` (the targets still to take), each reachable from the previous
+// one or from `others` (the other moving pieces, which may take it), the later steps being
+// walls meanwhile: a necessary condition (the free squares only shrink). Its first step's
+// targets in `first`.
+static bool chain_ok(const TargetRules& rules, uint64_t left, uint64_t open, uint64_t from, uint64_t others, uint64_t& first) {
+    uint64_t by_num[256 + 1] = {};
+    int nums[64], nn = 0;
+    uint64_t later = 0;   // the ordered targets left
+    for (uint64_t b = left; b; b &= b - 1) {
+        const int sq = __builtin_ctzll(b);
+        const int k = rules.order[sq];
+        if (!k) continue;
+        if (!by_num[k]) nums[nn++] = k;
+        by_num[k] |= uint64_t(1) << sq;
+        later |= uint64_t(1) << sq;
+    }
+    std::sort(nums, nums + nn);
+    first = 0;
+    for (int i = 0; i < nn; i++) {
+        later &= ~by_num[nums[i]];   // the steps after this one: walls until it is taken
+        const uint64_t r = reach(from, open & ~later);
+        if (!(r & by_num[nums[i]])) return false;
+        if (i == 0) first = by_num[nums[i]];
+        from = (r & by_num[nums[i]]) | others;   // the next step from this one, or by another piece
+    }
+    return true;
+}
+
+// The ways for one piece at `v` to land on `dst` with no target taken before: the sets of
+// squares it lands on meanwhile (they become holes), only those no other way beats. Along
+// a path v0 → v1 → … → dst, a square v_j (j ≥ i+2) that v_i could reach in one slide makes
+// the path useless: v_i → v_j leaves fewer holes, and the moves after stay legal (more free
+// squares). So a path goes on only to squares no earlier square of it reaches (`seen`), and
+// stops where dst is reached. `pass`: the squares it may slide over (free, not walls);
+// `land`: those it may stop on (pass, not targets). False: more than `budget` steps.
+static bool legs(int v, uint64_t pass, uint64_t land, uint64_t dst, uint64_t holes, uint64_t seen, uint64_t* out, int& n, int cap, int& budget) {
+    if (--budget < 0) return false;
+    const uint64_t a = attacks_bb(Square(v), ~pass) & pass;
+    if (a & dst) {
+        if (n == cap) return false;
+        out[n++] = holes;
+        return true;
+    }
+    for (uint64_t b = a & land & ~seen; b; b &= b - 1) {
+        const uint64_t x = b & -b;
+        if (!legs(__builtin_ctzll(b), pass & ~x, land & ~x, dst, holes | x, seen | a, out, n, cap, budget)) return false;
+    }
+    return true;
+}
+
+bool EndgameSolver::solo_wins(Worker& w, int at, uint64_t free, int side, uint64_t stuck_mine, uint64_t theirs) {
+    ++w.nodes;
+    if (--w.lone_left < 0 || stopped(w)) return false;
+    const uint64_t me = uint64_t(1) << at;
+    const uint64_t left = rules.eligible(side) & free;
+    if (!left) return false;   // (as move by move: nothing left to take wins nothing)
+    const uint64_t open = free & ~rules.only[1 - side];   // the opponent's targets: walls for good
+    if ((reach(me, open) & left) != left) return false;
+    uint64_t first;
+    if (!chain_ok(rules, left, open, me, 0, first)) return false;
+    free = reach(me, free);   // the rest no longer matters
+    const uint64_t walls = rules.walls(free, side), pass = free & ~walls;
+    const uint64_t avail = left & ~walls;
+    if (!(left & (left - 1))) return (reach(me, pass) & left) != 0;   // the last one: any way there
+    // Memory: by the targets left (and their walls), the other free squares of positions settled.
+    const uint64_t others = free & ~rules.targets;
+    SoloSets& e = w.lone->solo[SoloKey{free & rules.targets, at + 64 * side}];
+    for (int i = 0; i < e.nw; i++) if (!(e.won[i] & ~others)) return true;
+    for (int i = 0; i < e.nl; i++) if (!(others & ~e.lost[i])) return false;
+    const uint64_t land = pass & ~rules.targets;
+    bool win = false;
+    for (uint64_t d = avail; d && !win; d &= d - 1) {
+        const uint64_t dst = d & -d;
+        constexpr int CAP = 512;
+        uint64_t ways[CAP];
+        int n = 0, budget = 20000;
+        if (!legs(at, pass, land, dst, 0, 0, ways, n, CAP, budget)) {
+            // too many paths: move by move from here
+            Yolah y;
+            const uint64_t mine = stuck_mine | me;
+            y.set_state(side == Yolah::BLACK ? mine : theirs, side == Yolah::BLACK ? theirs : mine, ~(free | mine | theirs), 0, 0, uint16_t(side));
+            return lone_wins(w, y, side, true);
+        }
+        // the fewest holes first; a set holding another is beaten by it
+        std::sort(ways, ways + n, [](uint64_t a, uint64_t b) { return std::popcount(a) < std::popcount(b); });
+        int k = 0;
+        for (int i = 0; i < n; i++) {
+            bool beaten = false;
+            for (int j = 0; j < k && !beaten; j++) beaten = !(ways[j] & ~ways[i]);
+            if (!beaten) ways[k++] = ways[i];
+        }
+        for (int i = 0; i < k && !win; i++) {
+            win = solo_wins(w, __builtin_ctzll(dst), free & ~ways[i] & ~dst, side, stuck_mine, theirs);
+            if (w.lone_left < 0 || stopped(w)) return false;
+        }
+    }
+    // (e may have moved: the map grew)
+    SoloSets& f = w.lone->solo[SoloKey{free & rules.targets, at + 64 * side}];
+    if (win) {
+        int k = 0;
+        for (int i = 0; i < f.nw; i++) if (f.won[i] & ~others) f.won[k++] = f.won[i];   // the larger ones: implied
+        f.nw = uint8_t(k);
+        if (f.nw < 8) f.won[f.nw++] = others;
+        else { f.won[f.rw] = others; f.rw = uint8_t((f.rw + 1) % 8); }
+    } else {
+        int k = 0;
+        for (int i = 0; i < f.nl; i++) if (f.lost[i] & ~others) f.lost[k++] = f.lost[i];   // the smaller ones: implied
+        f.nl = uint8_t(k);
+        if (f.nl < 24) f.lost[f.nl++] = others;
+        else { f.lost[f.rl] = others; f.rl = uint8_t((f.rl + 1) % 24); }
+    }
+    if (w.lone->solo.size() > (size_t(1) << 20)) w.lone->solo.clear();   // a bound on its memory
+    return win;
+}
+
+bool EndgameSolver::lone_wins(Worker& w, const Yolah& y, int side, bool general) {
+    ++w.nodes;
+    if (--w.lone_left < 0 || stopped(w)) return false;
+    const uint64_t free = y.free_squares(), mine = y.bitboard(uint8_t(side));
+    const uint64_t left = rules.eligible(side) & free;
+    const uint64_t open = free & ~rules.only[1 - side];   // the opponent's targets: walls for good
+    if ((reach(mine, open) & left) != left) return false;
+    // the pieces that can still move (a piece with nothing free around stays so)
+    uint64_t mobile = 0;
+    for (uint64_t b = mine; b; b &= b - 1) {
+        const uint64_t p = b & -b;
+        const uint64_t row = p | ((p << 1) & 0xfefefefefefefefeULL) | ((p >> 1) & 0x7f7f7f7f7f7f7f7fULL);
+        if ((row | (row << 8) | (row >> 8)) & free) mobile |= p;
+    }
+    if (!general && std::popcount(mobile) == 1)
+        return solo_wins(w, __builtin_ctzll(mobile), free, side, mine & ~mobile, y.bitboard(uint8_t(1 - side)));
+    // The key: the moving pieces and the free squares they can still reach; the rest of the
+    // board no longer matters (every target left is in there, and so are the walls that count).
+    const LoneKey key{mobile, reach(mobile, free), side};
+    if (auto it = w.lone->m.find(key); it != w.lone->m.end()) return it->second;
+    bool win = false;
+    do {
+        uint64_t next_steps;
+        if (!chain_ok(rules, left, open, mobile, std::popcount(mobile) > 1 ? mobile : 0, next_steps)) break;
+        Yolah::MoveList ml;
+        if (walled) rules.moves(y, side, ml);
+        else y.moves(uint8_t(side), ml);
+        if (ml[0] == Move::none()) break;
+        // The order: onto a target first, then the nearest to the next step (king steps
+        // through the free squares that are not walls now).
+        int dist[64];
+        std::fill(dist, dist + 64, 99);
+        if (next_steps) {
+            const uint64_t pass = free & ~rules.walls(y, side);
+            uint64_t ring = next_steps, seen = next_steps;
+            for (int d = 0; ring; d++) {
+                for (uint64_t b = ring; b; b &= b - 1) dist[__builtin_ctzll(b)] = d;
+                uint64_t g = ring | ((ring << 1) & 0xfefefefefefefefeULL) | ((ring >> 1) & 0x7f7f7f7f7f7f7f7fULL);
+                g = (g | (g << 8) | (g >> 8)) & pass & ~seen;
+                seen |= g;
+                ring = g;
+            }
+        }
+        Move moves[Yolah::MAX_NB_MOVES];
+        int key[Yolah::MAX_NB_MOVES];
+        int n = 0;
+        for (Move m : ml) {
+            moves[n] = m;
+            key[n] = (left >> m.to_sq() & 1) ? -1 : dist[m.to_sq()];
+            n++;
+        }
+        for (int i = 1; i < n; i++)
+            for (int j = i; j > 0 && key[j - 1] > key[j]; j--) { std::swap(key[j], key[j - 1]); std::swap(moves[j], moves[j - 1]); }
+        for (int i = 0; i < n && !win; i++) {
+            const uint64_t to = uint64_t(1) << moves[i].to_sq();
+            if ((left & to) && !(left & ~to)) { win = true; break; }   // its last target
+            Yolah c = y;
+            c.play(moves[i]);
+            Yolah d;   // the opponent passes: `side` to move again
+            d.set_state(c.bitboard(Yolah::BLACK), c.bitboard(Yolah::WHITE), c.empty_bitboard(), 0, 0, uint16_t(side));
+            win = lone_wins(w, d, side);
+            if (w.lone_left < 0 || stopped(w)) return false;
+        }
+    } while (false);
+    if (w.lone->m.size() > (size_t(1) << 22)) w.lone->m.clear();   // a bound on its memory
+    w.lone->m[key] = win;
+    return win;
+}
+
 // Fail-soft alpha-beta on the remaining value (see the header).
 int EndgameSolver::search(Worker& w, Yolah& yolah, uint64_t hash, int alpha, int beta) {
     ++w.nodes;
     if (stopped(w)) return 0;
     if (over(yolah)) return 0;
+    if (options.goal == EndgameGoal::All && options.lone) {
+        // One side blocked for good (nothing free next to its pieces), the other not: the
+        // blocked side only passes and can take nothing; the other wins if it can take all
+        // its targets alone, else nobody does (0).
+        auto grow = [](uint64_t b) {
+            constexpr uint64_t NOT_A = 0xfefefefefefefefeULL, NOT_H = 0x7f7f7f7f7f7f7f7fULL;
+            const uint64_t row = b | ((b << 1) & NOT_A) | ((b >> 1) & NOT_H);
+            return row | (row << 8) | (row >> 8);
+        };
+        const uint64_t free = yolah.free_squares();
+        const int us = yolah.current_player();
+        const bool stuck_us = !(grow(yolah.bitboard(uint8_t(us))) & free), stuck_them = !(grow(yolah.bitboard(uint8_t(1 - us))) & free);
+        if (stuck_us != stuck_them) {
+            const int lone = stuck_them ? us : 1 - us;
+            int v = 0;
+            if (!(w.dead >> lone & 1)) {
+                Yolah y;
+                y.set_state(yolah.bitboard(Yolah::BLACK), yolah.bitboard(Yolah::WHITE), yolah.empty_bitboard(), 0, 0, uint16_t(lone));
+                w.lone_left = INT64_MAX;
+                v = lone_wins(w, y, lone);
+            }
+            if (stopped(w)) return 0;
+            return lone == us ? v : -v;
+        }
+        // Both move. A side that wins never sees the opponent take one of its targets (it could
+        // no longer take them all), so the opponent's moves only fill free squares; its own
+        // moves would all be legal with more free squares: its win is a win alone, from the
+        // free squares of now. A side that cannot win alone cannot win (value ≤ 0 for it): cut
+        // when that is enough. Within a few nodes (lone_left), else no cut.
+        auto loses = [&](int side) {
+            if (w.dead >> side & 1) return true;
+            if (options.lone_nodes <= 0) return false;
+            Yolah y;
+            y.set_state(yolah.bitboard(Yolah::BLACK), yolah.bitboard(Yolah::WHITE), yolah.empty_bitboard(), 0, 0, uint16_t(side));
+            w.lone_left = options.lone_nodes;
+            const bool win = lone_wins(w, y, side);
+            return !win && w.lone_left >= 0;
+        };
+        if (0 <= alpha && loses(us)) return 0;
+        if (0 >= beta && loses(1 - us)) return 0;
+        if (stopped(w)) return 0;
+    }
     const int nb_free = std::popcount(yolah.free_squares());
     const bool brute = nb_free <= options.brute_force_free || table_size == 0;
     // The table: bounds proven by earlier searches of this position.
@@ -186,6 +455,22 @@ int EndgameSolver::search(Worker& w, Yolah& yolah, uint64_t hash, int alpha, int
             };
             if (!can(us, r_us) && !can(them, r_them)) return 0;
         } else if (((r_us & rules.eligible(us)) | (r_them & rules.eligible(them))) == 0) return 0;   // (no owners: every target eligible)
+        if (options.goal == EndgameGoal::First) {
+            // The first target taken ends the game, so no wall opens before: a side wins only if
+            // a target that is not a wall for it can be reached through squares that are not.
+            auto can = [&](int side) {
+                const uint64_t open = free & ~rules.walls(free, side);
+                return (reach(yolah.bitboard(uint8_t(side)), open) & rules.eligible(side)) != 0;
+            };
+            if (0 <= alpha && !can(us)) return 0;
+            if (0 >= beta && !can(them)) return 0;
+        }
+        if (options.goal == EndgameGoal::Collect) {
+            // each side takes at most the targets it can still reach, whoever moves
+            const int upper = std::popcount(r_us & rules.eligible(us)), lower = -std::popcount(r_them & rules.eligible(them));
+            if (upper <= alpha) return upper;
+            if (lower >= beta) return lower;
+        }
         if (options.goal == EndgameGoal::Collect && !walled) {
             if (moves[0] == Move::none()) {
                 if (0 <= alpha) return 0;
@@ -222,10 +507,13 @@ int EndgameSolver::search(Worker& w, Yolah& yolah, uint64_t hash, int alpha, int
             return v;
         }
     }
-    if (!brute) order_moves(yolah, tt_move, moves);
+    // The table's move first, alone: the others are sorted only if it does not cut.
+    const int sorted_from = brute ? -1 : order_moves(tt_move, moves);
+    if (sorted_from == 0) sort_moves(yolah, moves, 0, &w);
     int best = -127;
     Move best_move = Move::none();
     for (size_t i = 0; i < moves.size(); i++) {
+        if (i == 1 && sorted_from == 1) sort_moves(yolah, moves, 1, &w);
         // Young brothers wait: the first move alone (it often cuts, and its value
         // narrows the window for the others), then, if it has not cut and some
         // thread is idle, the others shared (split). (Measured: waiting for more
@@ -245,7 +533,10 @@ int EndgameSolver::search(Worker& w, Yolah& yolah, uint64_t hash, int alpha, int
             best_move = m;
             if (v > alpha) {
                 alpha = v;
-                if (v >= beta) break;
+                if (v >= beta) {
+                    if (m != Move::none()) w.hist[m.from_sq()][m.to_sq()] += uint32_t(nb_free * nb_free);
+                    break;
+                }
             }
         }
     }
@@ -270,6 +561,8 @@ int EndgameSolver::regions_step(Worker& w, const Yolah& yolah, Yolah::MoveList& 
         value = m[us] - m[1 - us];
         return 1;
     }
+    int value_of[64];   // the values of our private clusters, once computed (regions_bounds)
+    bool have_values = false;
     if (options.regions_bounds) {
         // Our future moves: at least our reserves (nobody can touch them), at most
         // them plus one per contested free square we reach (each move fills one);
@@ -279,7 +572,14 @@ int EndgameSolver::regions_step(Worker& w, const Yolah& yolah, Yolah::MoveList& 
         int m[2] = {0, 0};
         uint64_t in_clusters[2] = {0, 0};
         for (int side = 0; side < 2; side++)
-            for (const solo::Cluster& c : sp.priv[side]) { m[side] += w.solo->value(c.free, c.pieces); in_clusters[side] |= c.free; }
+            for (size_t i = 0; i < sp.priv[side].size(); i++) {
+                const solo::Cluster& c = sp.priv[side][i];
+                const int v = w.solo->value(c.free, c.pieces);
+                if (side == us) value_of[i] = v;
+                m[side] += v;
+                in_clusters[side] |= c.free;
+            }
+        have_values = true;
         const uint64_t reach[2] = {rb, rw};
         const int open_us = std::popcount(reach[us] & ~in_clusters[us]), open_them = std::popcount(reach[1 - us] & ~in_clusters[1 - us]);
         const int upper = m[us] + open_us - m[1 - us];
@@ -292,8 +592,9 @@ int EndgameSolver::regions_step(Worker& w, const Yolah& yolah, Yolah::MoveList& 
     Move keep[64];
     uint64_t pieces_of[64];
     int nc = 0;
-    for (const solo::Cluster& c : sp.priv[us]) {
-        const int v = w.solo->value(c.free, c.pieces);
+    for (size_t i = 0; i < sp.priv[us].size(); i++) {
+        const solo::Cluster& c = sp.priv[us][i];
+        const int v = have_values ? value_of[i] : w.solo->value(c.free, c.pieces);
         Move best = Move::none();
         for (Move m : moves) {
             const uint64_t from = uint64_t(1) << m.from_sq(), to = uint64_t(1) << m.to_sq();
@@ -510,7 +811,7 @@ void EndgameSolver::helper_loop(Worker& w) {
 // final score difference (what the caller wants) and the remaining part (what
 // the search computes): final = current difference + remaining.
 EndgameSolver::Result EndgameSolver::solve(const Yolah& position, bool wld_only, const std::atomic_bool* stop_flag, const int* current_value, uint8_t dead,
-                                           const KeyState* keys_now) {
+                                           const KeyState* keys_now, const int* at_least) {
     stop = stop_flag;
     limit_hit.store(false, std::memory_order_relaxed);
     Yolah yolah = position;
@@ -534,8 +835,9 @@ EndgameSolver::Result EndgameSolver::solve(const Yolah& position, bool wld_only,
     }
     // Window on the remaining value. WLD: final in (−1, 1) ⇔ remaining in
     // (−1 − current, 1 − current): the search only has to tell < 0, 0, > 0.
-    int alpha = wld_only ? -1 - current : -127;
-    const int beta = wld_only ? 1 - current : 127;
+    // at_least t: final ≥ t ⇔ remaining ≥ t − current, the null window (t − 1 − current, t − current).
+    int alpha = at_least ? *at_least - 1 - current : wld_only ? -1 - current : -127;
+    const int beta = at_least ? *at_least - current : wld_only ? 1 - current : 127;
     if (options.goal != EndgameGoal::All) dead = 0;
     const KeyState keys = options.goal == EndgameGoal::Keys && keys_now ? *keys_now : KeyState{};
     if (options.goal == EndgameGoal::Keys && keys.left == 0) {   // at the limit already
@@ -552,13 +854,19 @@ EndgameSolver::Result EndgameSolver::solve(const Yolah& position, bool wld_only,
         Move m;
         if (probe(hash, lower, upper, m)) tt_move = m;
     }
-    order_moves(yolah, tt_move, moves);
+    const int sorted_from = order_moves(tt_move, moves);   // the table's move alone first, as in search
+    if (sorted_from == 0) sort_moves(yolah, moves, 0);
     // The helpers of this solve: they wait for split points until it ends.
     std::vector<Worker> workers(std::max(1, options.threads));
     if (options.regions)   // a cluster solver per thread, kept between solves
         for (size_t k = 0; k < workers.size(); k++) {
             if (solos.size() <= k) solos.push_back(std::make_unique<solo::Solver>());
             workers[k].solo = solos[k].get();
+        }
+    if (options.goal == EndgameGoal::All && options.lone)   // the lone side's memory, per thread, kept between solves
+        for (size_t k = 0; k < workers.size(); k++) {
+            if (lones.size() <= k) lones.push_back(std::make_unique<LoneMemo>());
+            workers[k].lone = lones[k].get();
         }
     std::vector<std::thread> helpers;
     solving.store(true, std::memory_order_release);
@@ -569,6 +877,7 @@ EndgameSolver::Result EndgameSolver::solve(const Yolah& position, bool wld_only,
     int best = -127;
     bool complete = true;
     for (size_t i = 0; i < moves.size(); i++) {
+        if (i == 1 && sorted_from == 1) sort_moves(yolah, moves, 1);
         if (i == 1 && options.threads > 1) {   // the root too: its first move alone, then shared
             split(w, yolah, hash, moves, 1, alpha, beta, best, res.move);
             if (stopped(w)) complete = false;
