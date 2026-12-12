@@ -192,15 +192,17 @@ bool PointsSolver::stopped(Worker& w) {
     return false;
 }
 
-// The private clusters of both sides into the credit, their squares off the board.
-void PointsSolver::reduce(solo::Solver& solo, State& s) {
-    if (!s.free) return;
-    if ((reach(s.mine, s.free) ^ reach(s.theirs, s.free)) == 0) return;
+// The private clusters of both sides into the credit, their squares off the board. false:
+// stopped inside the cluster solver (the credit meaningless).
+bool PointsSolver::reduce(solo::Solver& solo, State& s) {
+    if (!s.free) return true;
+    if ((reach(s.mine, s.free) ^ reach(s.theirs, s.free)) == 0) return true;
     Yolah y;
     y.set_state(s.mine, s.theirs, ~(s.mine | s.theirs | s.free), 0, 0, 0);   // the side to move as Black
     const solo::Split sp = solo::split(y);
     for (const auto& c : sp.priv[0]) { s.credit += solo.value(c.free, c.pieces); s.free &= ~c.free; }
     for (const auto& c : sp.priv[1]) { s.credit -= solo.value(c.free, c.pieces); s.free &= ~c.free; }
+    return !solo.interrupted();
 }
 
 // The key of the reduced state (dead pieces and squares nobody reaches left out), the
@@ -273,7 +275,10 @@ int PointsSolver::eval_move(Worker& w, const State& s, int idx, int n_board, con
 int PointsSolver::search(Worker& w, State s, int alpha, int beta) {
     const uint64_t nodes0 = w.nodes++;
     if (stopped(w)) return 0;
-    reduce(*w.solo, s);
+    if (!reduce(*w.solo, s)) {
+        aborted.store(true, std::memory_order_relaxed);
+        return 0;
+    }
     uint64_t f = s.free;
     s.mine &= grow(f);
     s.theirs &= grow(f);
@@ -478,6 +483,8 @@ int PointsSolver::solve(const Yolah& y, int alpha, int beta, bool want_move, con
     for (size_t k = 0; k < workers.size(); k++) {
         if (solos.size() <= k) solos.push_back(std::make_unique<solo::Solver>());
         workers[k].solo = solos[k].get();
+        solos[k]->stop = stop_flag;   // (a lone piece's region can take minutes)
+        solos[k]->resume();
     }
     const uint8_t us = y.current_player(), them = Yolah::other_player(us);
     const State root{y.bitboard(us), y.bitboard(them), y.free_squares(), 0};
@@ -512,6 +519,7 @@ int PointsSolver::solve(const Yolah& y, int alpha, int beta, bool want_move, con
     }
     nodes = 0;
     for (const auto& w : workers) nodes += w.nodes;
+    for (auto& so : solos) so->stop = nullptr;   // (the flag may not outlive the call)
     complete = !aborted.load();
     return v;
 }

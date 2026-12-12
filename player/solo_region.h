@@ -1,6 +1,7 @@
 #ifndef SOLO_REGION_H
 #define SOLO_REGION_H
 #include "game.h"
+#include <atomic>
 #include <cstdint>
 #include <unordered_map>
 #include <vector>
@@ -97,6 +98,13 @@ public:
         budget_left = -1;
         return over ? -1 : v;
     }
+    // The caller's stop flag (nullptr: none). Once it is raised, value() returns at once and
+    // its results mean nothing (interrupted(); nothing wrong is kept) until resume(). A lone
+    // piece in a large region can take minutes (the longest path), so a solve must be able
+    // to stop inside it (PointsSolver).
+    const std::atomic_bool* stop = nullptr;
+    bool interrupted() const { return over; }
+    void resume() { over = false; }
     size_t size() const { return memo.size(); }
     uint64_t nodes() const { return nb_nodes; }
     // The table: canonical cluster → value (for saving, or filling from a file).
@@ -104,7 +112,7 @@ public:
 private:
     uint64_t nb_nodes = 0;
     int64_t budget_left = -1;   // value_budget: new clusters still allowed (−1: no budget)
-    bool over = false;          //   the budget ran out
+    bool over = false;          //   the budget ran out, or the stop flag was raised
     // A small direct-mapped cache of clusters as they stand on the board (no
     // canonical form to compute: the 8 symmetries cost more than a lookup). From a
     // node to the next, the private clusters are often the very same.

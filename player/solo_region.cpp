@@ -152,7 +152,7 @@ int Solver::cluster_value(uint64_t free, uint64_t pieces) {
     const Key k = canonical(free, pieces);
     if (auto it = memo.find(k); it != memo.end()) return it->second;
     ++nb_nodes;
-    if (over || (budget_left >= 0 && --budget_left < 0)) { over = true; return 0; }
+    if (over || (budget_left >= 0 && --budget_left < 0) || (stop && stop->load(std::memory_order_relaxed))) { over = true; return 0; }
     const uint64_t occupied = ~free;
     const int most = std::popcount(free);   // one move per free square at most
     int best = 0;

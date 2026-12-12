@@ -94,7 +94,7 @@ private:
     bool probe(uint64_t key, int& lo, int& hi, Move& m) const;
     void store(uint64_t key, int alpha, int beta, int val, Move m, int sym, uint64_t work);
     bool stopped(Worker& w);
-    static void reduce(solo::Solver& solo, State& s);
+    static bool reduce(solo::Solver& solo, State& s);
     static uint64_t make_key(const State& s, int& sym);
     void sort_moves(const State& s, Move* moves, int first, int n, const Worker& w) const;
     int eval_move(Worker& w, const State& s, int idx, int n_board, const Move* moves, int alpha, int beta);

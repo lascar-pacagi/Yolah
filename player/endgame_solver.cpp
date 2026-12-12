@@ -111,6 +111,8 @@ void EndgameSolver::sort_moves(const Yolah& yolah, Yolah::MoveList& moves, int f
         k++;
     }
     // the key: fewest replies first, then (ties) the moves that cut most often elsewhere
+    // (Keys: a bonus for a move landing next to an enemy key piece, or for our key piece
+    // moving to a square with many free neighbours, was tried: pascal_18 3× slower.)
     int64_t replies[Yolah::MAX_NB_MOVES];
     for (int i = first; i < n; i++) {
         const int to = moves[i].to_sq();
@@ -339,11 +341,50 @@ bool EndgameSolver::lone_wins(Worker& w, const Yolah& y, int side, bool general)
     return win;
 }
 
+// Keys, one or two plies left (w.keys.left), one side with key pieces: the exact value for
+// the side to move (+1, −1), or 0 when not settled here (both sides with key pieces, or
+// one already blocked). Defender to move: it holds if one of its moves blocks none of
+// its key pieces and (two plies left) leaves none the attacker can block in its last
+// move; a mobile key piece means it has a move (no pass). Attacker to move, one ply left:
+// it wins if it can block a key piece now, else the limit comes.
+int EndgameSolver::keys_last_plies(const Worker& w, const Yolah& yolah) const {
+    const int us = yolah.current_player();
+    const uint64_t free = yolah.free_squares(), mine = yolah.bitboard(uint8_t(us)), theirs = yolah.bitboard(uint8_t(1 - us));
+    const uint64_t k_us = w.keys.pieces[us], k_them = w.keys.pieces[1 - us];
+    if ((k_us != 0) == (k_them != 0) || KeyState::any_blocked(k_us | k_them, free)) return 0;
+    // one of `keys` blocked now, or with a single free neighbour a piece of `by` reaches
+    auto blockable = [](uint64_t keys, uint64_t f, uint64_t by) {
+        for (; keys; keys &= keys - 1) {
+            const uint64_t a = shift_all_directions(keys & -keys) & f;
+            if (!a || (std::has_single_bit(a) && (attacks_bb(Square(std::countr_zero(a)), ~f) & by))) return true;
+        }
+        return false;
+    };
+    if (k_them) return w.keys.left == 1 ? (blockable(k_them, free, mine) ? 1 : -1) : 0;
+    for (uint64_t b = mine; b; b &= b - 1) {
+        const uint64_t from = b & -b;
+        for (uint64_t a = attacks_bb(Square(std::countr_zero(b)), ~free) & free; a; a &= a - 1) {
+            const uint64_t to = a & -a;
+            const uint64_t k = k_us & from ? (k_us ^ from) | to : k_us;
+            if (!blockable(k, free ^ to, w.keys.left == 2 ? theirs : 0)) return 1;
+        }
+    }
+    return -1;
+}
+
 // Fail-soft alpha-beta on the remaining value (see the header).
 int EndgameSolver::search(Worker& w, Yolah& yolah, uint64_t hash, int alpha, int beta) {
     ++w.nodes;
     if (stopped(w)) return 0;
     if (over(yolah)) return 0;
+    if (options.goal == EndgameGoal::Keys && (w.keys.left == 1 || w.keys.left == 2)) {
+        // The last plies before the limit, key pieces on one side only (the defender; the
+        // limit makes it win): settled without a search. A key piece is blocked when its last
+        // free neighbour fills, and only a move landing there fills it: a piece of `by` can,
+        // in one move, when that square is on one of its rays (rays are reversible).
+        const int r = keys_last_plies(w, yolah);
+        if (r) return r;
+    }
     if (options.goal == EndgameGoal::All && options.lone) {
         // One side blocked for good (nothing free next to its pieces), the other not: the
         // blocked side only passes and can take nothing; the other wins if it can take all

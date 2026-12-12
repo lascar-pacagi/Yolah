@@ -291,6 +291,8 @@ private:
     // options.regions: the leaf value (true, in `value`) or the moves filtered.
     // 0: go on (moves maybe pruned); 1: value exact; 2: value a bound beyond (alpha, beta).
     int regions_step(Worker& w, const Yolah& yolah, Yolah::MoveList& moves, int alpha, int beta, int& value);
+    // Keys, the last one or two plies before the limit: the value without a search (0: not settled).
+    int keys_last_plies(const Worker& w, const Yolah& yolah) const;
 
     Options options;
     // The walls of the target puzzles (options.only, options.order); walled: there are some.

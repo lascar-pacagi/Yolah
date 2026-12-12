@@ -5779,11 +5779,12 @@ uint64_t reachable_free(const Yolah& y, int side, const TargetRules* walls = nul
 // still reached with perfect play: 1 yes, 0 no, −1 no proof (stopped). taken:
 // the targets taken so far. One proof per move, independent of the others:
 // spread over the cores, each thread with its own solver (and table), taking
-// the next move until none is left. Points goal: one move after the other with a
-// single solver on all the threads instead, `shared` when given (its table already
-// holds most of the work: the verdict's, the previous defences'), else a new one —
-// its table's symmetries and buckets make the proofs after the first nearly free
-// (pascal_15: the 6 key moves 0.9 s after the verdict, the whole difficulty line 1.6 s).
+// the next move until none is left. Points and Keys goals: one move after the other
+// with a single solver on all the threads instead, `shared` when given (its table
+// already holds most of the work: the verdict's, the previous defences'), else a new
+// one (Points, pascal_15: the 6 key moves 0.9 s after the verdict, the whole difficulty
+// line 1.6 s; Keys, with EndgameSolver::keys_last_plies: tiens_bon 48 s → 4.7 s, pascal_21
+// 50 s → 19 s; the target goals keep one solver per thread: not measured).
 // Used by "Vérifier" (the key moves) and by
 // the puzzle's "Indice". `moves` receives the moves, in the same order.
 // beat_good, beat_n (hardest_defence): the count is abandoned (*gave_up) as soon as this
@@ -5802,7 +5803,7 @@ std::vector<int> prove_moves(const Puzzle& p, const Yolah& pos, TargetsTaken tak
     std::atomic<int> good{0};
     std::atomic<size_t> next{0};
     std::unique_ptr<EndgameSolver> own;
-    if (p.goal == Puzzle::Points && !shared) {
+    if ((p.goal == Puzzle::Points || p.goal == Puzzle::Keys) && !shared) {
         own = std::make_unique<EndgameSolver>(puzzle_check_options(p));
         shared = own.get();
     }
@@ -6066,9 +6067,9 @@ std::shared_ptr<PuzzleCheck> puzzle_check_start(const Puzzle& p, double now) {
         }
         if (feasible) {
             // The key moves: those after which the goal is still reached (prove_moves;
-            // Points: with the verdict's solver and table). When the opponent moves first, they are counted after its most
+            // Points and Keys: with the verdict's solver and table). When the opponent moves first, they are counted after its most
             // demanding defence (hardest_defence), which is named.
-            EndgameSolver* shared = p.goal == Puzzle::Points ? &solver : nullptr;
+            EndgameSolver* shared = p.goal == Puzzle::Points || p.goal == Puzzle::Keys ? &solver : nullptr;
             Yolah start = pos;
             TargetsTaken taken = puzzle_start_state(p);
             std::vector<Move> moves;
