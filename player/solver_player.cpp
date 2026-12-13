@@ -94,19 +94,59 @@ int SolverPlayer::move_value(const Yolah& y, const State& s, Move m, const std::
     return gain - r.value;
 }
 
+// Goal "keys", a losing move m: the plies after it before the opponent shuts in one of our key
+// pieces against our best defence (0: m ends the game). The smallest limit L at which the
+// opponent still wins (with a limit, our key pieces hold at its end: no win for it), by
+// bisection; ok = false when stopped.
+int SolverPlayer::loss_delay(const Yolah& y, Move m, const std::atomic_bool* stop, bool& ok) {
+    if (int v; ends(y, state, m, v)) return 0;
+    Yolah c = y;
+    c.play(m);
+    const State a = after(y, state, m);
+    int lo = 1, hi = a.keys.left >= 0 ? a.keys.left : 2 * std::popcount(c.free_squares()) + 2;
+    while (lo < hi) {
+        const int mid = (lo + hi) / 2;
+        KeyState k = a.keys;
+        k.left = mid;
+        const EndgameSolver::Result r = solver.solve(c, false, stop, nullptr, a.dead, &k);
+        if (!r.complete) { ok = false; return 0; }
+        if (r.value > 0) hi = mid; else lo = mid + 1;
+    }
+    return lo;
+}
+
 // Among the moves that keep the best value (when several do, typically all of them in a
 // lost position), the one that is hardest for the opponent: after it, the fewest replies
 // keep the opponent's best value (the most traps); then a target taken now, then the
 // most mobility against the opponent's. The value played stays the exact best one.
 Move SolverPlayer::hardest(const Yolah& y, const Yolah::MoveList& moves, int best, Move found, const std::atomic_bool* stop) {
+    const uint8_t me = y.current_player(), opp = Yolah::other_player(me);
     std::vector<Move> equal;
     bool ok = true;
-    for (Move m : moves) {
-        if (move_value(y, state, m, stop, ok) == best) equal.push_back(m);
-        if (!ok) return found;   // out of time: the solver's own move
+    // Goal "keys", lost, with key pieces of its own: every move is worth the loss (−1); first
+    // the moves that put it off the longest (a move that shuts its own key piece in would
+    // otherwise come first: no reply). Out of time: a move that does not end the game.
+    if (options.goal == EndgameGoal::Keys && best < 0 && state.keys.pieces[me]) {
+        Move alive = found;
+        for (Move m : moves)
+            if (int v; !ends(y, state, m, v)) { alive = m; break; }
+        std::vector<int> delay;
+        for (Move m : moves) {
+            delay.push_back(loss_delay(y, m, stop, ok));
+            if (!ok) return alive;
+        }
+        const int longest = *std::max_element(delay.begin(), delay.end());
+        for (size_t i = 0; i < moves.size(); i++)
+            if (delay[i] == longest) equal.push_back(moves[i]);
+        if (equal.size() < 2) return equal[0];
     }
-    if (equal.size() < 2) return found;
-    const uint8_t me = y.current_player(), opp = Yolah::other_player(me);
+    else {
+        for (Move m : moves) {
+            if (move_value(y, state, m, stop, ok) == best) equal.push_back(m);
+            if (!ok) return found;   // out of time: the solver's own move
+        }
+        if (equal.size() < 2) return found;
+    }
     Move pick = equal[0];
     long best_key = std::numeric_limits<long>::min();
     for (Move m : equal) {

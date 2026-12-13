@@ -13,6 +13,7 @@
 // against perfect play). The solver then plays the hardest of them for the opponent: the
 // one after which the fewest replies keep the opponent's best value, then a target taken,
 // then the most mobility (SolverPlayer::hardest): it keeps fighting when it is lost.
+// Goal "keys", lost: first the moves that put the loss off the longest (loss_delay).
 // When the position has more free squares, or the proof does not finish within
 // "microseconds", it plays the move of its "fallback" player (any player
 // configuration, e.g. the dev minimax), or a legal move if it has none.
@@ -61,6 +62,7 @@ class SolverPlayer : public Player {
     // key piece blocked, or the limit), and its value for the side to move.
     bool ends(const Yolah& y, const State& s, Move m, int& value) const;
     Move keys_guess(const Yolah& y, const Yolah::MoveList& moves) const;
+    int loss_delay(const Yolah& y, Move m, const std::atomic_bool* stop, bool& ok);
     Move hardest(const Yolah& y, const Yolah::MoveList& moves, int best, Move found, const std::atomic_bool* stop);
 public:
     // Goal "all": who took the targets is not on the board; the game tells, before play():

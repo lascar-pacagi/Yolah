@@ -2918,10 +2918,11 @@ void draw_plain_stone(const std::string& style, int side, V2 c, float r, float a
 // played (none at the start of a level), in a small row along the front of the base of
 // the player's figurine, twinkling; once the campaign is won, the stars of the last level.
 // They show what the level wins (g_human_badge = the level, 0..5): bronze stars, silver
-// stars, gold stars, gold shields, gold swords, dazzling stars (whiter, longer glints).
+// stars, gold stars, shields like the armour's (red, the eight-armed star), swords, dazzling stars (whiter, longer glints).
 int g_human_stars = 0;
 int g_human_badge = 0;
 int g_human_exploit = 0;   // the best Exploit (@@EXPLOIT), on a plate on the base (draw_exploit_plate)
+int g_human_puzzles = 0;   // @@MEDALS: the puzzles of the levels finished without a hint, on a medal on the breastplate
 // Squash and stretch of the next figurines drawn (the free jump's crouch, take-off and
 // landing): widths × x, heights × y, around the point the figurine stands on.
 V2 g_squash{1, 1};
@@ -2937,23 +2938,32 @@ void draw_star(V2 c, float r, float alpha = 1, uint32_t col = 0xffd45a) {
     draw::poly_around(c, pts, hex(0x2a1e14, uint8_t(220 * alpha)));
     draw::poly_around(c, in, with_alpha(hex(col), alpha));
 }
-// A small gold heater shield with a dark edge and a red cross (the campaign's level 4).
-void draw_shield_icon(V2 c, float r, float alpha = 1, uint32_t col = 0xffd45a) {
-    auto shape = [&](float k) {   // a flat top, straight sides, then a curve down to the point
-        std::vector<V2> pts{c + V2{-0.85f, -0.8f} * (r * k), c + V2{0.85f, -0.8f} * (r * k)};
-        for (int sgn : {1, -1})
-            for (int i = 0; i <= 16; i++) {
-                const int ii = sgn > 0 ? i : 16 - i;
-                const float u = ii / 16.0f, y = -0.8f + 1.95f * u;
-                const float x = y < -0.2f ? 0.85f : 0.85f * std::sqrt(std::max(0.0f, 1 - std::pow((y + 0.2f) / 1.35f, 2.0f)));
-                pts.push_back(c + V2{sgn * x, y} * (r * k));
-            }
+// A small oval shield like the armour's (the campaign's level 4): a cream rim, a red face with a ring of
+// studs, a cream eight-armed star with an orange heart.
+void draw_shield_icon(V2 c, float r, float alpha = 1) {
+    auto oval = [&](float k) {
+        std::vector<V2> pts;
+        for (int i = 0; i < 28; i++) {
+            const float th = float(2 * M_PI) * i / 28;
+            pts.push_back(c + V2{0.82f * std::cos(th), std::sin(th)} * (r * k));
+        }
         return pts;
     };
-    draw::poly_around(c, shape(1.3f), hex(0x2a1e14, uint8_t(220 * alpha)));
-    draw::poly_around(c, shape(1.0f), with_alpha(hex(col), alpha));
-    draw::line(c + V2{0, -0.6f * r}, c + V2{0, 0.75f * r}, r * 0.3f, with_alpha(hex(0xc8361f), alpha));
-    draw::line(c + V2{-0.55f * r, -0.1f * r}, c + V2{0.55f * r, -0.1f * r}, r * 0.3f, with_alpha(hex(0xc8361f), alpha));
+    const Rgba cream = hex(0xf4e7c6, uint8_t(255 * alpha)), red = hex(0xc4202c, uint8_t(255 * alpha)), dot = hex(0xff6a3d, uint8_t(255 * alpha));
+    draw::poly_around(c, oval(1.18f), hex(0x2a1e14, uint8_t(220 * alpha)));
+    draw::poly_around(c, oval(1.0f), cream);
+    draw::poly_around(c, oval(0.8f), red);
+    if (r >= 6)   // the ring of studs, where it can be seen
+        for (int i = 0; i < 8; i++) {
+            const float th = float(2 * M_PI) * (i + 0.5f) / 8;
+            draw::circle(c + V2{0.53f * std::cos(th), 0.66f * std::sin(th)} * r, r * 0.07f, dot);
+        }
+    for (int i = 0; i < 4; i++) {   // the eight-armed star, its heart orange
+        const float th = float(M_PI) * i / 4;
+        const V2 d = V2{std::cos(th), std::sin(th)} * (r * 0.5f);
+        draw::line(c - d, c + d, r * 0.17f, cream);
+    }
+    draw::circle(c, r * 0.14f, dot);
 }
 // A small sword, point down, its blade silver, its guard and pommel gold (the campaign's level 5).
 void draw_sword_icon(V2 c, float r, float alpha = 1, uint32_t col = 0xffd45a) {
@@ -2972,7 +2982,7 @@ constexpr uint32_t CAMP_BADGE_COLORS[6] = {0xcd8a48, 0xdfe4ec, 0xffd45a, 0xffd45
 // The badge of a campaign level (level 0..5) at c: a star, a shield (level 3), a sword (level 4).
 void draw_camp_badge(int level, V2 c, float r, float alpha = 1) {
     const uint32_t col = CAMP_BADGE_COLORS[std::clamp(level, 0, 5)];
-    if (level == 3) draw_shield_icon(c, r * 1.1f, alpha, col);
+    if (level == 3) draw_shield_icon(c, r * 1.1f, alpha);
     else if (level == 4) draw_sword_icon(c, r * 1.1f, alpha, col);
     else draw_star(c, r, alpha, col);
 }
@@ -2982,7 +2992,7 @@ void draw_camp_badge(int level, V2 c, float r, float alpha = 1) {
 constexpr uint32_t MEDAL_COLORS[4] = {0x6b6f78, 0xcd8a48, 0xdfe4ec, 0xffd45a};
 constexpr uint32_t MEDAL_RIBBONS[4] = {0x555a63, 0x2f8a4a, 0x2f5fb0, 0xc8361f};
 const char* const MEDAL_NAMES[4] = {"", "m\xC3\xA9" "daille de bronze", "m\xC3\xA9" "daille d'argent", "m\xC3\xA9" "daille d'or"};
-void draw_medal(V2 c, float r, int medal, float alpha = 1, double time = 0, bool ribbon = true) {
+void draw_medal(V2 c, float r, int medal, float alpha = 1, double time = 0, bool ribbon = true, const std::string& label = "") {
     medal = std::clamp(medal, 0, 3);
     const Rgba metal = hex(MEDAL_COLORS[medal]), edge = hex(0x2a1e14, uint8_t(225 * alpha));
     if (ribbon) {   // two straps meeting behind the disc
@@ -3001,7 +3011,11 @@ void draw_medal(V2 c, float r, int medal, float alpha = 1, double time = 0, bool
     draw::circle(c, r, with_alpha(shade(metal, 0.15f), alpha), with_alpha(shade(metal, -0.25f), alpha), r * 0.9f);
     draw::ring(c, r * 0.82f, std::max(1.0f, r * 0.07f), with_alpha(shade(metal, -0.35f), alpha), with_alpha(shade(metal, 0.3f), alpha));
     static constexpr uint32_t STARS[4] = {0x9aa0aa, 0xf0b888, 0xffffff, 0xfff0b0};
-    draw_star(c, r * 0.42f, alpha, STARS[medal]);
+    if (label.empty() || !g_text) draw_star(c, r * 0.42f, alpha, STARS[medal]);
+    else {   // a number engraved instead of the star, smaller as it grows longer
+        const float fs = r * (label.size() <= 2 ? 0.95f : 0.75f);
+        g_text->draw(Font::Black, fs, label, {c.x, c.y - fs * 0.62f}, hex(0x5a3a0c, uint8_t(255 * alpha)), Align::Center);
+    }
     draw::circle(c + V2{-r * 0.32f, -r * 0.36f}, r * 0.45f, hex(0xffffff, uint8_t(70 * alpha)), hex(0xffffff, 0), r * 0.45f);
     const float glint = std::pow(std::max(0.0f, float(std::sin(time * 1.1 + c.x * 0.01))), 14.0f);
     if (glint > 0.02f && medal > 0) {
@@ -3024,6 +3038,14 @@ void draw_exploit_plate(V2 c, float size, float alpha) {
     draw::round_box(b, h * 0.25f, hex(0x2a1e14, uint8_t(235 * alpha)));
     draw::round_frame(b, h * 0.25f, std::max(1.0f, size * 0.004f), hex(0xd9a441, uint8_t(240 * alpha)));
     text.draw(Font::Black, fs, label, {b.center().x, b.y + h * 0.12f}, hex(0xffe28a, uint8_t(255 * alpha)), Align::Center);
+}
+// @@MEDALS ─ The puzzles' medal pinned on the breastplate of the player's figurine (c: the base's
+// top, size: the figurine's box; flip: mirrored): gold, on its ribbon, the number of puzzles of
+// the levels finished without a hint engraved on it (the star where it is too small to read).
+void draw_puzzle_medal(V2 c, float size, bool flip, float alpha, double time) {
+    if (g_human_puzzles <= 0) return;
+    const V2 m{c.x + (flip ? -1 : 1) * size * 0.105f, c.y - size * 0.105f};
+    draw_medal(m, size * 0.034f, 3, alpha, time, true, size >= 150 ? std::to_string(g_human_puzzles) : "");
 }
 // A tick (the fonts have no check-mark glyph either).
 void draw_tick(V2 c, float r, Rgba col) {
@@ -3108,6 +3130,7 @@ void draw_piece(const SpriteDef& sp, int side, V2 c, float r, float lift = 0, do
             const V2 base_top{b.x + size * (flip ? 1 - art->ax : art->ax), b.y + size * ay};
             if (g_human_stars > 0) draw_base_stars(base_top, size, g_human_stars, alpha, time);
             draw_exploit_plate(base_top, size, alpha);
+            draw_puzzle_medal(base_top, size, flip, alpha, time);
         }
         return;
     }
@@ -5860,10 +5883,9 @@ struct PuzzleHint {
 };
 
 struct PuzzleCheck {
-    // A generous budget: in the editor, how long the proof takes tells how hard
-    // the puzzle is; a second click on the button ("Arrêter") stops it at any time.
+    // No time limit: in the editor, how long the proof takes tells how hard the
+    // puzzle is; a second click on the button ("Arrêter") stops it at any time.
     static constexpr int MAX_FREE = 44;          // more free squares: no attempt, "Inconnu"
-    static constexpr double BUDGET = 600.0;      // seconds
     enum class Verdict { Running, Feasible, Impossible, Unknown };
     std::string key;                             // the puzzle as checked (puzzle_check_key)
     std::atomic_bool stop{false}, done{false};
@@ -6021,7 +6043,7 @@ std::shared_ptr<PuzzleCheck> puzzle_check_start(const Puzzle& p, double now) {
     }
     const int human = p.human, margin = p.margin;
     PuzzleCheck* j = job.get();   // the threads end before the job is destroyed (its destructor joins them)
-    j->worker = std::thread([j, pos, human, margin, free_sq, p] {
+    j->worker = std::thread([j, pos, human, margin, p] {
         EndgameSolver solver(puzzle_check_options(p));
         auto finish = [&](PuzzleCheck::Verdict v, std::string t) {
             j->text = std::move(t);
@@ -6029,10 +6051,8 @@ std::shared_ptr<PuzzleCheck> puzzle_check_start(const Puzzle& p, double now) {
             j->signal(true);
         };
         const auto t0 = std::chrono::steady_clock::now();
-        auto unknown = [&] {   // stopped: by the budget, or by the "Arrêter" button before it
-            const double el = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-            finish(PuzzleCheck::Verdict::Unknown, el < PuzzleCheck::BUDGET - 0.2 ? std::string(tr("V\xC3\xA9rification arr\xC3\xAAt\xC3\xA9" "e."))
-                                                                             : strf("Inconnu : pas de preuve en %.0f s (%d cases libres).", PuzzleCheck::BUDGET, free_sq));
+        auto unknown = [&] {   // stopped by the "Arrêter" button
+            finish(PuzzleCheck::Verdict::Unknown, tr("V\xC3\xA9rification arr\xC3\xAAt\xC3\xA9" "e."));
         };
         // Whether the player reaches the goal with perfect play on both sides
         // (puzzle_lead: > 0 reached). Not reached, a draw is told from a loss where the
@@ -6075,10 +6095,8 @@ std::shared_ptr<PuzzleCheck> puzzle_check_start(const Puzzle& p, double now) {
             std::vector<Move> moves;
             std::vector<int> key;
             std::string after;
-            auto not_counted = [&] {   // stopped while counting: by the budget, or by the "Arrêter" button before it (as unknown())
-                const double el = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-                return std::string(tr("Faisable : ")) + t + (el < PuzzleCheck::BUDGET - 0.2 ? tr(" (coups cl\xC3\xA9s non compt\xC3\xA9s : v\xC3\xA9rification arr\xC3\xAAt\xC3\xA9" "e).")
-                                                                                         : tr(" (coups cl\xC3\xA9s non compt\xC3\xA9s : temps \xC3\xA9" "coul\xC3\xA9)."));
+            auto not_counted = [&] {   // stopped while counting, by the "Arrêter" button (as unknown())
+                return std::string(tr("Faisable : ")) + t + tr(" (coups cl\xC3\xA9s non compt\xC3\xA9s : v\xC3\xA9rification arr\xC3\xAAt\xC3\xA9" "e).");
             };
             if (pos.current_player() == human) {
                 Yolah::MoveList ml;
@@ -6113,11 +6131,6 @@ std::shared_ptr<PuzzleCheck> puzzle_check_start(const Puzzle& p, double now) {
         }
         finish(feasible ? PuzzleCheck::Verdict::Feasible : PuzzleCheck::Verdict::Impossible,
                std::string(tr(feasible ? "Faisable : " : "Impossible : ")) + t + ".");
-    });
-    j->watchdog = std::thread([j] {
-        std::unique_lock lk(j->m);
-        j->cv.wait_for(lk, std::chrono::duration<double>(PuzzleCheck::BUDGET), [j] { return j->done.load() || j->stop.load(); });
-        j->stop = true;   // the solver sees it and returns incomplete
     });
     return job;
 }
@@ -7412,9 +7425,20 @@ struct App {
             look.sprite[side] = look.units[side].front();
         }
     }
+    // Whose pieces a side of the game shows: its player's; in a puzzle, the puzzle's (the
+    // player's side human, the other its opponent, as in the editor), whoever tests it
+    // ("IA contre IA" keeps the puzzle's figurines).
+    std::string game_look_who(int side) const {
+        if (game.puzzle_mode) {
+            if (side == game.puzzle.human) return "human";
+            const AiSpec* opp = ai(puzzle_opponent(game.puzzle));
+            return opp ? opp->id : "dev";
+        }
+        return game.slot[side].human() ? "human" : game.slot[side].spec->id;
+    }
     // In a game: the puzzle's sprites and theme when it has some.
     const SpriteDef& game_sprite(int side) const {
-        const std::string who = game.slot[side].human() ? "human" : game.slot[side].spec->id;
+        const std::string who = game_look_who(side);
         if (game.puzzle_mode) {
             const std::string& id = side == BLACK ? game.puzzle.sprite_black : game.puzzle.sprite_white;
             if (!id.empty() && has_sprite(id)) return *expand(sprite(id), side, who).front();
@@ -10299,6 +10323,7 @@ void game_logic(App& a) {
                         }
                     }
                     a.save_settings();
+                    if (medal_event == 3) a.campaign_look();   // the breastplate's medal counts the level (@@MEDALS)
                 }
                 g.medal = medal_event;
                 if (ok) {
@@ -11199,8 +11224,7 @@ void scene_game(App& a) {
     if (mv) a.play_move(*mv);
     if (g.power_aim && !modal && a.in.pressed) power_click(a, g.board.at(a.in.mouse));
     BoardView::Look look;
-    a.set_look(look, a.game_theme(), g.slot[BLACK].human() ? "human" : g.slot[BLACK].spec->id,
-               g.slot[WHITE].human() ? "human" : g.slot[WHITE].spec->id,
+    a.set_look(look, a.game_theme(), a.game_look_who(BLACK), a.game_look_who(WHITE),
                g.puzzle_mode ? g.puzzle.sprite_black : "", g.puzzle_mode ? g.puzzle.sprite_white : "");
     if (g.puzzle_mode) {
         look.hole_style = g.puzzle.hole_style;
@@ -12154,6 +12178,13 @@ void App::campaign_look() {
     g_human_badge = std::min(lv, NB_CAMP_LEVELS - 1);
     // the plate: the pure record, else (none yet) the best of all
     g_human_exploit = settings.best_pure > 0 ? settings.best_pure : settings.best_exploit;
+    // the puzzles' medal (@@MEDALS): the puzzles of the levels finished without a hint (the
+    // levels are read here when no scene has loaded them yet)
+    const std::vector<Level> lv_all = levels.empty() ? load_levels() : levels;
+    std::set<std::string> counted;
+    for (const Level& l : lv_all)
+        if (level_medal(*this, l) == 3) counted.insert(l.puzzles.begin(), l.puzzles.end());
+    g_human_puzzles = int(counted.size());
 }
 
 void scene_campaign(App& a) {
@@ -12182,6 +12213,7 @@ void scene_campaign(App& a) {
         draw_art(*art, "idle", a.time, b, 1, false);
         if (g_human_stars > 0) draw_base_stars({b.x + size * art->ax, b.y + size * art->ay}, size, g_human_stars, 1, a.time);
         draw_exploit_plate({b.x + size * art->ax, b.y + size * art->ay}, size, 1);
+        draw_puzzle_medal({b.x + size * art->ax, b.y + size * art->ay}, size, false, 1, a.time);
         draw::clip(nullptr);
         // the medals of the puzzle levels (@@MEDALS), at the foot of the armour, the best first
         std::vector<int> ms;
@@ -12435,6 +12467,20 @@ void draw_mini_board(App& a, Box b, const Puzzle& p) {
     }
 }
 
+// "Tous les puzzles": the levels in their order, each with its puzzles in its order (a puzzle in
+// several levels: its first place), then the puzzles of no level.
+std::vector<std::string> all_puzzles_in_order(const App& a) {
+    std::vector<std::string> ids;
+    std::unordered_set<std::string> seen;
+    auto add = [&](const std::string& id) {
+        if (a.find_puzzle(id) && seen.insert(id).second) ids.push_back(id);
+    };
+    for (const Level& l : a.levels)
+        for (const std::string& id : l.puzzles) add(id);
+    for (const Puzzle& p : a.puzzles) add(p.id);
+    return ids;
+}
+
 void scene_puzzles(App& a) {
     const float s = a.s;
     auto& st = a.puzzles_ui;
@@ -12454,8 +12500,8 @@ void scene_puzzles(App& a) {
         Level all;
         all.id = "*";
         all.name = "Tous les puzzles";
-        all.text = "Chaque puzzle de assets/puzzles, sans ordre impos\xC3\xA9.";
-        for (auto& p : a.puzzles) all.puzzles.push_back(p.id);
+        all.text = "Chaque puzzle de assets/puzzles, niveau par niveau, tous ouverts.";
+        all.puzzles = all_puzzles_in_order(a);
         shown.push_back(all);
         const float cw = 360 * s, ch = 170 * s, gap = 24 * s;
         int cols = std::max(1, int((area.w + gap) / (cw + gap)));
@@ -12509,7 +12555,7 @@ void scene_puzzles(App& a) {
         // The puzzles of one level.
         Level l;
         bool any_order = st.open_level == "*";
-        if (any_order) { l.name = "Tous les puzzles"; for (auto& p : a.puzzles) l.puzzles.push_back(p.id); }
+        if (any_order) { l.name = "Tous les puzzles"; l.puzzles = all_puzzles_in_order(a); }
         else for (auto& x : a.levels) if (x.id == st.open_level) l = x;
         a.text.draw(Font::Black, 24 * s, l.name, {area.x, area.y - 6 * s}, pal::text);
         const float cw = 230 * s, ch = 290 * s, gap = 22 * s;
@@ -15505,6 +15551,7 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[]) {
                 if (!a->solved(id)) a->settings.puzzles_done.push_back(id);
                 a->settings.puzzle_hints[id] = i % 3 == 0 ? 0 : i % 3 == 1 ? (j == 0) : 2;
             }
+        a->campaign_look();   // the breastplate's medal
     }
     if (std::string c = arg_value(argc, argv, "--celebrate-level"); !c.empty()) {   // test: a level's celebration (1 bronze .. 3 gold)
         a->no_save = true;

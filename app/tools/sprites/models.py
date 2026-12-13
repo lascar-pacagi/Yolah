@@ -864,14 +864,12 @@ def human_armor(sc, root, head, y0, side, level, anim, t):
         thunder_bolts(sc, root, head, y0, anim, t, [(-0.085, 0.032, 0.195), (0.085, 0.032, 0.195)], corona)
     elif level >= 5:
         # a sword planted point down in the base at the figure's left, leaning on it (the
-        # shield's counterpart): a guard, a dark leather grip, a gem in the pommel, the
-        # blade with a glowing rune line
+        # shield's counterpart): a guard, a dark leather grip, a gem in the pommel, a plain
+        # steel blade, polished like a mirror on the dazzling armour (the campaign won)
         leather = Mat("#2a1a12", rough=0.7, pattern=lambda pl, pw, n: {"albedo": srgb("#2a1a12") * (0.7 + 0.5 * (torch.sin(pl[:, 1] * 400) > 0).float())[:, None]})
-        blade = Mat("#f2f4f8", metal=0.85, rough=0.26, clearcoat=0.8)
-        rune = glow(gem_c, (2.5 if tier < 3 else 5.0) * shine)
+        blade = Mat("#f2f4f8", metal=0.85, rough=0.26, clearcoat=0.8) if tier < 3 else Mat("#ffffff", metal=1.0, rough=0.08, clearcoat=1.0, emissive="#eef4ff", emit=0.3 * shine)
         sw = root * T(-0.4, y0 + 0.0, 0.2) * RY(0.5) * RZ(-0.1)     # sw: the point, in the base's top
         sc.add(sd_box(0.034, 0.15, 0.006, 0.004), blade, sw * T(0, 0.17, 0))
-        sc.add(sd_box(0.0045, 0.13, 0.008), rune, sw * T(0, 0.17, 0))
         sc.add(sd_box(0.085, 0.014, 0.02, 0.008), trim, sw * T(0, 0.33, 0))
         for e in (-1, 1):             # the guard's ends curl into small balls
             sc.add(sd_sphere(0.017), trim, sw * T(0.085 * e, 0.335, 0))
@@ -884,6 +882,8 @@ def human_armor(sc, root, head, y0, side, level, anim, t):
         spots = [(root, (0.13, y0 + 0.24, 0.235)), (head, (0.1, 0.2, 0.2)), (root, (-0.29, y0 + 0.44, 0.1)),
                  (sh, (0.07, 0.11, 0.045)), (root, (-0.12, y0 + 0.12, 0.25)), (head, (-0.16, 0.16, 0.12)),
                  (root, (0.31, y0 + 0.43, 0.12)), (sh, (-0.06, -0.12, 0.045))]
+        if level >= 5 and tier == 3:   # the polished blade flares too
+            spots.insert(3, (sw, (0.0, 0.22, 0.01)))
         for k, (xf, (x, y, z)) in enumerate(spots):
             ph = (t * (2 if win else 1) + k / len(spots)) % 1.0
             f = max(0.0, math.sin(math.pi * min(1.0, ph / 0.22))) if ph < 0.22 else 0.0
