@@ -653,7 +653,7 @@
             "Octobre 2026 : des statistiques de motifs locaux (3×3 et 5×5 autour d'une pièce) sur 4,8 millions de parties. Elles mesurent surtout la mobilité, que le réseau sait déjà. Elles ont servi à comprendre le jeu, pas à le jouer.",
             "Novembre 2026 : une première couche du NNUE de 512 neurones au lieu de 1024. Elle calcule 30 % de nœuds en plus par seconde, mais perd 34 à 52 Elo : la précision compte plus que la vitesse.",
             "Novembre 2026 : dix campagnes d'environ 200 variantes de la recherche du minimax dev, 2000 parties chacune. Six sont gardées : l'historique de continuation (la réponse au dernier coup adverse), les poches scellées comptées comme réserves de coups, les coups tueurs en bonus, l'interception, l'historique des réductions ratées et la correction de l'évaluation. Ensemble : +54 Elo à 1 s par coup (sur un cœur). Contre les deux MCTS sur carte graphique, il reste un peu derrière : environ 30 à 40 Elo sous ResNet et AlphaZero.",
-            "Novembre 2026, suite : la couverture de notre groupe remplace l'influence dans le tri des coups (une idée de l'utilisateur), puis un réglage SPSA de 29 constantes sur 100 000 parties. Ensemble : +19 Elo à 1 s par coup."
+            "Novembre 2026, suite : la couverture de notre groupe remplace l'influence dans le tri des coups, puis un réglage SPSA de 29 constantes sur 100 000 parties. Ensemble : +19 Elo à 1 s par coup."
           ]
         },
         {

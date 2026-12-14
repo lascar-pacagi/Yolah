@@ -1,9 +1,6 @@
 """
 space.py — the pictures and drawings of the space theme (assets/themes/7_espace.json):
 
-  assets/backgrounds/espace.jpg    deep space: nebulae, dust, stars, a far galaxy
-  assets/backgrounds/planete.png   the small planet under the board (lit, craters,
-                                   lights of bases on the night side, atmosphere)
   assets/art/espace_clair.*        light square: a titanium deck plate
   assets/art/espace_sombre.*       dark square: a navy plate, circuits that pulse
   assets/art/espace_trou.*         hole: a vortex into the void (idle, open)
@@ -78,107 +75,6 @@ def stars(x, y, n, seed, size, w, bright=1.0):
     return out
 
 
-# ─── the background ─────────────────────────────────────────────────────────
-def background(W=2560, H=1440):
-    x, y = grid(W, H)
-    ar = W / H
-    X = x * ar
-    img = torch.zeros(3, H, W, device=DEV)
-    img += (srgb("#03040b") * (1 - y[None].permute(1, 2, 0)) + srgb("#0b0920") * y[None].permute(1, 2, 0)).permute(2, 0, 1)
-    # nebulae: domain-warped noise in two colours, a darker dust lane
-    wx = noise2(X * 1.3, y * 1.3, 3.1, 4)
-    wy = noise2(X * 1.3 + 5.2, y * 1.3 + 1.7, 7.7, 4)
-    n1 = noise2(X * 1.8 + 2.2 * wx, y * 1.8 + 2.2 * wy, 0.5, 6)
-    n2 = noise2(X * 2.6 - 1.5 * wy, y * 2.6 + 1.5 * wx, 9.3, 6)
-    band = torch.exp(-((y - 0.35 - 0.18 * torch.sin(X * 2.2)) / 0.26) ** 2)
-    neb1 = ((n1 - 0.45).clamp_min(0) * 2.4) ** 2 * band
-    neb2 = ((n2 - 0.5).clamp_min(0) * 2.6) ** 2 * (0.4 + 0.6 * band)
-    dust = ((noise2(X * 4, y * 4, 4.4, 5) - 0.5).clamp_min(0) * 3).clamp(0, 1) * band
-    img += srgb("#7a2a9a")[:, None, None] * neb1 * 0.9
-    img += srgb("#1c7fa6")[:, None, None] * neb2 * 0.7
-    img += srgb("#ff7a6a")[:, None, None] * (neb1 * neb2) * 0.8
-    img *= (1 - 0.55 * dust)
-    # a far spiral galaxy
-    gx, gy = 0.62 * ar, 0.18
-    dx, dy = (X - gx) / 0.09, (y - gy) / 0.04
-    r = torch.sqrt(dx * dx + dy * dy) + 1e-4
-    th = torch.atan2(dy, dx)
-    arms = (0.5 + 0.5 * torch.cos(2 * th - 5.0 * torch.log(r))).clamp(0, 1) ** 2
-    gal = torch.exp(-r * 1.4) * (0.35 + arms) + 2.5 * torch.exp(-r * r * 30)
-    img += srgb("#ffe2c0")[:, None, None] * gal * 0.25
-    # stars: many small, few bright
-    img += stars(x, y, 2600, 1, 0.55, W, 0.9)
-    img += stars(x, y, 90, 2, 1.1, W, 1.6)
-    save_rgb(img, os.path.join(ASSETS, "backgrounds", "espace.jpg"))
-
-
-# ─── the planet ─────────────────────────────────────────────────────────────
-def crater_field(p, n, seed):
-    """Craters on the unit sphere: (N, 3) points → height."""
-    g = torch.Generator(device="cpu").manual_seed(seed)
-    c = torch.nn.functional.normalize(torch.randn(n, 3, generator=g), dim=-1).to(DEV)
-    rad = (0.02 + 0.12 * torch.rand(n, generator=g) ** 3).to(DEV)
-    h = torch.zeros(p.shape[0], device=DEV)
-    for i in range(n):
-        d = torch.acos((p @ c[i]).clamp(-1, 1)) / rad[i]
-        bowl = (d * d - 1) * (d < 1).float() * 0.6
-        rim = torch.exp(-((d - 1) / 0.25) ** 2) * 0.35
-        h += (bowl + rim) * rad[i]
-    return h
-
-
-def planet(S=2048):
-    x, y = grid(S, S)
-    R = 0.40                                  # the disc's radius (the rest: the atmosphere's glow)
-    u, v = (x - 0.5) / R, (y - 0.5) / R
-    rr = u * u + v * v
-    inside = rr < 1
-    z = torch.sqrt((1 - rr).clamp_min(0))
-    nrm = torch.stack([u, -v, z], -1)        # y up
-    # the surface turns a little: the sphere's point under each pixel
-    tilt = 0.35
-    pu = nrm.reshape(-1, 3)
-    py = pu[:, 1] * math.cos(tilt) - pu[:, 2] * math.sin(tilt)
-    pz = pu[:, 1] * math.sin(tilt) + pu[:, 2] * math.cos(tilt)
-    ps = torch.stack([pu[:, 0], py, pz], -1)
-    h = crater_field(ps, 160, 3) + 0.05 * fbm(ps * 6, 5)
-    lat = ps[:, 1]
-    tone = fbm(ps * 2.5 + 3, 4)
-    col_a, col_b, col_c = srgb("#8fa6b8"), srgb("#5b6a86"), srgb("#c9b7a0")
-    alb = col_a * (1 - tone[:, None]) + col_b * tone[:, None]
-    alb = alb * (1 - 0.35 * (lat.abs() > 0.8).float()[:, None]) + col_c * 0.35 * (fbm(ps * 9, 3) > 0.62).float()[:, None]
-    alb = alb + srgb("#e8f2ff") * ((lat.abs() - 0.82).clamp_min(0) * 5).clamp(0, 1)[:, None]      # polar ice
-    # normal from the height (finite differences on the sphere, approximated in screen space)
-    hh = h.reshape(S, S)
-    gx = torch.zeros_like(hh); gy = torch.zeros_like(hh)
-    gx[:, 1:-1] = (hh[:, 2:] - hh[:, :-2]) * S * R * 0.5
-    gy[1:-1, :] = (hh[2:, :] - hh[:-2, :]) * S * R * 0.5
-    bump = torch.nn.functional.normalize(nrm - torch.stack([gx, -gy, torch.zeros_like(gx)], -1) * 0.9, dim=-1).reshape(-1, 3)
-    L = torch.nn.functional.normalize(vec(-0.65, 0.55, 0.55), dim=0)
-    ndl = (bump @ L)
-    day = ndl.clamp_min(0)
-    terminator = (ndl * 4).clamp(-1, 1)
-    col = alb * (day[:, None] * 2.6 + 0.03)
-    # lights of bases on the night side
-    lights = ((fbm(ps * 40, 2) > 0.74).float() * (fbm(ps * 3 + 9, 3) > 0.55).float()) * (ndl < -0.05).float()
-    col += srgb("#ffc070") * (lights * 2.0)[:, None]
-    # atmosphere: a rim on the lit side, and a glow outside the disc
-    rim = (1 - z.reshape(-1)) ** 3
-    col += srgb("#5fc8ff") * (rim * (0.35 + 0.65 * (terminator * 0.5 + 0.5)))[:, None] * 1.8
-    col = col.reshape(S, S, 3).permute(2, 0, 1) * inside[None]
-    dist = torch.sqrt(rr)
-    glow = torch.exp(-((dist - 1) / 0.035).clamp_min(0) ** 1.2) * (dist > 1).float()
-    light_side = (0.5 + 0.5 * ((-u * 0.65 - v * 0.55) / dist.clamp_min(1e-3)))
-    col += srgb("#4fb6ff")[:, None, None] * (glow * (0.25 + 0.75 * light_side) * 1.6)
-    alpha = inside.float() + glow * (0.25 + 0.75 * light_side) * 0.9 * (~inside).float()
-    # anti-aliased edge
-    edge = ((1 - dist) * S * R).clamp(0, 1)
-    alpha = torch.maximum(alpha * (dist > 1).float(), edge * inside.float()) + 0 * alpha
-    alpha = torch.where(inside, edge, glow * (0.25 + 0.75 * light_side) * 0.9)
-    Image.fromarray(to_rgba(col, alpha)).save(os.path.join(ASSETS, "backgrounds", "planete.png"), optimize=True)
-
-
-# ─── squares, hole, frame (drawings of assets/art) ──────────────────────────
 def write_art(aid, name, kind, frames_by_anim, size, fps=None, loops=None):
     rows = len(frames_by_anim)
     cols = max(len(f) for _, f in frames_by_anim)
@@ -387,7 +283,7 @@ def theme():
         "last move": "#6fe8ff55", "selection": "#6fe8ff8c", "legal move": "#38d6ffaa", "hint": "#a6ff8cdc",
         "accent": "#6fe3ff",
         "tile light": "espace_clair", "tile dark": "espace_sombre", "hole art": "espace_trou", "frame art": "espace_cadre",
-        "background image": "espace.jpg", "planet image": "planete.png", "planet size": 3.6, "planet top": 0.38,
+        "background image": "espace.jpg",
         "stars": True,
     }
     with open(os.path.join(ASSETS, "themes", "7_espace.json"), "w") as f:
@@ -396,11 +292,7 @@ def theme():
 
 if __name__ == "__main__":
     import sys
-    what = sys.argv[1:] or ["background", "planet", "tiles", "hole", "frame", "theme"]
-    if "background" in what:
-        background()
-    if "planet" in what:
-        planet()
+    what = sys.argv[1:] or ["tiles", "hole", "frame", "theme"]
     if "tiles" in what:
         write_art("espace_clair", "Espace : dalle claire", "tile", [("idle", [plate_light()])], 128)
         write_art("espace_sombre", "Espace : dalle sombre", "tile", [("idle", plate_dark())], 128, fps={"idle": 6})

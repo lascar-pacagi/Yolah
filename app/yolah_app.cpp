@@ -1618,11 +1618,8 @@ struct Theme {
     // squares, the holes and the frame, instead of the procedural ones.
     std::string tile_light, tile_dark, hole_art, frame_art;
     // A scenery (assets/backgrounds): a picture behind every scene instead of
-    // the gradient, a planet under the board (its diameter in board widths,
-    // its top in board heights from the board's top), twinkling stars and
-    // shooting stars drawn over the picture.
-    std::string bg_image, planet_image;
-    float planet_size = 2.4f, planet_top = 0.6f;
+    // the gradient, twinkling stars and shooting stars drawn over the picture.
+    std::string bg_image;
     bool stars = false;
     bool embers = false;     // embers rising over the picture
     bool petals = false;     // cherry petals falling over the picture
@@ -1667,9 +1664,6 @@ Theme parse_theme(const json& j) {
     t.hole_art = jstr(j, "hole art");
     t.frame_art = jstr(j, "frame art");
     t.bg_image = jstr(j, "background image");
-    t.planet_image = jstr(j, "planet image");
-    t.planet_size = jnum(j, "planet size", t.planet_size);
-    t.planet_top = jnum(j, "planet top", t.planet_top);
     t.stars = j.value("stars", false);
     t.embers = j.value("embers", false);
     t.petals = j.value("petals", false);
@@ -1695,11 +1689,6 @@ json theme_to_json(const Theme& t) {
     if (!t.hole_art.empty()) j["hole art"] = t.hole_art;
     if (!t.frame_art.empty()) j["frame art"] = t.frame_art;
     if (!t.bg_image.empty()) j["background image"] = t.bg_image;
-    if (!t.planet_image.empty()) {
-        j["planet image"] = t.planet_image;
-        j["planet size"] = t.planet_size;
-        j["planet top"] = t.planet_top;
-    }
     if (t.stars) j["stars"] = true;
     if (t.embers) j["embers"] = true;
     if (t.petals) j["petals"] = true;
@@ -4874,18 +4863,6 @@ public:
         std::function<void()> under_pieces;
     };
 
-    // The theme's planet, under the board (the board stands on its top). It is wider than the
-    // board: a scene whose panels are drawn before the board calls it first (area set), so that
-    // the panels cover it; draw() then leaves it out for that frame (planet_at).
-    double planet_at = -1;
-    void draw_planet(const Theme& t, double now) {
-        planet_at = now;
-        if (SDL_Texture* pl = scenery_texture(t.planet_image)) {
-            float size = area.w * t.planet_size;
-            SDL_FRect dst{area.center().x - size / 2, area.y + area.h * t.planet_top, size, size};
-            SDL_RenderTexture(draw::R, pl, nullptr, &dst);
-        }
-    }
     void draw(TextEngine& text, BoardTextures& textures, const Theme& t, const Yolah& pos, const Look& look, double now, float s) {
         using namespace draw;
         const float q = sq();
@@ -4897,10 +4874,9 @@ public:
             int k = sq >= 0 && unit[sq] >= 0 ? unit[sq] : 0;
             return *u[size_t(k) % u.size()];
         };
-        if (planet_at != now) draw_planet(t, now);
         // Frame and shadow.
         Box frame = area.inset(-26 * s);
-        if (t.planet_image.empty()) shadow({frame.x, frame.y + 14 * s, frame.w, frame.h}, 22 * s, 46 * s, hex(0x000000, 150));
+        shadow({frame.x, frame.y + 14 * s, frame.w, frame.h}, 22 * s, 46 * s, hex(0x000000, 150));
         if (Art* fa = t.frame_art.empty() ? nullptr : find_art(t.frame_art)) {
             draw_art_frame(*fa, now, frame, 26 * s);
         } else {
@@ -11995,7 +11971,6 @@ void scene_tutorial(App& a) {
     float B = std::floor(std::min(a.h - top - margin - 2 * frame - 20 * s, avail_w) / 8) * 8;
     t.board.area = {std::floor(list.right() + margin + frame + (avail_w - B) / 2), std::floor(top + frame + (a.h - top - margin - 2 * frame - B) / 2), B, B};
 
-    t.board.draw_planet(a.theme(), a.time);   // under the panels
     // Lesson list.
     a.ui.panel(list);
     float rh = std::min(66 * s, (list.h - 20 * s) / L.size());
@@ -13250,7 +13225,6 @@ void scene_editor(App& a) {
     float bavail_h = mid.h - 96 * s - 62 * s - 2 * frame;   // under the board: the status and the difficulty
     float B = std::floor(std::min(bavail_h, mid.w - 2 * frame) / 8) * 8;
     ed.board.area = {std::floor(mid.x + (mid.w - B) / 2), std::floor(mid.y + 96 * s + frame), B, B};
-    ed.board.draw_planet(a.puzzle_theme(p), a.time);   // under the panels
 
     // ── left: levels and puzzles ──
     const bool was_blocked = a.ui.blocked;
@@ -14980,7 +14954,6 @@ void studio_boards(App& a) {
     float B = std::floor(std::min(mid.w, mid.h) - 2 * frame - 30 * s);
     B = std::floor(B / 8) * 8;
     st.board.area = {std::floor(mid.x + (mid.w - B) / 2), std::floor(mid.y + frame + 4 * s), B, B};
-    st.board.draw_planet(t, a.time);   // under the panels
 
     // ── the themes ──
     a.ui.panel(lib);

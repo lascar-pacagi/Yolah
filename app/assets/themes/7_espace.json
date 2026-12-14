@@ -24,9 +24,6 @@
   "hole art": "espace_trou",
   "frame art": "espace_cadre",
   "background image": "espace.jpg",
-  "planet image": "planete.png",
-  "planet size": 3.6,
-  "planet top": 0.38,
   "stars": true,
   "piece set": "robots",
   "break fx": "space"
