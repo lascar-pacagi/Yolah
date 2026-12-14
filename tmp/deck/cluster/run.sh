@@ -11,7 +11,8 @@
 # runs it on 8 cores and writes cluster/results/<phase>/<id>.txt, ending with
 # "# STATUS=OK". The engine's sources and dev's network come from the repository (read only).
 set -euo pipefail
-HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# under SLURM the script runs from a copy in the spool directory: its place comes from submit
+HERE="${DECK_CLUSTER:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)}"
 ROOT="$(dirname "$HERE")"
 YOLAH_DIR="${YOLAH_DIR:-$(cd "$ROOT/../.." && pwd)}"   # the repository (tmp/deck is inside it)
 PARTITION="${PARTITION:-insa-cpu}"
@@ -49,7 +50,7 @@ submit() {
     mkdir -p "$HERE/results/$phase" "$HERE/logs/$phase"
     local cmd=(sbatch --job-name="deck_$phase" --partition="$PARTITION" --cpus-per-task=$CPUS --mem="$MEM"
                --exclude="$EXCLUDE" --time="$(time_limit "$phase")" --array="$ids%$CONCURRENT"
-               --output="$HERE/logs/$phase/%a.out" --export="ALL,YOLAH_DIR=$YOLAH_DIR"
+               --output="$HERE/logs/$phase/%a.out" --export="ALL,YOLAH_DIR=$YOLAH_DIR,DECK_CLUSTER=$HERE"
                "$HERE/run.sh" worker "$phase")
     if [ "${DRY_RUN:-0}" = 1 ]; then echo "${cmd[*]}"; else "${cmd[@]}"; fi
 }

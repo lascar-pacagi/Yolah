@@ -482,6 +482,8 @@ int main(int argc, char** argv) {
         std::printf("%zu of %zu tasks solved; the start: ", val.size(), tree.tasks.size());
         if (best == 1) std::printf("WIN for Black (a winning first move is known)\n");
         else if (unknown_moves == 0) std::printf("%s\n", best == 0 ? "DRAW" : "LOSS for Black");
+        else if (best == 0 && capped == int(tree.black.size()))   // a drawn move known, none can still win
+            std::printf("DRAW (a drawn first move is known and no first move can still win)\n");
         else std::printf("not known yet (best known so far for Black: %s)\n", best == 0 ? "draw" : best == -1 ? "loss" : "none");
         return 0;
     }
