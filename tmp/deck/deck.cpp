@@ -1,0 +1,1386 @@
+// Deck builder prototype for Yolah: cards (powers) chosen before the game, the
+// rules of the cards, an alpha-beta AI that uses them, and the measures.
+// Built against the engine's sources (game/, player/heuristic.cpp,
+// nnue/nnue_persp.cpp), which it does not modify. See README.md.
+#include "game.h"
+#include "magic.h"
+#include "zobrist.h"
+#include "heuristic.h"
+#include "nnue_persp.h"
+#include <omp.h>
+#include <algorithm>
+#include <array>
+#include <bit>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <map>
+#include <memory>
+#include <random>
+#include <string>
+#include <vector>
+
+// A hand: one bit per card (more than 64 cards).
+using Hand = unsigned __int128;
+inline Hand hbit(int c) { return Hand(1) << c; }
+inline int hctz(Hand h) { uint64_t lo = uint64_t(h); return lo ? std::countr_zero(lo) : 64 + std::countr_zero(uint64_t(h >> 64)); }
+inline int hpop(Hand h) { return std::popcount(uint64_t(h)) + std::popcount(uint64_t(h >> 64)); }
+
+// ─── cards ──────────────────────────────────────────────────────────────────
+enum Card : uint8_t {
+    NONE = 0,
+    SAUT_LIBRE, CAVALIER, FRANCHISSEMENT, ANTIPODES, FORAGE, DOUBLE_PAS,
+    SILLAGE, FLANC, ECLIPSE, METEORES, CAGE,
+    SOURCE, ECLUSE, GLISSEMENT, PONT,
+    PERMUTATION, REFOULEMENT, ASPIRATION,
+    GIVRE,
+    RICOCHET1, RICOCHET2, BOUCLIER1, BOUCLIER2, TELEPORT1, TELEPORT2,
+    MACHINE2, MACHINE4, ANNULATION, ZUGZWANG1, ZUGZWANG0,
+    // Nouvelles cartes (31..46)
+    ECLAT, PASSERELLE, DECALAGE, SAUT_AXE, ENTRAVE, CLOISON,
+    EMPREINTE, OUVERTURE, CHOC, LEVITATION,
+    RIPOSTE, CONTRE_TERRAIN, SANCTION,
+    TEMPO, SOMMATION, SABLIER,
+    // Astra (47..56)
+    TRAVERSEE, PUITS, IMPACT, NASSE, TAQUIN, GALERIE, REPARATION, ATTENTE_PARITE, ATTENTE2, ACCELERATION,
+    // Embargo (57..61), restrictions of movement (62..66), Abnégation (67..69)
+    EMBARGO4_PTS, EMBARGO4_CARTE, EMBARGO4_TOUR, EMBARGO2_PTS, EMBARGO6_PTS,
+    TOUR_ADV, FOU_ADV, TOUR_TOUS, FOU_TOUS, LENTEUR,
+    ABNEGATION2, ABNEGATION3, ABNEGATION_TOUT,
+    // Objectives (70..77): permanent ones are active from the start, declared ones are played
+    ALIGN_PERM, ALIGN_DECL, GEOLIER_PERM, GEOLIER_DECL, DERNIER_MOT, TERRITOIRE_PERM, TERRITOIRE_DECL, CIBLES,
+    NB_CARDS
+};
+const char* CARD_NAME[NB_CARDS] = {
+    "-",
+    "Saut libre", "Cavalier", "Franchissement", "Antipodes", "Forage", "Double pas",
+    "Sillage", "Flanc", "Eclipse", "Meteores", "Cage",
+    "Source", "Ecluse", "Glissement de mur", "Pont",
+    "Permutation", "Refoulement", "Aspiration",
+    "Givre",
+    "Ricochet (1 rebond)", "Ricochet (2 rebonds)", "Bouclier (rayon 1)", "Bouclier (rayon 2)",
+    "Teleportation (+1)", "Teleportation (+2)",
+    "Machine (2 demi-coups)", "Machine (4 demi-coups)", "Annulation", "Zugzwang (+1)", "Zugzwang (+0)",
+    "Eclat", "Passerelle", "Decalage", "Saut d'axe (2-3)", "Entrave", "Cloison",
+    "Empreinte", "Ouverture", "Choc", "Levitation",
+    "Riposte", "Contre-terrain", "Sanction",
+    "Tempo", "Sommation", "Sablier",
+    "Traversee", "Puits", "Impact", "Nasse", "Taquin", "Galerie", "Reparation",
+    "Attente (impair, +1)", "Attente (+2)", "Acceleration",
+    "Embargo 4 tours (-2 pts)", "Embargo 4 tours (carte)", "Embargo 4 tours (tour)", "Embargo 2 tours (-2 pts)", "Embargo 6 tours (-2 pts)",
+    "Tour (adversaire, 3)", "Fou (adversaire, 3)", "Tour (les deux, 4)", "Fou (les deux, 4)", "Lenteur (adversaire, 3)",
+    "Abnegation (2)", "Abnegation (3)", "Abnegation (toutes)",
+    "Alignement (permanent)", "Alignement (declare)", "Geolier (permanent)", "Geolier (declare)", "Dernier mot",
+    "Territoire (permanent)", "Territoire (declare)", "Cibles",
+};
+static_assert(sizeof(CARD_NAME) / sizeof(CARD_NAME[0]) == NB_CARDS);
+// The objective of a permanent card (active from the start, never played), 0 otherwise.
+uint8_t permanent_objective(int c) {
+    switch (c) {
+    case 70: return 1;    // O_ALIGN
+    case 72: return 2;    // O_GEOLIER
+    case 74: return 4;    // O_DERNIER
+    case 75: return 8;    // O_TERRITOIRE
+    default: return 0;
+    }
+}
+
+// ─── squares ────────────────────────────────────────────────────────────────
+constexpr uint64_t bit(int sq) { return uint64_t(1) << sq; }
+inline int fl(int sq) { return sq & 7; }
+inline int rk(int sq) { return sq >> 3; }
+inline bool on(int f, int r) { return f >= 0 && f < 8 && r >= 0 && r < 8; }
+inline int sqr(int f, int r) { return r * 8 + f; }
+const int DF[8] = {1, 1, 0, -1, -1, -1, 0, 1}, DR[8] = {0, 1, 1, 1, 0, -1, -1, -1};
+uint64_t AROUND8[64], AROUND_R2[64];
+std::string sqname(int sq) { return std::string(1, char('a' + fl(sq))) + char('1' + rk(sq)); }
+
+// The bitboards of a position, to change it and put it back (Yolah::set_state).
+struct Raw {
+    uint64_t pc[2], hole;
+    uint16_t sc[2], ply;
+    explicit Raw(const Yolah& y) {
+        pc[0] = y.bitboard(Yolah::BLACK); pc[1] = y.bitboard(Yolah::WHITE); hole = y.empty_bitboard();
+        auto [b, w] = y.score(); sc[0] = b; sc[1] = w; ply = y.nb_plies();
+    }
+    uint64_t occ() const { return pc[0] | pc[1] | hole; }
+    uint64_t free() const { return ~occ(); }
+    void put(Yolah& y) const { y.set_state(pc[0], pc[1], hole, sc[0], sc[1], ply); }
+    // a piece of `side` from a to b, a becomes a hole (no point, no ply)
+    void slide(int side, int a, int b) { pc[side] ^= bit(a) | bit(b); hole |= bit(a); }
+};
+
+// ─── the state of a game with cards ─────────────────────────────────────────
+struct St {
+    Yolah p;
+    Hand hand[2] = {0, 0};       // the cards not yet played (bit = card id)
+    uint8_t rest[2] = {0, 0};    // after a card, the next own turn is ordinary
+    uint8_t frozen = 0;          // bit per side: Givre / Riposte, the side passes its next turn
+    uint8_t shield_vs = 2;       // Bouclier: the side that cannot enter `shield` during its next turn
+    uint64_t shield = 0;
+    uint8_t forced_vs = 2;       // Sommation: the side forced to move `forced_sq` during its next turn
+    uint8_t forced_sq = 64;
+    uint8_t lastcard[2] = {0, 0};// the side's last action used a card (Annulation / Riposte / Contre-terrain / Sanction)
+    uint8_t passes = 0;          // consecutive passes that count for the end of the game
+    uint8_t used[2] = {0, 0};    // cards played so far (statistics)
+    // Embargo against a side: its turns left, the penalty (0: 2 points to the other side,
+    // 1: no card, 2: the turn after a card is lost).
+    uint8_t emb_turns[2] = {0, 0}, emb_kind[2] = {0, 0};
+    // Restriction of a side's slides: allowed directions (bit d), maximum length, turns left.
+    uint8_t dirs[2] = {255, 255}, maxlen[2] = {7, 7}, restr_turns[2] = {0, 0};
+    // Objectives (bits Obj) active and reached; Cibles: the targets and those reached.
+    uint8_t obj[2] = {0, 0}, obj_done[2] = {0, 0};
+    uint64_t targets[2] = {0, 0}, reached[2] = {0, 0};
+    int8_t last_actor = -1;      // the side of the last action that was not a pass (Dernier mot)
+};
+
+struct Child {
+    St s;
+    uint8_t card = NONE;
+    int8_t a = -1, b = -1, x = -1, y = -1;   // for the display
+};
+
+struct Rules {
+    int threshold = 28;   // the cards are allowed when at most this many squares are free
+    int reserve = 500;    // the value of a card still in hand for the AI (1000 = a point)
+    int card_plies = 2;   // the AI searches the cards in the first plies only
+    int bonus = 2;        // points of an objective reached
+    int eval = 0;         // 0: the minimax heuristic, 1: the network of dev
+};
+Rules RULES;
+
+int free_count(const St& s) { return std::popcount(s.p.free_squares()); }
+
+// The squares of a slide from a (excluded) to b (included).
+uint64_t PATH[64][64];
+void init_tables() {
+    for (int s = 0; s < 64; s++) {
+        AROUND8[s] = AROUND_R2[s] = 0;
+        for (int df = -2; df <= 2; df++)
+            for (int dr = -2; dr <= 2; dr++) {
+                if (!df && !dr) continue;
+                int f = fl(s) + df, r = rk(s) + dr;
+                if (!on(f, r)) continue;
+                AROUND_R2[s] |= bit(sqr(f, r));
+                if (std::abs(df) <= 1 && std::abs(dr) <= 1) AROUND8[s] |= bit(sqr(f, r));
+            }
+        for (int t = 0; t < 64; t++) PATH[s][t] = 0;
+        for (int d = 0; d < 8; d++) {
+            uint64_t acc = 0;
+            for (int f = fl(s) + DF[d], r = rk(s) + DR[d]; on(f, r); f += DF[d], r += DR[d]) {
+                acc |= bit(sqr(f, r));
+                PATH[s][sqr(f, r)] = acc;
+            }
+        }
+    }
+}
+
+// ─── objectives ─────────────────────────────────────────────────────────────
+// Reached after an action of their side, they give RULES.bonus points at once
+// (Dernier mot: at the end of the game, to the side of the last action).
+enum Obj : uint8_t { O_ALIGN = 1, O_GEOLIER = 2, O_DERNIER = 4, O_TERRITOIRE = 8, O_CIBLES = 16 };
+constexpr int TERRITORY = 8;   // Territoire: a region of at least this many free squares
+
+// The most pieces of `pc` on one rank, file or diagonal.
+int most_aligned(uint64_t pc) {
+    int rank[8] = {}, file[8] = {}, diag[15] = {}, anti[15] = {}, best = 0;
+    for (uint64_t b = pc; b; b &= b - 1) {
+        int q = std::countr_zero(b), f = fl(q), r = rk(q);
+        best = std::max({best, ++rank[r], ++file[f], ++diag[f - r + 7], ++anti[f + r]});
+    }
+    return best;
+}
+// The fewest free neighbours of a piece of `pc`.
+int fewest_liberties(uint64_t pc, uint64_t free) {
+    int m = 9;
+    for (uint64_t b = pc; b; b &= b - 1) m = std::min(m, std::popcount(AROUND8[std::countr_zero(b)] & free));
+    return m;
+}
+// The largest region (8-connected free squares) next to `own` and to no piece of `other`.
+int largest_own_region(uint64_t own, uint64_t other, uint64_t free) {
+    int best = 0;
+    uint64_t left = free;
+    while (left) {
+        uint64_t reg = left & -left, grow;
+        do {
+            grow = reg;
+            uint64_t n = 0;
+            for (uint64_t b = reg; b; b &= b - 1) n |= AROUND8[std::countr_zero(b)];
+            reg |= n & free;
+        } while (reg != grow);
+        left &= ~reg;
+        uint64_t border = 0;
+        for (uint64_t b = reg; b; b &= b - 1) border |= AROUND8[std::countr_zero(b)];
+        if ((border & own) && !(border & other)) best = std::max(best, std::popcount(reg));
+    }
+    return best;
+}
+bool reached(const St& c, int side, uint8_t o) {
+    Raw r(c.p);
+    uint64_t own = r.pc[side], other = r.pc[1 - side], fr = r.free();
+    switch (o) {
+    case O_ALIGN: return most_aligned(own) >= 3;
+    case O_GEOLIER: return fewest_liberties(other, fr) == 0;
+    case O_TERRITOIRE: return largest_own_region(own, other, fr) >= TERRITORY;
+    case O_CIBLES: return c.targets[side] && (c.reached[side] & c.targets[side]) == c.targets[side];
+    default: return false;
+    }
+}
+void check_objectives(St& c, int side) {
+    c.reached[side] |= c.p.bitboard(uint8_t(side)) & c.targets[side];
+    for (uint8_t o = 1; o < 32; o <<= 1) {
+        if (!(c.obj[side] & o) || (c.obj_done[side] & o) || o == O_DERNIER) continue;
+        if (!reached(c, side, o)) continue;
+        c.obj_done[side] |= o;
+        Raw r(c.p);
+        r.sc[side] += uint16_t(RULES.bonus);
+        r.put(c.p);
+    }
+}
+// The final score difference for `side`, with Dernier mot.
+int final_diff(const St& s, int side) {
+    int d = s.p.score(uint8_t(side));
+    for (int t = 0; t < 2; t++)
+        if ((s.obj[t] & O_DERNIER) && s.last_actor == t) d += (t == side ? 1 : -1) * RULES.bonus;
+    return d;
+}
+// How far `side` is from its objectives not reached, in thousandths of a point (it guides
+// the AI, which would only see an objective a few plies away).
+int progress(const St& c, int side) {
+    uint8_t todo = c.obj[side] & ~c.obj_done[side];
+    if (!todo) return 0;
+    Raw r(c.p);
+    uint64_t own = r.pc[side], other = r.pc[1 - side], fr = r.free();
+    double p = 0;
+    if (todo & O_GEOLIER) { int m = fewest_liberties(other, fr); p += m == 1 ? 0.5 : m == 2 ? 0.25 : 0; }
+    if (todo & O_TERRITOIRE) p += 0.5 * std::min(0.9, largest_own_region(own, other, fr) / double(TERRITORY));
+    if (todo & O_CIBLES) {
+        uint64_t open = c.targets[side] & ~c.reached[side], att = 0, occ = r.occ();
+        for (uint64_t b = own; b; b &= b - 1) att |= attacks_bb(Square(std::countr_zero(b)), occ);
+        p += 0.5 * std::popcount(c.reached[side] & c.targets[side]) / 2.0 + 0.2 * std::popcount(open & att & fr);
+    }
+    return int(1000 * RULES.bonus * p);
+}
+
+// Bookkeeping after an action of `side`.
+void after_action(St& c, int side, bool card, bool pass_counts, bool pass) {
+    if (c.shield_vs == side) { c.shield_vs = 2; c.shield = 0; }
+    if (c.forced_vs == side) { c.forced_vs = 2; c.forced_sq = 64; }
+    c.rest[side] = card;
+    c.lastcard[side] = card;
+    if (pass) { if (pass_counts) c.passes++; }
+    else { c.passes = 0; c.last_actor = int8_t(side); }
+    if (c.emb_turns[side]) c.emb_turns[side]--;
+    if (c.restr_turns[side] && --c.restr_turns[side] == 0) { c.dirs[side] = 255; c.maxlen[side] = 7; }
+    if (!pass) check_objectives(c, side);
+}
+
+// ─── the actions ────────────────────────────────────────────────────────────
+using Hist = std::vector<St>;
+
+// The network of dev (--eval nnue): its value in [-1, 1] for the side to move, which does
+// not see the score; NET_SCALE thousandths of a point per unit.
+std::unique_ptr<NNUE_Persp> NET;
+constexpr int NET_SCALE = 4000;
+thread_local int g_eval = 0;   // the evaluation of the side being searched (0 heuristic, 1 network)
+int position_value(const Yolah& y, int side) {
+    if (g_eval == 1) {
+        thread_local NNUE_Persp::Accumulator acc;
+        NET->init(y, acc);
+        float v = NET->value(acc, y);
+        return int(NET_SCALE * (y.current_player() == side ? v : -v));
+    }
+    return heuristic::evaluation(uint8_t(side), y);
+}
+// Static value for `side`: the position plus the score (a point = 1000).
+inline int stat(const Yolah& y, int side) {
+    return position_value(y, side) + 1000 * y.score(uint8_t(side));
+}
+// The same with the cards still in hand (RULES.reserve each) and the progress towards the
+// objectives.
+inline int stat(const St& s, int side) {
+    return stat(s.p, side) + RULES.reserve * (hpop(s.hand[side]) - hpop(s.hand[1 - side]))
+         + progress(s, side) - progress(s, 1 - side);
+}
+
+struct Gen {
+    const St& s;
+    const Hist& h;
+    int side, opp;
+    std::vector<Child>& out;
+    uint64_t forbid;   // the shield against this side
+    int KE = 8, KC = 10;
+
+    Gen(const St& s_, const Hist& h_, std::vector<Child>& o) : s(s_), h(h_), out(o) {
+        side = s.p.current_player(); opp = 1 - side;
+        forbid = s.shield_vs == side ? s.shield : 0;
+    }
+    bool blocked(uint64_t touched) const { return touched & forbid; }
+
+    // A child from a raw position: `pts` points for side, one ply.
+    Child make(const Raw& r, uint8_t card, int pts, int a = -1, int b = -1, int x = -1, int y = -1) {
+        Child c;
+        c.s = s;
+        Raw q = r;
+        q.sc[side] += pts;
+        q.ply++;
+        q.put(c.s.p);
+        c.card = card; c.a = a; c.b = b; c.x = x; c.y = y;
+        if (card) {
+            c.s.hand[side] &= ~hbit(card); c.s.used[side]++;
+            if (s.emb_turns[side] && s.emb_kind[side] == 0) { Raw z(c.s.p); z.sc[opp] += 2; z.put(c.s.p); }   // Embargo
+            if (s.emb_turns[side] && s.emb_kind[side] == 2) c.s.frozen |= uint8_t(1 << side);
+        }
+        after_action(c.s, side, card != NONE, false, false);
+        return c;
+    }
+    // Sommation: returns the forced square if active and still mobile in r, else -1.
+    int active_forced(const Raw& r) const {
+        if (s.forced_vs != side || s.forced_sq >= 64) return -1;
+        int fs = s.forced_sq;
+        if (!(r.pc[side] & bit(fs))) return -1;
+        uint64_t occ = r.occ();
+        for (int d = 0; d < 8; d++) {
+            int f = fl(fs) + DF[d], k = rk(fs) + DR[d];
+            if (on(f, k)) {
+                int t = sqr(f, k);
+                if (!(occ & bit(t)) && !blocked(bit(t))) return fs;
+            }
+        }
+        return -1;
+    }
+    // Every ordinary slide in r (shield & Sommation respected): fn(a, b, dir).
+    template <class F> void slides(const Raw& r, F fn) {
+        uint64_t occ = r.occ();
+        int fs = active_forced(r);
+        uint64_t pcs = (fs >= 0) ? bit(fs) : r.pc[side];
+        for (uint64_t bb = pcs; bb; bb &= bb - 1) {
+            int a = std::countr_zero(bb);
+            for (int d = 0; d < 8; d++) {
+                if (!(s.dirs[side] >> d & 1)) continue;   // a restriction of movement
+                int len = 0;
+                for (int f = fl(a) + DF[d], k = rk(a) + DR[d]; on(f, k) && ++len <= s.maxlen[side]; f += DF[d], k += DR[d]) {
+                    int t = sqr(f, k);
+                    if (occ & bit(t)) break;
+                    if (blocked(PATH[a][t])) break;
+                    fn(a, t, d);
+                }
+            }
+        }
+    }
+    void normal() {
+        Raw r(s.p);
+        slides(r, [&](int a, int b, int) {
+            Raw q = r; q.slide(side, a, b);
+            out.push_back(make(q, NONE, 1, a, b));
+        });
+    }
+    // The children of a card, the best KC kept (static value for side).
+    void keep_best(size_t from) {
+        if (out.size() - from <= size_t(KC)) return;
+        std::vector<std::pair<int, size_t>> v;
+        for (size_t i = from; i < out.size(); i++) v.push_back({-stat(out[i].s, side), i});
+        std::partial_sort(v.begin(), v.begin() + KC, v.end());
+        std::vector<Child> kept;
+        for (int i = 0; i < KC; i++) kept.push_back(out[v[i].second]);
+        out.resize(from);
+        out.insert(out.end(), kept.begin(), kept.end());
+    }
+    // A card played before the move: effects (raw positions, side to move) of which the best
+    // KE are kept, each followed by every ordinary slide.
+    void before_move(uint8_t card, std::vector<std::pair<Raw, std::array<int8_t, 2>>>& eff) {
+        if (eff.empty()) return;
+        if (int(eff.size()) > KE) {
+            std::vector<std::pair<int, size_t>> v;
+            Yolah y;
+            for (size_t i = 0; i < eff.size(); i++) { eff[i].first.put(y); v.push_back({-stat(y, side), i}); }
+            std::partial_sort(v.begin(), v.begin() + KE, v.end());
+            std::vector<std::pair<Raw, std::array<int8_t, 2>>> k;
+            for (int i = 0; i < KE; i++) k.push_back(eff[v[i].second]);
+            eff = k;
+        }
+        for (auto& [r, xy] : eff)
+            slides(r, [&](int a, int b, int) {
+                Raw q = r; q.slide(side, a, b);
+                Child c = make(q, card, 1, a, b, xy[0], xy[1]);
+                if (card == GIVRE || card == RIPOSTE) c.s.frozen |= uint8_t(1 << opp);
+                out.push_back(c);
+            });
+    }
+    // A slide followed by an effect on the raw position (after the slide): fn(q, a, b, d) adds children.
+    template <class F> void with_slide(F fn) {
+        Raw r(s.p);
+        slides(r, [&](int a, int b, int d) { Raw q = r; q.slide(side, a, b); fn(q, a, b, d); });
+    }
+    // A move instead of the slide: a piece from a to b (b free), touched squares checked.
+    void jump(uint8_t card, const Raw& r, int a, int b, uint64_t touched, int pts = 1, int x = -1) {
+        int fs = active_forced(r);
+        if (fs >= 0 && a != fs) return;
+        if (blocked(touched | bit(b))) return;
+        Raw q = r; q.slide(side, a, b);
+        out.push_back(make(q, card, pts, a, b, x));
+    }
+
+    void card(uint8_t c) {
+        Raw r(s.p);
+        uint64_t fr = r.free(), occ = r.occ();
+        size_t from = out.size();
+        auto ahead = [](int sq, int d, int n) { int f = fl(sq) + DF[d] * n, k = rk(sq) + DR[d] * n; return on(f, k) ? sqr(f, k) : -1; };
+        switch (c) {
+        case SAUT_LIBRE:
+            for (uint64_t bb = r.pc[side]; bb; bb &= bb - 1)
+                for (uint64_t t = fr; t; t &= t - 1) jump(c, r, std::countr_zero(bb), std::countr_zero(t), 0);
+            break;
+        case CAVALIER: {
+            const int KF[8] = {1, 2, 2, 1, -1, -2, -2, -1}, KR[8] = {2, 1, -1, -2, -2, -1, 1, 2};
+            for (uint64_t bb = r.pc[side]; bb; bb &= bb - 1) {
+                int a = std::countr_zero(bb);
+                for (int i = 0; i < 8; i++) {
+                    int f = fl(a) + KF[i], k = rk(a) + KR[i];
+                    if (on(f, k) && (fr & bit(sqr(f, k)))) jump(c, r, a, sqr(f, k), 0);
+                }
+            }
+            break;
+        }
+        case FRANCHISSEMENT:
+            for (uint64_t bb = r.pc[side]; bb; bb &= bb - 1) {
+                int a = std::countr_zero(bb);
+                for (int d = 0; d < 8; d++) {
+                    int o = ahead(a, d, 1), t = ahead(a, d, 2);
+                    if (o >= 0 && t >= 0 && (occ & bit(o)) && (fr & bit(t))) jump(c, r, a, t, bit(o));
+                }
+            }
+            break;
+        case ANTIPODES:
+            for (uint64_t bb = r.pc[side]; bb; bb &= bb - 1) {
+                int a = std::countr_zero(bb), t = 63 - a;
+                if (fr & bit(t)) jump(c, r, a, t, 0);
+            }
+            break;
+        case FORAGE: {
+            int fs = active_forced(r);
+            for (uint64_t bb = r.pc[side]; bb; bb &= bb - 1) {
+                int a = std::countr_zero(bb);
+                if (fs >= 0 && a != fs) continue;
+                for (uint64_t t = AROUND8[a] & r.hole; t; t &= t - 1) {
+                    int b = std::countr_zero(t);
+                    if (blocked(bit(b))) continue;
+                    Raw q = r; q.hole &= ~bit(b); q.slide(side, a, b);
+                    out.push_back(make(q, c, 1, a, b));
+                }
+            }
+            break;
+        }
+        case DOUBLE_PAS: {
+            int fs = active_forced(r);
+            for (uint64_t bb = r.pc[side]; bb; bb &= bb - 1) {
+                int a = std::countr_zero(bb);
+                if (fs >= 0 && a != fs) continue;
+                for (uint64_t t1 = AROUND8[a] & fr; t1; t1 &= t1 - 1) {
+                    int x = std::countr_zero(t1);
+                    for (uint64_t t2 = AROUND8[x] & fr & ~bit(x); t2; t2 &= t2 - 1) {
+                        int b = std::countr_zero(t2);
+                        if (blocked(bit(x) | bit(b))) continue;
+                        Raw q = r; q.slide(side, a, x); q.slide(side, x, b);
+                        out.push_back(make(q, c, 2, a, b, x));
+                    }
+                }
+            }
+            break;
+        }
+        case SILLAGE:
+            with_slide([&](Raw& q, int a, int b, int d) {
+                int t = ahead(a, (d + 4) & 7, 1);
+                if (t >= 0 && (q.free() & bit(t)) && !blocked(bit(t))) { Raw z = q; z.hole |= bit(t); out.push_back(make(z, c, 1, a, b, t)); }
+            });
+            break;
+        case FLANC:
+            with_slide([&](Raw& q, int a, int b, int d) {
+                for (int side_d : {(d + 2) & 7, (d + 6) & 7}) {
+                    int t = ahead(b, side_d, 1);
+                    if (t >= 0 && (q.free() & bit(t)) && !blocked(bit(t))) { Raw z = q; z.hole |= bit(t); out.push_back(make(z, c, 1, a, b, t)); }
+                }
+            });
+            break;
+        case ECLIPSE:
+            with_slide([&](Raw& q, int a, int b, int) {
+                int t = 63 - b;
+                if ((q.free() & bit(t)) && !blocked(bit(t))) { Raw z = q; z.hole |= bit(t); out.push_back(make(z, c, 1, a, b, t)); }
+            });
+            break;
+        case METEORES: {
+            std::vector<std::pair<Raw, std::array<int8_t, 2>>> eff;
+            uint64_t ok = fr & ~forbid;
+            for (uint64_t t1 = ok; t1; t1 &= t1 - 1)
+                for (uint64_t t2 = t1 & (t1 - 1); t2; t2 &= t2 - 1) {
+                    int x = std::countr_zero(t1), y = std::countr_zero(t2);
+                    Raw q = r; q.hole |= bit(x) | bit(y);
+                    eff.push_back({q, {int8_t(x), int8_t(y)}});
+                }
+            before_move(c, eff);
+            break;
+        }
+        case CAGE: {
+            std::vector<std::pair<Raw, std::array<int8_t, 2>>> eff;
+            for (uint64_t bb = r.pc[opp]; bb; bb &= bb - 1) {
+                int t = std::countr_zero(bb);
+                uint64_t lib = AROUND8[t] & fr;
+                if (!lib || std::popcount(lib) > 4 || blocked(lib)) continue;
+                Raw q = r; q.hole |= lib;
+                eff.push_back({q, {int8_t(t), -1}});
+            }
+            before_move(c, eff);
+            break;
+        }
+        case SOURCE:
+            with_slide([&](Raw& q, int a, int b, int) {
+                for (uint64_t t = AROUND8[a] & r.hole; t; t &= t - 1) {
+                    int x = std::countr_zero(t);
+                    if (blocked(bit(x))) continue;
+                    Raw z = q; z.hole &= ~bit(x); out.push_back(make(z, c, 1, a, b, x));
+                }
+            });
+            break;
+        case ECLUSE:
+            with_slide([&](Raw& q, int a, int b, int d) {
+                int fwd = ahead(b, d, 1), back = ahead(a, (d + 4) & 7, 1);
+                if (fwd < 0 || back < 0 || !(r.hole & bit(fwd)) || !(q.free() & bit(back))) return;
+                if (blocked(bit(fwd) | bit(back))) return;
+                Raw z = q; z.hole = (z.hole & ~bit(fwd)) | bit(back);
+                out.push_back(make(z, c, 1, a, b, fwd, back));
+            });
+            break;
+        case GLISSEMENT: {
+            std::vector<std::pair<Raw, std::array<int8_t, 2>>> eff;
+            for (uint64_t t1 = r.hole & ~forbid; t1; t1 &= t1 - 1)
+                for (uint64_t t2 = fr & ~forbid; t2; t2 &= t2 - 1) {
+                    int x = std::countr_zero(t1), y = std::countr_zero(t2);
+                    Raw q = r; q.hole = (q.hole & ~bit(x)) | bit(y);
+                    eff.push_back({q, {int8_t(x), int8_t(y)}});
+                }
+            before_move(c, eff);
+            break;
+        }
+        case PONT: {
+            std::vector<std::pair<Raw, std::array<int8_t, 2>>> eff;
+            uint64_t ok = r.hole & ~forbid;
+            for (uint64_t t1 = ok; t1; t1 &= t1 - 1)
+                for (uint64_t t2 = t1 & (t1 - 1); t2; t2 &= t2 - 1) {
+                    int x = std::countr_zero(t1), y = std::countr_zero(t2);
+                    Raw q = r; q.hole &= ~(bit(x) | bit(y));
+                    eff.push_back({q, {int8_t(x), int8_t(y)}});
+                }
+            before_move(c, eff);
+            break;
+        }
+        case PERMUTATION:
+            with_slide([&](Raw& q, int a, int b, int) {
+                for (uint64_t t = AROUND8[b] & q.pc[opp]; t; t &= t - 1) {
+                    int x = std::countr_zero(t);
+                    if (blocked(bit(x) | bit(b))) continue;
+                    Raw z = q;
+                    z.pc[side] ^= bit(b) | bit(x); z.pc[opp] ^= bit(b) | bit(x);
+                    out.push_back(make(z, c, 1, a, b, x));
+                }
+            });
+            break;
+        case REFOULEMENT:
+            with_slide([&](Raw& q, int a, int b, int d) {
+                int o = ahead(b, d, 1), t = ahead(b, d, 2);
+                if (o < 0 || t < 0 || !(q.pc[opp] & bit(o)) || !(q.free() & bit(t))) return;
+                if (blocked(bit(o) | bit(t))) return;
+                Raw z = q; z.slide(opp, o, t);
+                out.push_back(make(z, c, 1, a, b, o));
+            });
+            break;
+        case ASPIRATION:
+            with_slide([&](Raw& q, int a, int b, int d) {
+                int o = ahead(a, (d + 4) & 7, 1);
+                if (o < 0 || !(q.pc[opp] & bit(o))) return;
+                if (blocked(bit(o) | bit(a))) return;
+                Raw z = q; z.hole &= ~bit(a); z.slide(opp, o, a);
+                out.push_back(make(z, c, 1, a, b, o));
+            });
+            break;
+        case GIVRE: {
+            std::vector<std::pair<Raw, std::array<int8_t, 2>>> eff{{r, {-1, -1}}};
+            before_move(c, eff);
+            break;
+        }
+        case RICOCHET1: case RICOCHET2: {
+            int maxb = c == RICOCHET1 ? 1 : 2;
+            for (uint64_t bb = r.pc[side]; bb; bb &= bb - 1) {
+                int a = std::countr_zero(bb);
+                for (int d : {1, 3, 5, 7}) {
+                    int df = DF[d], dr = DR[d], f = fl(a), k = rk(a), bounces = 0;
+                    uint64_t path = 0;
+                    for (int steps = 0; steps < 30; steps++) {
+                        int nf = f + df, nk = k + dr;
+                        bool fo = nf < 0 || nf > 7, ko = nk < 0 || nk > 7;
+                        if (fo || ko) {
+                            if ((fo && ko) || bounces == maxb) break;   // a corner: no bounce
+                            bounces++;
+                            if (fo) df = -df;
+                            if (ko) dr = -dr;
+                            nf = f + df; nk = k + dr;
+                            if (!on(nf, nk)) break;
+                        }
+                        int t = sqr(nf, nk);
+                        if (!(fr & bit(t))) break;
+                        path |= bit(t);
+                        f = nf; k = nk;
+                        if (bounces > 0) jump(c, r, a, t, path);
+                    }
+                }
+            }
+            break;
+        }
+        case BOUCLIER1: case BOUCLIER2:
+            with_slide([&](Raw& q, int a, int b, int) {
+                for (uint64_t bb = q.pc[side]; bb; bb &= bb - 1) {
+                    int z = std::countr_zero(bb);
+                    Child ch = make(q, c, 1, a, b, z);
+                    ch.s.shield_vs = uint8_t(opp);
+                    ch.s.shield = (c == BOUCLIER1 ? AROUND8[z] : AROUND_R2[z]) | bit(z);
+                    out.push_back(ch);
+                }
+            });
+            break;
+        case TELEPORT1: case TELEPORT2:
+            for (uint64_t bb = r.pc[side]; bb; bb &= bb - 1) {
+                int a = std::countr_zero(bb);
+                uint64_t near = 0;
+                for (uint64_t o = r.pc[side] & ~bit(a); o; o &= o - 1) near |= AROUND8[std::countr_zero(o)];
+                for (uint64_t t = near & fr; t; t &= t - 1) jump(c, r, a, std::countr_zero(t), 0, c == TELEPORT1 ? 1 : 2);
+            }
+            break;
+        case MACHINE2: case MACHINE4: case ANNULATION: {
+            int n = c == MACHINE4 ? 4 : 2;
+            if (int(h.size()) < n) break;
+            if (c == ANNULATION && !s.lastcard[opp]) break;
+            const St& old = h[h.size() - n];
+            if (old.p.current_player() != side) break;
+            if (forbid) break;   // under a shield: no rewinding (the zone would not hold)
+            std::vector<std::pair<Raw, std::array<int8_t, 2>>> eff{{Raw(old.p), {-1, -1}}};
+            before_move(c, eff);
+            break;
+        }
+        case ZUGZWANG1: case ZUGZWANG0: {
+            if (active_forced(r) >= 0) break;
+            Raw q = r;
+            out.push_back(make(q, c, c == ZUGZWANG1 ? 1 : 0));
+            break;
+        }
+        // ─── Nouvelles cartes (31..46) ──────────────────────────────────────
+        case ECLAT: {
+            std::vector<std::pair<Raw, std::array<int8_t, 2>>> eff;
+            for (uint64_t t = fr & ~forbid; t; t &= t - 1) {
+                int x = std::countr_zero(t);
+                Raw q = r; q.hole |= bit(x);
+                eff.push_back({q, {int8_t(x), -1}});
+            }
+            before_move(c, eff);
+            break;
+        }
+        case PASSERELLE: {
+            // Rouvre 1 trou orthogonalement adjacent a une de vos pieces, puis glissade
+            std::vector<std::pair<Raw, std::array<int8_t, 2>>> eff;
+            uint64_t my_orth = 0;
+            for (uint64_t bb = r.pc[side]; bb; bb &= bb - 1) {
+                int p = std::countr_zero(bb);
+                for (int d : {0, 2, 4, 6}) {
+                    int nb = ahead(p, d, 1);
+                    if (nb >= 0) my_orth |= bit(nb);
+                }
+            }
+            for (uint64_t t = r.hole & my_orth & ~forbid; t; t &= t - 1) {
+                int x = std::countr_zero(t);
+                Raw q = r; q.hole &= ~bit(x);
+                eff.push_back({q, {int8_t(x), -1}});
+            }
+            before_move(c, eff);
+            break;
+        }
+        case DECALAGE: {
+            // Apres la glissade A->B : un trou (deja present) adjacent a B redevient libre,
+            // et une case libre adjacente a B devient un trou.
+            with_slide([&](Raw& q, int a, int b, int) {
+                uint64_t holes_b = AROUND8[b] & r.hole & ~forbid;
+                uint64_t frees_b = AROUND8[b] & q.free() & ~forbid;
+                for (uint64_t t1 = holes_b; t1; t1 &= t1 - 1) {
+                    int x = std::countr_zero(t1);
+                    for (uint64_t t2 = frees_b; t2; t2 &= t2 - 1) {
+                        int y = std::countr_zero(t2);
+                        Raw z = q; z.hole = (z.hole & ~bit(x)) | bit(y);
+                        out.push_back(make(z, c, 1, a, b, x, y));
+                    }
+                }
+            });
+            break;
+        }
+        case SAUT_AXE: {
+            // A la place du coup : saute de 2 ou 3 cases orthogonalement (par-dessus tout obstacle)
+            for (uint64_t bb = r.pc[side]; bb; bb &= bb - 1) {
+                int a = std::countr_zero(bb);
+                for (int d : {0, 2, 4, 6}) {
+                    for (int dist : {2, 3}) {
+                        int t = ahead(a, d, dist);
+                        if (t >= 0 && (fr & bit(t))) jump(c, r, a, t, 0);
+                    }
+                }
+            }
+            break;
+        }
+        case ENTRAVE: {
+            // Avant le coup : choisit une piece adverse ayant >= 3 libertes, ferme 2 de ces cases libres
+            std::vector<std::pair<Raw, std::array<int8_t, 2>>> eff;
+            for (uint64_t bb = r.pc[opp]; bb; bb &= bb - 1) {
+                int e = std::countr_zero(bb);
+                uint64_t lib_all = AROUND8[e] & fr;
+                if (std::popcount(lib_all) < 3) continue;
+                uint64_t lib = lib_all & ~forbid;
+                if (std::popcount(lib) < 2) continue;
+                for (uint64_t t1 = lib; t1; t1 &= t1 - 1)
+                    for (uint64_t t2 = t1 & (t1 - 1); t2; t2 &= t2 - 1) {
+                        int x = std::countr_zero(t1), y = std::countr_zero(t2);
+                        Raw q = r; q.hole |= bit(x) | bit(y);
+                        eff.push_back({q, {int8_t(x), int8_t(y)}});
+                    }
+            }
+            before_move(c, eff);
+            break;
+        }
+        case CLOISON: {
+            std::vector<std::pair<Raw, std::array<int8_t, 2>>> eff;
+            uint64_t my_r2 = 0;
+            for (uint64_t bb = r.pc[side]; bb; bb &= bb - 1) my_r2 |= AROUND_R2[std::countr_zero(bb)];
+            uint64_t ok = fr & ~forbid;
+            for (uint64_t t1 = ok; t1; t1 &= t1 - 1) {
+                int x = std::countr_zero(t1);
+                for (int d : {0, 2}) { // East and North -> each orthogonal pair counted once
+                    int y = ahead(x, d, 1);
+                    if (y >= 0 && (ok & bit(y)) && ((bit(x) | bit(y)) & my_r2)) {
+                        Raw q = r; q.hole |= bit(x) | bit(y);
+                        eff.push_back({q, {int8_t(x), int8_t(y)}});
+                    }
+                }
+            }
+            before_move(c, eff);
+            break;
+        }
+        case EMPREINTE:
+            // Apres la glissade A->B : ferme 1 case libre adjacente a l'arrivee B
+            with_slide([&](Raw& q, int a, int b, int) {
+                for (uint64_t t = AROUND8[b] & q.free() & ~forbid; t; t &= t - 1) {
+                    int x = std::countr_zero(t);
+                    Raw z = q; z.hole |= bit(x);
+                    out.push_back(make(z, c, 1, a, b, x));
+                }
+            });
+            break;
+        case OUVERTURE:
+            // Apres la glissade A->B : rouvre 1 trou (deja present avant le tour) adjacent a B
+            with_slide([&](Raw& q, int a, int b, int) {
+                for (uint64_t t = AROUND8[b] & r.hole & ~forbid; t; t &= t - 1) {
+                    int x = std::countr_zero(t);
+                    Raw z = q; z.hole &= ~bit(x);
+                    out.push_back(make(z, c, 1, a, b, x));
+                }
+            });
+            break;
+        case CHOC:
+            // Apres la glissade A->B : repousse 1 piece adverse adjacente a B sur une case libre adjacente a elle
+            with_slide([&](Raw& q, int a, int b, int) {
+                uint64_t qfr = q.free();
+                for (uint64_t ob = AROUND8[b] & q.pc[opp]; ob; ob &= ob - 1) {
+                    int o = std::countr_zero(ob);
+                    if (blocked(bit(o))) continue;
+                    for (uint64_t tb = AROUND8[o] & qfr & ~forbid; tb; tb &= tb - 1) {
+                        int t = std::countr_zero(tb);
+                        Raw z = q; z.slide(opp, o, t);
+                        out.push_back(make(z, c, 1, a, b, o, t));
+                    }
+                }
+            });
+            break;
+        case LEVITATION:
+            with_slide([&](Raw& q, int a, int b, int) {
+                if (!blocked(bit(a))) {
+                    Raw z = q; z.hole &= ~bit(a);
+                    out.push_back(make(z, c, 1, a, b));
+                }
+            });
+            break;
+        case RIPOSTE: {
+            if (!s.lastcard[opp]) break;
+            std::vector<std::pair<Raw, std::array<int8_t, 2>>> eff;
+            uint64_t my_adj = 0;
+            for (uint64_t bb = r.pc[side]; bb; bb &= bb - 1) my_adj |= AROUND8[std::countr_zero(bb)];
+            for (uint64_t t = r.hole & my_adj & ~forbid; t; t &= t - 1) {
+                int x = std::countr_zero(t);
+                Raw q = r; q.hole &= ~bit(x);
+                eff.push_back({q, {int8_t(x), -1}});
+            }
+            if (eff.empty()) eff.push_back({r, {-1, -1}});
+            before_move(c, eff);
+            break;
+        }
+        case CONTRE_TERRAIN: {
+            if (!s.lastcard[opp] || h.empty()) break;
+            uint64_t prev_hole = h.back().p.empty_bitboard();
+            uint64_t added = r.hole & ~prev_hole;
+            uint64_t removed = prev_hole & fr;
+            uint64_t changed = added | removed;
+            if (!changed || blocked(changed)) break;
+            Raw q = r;
+            q.hole = (q.hole & ~added) | removed;
+            std::vector<std::pair<Raw, std::array<int8_t, 2>>> eff{{q, {-1, -1}}};
+            before_move(c, eff);
+            break;
+        }
+        case SANCTION: {
+            // Uniquement si l'adversaire vient de jouer une carte : glissade normale + 3 pts bonus (total 4 pts),
+            // ou +3 pts sur place si aucune glissade legale.
+            if (!s.lastcard[opp]) break;
+            size_t before_sanction = out.size();
+            with_slide([&](Raw& q, int a, int b, int) {
+                out.push_back(make(q, c, 4, a, b));
+            });
+            if (out.size() == before_sanction) {
+                Raw q = r;
+                out.push_back(make(q, c, 3));
+            }
+            break;
+        }
+        case TEMPO: {
+            if (active_forced(r) >= 0) break;
+            for (uint64_t t = fr & ~forbid; t; t &= t - 1) {
+                int x = std::countr_zero(t);
+                Raw q = r; q.hole |= bit(x);
+                out.push_back(make(q, c, 1, -1, -1, x));
+            }
+            break;
+        }
+        case SOMMATION:
+            with_slide([&](Raw& q, int a, int b, int) {
+                uint64_t qfr = q.free();
+                for (uint64_t bb = q.pc[opp]; bb; bb &= bb - 1) {
+                    int t = std::countr_zero(bb);
+                    if ((AROUND8[t] & qfr) && !blocked(bit(t))) {
+                        Child ch = make(q, c, 1, a, b, t);
+                        ch.s.forced_vs = uint8_t(opp);
+                        ch.s.forced_sq = uint8_t(t);
+                        out.push_back(ch);
+                    }
+                }
+            });
+            break;
+        case SABLIER: {
+            if (active_forced(r) >= 0) break;
+            uint64_t my_adj = 0;
+            for (uint64_t bb = r.pc[side]; bb; bb &= bb - 1) my_adj |= AROUND8[std::countr_zero(bb)];
+            for (uint64_t t = r.hole & my_adj & ~forbid; t; t &= t - 1) {
+                int x = std::countr_zero(t);
+                Raw q = r; q.hole &= ~bit(x);
+                out.push_back(make(q, c, 1, -1, -1, x));
+            }
+            break;
+        }
+        // ── Astra ──
+        case TRAVERSEE:   // instead of the move: to a free square of the same rank
+            for (uint64_t bb = r.pc[side]; bb; bb &= bb - 1) {
+                int a = std::countr_zero(bb);
+                for (uint64_t t = fr & (255ULL << (8 * rk(a))); t; t &= t - 1) jump(c, r, a, std::countr_zero(t), 0);
+            }
+            break;
+        case PUITS: case IMPACT: case NASSE: case TAQUIN: case REPARATION: {
+            // before the move: Puits opens a hole next to one of our pieces, Impact closes a free
+            // square next to one, Nasse closes the 1 or 2 last free neighbours of an enemy piece,
+            // Taquin moves a hole to a neighbouring free square (both next to our pieces),
+            // Réparation (after an enemy card) opens a hole that this card made
+            std::vector<std::pair<Raw, std::array<int8_t, 2>>> eff;
+            uint64_t near = 0;
+            for (uint64_t bb = r.pc[side]; bb; bb &= bb - 1) near |= AROUND8[std::countr_zero(bb)];
+            if (c == REPARATION) {
+                if (!s.lastcard[opp] || h.empty()) break;
+                near = ~h.back().p.empty_bitboard();
+            }
+            if (c == NASSE) {
+                for (uint64_t bb = r.pc[opp]; bb; bb &= bb - 1) {
+                    int x = std::countr_zero(bb);
+                    uint64_t z = fr & AROUND8[x];
+                    if (z && std::popcount(z) <= 2 && !blocked(z)) { Raw q = r; q.hole |= z; eff.push_back({q, {int8_t(x), -1}}); }
+                }
+            } else
+                for (uint64_t v = near & ~forbid & (c == IMPACT ? fr : r.hole); v; v &= v - 1) {
+                    int x = std::countr_zero(v);
+                    Raw q = r; q.hole ^= bit(x);
+                    if (c != TAQUIN) eff.push_back({q, {int8_t(x), -1}});
+                    else
+                        for (uint64_t t = AROUND8[x] & near & fr & ~forbid; t; t &= t - 1) {
+                            int y = std::countr_zero(t);
+                            Raw z = q; z.hole |= bit(y);
+                            eff.push_back({z, {int8_t(x), int8_t(y)}});
+                        }
+                }
+            before_move(c, eff);
+            break;
+        }
+        case GALERIE:   // after the slide: the two holes B + D and B + 2D are opened
+            with_slide([&](Raw& q, int a, int b, int d) {
+                int x = ahead(b, d, 1), y = ahead(b, d, 2);
+                if (x < 0 || y < 0) return;
+                uint64_t m = bit(x) | bit(y);
+                if ((m & r.hole) != m || blocked(m)) return;
+                Raw z = q; z.hole ^= m;
+                out.push_back(make(z, c, 1, a, b, x, y));
+            });
+            break;
+        case ATTENTE_PARITE:   // instead of the move, with an odd number of free squares: nothing, 1 point
+            if (std::popcount(fr) % 2 && active_forced(r) < 0) out.push_back(make(r, c, 1));
+            break;
+        case ATTENTE2:   // instead of the move: nothing, 2 points
+            if (active_forced(r) < 0) out.push_back(make(r, c, 2));
+            break;
+        case ACCELERATION:   // with an even number of free squares: the slide gives 2 points
+            if (std::popcount(fr) % 2 == 0)
+                with_slide([&](Raw& q, int a, int b, int) { out.push_back(make(q, c, 2, a, b)); });
+            break;
+        // ── Embargo: the slide, then a penalty if the opponent plays a card in its next turns ──
+        case EMBARGO4_PTS: case EMBARGO4_CARTE: case EMBARGO4_TOUR: case EMBARGO2_PTS: case EMBARGO6_PTS: {
+            int turns = c == EMBARGO2_PTS ? 2 : c == EMBARGO6_PTS ? 6 : 4;
+            int kind = c == EMBARGO4_CARTE ? 1 : c == EMBARGO4_TOUR ? 2 : 0;
+            with_slide([&](Raw& q, int a, int b, int) {
+                Child ch = make(q, c, 1, a, b);
+                ch.s.emb_turns[opp] = uint8_t(turns);
+                ch.s.emb_kind[opp] = uint8_t(kind);
+                out.push_back(ch);
+            });
+            break;
+        }
+        // ── restrictions of movement: the slide, then N turns of restricted slides ──
+        case TOUR_ADV: case FOU_ADV: case TOUR_TOUS: case FOU_TOUS: case LENTEUR: {
+            uint8_t dirs = c == TOUR_ADV || c == TOUR_TOUS ? 0x55 : c == FOU_ADV || c == FOU_TOUS ? 0xAA : 0xFF;
+            uint8_t len = c == LENTEUR ? 2 : 7;
+            int turns = c == TOUR_TOUS || c == FOU_TOUS ? 4 : 3;
+            bool both = c == TOUR_TOUS || c == FOU_TOUS;
+            with_slide([&](Raw& q, int a, int b, int) {
+                Child ch = make(q, c, 1, a, b);
+                for (int t : {opp, side}) {
+                    if (t == side && !both) continue;
+                    ch.s.dirs[t] = dirs; ch.s.maxlen[t] = len; ch.s.restr_turns[t] = uint8_t(turns);
+                }
+                out.push_back(ch);
+            });
+            break;
+        }
+        // ── Abnégation: one of our pieces gives k free neighbours (closed) for k holes next to
+        // our other pieces (opened), then the slide; the squares are chosen by their own value ──
+        case ABNEGATION2: case ABNEGATION3: case ABNEGATION_TOUT: {
+            int kmax = c == ABNEGATION2 ? 2 : c == ABNEGATION3 ? 3 : 8;
+            std::vector<std::pair<Raw, std::array<int8_t, 2>>> eff;
+            Yolah y;
+            for (uint64_t bb = r.pc[side]; bb; bb &= bb - 1) {
+                int pce = std::countr_zero(bb);
+                uint64_t others = 0;
+                for (uint64_t o = r.pc[side] & ~bit(pce); o; o &= o - 1) others |= AROUND8[std::countr_zero(o)];
+                uint64_t give = AROUND8[pce] & fr & ~forbid, take = others & r.hole & ~AROUND8[pce] & ~forbid;
+                auto ranked = [&](uint64_t m, bool close) {
+                    std::vector<std::pair<int, int>> v;
+                    for (uint64_t t = m; t; t &= t - 1) {
+                        int x = std::countr_zero(t);
+                        Raw q = r; q.hole ^= bit(x); q.put(y);
+                        v.push_back({-stat(y, side), x});
+                    }
+                    std::sort(v.begin(), v.end());
+                    (void)close;
+                    return v;
+                };
+                auto g = ranked(give, true), t = ranked(take, false);
+                int kk = std::min({kmax, int(g.size()), int(t.size())});
+                for (int k = 1; k <= kk; k++) {
+                    Raw q = r;
+                    for (int i = 0; i < k; i++) q.hole = (q.hole | bit(g[i].second)) & ~bit(t[i].second);
+                    eff.push_back({q, {int8_t(pce), int8_t(k)}});
+                }
+            }
+            before_move(c, eff);
+            break;
+        }
+        // ── declared objectives: the slide, then the objective is active ──
+        case ALIGN_DECL: case GEOLIER_DECL: case TERRITOIRE_DECL: {
+            uint8_t o = c == ALIGN_DECL ? O_ALIGN : c == GEOLIER_DECL ? O_GEOLIER : O_TERRITOIRE;
+            with_slide([&](Raw& q, int a, int b, int) {
+                Child ch = make(q, c, 1, a, b);
+                ch.s.obj[side] |= o;
+                check_objectives(ch.s, side);
+                out.push_back(ch);
+            });
+            break;
+        }
+        case CIBLES: {
+            // two free squares as targets (among those our pieces reach in one slide, the
+            // most open first), then the slide; reached when a piece of ours has stood on both
+            uint64_t att = 0;
+            for (uint64_t bb = r.pc[side]; bb; bb &= bb - 1) att |= attacks_bb(Square(std::countr_zero(bb)), occ);
+            att &= fr & ~forbid;
+            std::vector<std::pair<int, uint64_t>> pairs;
+            for (uint64_t t1 = att; t1; t1 &= t1 - 1)
+                for (uint64_t t2 = t1 & (t1 - 1); t2; t2 &= t2 - 1) {
+                    int x = std::countr_zero(t1), y2 = std::countr_zero(t2);
+                    pairs.push_back({-(std::popcount(AROUND8[x] & fr) + std::popcount(AROUND8[y2] & fr)), bit(x) | bit(y2)});
+                }
+            std::sort(pairs.begin(), pairs.end());
+            if (int(pairs.size()) > KE) pairs.resize(KE);
+            for (auto& [v, tg] : pairs)
+                with_slide([&](Raw& q, int a, int b, int) {
+                    Child ch = make(q, c, 1, a, b, std::countr_zero(tg), 63 - std::countl_zero(tg));
+                    ch.s.obj[side] |= O_CIBLES;
+                    ch.s.targets[side] = tg;
+                    ch.s.reached[side] = 0;
+                    check_objectives(ch.s, side);
+                    out.push_back(ch);
+                });
+            break;
+        }
+        default: break;
+        }
+        keep_best(from);
+    }
+};
+
+// Every action of the side to move.
+void children(const St& s, const Hist& h, bool cards, std::vector<Child>& out) {
+    out.clear();
+    int side = s.p.current_player();
+    if (s.frozen & (1 << side)) {   // Givre: a forced pass, not counted for the end
+        Child c; c.s = s;
+        c.s.frozen &= uint8_t(~(1 << side));
+        c.s.p.play(Move::none());
+        after_action(c.s, side, false, false, true);
+        out.push_back(c);
+        return;
+    }
+    Gen g(s, h, out);
+    g.normal();
+    bool may = !s.rest[side] && free_count(s) <= RULES.threshold && !(s.emb_turns[side] && s.emb_kind[side] == 1);
+    if (cards && may)
+        for (Hand hand = s.hand[side]; hand; hand &= hand - 1) g.card(uint8_t(hctz(hand)));
+    if (out.empty()) {
+        // No action: a pass. It counts for the end unless the side only waited for its rest.
+        Child c; c.s = s;
+        c.s.p.play(Move::none());
+        // Nor does the pass of a side whose slides are restricted for a while.
+        bool counts = !((s.rest[side] || (s.emb_turns[side] && s.emb_kind[side] == 1)) && s.hand[side]) && !s.restr_turns[side];
+        after_action(c.s, side, false, counts, true);
+        out.push_back(c);
+    }
+}
+bool terminal(const St& s) { return s.passes >= 2; }
+
+// ─── the AI ─────────────────────────────────────────────────────────────────
+struct AI {
+    int depth = 3;
+    long nodes = 0;
+    std::vector<std::vector<Child>> buf;
+    Hist hist;
+
+    int value(const St& s, int d, int alpha, int beta, int ply) {
+        nodes++;
+        int side = s.p.current_player();
+        if (terminal(s)) {
+            int diff = final_diff(s, side);
+            return diff * 1000 + (diff > 0 ? 200000 : diff < 0 ? -200000 : 0);
+        }
+        if (d == 0) return stat(s, side);
+        if (int(buf.size()) <= ply) buf.resize(ply + 1);
+        auto& ch = buf[ply];
+        children(s, hist, ply < RULES.card_plies, ch);
+        if (d >= 2 && ch.size() > 1) {
+            std::vector<std::pair<int, int>> ord;
+            for (size_t i = 0; i < ch.size(); i++) ord.push_back({-stat(ch[i].s, side), int(i)});
+            std::sort(ord.begin(), ord.end());
+            std::vector<Child> sorted;
+            for (auto& [v, i] : ord) sorted.push_back(ch[i]);
+            ch.swap(sorted);
+        }
+        int best = -1000000;
+        hist.push_back(s);
+        for (size_t i = 0; i < buf[ply].size(); i++) {
+            St c = buf[ply][i].s;
+            int v = -value(c, d - 1, -beta, -alpha, ply + 1);
+            if (v > best) best = v;
+            if (v > alpha) alpha = v;
+            if (alpha >= beta) break;
+        }
+        hist.pop_back();
+        return best;
+    }
+    Child choose(const St& s, const Hist& game, std::mt19937_64& rng) {
+        hist = game;
+        std::vector<Child> ch;
+        children(s, hist, true, ch);
+        if (ch.size() == 1) return ch[0];
+        int side = s.p.current_player();
+        std::vector<std::pair<int, int>> ord;
+        for (size_t i = 0; i < ch.size(); i++) ord.push_back({-stat(ch[i].s, side), int(i)});
+        std::sort(ord.begin(), ord.end());
+        int best = -1000000, alpha = -1000000;
+        std::vector<int> bests;
+        hist.push_back(s);
+        for (auto& [o, i] : ord) {
+            int v = -value(ch[i].s, depth - 1, -1000000, -alpha + 1, 1);
+            if (v > best) { best = v; bests = {i}; }
+            else if (v == best) bests.push_back(i);
+            if (v > alpha) alpha = v;
+        }
+        return ch[bests[rng() % bests.size()]];
+    }
+};
+
+// ─── games ──────────────────────────────────────────────────────────────────
+struct Result { int diff; int used[2]; int plies; };
+
+std::string describe(const Child& c) {
+    std::string s = c.card ? std::string(CARD_NAME[c.card]) + ": " : "";
+    if (c.a >= 0) s += sqname(c.a) + "-" + sqname(c.b);
+    if (c.x >= 0) s += " (" + sqname(c.x) + (c.y >= 0 ? "," + sqname(c.y) : "") + ")";
+    if (c.a < 0 && !c.card) s += "passe";
+    return s;
+}
+
+// A game from a random opening of `opening` ordinary plies; black and white hands.
+// The hands of a game: the permanent objectives leave the hand and are active at once.
+void deal(St& s, Hand hb, Hand hw) {
+    s.hand[0] = hb; s.hand[1] = hw;
+    for (int side = 0; side < 2; side++)
+        for (Hand h = s.hand[side]; h; h &= h - 1)
+            if (uint8_t o = permanent_objective(hctz(h))) { s.obj[side] |= o; s.hand[side] &= ~hbit(hctz(h)); }
+}
+
+// ev: the evaluation of each side (-1: RULES.eval).
+Result play_game(Hand hb, Hand hw, uint64_t seed, int depth, int opening, bool verbose = false, int ev_b = -1, int ev_w = -1) {
+    std::mt19937_64 rng(seed);
+    St s;
+    Yolah::MoveList ml;
+    for (int i = 0; i < opening; i++) {
+        s.p.moves(ml);
+        s.p.play(ml[rng() % ml.size()]);
+    }
+    deal(s, hb, hw);
+    AI ai; ai.depth = depth;
+    int ev[2] = {ev_b < 0 ? RULES.eval : ev_b, ev_w < 0 ? RULES.eval : ev_w};
+    Hist game;
+    std::mt19937_64 tie(seed * 7 + 1);
+    int n = 0;
+    while (!terminal(s) && n < 200) {
+        g_eval = ev[s.p.current_player()];
+        Child c = ai.choose(s, game, tie);
+        if (verbose) printf("%3d %s %s\n", s.p.nb_plies(), s.p.current_player() ? "B" : "N", describe(c).c_str());
+        game.push_back(s);
+        s = c.s;
+        n++;
+    }
+    Result r;
+    r.diff = final_diff(s, Yolah::BLACK);
+    // "played" for a permanent objective: reached
+    r.used[0] = s.used[0] + std::popcount(s.obj_done[0]) + ((s.obj[0] & O_DERNIER) && s.last_actor == 0);
+    r.used[1] = s.used[1] + std::popcount(s.obj_done[1]) + ((s.obj[1] & O_DERNIER) && s.last_actor == 1);
+    r.plies = n;
+    return r;
+}
+
+// ─── measures ───────────────────────────────────────────────────────────────
+struct Stat {
+    double sum = 0, sum2 = 0, wins = 0, wins2 = 0, n = 0, used = 0;
+    void add(double gain, double win, double u) {
+        sum += gain; sum2 += gain * gain;
+        wins += win; wins2 += win * win;
+        n++; used += u;
+    }
+    double mean() const { return sum / n; }
+    double ci() const { double m = mean(); return 1.96 * std::sqrt(std::max(0.0, sum2 / n - m * m) / n); }
+    double wmean() const { return wins / n; }
+    double wci() const { double m = wmean(); return 1.96 * std::sqrt(std::max(0.0, wins2 / n - m * m) / n); }
+};
+
+// Hand a against hand b over n openings, each played with both colours.
+// gain = (a's score − b's), averaged over the two games of an opening.
+Stat duel(Hand a, Hand b, int n, uint64_t seed0, int depth, int opening) {
+    std::vector<Result> rb(n), rw(n);
+#pragma omp parallel for schedule(dynamic)
+    for (int i = 0; i < n; i++) {
+        rb[i] = play_game(a, b, seed0 + i, depth, opening);
+        rw[i] = play_game(b, a, seed0 + i, depth, opening);
+    }
+    Stat st;
+    for (int i = 0; i < n; i++) {
+        double g = (rb[i].diff - rw[i].diff) / 2.0;
+        double w = ((rb[i].diff > 0) + 0.5 * (rb[i].diff == 0) + (rw[i].diff < 0) + 0.5 * (rw[i].diff == 0)) / 2.0;
+        double u = ((rb[i].used[0] > 0) + (rw[i].used[1] > 0)) / 2.0;
+        st.add(g, w, u);
+    }
+    return st;
+}
+
+Hand parse_hand(const std::string& s) {
+    Hand h = 0;
+    size_t i = 0;
+    while (i < s.size()) {
+        size_t j = s.find(',', i);
+        if (j == std::string::npos) j = s.size();
+        std::string tok = s.substr(i, j - i);
+        if (!tok.empty()) {
+            int c = std::stoi(tok);
+            if (c > 0 && c < NB_CARDS) h |= hbit(c);
+        }
+        i = j + 1;
+    }
+    return h;
+}
+
+int main(int argc, char** argv) {
+    magic::init();
+    zobrist::init();
+    init_tables();
+    std::string mode = argc > 1 ? argv[1] : "help";
+    auto opt = [&](const char* name, double def) {
+        for (int i = 2; i + 1 < argc; i++) if (!strcmp(argv[i], name)) return std::stod(argv[i + 1]);
+        return def;
+    };
+    auto sopt = [&](const char* name, const char* def) {
+        for (int i = 2; i + 1 < argc; i++) if (!strcmp(argv[i], name)) return std::string(argv[i + 1]);
+        return std::string(def);
+    };
+    int n = int(opt("--n", 200)), depth = int(opt("--depth", 3)), opening = int(opt("--opening", 4));
+    uint64_t seed = uint64_t(opt("--seed", 1));
+    RULES.threshold = int(opt("--threshold", 28));
+    RULES.reserve = int(1000 * opt("--reserve", 0.5));
+    RULES.card_plies = int(opt("--card-plies", 2));
+    RULES.bonus = int(opt("--bonus", 2));
+    RULES.eval = sopt("--eval", "heur") == "nnue";
+    std::string net = sopt("--net", "../../models/nnue_persp_k8_them_g046_qat_ib4f_ref2u_az20_distill.quantized.txt");   // from tmp/deck
+    if (RULES.eval || mode == "evalduel") NET = std::make_unique<NNUE_Persp>(net);
+    omp_set_num_threads(int(opt("--threads", 8)));
+
+    if (mode == "check") {
+        // Random games with random hands: 4 pieces a side, disjoint bitboards, an end.
+        std::mt19937_64 rng(seed);
+        long actions = 0, cards = 0;
+        int longest = 0;
+        for (int g = 0; g < n; g++) {
+            St s;
+            Hand hd[2] = {0, 0};
+            for (int side = 0; side < 2; side++)
+                for (int k = 0; k < 4; k++) hd[side] |= hbit(int(1 + rng() % (NB_CARDS - 1)));
+            deal(s, hd[0], hd[1]);
+            Hist h;
+            std::vector<Child> ch;
+            int plies = 0;
+            while (!terminal(s)) {
+                children(s, h, true, ch);
+                Child c = ch[rng() % ch.size()];
+                Raw r(c.s.p);
+                if (std::popcount(r.pc[0]) != 4 || std::popcount(r.pc[1]) != 4 || (r.pc[0] & r.pc[1]) || (r.hole & (r.pc[0] | r.pc[1]))) {
+                    printf("invariant broken by %s\n", describe(c).c_str());
+                    return 1;
+                }
+                actions++; cards += c.card != NONE;
+                h.push_back(s); s = c.s;
+                if (++plies > 300) { printf("no end after 300 actions\n"); return 1; }
+            }
+            longest = std::max(longest, plies);
+        }
+        printf("%d random games: %ld actions, %ld with a card, at most %d actions per game: ok\n", n, actions, cards, longest);
+    } else if (mode == "evalduel") {
+        // No card: the network (Black, then White) against the heuristic, at the same depth.
+        std::vector<Result> rb(n), rw(n);
+#pragma omp parallel for schedule(dynamic)
+        for (int i = 0; i < n; i++) {
+            rb[i] = play_game(0, 0, seed + i, depth, opening, false, 1, 0);
+            rw[i] = play_game(0, 0, seed + i, depth, opening, false, 0, 1);
+        }
+        Stat st;
+        for (int i = 0; i < n; i++) {
+            double g = (rb[i].diff - rw[i].diff) / 2.0;
+            double w = ((rb[i].diff > 0) + 0.5 * (rb[i].diff == 0) + (rw[i].diff < 0) + 0.5 * (rw[i].diff == 0)) / 2.0;
+            st.add(g, w, 0);
+        }
+        printf("reseau contre heuristique, profondeur %d : gain %+.2f +- %.2f, V %.1f%% +- %.1f%%\n",
+               depth, st.mean(), st.ci(), 100 * st.wmean(), 100 * st.wci());
+    } else if (mode == "list") {
+        for (int c = 1; c < NB_CARDS; c++) printf("%2d %s\n", c, CARD_NAME[c]);
+    } else if (mode == "game") {
+        Hand hb = parse_hand(sopt("--black", "")), hw = parse_hand(sopt("--white", ""));
+        Result r = play_game(hb, hw, seed, depth, opening, true);
+        printf("Noirs - Blancs = %d, cartes jouees %d / %d, %d demi-coups\n", r.diff, r.used[0], r.used[1], r.plies);
+    } else if (mode == "solo") {
+        // Each card alone against no card.
+        std::string only = sopt("--cards", "");
+        std::vector<int> list;
+        if (only.empty()) for (int c = 1; c < NB_CARDS; c++) list.push_back(c);
+        else for (Hand h = parse_hand(only); h; h &= h - 1) list.push_back(hctz(h));
+        printf("n=%d ouvertures x 2 couleurs, profondeur %d, card-plies %d, seuil %d cases libres, reserve %.2f pt, ouverture %d demi-coups\n",
+               n, depth, RULES.card_plies, RULES.threshold, RULES.reserve / 1000.0, opening);
+        printf("%-26s %8s %7s %14s %7s\n", "carte", "gain", "+-IC95", "V% +-IC95", "jouee%");
+        for (int c : list) {
+            auto t0 = std::chrono::steady_clock::now();
+            Stat st = duel(hbit(c), 0, n, seed, depth, opening);
+            double sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+            printf("%2d %-23s %+8.2f %7.2f %6.1f%% +-%4.1f%% %6.1f%%   (%.1f s)\n", c, CARD_NAME[c], st.mean(), st.ci(),
+                   100 * st.wmean(), 100 * st.wci(), 100 * st.used / st.n, sec);
+            fflush(stdout);
+        }
+    } else if (mode == "duel") {
+        auto t0 = std::chrono::steady_clock::now();
+        Hand a = parse_hand(sopt("--a", "")), b = parse_hand(sopt("--b", ""));
+        Stat st = duel(a, b, n, seed, depth, opening);
+        double sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+        printf("gain %+.2f +- %.2f, V %.1f%% +- %.1f%%, cartes jouees %.1f%%   (%.1f s)\n",
+               st.mean(), st.ci(), 100 * st.wmean(), 100 * st.wci(), 100 * st.used / st.n, sec);
+    } else if (mode == "tournament") {
+        // Format: --decks "nom1:1,2,3;nom2:4,5,6;..."
+        std::string spec = sopt("--decks", "");
+        std::vector<std::pair<std::string, Hand>> decks;
+        size_t pos = 0;
+        while (pos < spec.size()) {
+            size_t semi = spec.find(';', pos);
+            if (semi == std::string::npos) semi = spec.size();
+            std::string item = spec.substr(pos, semi - pos);
+            size_t col = item.find(':');
+            if (col != std::string::npos)
+                decks.push_back({item.substr(0, col), parse_hand(item.substr(col + 1))});
+            pos = semi + 1;
+        }
+        int m = int(decks.size());
+        if (m < 2) { printf("tournament: fournir au moins 2 paquets avec --decks \"nom1:a,b,c;nom2:d,e,f\"\n"); return 1; }
+        printf("Tournoi (%d paquets, n=%d ouvertures x 2 couleurs, profondeur %d, card-plies %d)\n", m, n, depth, RULES.card_plies);
+        std::vector<double> sum_w(m, 0.0), sum_g(m, 0.0);
+        for (int i = 0; i < m; i++) {
+            for (int j = i + 1; j < m; j++) {
+                auto t0 = std::chrono::steady_clock::now();
+                Stat st = duel(decks[i].second, decks[j].second, n, seed + uint64_t(i * 100 + j) * 1000ULL, depth, opening);
+                double sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+                double wr = 100.0 * st.wins / st.n;
+                sum_w[i] += wr; sum_w[j] += 100.0 - wr;
+                sum_g[i] += st.mean(); sum_g[j] -= st.mean();
+                printf("%-18s vs %-18s : gain %+6.2f +- %.2f, V %5.1f%%   (%.1f s)\n",
+                       decks[i].first.c_str(), decks[j].first.c_str(), st.mean(), st.ci(), wr, sec);
+                fflush(stdout);
+            }
+        }
+        std::vector<int> ord(m);
+        for (int i = 0; i < m; i++) ord[i] = i;
+        std::sort(ord.begin(), ord.end(), [&](int a, int b) { return sum_w[a] > sum_w[b]; });
+        printf("\nClassement :\n");
+        for (int r = 0; r < m; r++) {
+            int i = ord[r];
+            printf("  %2d. %-18s : V moyen %5.1f%%, gain moyen %+6.2f\n",
+                   r + 1, decks[i].first.c_str(), sum_w[i] / (m - 1), sum_g[i] / (m - 1));
+        }
+    } else {
+        printf("deck list | check | game --black 1,10 --white 19 | solo [--cards 1,2] | duel --a 1,2 --b 3 | tournament --decks \"A:1,2,3;B:4,5,6\"\n"
+               "options: --n openings, --depth plies, --card-plies plies, --threshold free squares, --reserve pts, --opening plies, --seed, --threads\n");
+    }
+}

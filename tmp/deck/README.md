@@ -1,0 +1,93 @@
+# Deck builder, v3: 77 cards and the cluster campaign
+
+v3 brings together:
+- the prototype of `~/tmp/yolah_deck` (cards 1–30);
+- Gemini's cards (31–46);
+- Astra's cards (47–56, without the duplicates Herse, Balayage and Astra's Riposte);
+- four new families:
+  - Embargo (57–61);
+  - restrictions of movement (62–66);
+  - Abnégation (67–69);
+  - objectives (70–77).
+
+`deck.cpp` is compiled with the engine's sources of this repository, which it does not modify (`build.sh`).
+With `--eval nnue`, it uses dev's network, `models/nnue_persp_k8_them_g046_qat_ib4f_ref2u_az20_distill.quantized.txt` (the file of `config/search_study/dev_u29.cfg`).
+Run the commands from `tmp/deck`.
+
+## Commands
+
+    ./build.sh                                  (ARCH=x86-64-v3 on the cluster)
+    ./deck list
+    ./deck check --n 3000                       random games: 4 pieces a side, an end
+    ./deck game --black 50,57 --white 11,77 --depth 3 --card-plies 3 --eval nnue
+    ./deck solo --cards 1,2 --n 100 --depth 3 --card-plies 3 --eval nnue
+    ./deck duel --a 28 --b 11 ...
+    ./deck evalduel --n 100 --depth 3           network against heuristic, no card
+
+## The AI
+
+The AI is an alpha-beta search at fixed depth. Its leaves are valued with:
+- with `--eval nnue`, dev's network: a value in [−1, 1], counted as 4 points per unit (it does not see the score); otherwise, the minimax heuristic;
+- 1 point = 1000;
+- 0.5 point for each card in hand;
+- the progress towards the objectives.
+
+At equal depth, the network wins 97 % of its games against the heuristic (`evalduel`, 200 games, depths 2 and 3).
+
+## The new rules
+
+**Embargo.** After the slide, during the opponent's next N turns, the opponent is penalised for playing a card. The penalty is one of:
+- 2 points to us;
+- no card can be played at all;
+- the turn after its card is lost.
+
+**Tour / Fou / Lenteur.** After the slide, for N turns, the slides of the opponent (or of both sides) are limited:
+- Tour: orthogonal directions only;
+- Fou: diagonal directions only;
+- Lenteur: at most 2 squares.
+
+Jumps are not limited. A pass caused by a restriction does not count towards the end of the game.
+
+**Abnégation (k).** Before the slide, one of our pieces gives k of its free neighbours: they are closed. In exchange, k holes next to our other pieces are opened. The number of free squares stays the same.
+
+**Objectives.** Reaching an objective gives 2 points (`--bonus`). There are two kinds:
+- permanent: active from the start, never played;
+- declared: played as a card, after the slide.
+
+| Objective | Reached when |
+|---|---|
+| Alignement | 3 of our pieces are on one line, file or diagonal |
+| Geôlier | an enemy piece has no free neighbour left after our action |
+| Territoire | a region of 8 free squares touches our pieces and no enemy piece |
+| Dernier mot | we play the last action of the game |
+| Cibles | two free squares are chosen when the card is played; a piece of ours has stood on each |
+
+The effects of the other cards are in `deck.cpp`, in `Gen::card`, each with its comment.
+
+## The campaign (`cluster/`)
+
+On the cluster, `git pull` the repository. Then, from a login node, in `tmp/deck`:
+
+    bash cluster/run.sh submit a       # 154 tasks: each card alone, depths 3 and 4, 1000 openings × 2 colours
+    bash cluster/run.sh submit b       # 66 tasks: 10 counters + the empty hand against 6 big cards, depth 3
+    bash cluster/run.sh status
+    bash cluster/run.sh resubmit a     # the lost tasks (time limit, node failure)
+    python3 cluster/bilan.py > cluster/bilan.md
+
+Once a and b are done:
+
+    python3 cluster/plan.py prices     # price = 2 × gain at depth 4, at least 1; counters: their gain in b
+    bash cluster/run.sh submit c       # pairs (interactions), small cards against a big one at equal price
+    bash cluster/run.sh submit d       # tournaments of 12 decks at budgets 4, 8 and 12
+
+Each task:
+- compiles the prototype for its node;
+- runs on 8 cores;
+- writes `cluster/results/<phase>/<id>.txt`, which ends with `# STATUS=OK`.
+
+The nodes `crn02-07` and `crn13-15` are excluded.
+
+Measured locally (8 cores, network), for 1000 openings:
+- about 8 minutes per task at depth 3;
+- about 30 to 60 minutes at depth 4;
+- Glissement, Pont and Abnégation are the slowest cards.

@@ -1,0 +1,109 @@
+#!/usr/bin/env python3
+"""The tables of the campaign, in Markdown (partial while tasks are missing).
+
+    python3 cluster/bilan.py > cluster/bilan.md
+"""
+import itertools
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import plan  # noqa: E402
+
+names = plan.cards()
+nm = lambda c: f"{c} {names.get(c, '?')}"
+
+
+def missing(phase):
+    m = os.path.join(plan.MAN, phase + ".tsv")
+    if not os.path.exists(m):
+        return None
+    total = sum(1 for _ in open(m))
+    return total, total - len(plan.results(phase))
+
+
+def header(phase, title):
+    st = missing(phase)
+    if st is None:
+        return False
+    total, miss = st
+    print(f"\n## {title}\n")
+    print(f"{total - miss}/{total} tâches terminées.\n")
+    return True
+
+
+if header("a", "a. Cartes seules contre une main vide"):
+    r = plan.results("a")
+    print("Gain en points (± IC 95 %), V % (demi-point par nul), jouée % : part des parties où la carte sert "
+          "(pour un objectif permanent : atteint).\n")
+    print("| Carte | gain p3 | V% p3 | jouée p3 | gain p4 | V% p4 | jouée p4 |")
+    print("|---|---|---|---|---|---|---|")
+    key = lambda c: -(r.get(f"solo_d4_{c}") or r.get(f"solo_d3_{c}") or (-99,))[0]
+    for c in sorted(names, key=key):
+        cells = []
+        for d in (3, 4):
+            x = r.get(f"solo_d{d}_{c}")
+            cells += [f"{x[0]:+.2f} ± {x[1]:.2f}", f"{x[2]:.1f}", f"{x[3]:.0f}"] if x else ["", "", ""]
+        print(f"| {nm(c)} | " + " | ".join(cells) + " |")
+
+if header("b", "b. Contres (profondeur 3)"):
+    r = plan.results("b")
+    print("Gain de la main du contre face à l'attaquant ; entre parenthèses, l'écart à la main vide.\n")
+    print("| Contre | " + " | ".join(names[a] for a in plan.ATTACKERS) + " |")
+    print("|---|" + "---|" * len(plan.ATTACKERS))
+    for c in [0] + plan.COUNTERS:
+        cells = []
+        for a in plan.ATTACKERS:
+            x, e = r.get(f"b_{c}_vs_{a}"), r.get(f"b_0_vs_{a}")
+            if not x:
+                cells.append("")
+            elif c and e:
+                cells.append(f"{x[0]:+.2f} ({x[0] - e[0]:+.2f}), joué {x[3]:.0f} %")
+            else:
+                cells.append(f"{x[0]:+.2f}")
+        print(f"| {nm(c) if c else 'main vide'} | " + " | ".join(cells) + " |")
+
+if header("c", "c. Paires et petites cartes contre une grosse (profondeur 3)"):
+    r, a = plan.results("c"), plan.results("a")
+    g3 = {c: a[f"solo_d3_{c}"] for c in names if f"solo_d3_{c}" in a}
+    print("Interaction = gain de la paire − somme des gains seuls (négatif : les deux cartes se gênent).\n")
+    print("| Paire | gain paire | somme des seules | interaction |")
+    print("|---|---|---|---|")
+    rows = []
+    for label, x in r.items():
+        if label.startswith("pair_"):
+            i, j = map(int, label.split("_")[1:])
+            if i in g3 and j in g3:
+                s = g3[i][0] + g3[j][0]
+                ci = (x[1] ** 2 + g3[i][1] ** 2 + g3[j][1] ** 2) ** 0.5
+                rows.append((x[0] - s, f"| {nm(i)} + {nm(j)} | {x[0]:+.2f} | {s:+.2f} | {x[0] - s:+.2f} ± {ci:.2f} |"))
+    for _, l in sorted(rows):
+        print(l)
+    print("\n| Petites cartes | contre | gain des petites |")
+    print("|---|---|---|")
+    for label, x in sorted(r.items()):
+        if label.startswith("small_"):
+            parts = label.split("_")
+            big = int(parts[-1])
+            small = [int(v) for v in parts[1:-2]]
+            print(f"| {' + '.join(nm(c) for c in small)} | {nm(big)} | {x[0]:+.2f} ± {x[1]:.2f} (V {x[2]:.1f} %) |")
+
+if header("d", "d. Tournois de paquets (profondeur 3)"):
+    r = plan.results("d")
+    for budget in (4, 8, 12):
+        f = os.path.join(plan.MAN, f"decks_{budget}.tsv")
+        if not os.path.exists(f):
+            continue
+        decks = {l.split("\t")[0]: l.rstrip("\n").split("\t")[1:] for l in open(f)}
+        pts = {d: [] for d in decks}
+        for a, b in itertools.combinations(sorted(decks), 2):
+            x = r.get(f"t{budget}_{a}_vs_{b}")
+            if x:
+                pts[a].append(x[2]); pts[b].append(100 - x[2])
+        print(f"\n### Budget {budget}\n")
+        print("| Paquet | cartes | prix | V % moyen | duels |")
+        print("|---|---|---|---|---|")
+        for d in sorted(decks, key=lambda d: -(sum(pts[d]) / len(pts[d]) if pts[d] else 0)):
+            hand, price = decks[d]
+            v = f"{sum(pts[d]) / len(pts[d]):.1f}" if pts[d] else ""
+            print(f"| {d} | {', '.join(nm(int(c)) for c in hand.split(','))} | {price} | {v} | {len(pts[d])} |")
