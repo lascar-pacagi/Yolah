@@ -9,6 +9,7 @@
 #
 #     bash nnue/sixsix_solve.sh            # on the login node: submits the array
 #     bash nnue/sixsix_solve.sh status     # tasks solved, running, the values so far
+#     bash nnue/sixsix_solve.sh combine    # the values so far again, with the current solver (combined.txt)
 #     bash nnue/sixsix_solve.sh resubmit   # the tasks with no result and not queued (time limit, node failure,
 #                                          # maintenance); a value left in task_<i>.tmp is kept first
 #     bash nnue/sixsix_solve.sh prioritize # the pending tasks that decide the start's value go first
@@ -101,6 +102,15 @@ if [[ "${STAGE}" == "restrategy" ]]; then
     if [[ ${#todo[@]} -eq 0 ]]; then echo "no solved task without its policy"; exit 0; fi
     echo "solving ${#todo[@]} tasks again for their policy"
     submit "$(IFS=,; echo "${todo[*]}")" 1 5000 sixsix_redo
+    exit 0
+fi
+
+if [[ "${STAGE}" == "combine" ]]; then
+    # combined.txt is written by each task at its end, with the solver built when it started:
+    # written again here with the current one.
+    login_solver
+    run bash -c "${BUILD_DIR}/sixsix_solve --combine /work/results/task_*.txt > /work/combined.tmp && mv /work/combined.tmp /work/combined.txt"
+    tail -2 "${OUT_DIR}/combined.txt"
     exit 0
 fi
 
