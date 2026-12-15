@@ -132,7 +132,14 @@ def prices():
 
 # ── phases ─────────────────────────────────────────────────────────────────
 def phase_a():
-    write("a", [solo(d, c) for d in (3, 4) for c in sorted(cards())])
+    """Cards added later go after the tasks already listed: the ids of the submitted tasks
+    do not change (then: run.sh resubmit a)."""
+    rows, man = [], os.path.join(MAN, "a.tsv")
+    if os.path.exists(man):
+        rows = [tuple(l.rstrip("\n").split("\t")[1:]) for l in open(man)]
+    have = {label for label, _ in rows}
+    rows += [t for d in (3, 4) for c in sorted(cards()) if (t := solo(d, c))[0] not in have]
+    write("a", rows)
 
 
 def phase_b():

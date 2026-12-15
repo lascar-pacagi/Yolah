@@ -1,4 +1,4 @@
-# Deck builder, v3: 77 cards and the cluster campaign
+# Deck builder: 88 cards and the cluster campaign
 
 v3 brings together:
 - the prototype of `~/tmp/yolah_deck` (cards 1–30);
@@ -8,7 +8,8 @@ v3 brings together:
   - Embargo (57–61);
   - restrictions of movement (62–66);
   - Abnégation (67–69);
-  - objectives (70–77).
+  - objectives (70–77);
+  - Roi (78–81), Zone interdite (82–85), Fraternité (86–88).
 
 `deck.cpp` is compiled with the engine's sources of this repository, which it does not modify (`build.sh`).
 With `--eval nnue`, it uses dev's network, `models/nnue_persp_k8_them_g046_qat_ib4f_ref2u_az20_distill.quantized.txt` (the file of `config/search_study/dev_u29.cfg`).
@@ -62,17 +63,25 @@ Jumps are not limited. A pass caused by a restriction does not count towards the
 | Dernier mot | we play the last action of the game |
 | Cibles | two free squares are chosen when the card is played; a piece of ours has stood on each |
 
+**Roi.** After the slide, an enemy piece is designated: one with 1 or 2 free neighbours (78, 79), or with 3 or more (80, 81). If it has no free neighbour left after any action during the opponent's next 3 or 5 turns, the game ends and we win (the score difference counts as at least +1). The piece is followed when it moves. The hunt ends if it cannot be followed (several enemy pieces moved, as after a Machine).
+
+**Zone interdite.** Before the slide, 2 or 3 free squares are chosen among those the opponent reaches. During the opponent's next 3 or 5 turns, its pieces can neither stop on them nor cross them, and its cards cannot touch them. A pass caused by the zone does not count towards the end of the game. The AI picks the zones from the 6 squares it values most once closed.
+
+**Fraternité (permanent objectives).** Reached when one of our actions forms a group of 2, 3 or 4 touching pieces (horizontally, vertically or diagonally): 1, 2 or 3 points. At the start, d5-e4 and d4-e5 already touch: a group present before the action does not count.
+
 The effects of the other cards are in `deck.cpp`, in `Gen::card`, each with its comment.
 
 ## The campaign (`cluster/`)
 
 On the cluster, `git pull` the repository. Then, from a login node, in `tmp/deck`:
 
-    bash cluster/run.sh submit a       # 154 tasks: each card alone, depths 3 and 4, 1000 openings × 2 colours
+    bash cluster/run.sh submit a       # 176 tasks: each card alone, depths 3 and 4, 1000 openings × 2 colours
     bash cluster/run.sh submit b       # 66 tasks: 10 counters + the empty hand against 6 big cards, depth 3
     bash cluster/run.sh status
     bash cluster/run.sh resubmit a     # the lost tasks (time limit, node failure)
     python3 cluster/bilan.py > cluster/bilan.md
+
+Cards added later: `python3 cluster/plan.py a` appends their tasks after those already listed (the ids do not change), then `bash cluster/run.sh resubmit a` submits only the tasks neither done nor queued.
 
 Once a and b are done:
 

@@ -50,6 +50,12 @@ enum Card : uint8_t {
     ABNEGATION2, ABNEGATION3, ABNEGATION_TOUT,
     // Objectives (70..77): permanent ones are active from the start, declared ones are played
     ALIGN_PERM, ALIGN_DECL, GEOLIER_PERM, GEOLIER_DECL, DERNIER_MOT, TERRITOIRE_PERM, TERRITOIRE_DECL, CIBLES,
+    // Roi (78..81): an enemy piece with 1-2 or 3+ free neighbours, 3 or 5 turns;
+    // Zone interdite (82..85): 2 or 3 squares, 3 or 5 turns
+    ROI_PROCHE3, ROI_PROCHE5, ROI_LOIN3, ROI_LOIN5,
+    ZONE2_3, ZONE2_5, ZONE3_3, ZONE3_5,
+    // Fraternité (86..88, permanent objectives): 2, 3 or 4 of our pieces touching
+    FRAT2, FRAT3, FRAT4,
     NB_CARDS
 };
 const char* CARD_NAME[NB_CARDS] = {
@@ -73,6 +79,10 @@ const char* CARD_NAME[NB_CARDS] = {
     "Abnegation (2)", "Abnegation (3)", "Abnegation (toutes)",
     "Alignement (permanent)", "Alignement (declare)", "Geolier (permanent)", "Geolier (declare)", "Dernier mot",
     "Territoire (permanent)", "Territoire (declare)", "Cibles",
+    "Roi (1-2 libertes, 3 tours)", "Roi (1-2 libertes, 5 tours)", "Roi (3+ libertes, 3 tours)", "Roi (3+ libertes, 5 tours)",
+    "Zone interdite (2 cases, 3 tours)", "Zone interdite (2 cases, 5 tours)",
+    "Zone interdite (3 cases, 3 tours)", "Zone interdite (3 cases, 5 tours)",
+    "Fraternite (2 pieces, +1)", "Fraternite (3 pieces, +2)", "Fraternite (4 pieces, +3)",
 };
 static_assert(sizeof(CARD_NAME) / sizeof(CARD_NAME[0]) == NB_CARDS);
 // The objective of a permanent card (active from the start, never played), 0 otherwise.
@@ -82,6 +92,9 @@ uint8_t permanent_objective(int c) {
     case 72: return 2;    // O_GEOLIER
     case 74: return 4;    // O_DERNIER
     case 75: return 8;    // O_TERRITOIRE
+    case 86: return 32;   // O_FRAT2
+    case 87: return 64;   // O_FRAT3
+    case 88: return 128;  // O_FRAT4
     default: return 0;
     }
 }
@@ -133,6 +146,14 @@ struct St {
     uint8_t obj[2] = {0, 0}, obj_done[2] = {0, 0};
     uint64_t targets[2] = {0, 0}, reached[2] = {0, 0};
     int8_t last_actor = -1;      // the side of the last action that was not a pass (Dernier mot)
+    uint8_t group[2] = {0, 0};   // Fraternité: the largest group of touching pieces after the last action
+    // Roi of a side: the enemy piece hunted (its square, followed when it moves), the
+    // enemy's turns left; enclosed in time, the side wins the game.
+    uint8_t king[2] = {64, 64}, king_turns[2] = {0, 0};
+    int8_t hunt_won = -1;
+    // Zone interdite against a side: squares where it can neither stop nor pass, turns left.
+    uint64_t zone[2] = {0, 0};
+    uint8_t zone_turns[2] = {0, 0};
 };
 
 struct Child {
@@ -179,7 +200,12 @@ void init_tables() {
 // ─── objectives ─────────────────────────────────────────────────────────────
 // Reached after an action of their side, they give RULES.bonus points at once
 // (Dernier mot: at the end of the game, to the side of the last action).
-enum Obj : uint8_t { O_ALIGN = 1, O_GEOLIER = 2, O_DERNIER = 4, O_TERRITOIRE = 8, O_CIBLES = 16 };
+// Fraternité: reached when an action of its side forms a group of 2, 3 or 4 touching pieces
+// (the group at the start does not count); 1, 2 or 3 points.
+enum Obj : uint8_t { O_ALIGN = 1, O_GEOLIER = 2, O_DERNIER = 4, O_TERRITOIRE = 8, O_CIBLES = 16,
+                     O_FRAT2 = 32, O_FRAT3 = 64, O_FRAT4 = 128 };
+int obj_bonus(int o) { return o == O_FRAT2 ? 1 : o == O_FRAT3 ? 2 : o == O_FRAT4 ? 3 : RULES.bonus; }
+int frat_size(int o) { return o == O_FRAT2 ? 2 : o == O_FRAT3 ? 3 : 4; }
 constexpr int TERRITORY = 8;   // Territoire: a region of at least this many free squares
 
 // The most pieces of `pc` on one rank, file or diagonal.
@@ -196,6 +222,20 @@ int fewest_liberties(uint64_t pc, uint64_t free) {
     int m = 9;
     for (uint64_t b = pc; b; b &= b - 1) m = std::min(m, std::popcount(AROUND8[std::countr_zero(b)] & free));
     return m;
+}
+// The largest group of 8-connected pieces of `pc`.
+int largest_group(uint64_t pc) {
+    int best = 0;
+    while (pc) {
+        uint64_t g = pc & -pc, grow;
+        do {
+            grow = g;
+            for (uint64_t b = g; b; b &= b - 1) g |= AROUND8[std::countr_zero(b)] & pc;
+        } while (g != grow);
+        pc &= ~g;
+        best = std::max(best, std::popcount(g));
+    }
+    return best;
 }
 // The largest region (8-connected free squares) next to `own` and to no piece of `other`.
 int largest_own_region(uint64_t own, uint64_t other, uint64_t free) {
@@ -224,23 +264,33 @@ bool reached(const St& c, int side, uint8_t o) {
     case O_GEOLIER: return fewest_liberties(other, fr) == 0;
     case O_TERRITOIRE: return largest_own_region(own, other, fr) >= TERRITORY;
     case O_CIBLES: return c.targets[side] && (c.reached[side] & c.targets[side]) == c.targets[side];
+    case O_FRAT2: case O_FRAT3: case O_FRAT4:
+        return c.group[side] < frat_size(o) && largest_group(own) >= frat_size(o);
     default: return false;
     }
 }
 void check_objectives(St& c, int side) {
     c.reached[side] |= c.p.bitboard(uint8_t(side)) & c.targets[side];
-    for (uint8_t o = 1; o < 32; o <<= 1) {
+    for (int o = 1; o < 256; o <<= 1) {
         if (!(c.obj[side] & o) || (c.obj_done[side] & o) || o == O_DERNIER) continue;
-        if (!reached(c, side, o)) continue;
-        c.obj_done[side] |= o;
+        if (!reached(c, side, uint8_t(o))) continue;
+        c.obj_done[side] |= uint8_t(o);
         Raw r(c.p);
-        r.sc[side] += uint16_t(RULES.bonus);
+        r.sc[side] += uint16_t(obj_bonus(o));
         r.put(c.p);
     }
+}
+// Fraternité: the groups after an action, the reference for the next one.
+void note_groups(St& c) {
+    for (int t = 0; t < 2; t++) c.group[t] = uint8_t(largest_group(c.p.bitboard(uint8_t(t))));
 }
 // The final score difference for `side`, with Dernier mot.
 int final_diff(const St& s, int side) {
     int d = s.p.score(uint8_t(side));
+    if (s.hunt_won >= 0) {   // Roi: the hunter wins, by at least a point
+        int w = s.hunt_won == side ? 1 : -1;
+        return w * std::max(1, w * d);
+    }
     for (int t = 0; t < 2; t++)
         if ((s.obj[t] & O_DERNIER) && s.last_actor == t) d += (t == side ? 1 : -1) * RULES.bonus;
     return d;
@@ -248,19 +298,29 @@ int final_diff(const St& s, int side) {
 // How far `side` is from its objectives not reached, in thousandths of a point (it guides
 // the AI, which would only see an objective a few plies away).
 int progress(const St& c, int side) {
+    int hunt = 0;
+    if (c.king_turns[side] && c.king[side] < 64) {   // Roi: the fewer free neighbours, the closer the win
+        int lib = std::popcount(AROUND8[c.king[side]] & c.p.free_squares());
+        hunt = lib ? 4000 / lib : 0;
+    }
     uint8_t todo = c.obj[side] & ~c.obj_done[side];
-    if (!todo) return 0;
+    if (!todo) return hunt;
     Raw r(c.p);
     uint64_t own = r.pc[side], other = r.pc[1 - side], fr = r.free();
     double p = 0;
     if (todo & O_GEOLIER) { int m = fewest_liberties(other, fr); p += m == 1 ? 0.5 : m == 2 ? 0.25 : 0; }
+    for (int o : {O_FRAT2, O_FRAT3, O_FRAT4})
+        if (todo & o) {   // a group one piece short, not formed yet
+            int g = largest_group(own);
+            if (c.group[side] < frat_size(o) && g == frat_size(o) - 1) p += 0.3 * obj_bonus(o) / RULES.bonus;
+        }
     if (todo & O_TERRITOIRE) p += 0.5 * std::min(0.9, largest_own_region(own, other, fr) / double(TERRITORY));
     if (todo & O_CIBLES) {
         uint64_t open = c.targets[side] & ~c.reached[side], att = 0, occ = r.occ();
         for (uint64_t b = own; b; b &= b - 1) att |= attacks_bb(Square(std::countr_zero(b)), occ);
         p += 0.5 * std::popcount(c.reached[side] & c.targets[side]) / 2.0 + 0.2 * std::popcount(open & att & fr);
     }
-    return int(1000 * RULES.bonus * p);
+    return hunt + int(1000 * RULES.bonus * p);
 }
 
 // Bookkeeping after an action of `side`.
@@ -273,7 +333,28 @@ void after_action(St& c, int side, bool card, bool pass_counts, bool pass) {
     else { c.passes = 0; c.last_actor = int8_t(side); }
     if (c.emb_turns[side]) c.emb_turns[side]--;
     if (c.restr_turns[side] && --c.restr_turns[side] == 0) { c.dirs[side] = 255; c.maxlen[side] = 7; }
+    if (c.zone_turns[side] && --c.zone_turns[side] == 0) c.zone[side] = 0;
     if (!pass) check_objectives(c, side);
+    note_groups(c);
+    // Roi: the hunted piece of each hunter, enclosed or not
+    for (int t = 0; t < 2 && c.hunt_won < 0; t++) {
+        if (!c.king_turns[t]) continue;
+        if (c.king[t] >= 64 || !(c.p.bitboard(uint8_t(1 - t)) & bit(c.king[t]))) { c.king_turns[t] = 0; continue; }
+        if (!(AROUND8[c.king[t]] & c.p.free_squares())) c.hunt_won = int8_t(t);
+        else if (side == 1 - t && --c.king_turns[t] == 0) c.king[t] = 64;
+    }
+}
+// Roi: after a change of the board, the hunted pieces follow their moves (one enemy piece
+// moved: it is followed; the hunt ends if the piece cannot be found).
+void follow_kings(St& c, const St& before) {
+    for (int t = 0; t < 2; t++) {
+        if (!c.king_turns[t] || c.king[t] >= 64) continue;
+        uint64_t was = before.p.bitboard(uint8_t(1 - t)), now = c.p.bitboard(uint8_t(1 - t));
+        if (now & bit(c.king[t])) continue;
+        uint64_t gone = was & ~now, came = now & ~was;
+        if (gone == bit(c.king[t]) && std::popcount(came) == 1) c.king[t] = uint8_t(std::countr_zero(came));
+        else { c.king[t] = 64; c.king_turns[t] = 0; }
+    }
 }
 
 // ─── the actions ────────────────────────────────────────────────────────────
@@ -314,7 +395,7 @@ struct Gen {
 
     Gen(const St& s_, const Hist& h_, std::vector<Child>& o) : s(s_), h(h_), out(o) {
         side = s.p.current_player(); opp = 1 - side;
-        forbid = s.shield_vs == side ? s.shield : 0;
+        forbid = (s.shield_vs == side ? s.shield : 0) | (s.zone_turns[side] ? s.zone[side] : 0);
     }
     bool blocked(uint64_t touched) const { return touched & forbid; }
 
@@ -332,6 +413,7 @@ struct Gen {
             if (s.emb_turns[side] && s.emb_kind[side] == 0) { Raw z(c.s.p); z.sc[opp] += 2; z.put(c.s.p); }   // Embargo
             if (s.emb_turns[side] && s.emb_kind[side] == 2) c.s.frozen |= uint8_t(1 << side);
         }
+        follow_kings(c.s, s);
         after_action(c.s, side, card != NONE, false, false);
         return c;
     }
@@ -1044,6 +1126,63 @@ struct Gen {
                 });
             break;
         }
+        // ── Roi: the slide, then an enemy piece is hunted ──
+        case ROI_PROCHE3: case ROI_PROCHE5: case ROI_LOIN3: case ROI_LOIN5: {
+            bool near = c == ROI_PROCHE3 || c == ROI_PROCHE5;
+            int turns = c == ROI_PROCHE3 || c == ROI_LOIN3 ? 3 : 5;
+            with_slide([&](Raw& q, int a, int b, int) {
+                uint64_t qfr = q.free();
+                for (uint64_t bb = q.pc[opp]; bb; bb &= bb - 1) {
+                    int t = std::countr_zero(bb), lib = std::popcount(AROUND8[t] & qfr);
+                    if (lib == 0 || (near ? lib > 2 : lib < 3)) continue;
+                    Child ch = make(q, c, 1, a, b, t);
+                    if (ch.s.hunt_won >= 0) continue;
+                    ch.s.king[side] = uint8_t(t);
+                    ch.s.king_turns[side] = uint8_t(turns);
+                    out.push_back(ch);
+                }
+            });
+            break;
+        }
+        // ── Zone interdite: Y free squares the opponent can neither stop on nor pass, then the slide ──
+        case ZONE2_3: case ZONE2_5: case ZONE3_3: case ZONE3_5: {
+            int y = c == ZONE2_3 || c == ZONE2_5 ? 2 : 3;
+            int turns = c == ZONE2_3 || c == ZONE3_3 ? 3 : 5;
+            // the squares the opponent reaches in one slide, ranked by our value once closed;
+            // the zones from the best 6
+            uint64_t att = 0;
+            for (uint64_t bb = r.pc[opp]; bb; bb &= bb - 1) att |= attacks_bb(Square(std::countr_zero(bb)), occ);
+            att &= fr & ~forbid;
+            std::vector<std::pair<int, int>> one;
+            Yolah yy;
+            for (uint64_t t = att; t; t &= t - 1) {
+                Raw q = r; q.hole |= t & -t; q.put(yy);
+                one.push_back({-stat(yy, side), std::countr_zero(t)});
+            }
+            std::sort(one.begin(), one.end());
+            if (one.size() > 6) one.resize(6);
+            if (int(one.size()) < y) break;
+            std::vector<std::pair<int, uint64_t>> zones;
+            int n = int(one.size());
+            auto add = [&](uint64_t z) { Raw q = r; q.hole |= z; q.put(yy); zones.push_back({-stat(yy, side), z}); };
+            for (int i = 0; i < n; i++)
+                for (int j = i + 1; j < n; j++) {
+                    uint64_t z = bit(one[i].second) | bit(one[j].second);
+                    if (y == 2) add(z);
+                    else for (int k = j + 1; k < n; k++) add(z | bit(one[k].second));
+                }
+            std::sort(zones.begin(), zones.end());
+            if (int(zones.size()) > KE) zones.resize(KE);
+            for (auto& [v, z] : zones)
+                with_slide([&](Raw& q, int a, int b, int) {
+                    if (q.pc[side] & z) return;   // our piece stopped on it: not a free square any more
+                    Child ch = make(q, c, 1, a, b, std::countr_zero(z), 63 - std::countl_zero(z));
+                    ch.s.zone[opp] = z;
+                    ch.s.zone_turns[opp] = uint8_t(turns);
+                    out.push_back(ch);
+                });
+            break;
+        }
         default: break;
         }
         keep_best(from);
@@ -1072,12 +1211,12 @@ void children(const St& s, const Hist& h, bool cards, std::vector<Child>& out) {
         Child c; c.s = s;
         c.s.p.play(Move::none());
         // Nor does the pass of a side whose slides are restricted for a while.
-        bool counts = !((s.rest[side] || (s.emb_turns[side] && s.emb_kind[side] == 1)) && s.hand[side]) && !s.restr_turns[side];
+        bool counts = !((s.rest[side] || (s.emb_turns[side] && s.emb_kind[side] == 1)) && s.hand[side]) && !s.restr_turns[side] && !s.zone_turns[side];
         after_action(c.s, side, false, counts, true);
         out.push_back(c);
     }
 }
-bool terminal(const St& s) { return s.passes >= 2; }
+bool terminal(const St& s) { return s.passes >= 2 || s.hunt_won >= 0; }
 
 // ─── the AI ─────────────────────────────────────────────────────────────────
 struct AI {
@@ -1157,6 +1296,7 @@ void deal(St& s, Hand hb, Hand hw) {
     for (int side = 0; side < 2; side++)
         for (Hand h = s.hand[side]; h; h &= h - 1)
             if (uint8_t o = permanent_objective(hctz(h))) { s.obj[side] |= o; s.hand[side] &= ~hbit(hctz(h)); }
+    note_groups(s);
 }
 
 // ev: the evaluation of each side (-1: RULES.eval).
