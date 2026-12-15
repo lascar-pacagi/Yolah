@@ -175,7 +175,9 @@ def prices():
 
 # ── phases ─────────────────────────────────────────────────────────────────
 def phase_a():
-    write("a", [solo(d, c) for d in (3, 4) for c in sorted(cards())])
+    """The cards added later go after the tasks already listed; the Blindages are left out
+    (alone they are worth nothing)."""
+    write("a", [solo(d, c) for d in (3, 4) for c in sorted(cards()) if c not in set(SHIELDED) | {103}])
 
 
 def phase_b():

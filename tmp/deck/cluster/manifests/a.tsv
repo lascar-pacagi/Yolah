@@ -202,3 +202,11 @@
 202	solo_d4_100	solo --cards 100 --n 1000 --depth 4 --card-plies 4 --seed 1 --eval nnue --threshold 28 --reserve 0.5 --bonus 2
 203	solo_d4_101	solo --cards 101 --n 1000 --depth 4 --card-plies 4 --seed 1 --eval nnue --threshold 28 --reserve 0.5 --bonus 2
 204	solo_d4_102	solo --cards 102 --n 1000 --depth 4 --card-plies 4 --seed 1 --eval nnue --threshold 28 --reserve 0.5 --bonus 2
+205	solo_d3_110	solo --cards 110 --n 1000 --depth 3 --card-plies 3 --seed 1 --eval nnue --threshold 28 --reserve 0.5 --bonus 2
+206	solo_d3_111	solo --cards 111 --n 1000 --depth 3 --card-plies 3 --seed 1 --eval nnue --threshold 28 --reserve 0.5 --bonus 2
+207	solo_d3_112	solo --cards 112 --n 1000 --depth 3 --card-plies 3 --seed 1 --eval nnue --threshold 28 --reserve 0.5 --bonus 2
+208	solo_d3_113	solo --cards 113 --n 1000 --depth 3 --card-plies 3 --seed 1 --eval nnue --threshold 28 --reserve 0.5 --bonus 2
+209	solo_d4_110	solo --cards 110 --n 1000 --depth 4 --card-plies 4 --seed 1 --eval nnue --threshold 28 --reserve 0.5 --bonus 2
+210	solo_d4_111	solo --cards 111 --n 1000 --depth 4 --card-plies 4 --seed 1 --eval nnue --threshold 28 --reserve 0.5 --bonus 2
+211	solo_d4_112	solo --cards 112 --n 1000 --depth 4 --card-plies 4 --seed 1 --eval nnue --threshold 28 --reserve 0.5 --bonus 2
+212	solo_d4_113	solo --cards 113 --n 1000 --depth 4 --card-plies 4 --seed 1 --eval nnue --threshold 28 --reserve 0.5 --bonus 2

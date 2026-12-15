@@ -1,4 +1,4 @@
-# Deck builder: 109 cards and the cluster campaign
+# Deck builder: 113 cards and the cluster campaign
 
 v3 brings together:
 - the prototype of `~/tmp/yolah_deck` (cards 1–30);
@@ -9,7 +9,7 @@ v3 brings together:
   - restrictions of movement (62–66);
   - Abnégation (67–69);
   - objectives (70–77);
-  - Roi (78–81), Zone interdite (82–85), Fraternité (86–88), Cadrans (89–92), Joker (93–94), Échange (95–96), counters by category (97–102), Blindage (103–109).
+  - Roi (78–81), Zone interdite (82–85), Fraternité (86–88), Cadrans (89–92), Joker (93–94), Échange (95–96), counters by category (97–102), Blindage (103–109), Rempart (110–111), Bélier (112–113).
 
 `deck.cpp` is compiled with the engine's sources of this repository, which it does not modify (`build.sh`).
 With `--eval nnue`, it uses dev's network, `models/nnue_persp_k8_them_g046_qat_ib4f_ref2u_az20_distill.quantized.txt` (the file of `config/search_study/dev_u29.cfg`).
@@ -83,13 +83,15 @@ Jumps are not limited. A pass caused by a restriction does not count towards the
 | Rappel | a special move (1–6, 20, 21, 24, 25, 34, 47) | the enemy piece goes back to its square, its arrival becomes a hole; +1 point |
 | Maçon | a card that closed squares | those squares are free again, then a free square next to an enemy piece is closed |
 | Éboulement | a card that opened holes | those still free are closed again |
-| Ancrage | a card that moved our pieces (16–18, 39) | our pieces go back (an enemy piece on their square takes the square ours leaves); +1 point |
+| Ancrage | a card that moved our pieces (16–18, 39, 112–113) | our pieces go back (an enemy piece on their square takes the square ours leaves); +1 point |
 | Libération | Embargo, restrictions, Zone interdite, Cadrans, Roi, Sommation, Bouclier | all lifted |
 | Sabotage | an enemy objective not reached | cancelled |
 
 Maçon and Éboulement look at the squares the card changed: a card that moves a hole can be answered by both. Givre cannot be answered: its pass comes before any card.
 
 **Blindage.** Kept in hand, never played. The first counter the opponent plays against us fails: its card is spent, its turn is lost (no slide, no point), and the Blindage is spent. Blindage (103) stops any counter (Annulation, Réparation, Riposte, Contre-terrain, Sanction, 97–102); the other six stop only the counter of their category (104 Rappel, 105 Maçon, 106 Éboulement, 107 Ancrage, 108 Libération, 109 Sabotage). A Blindage cannot be countered. Against a deck without counters it is worth nothing: it is a bet on the opponent's deck.
+
+**Rempart and Bélier.** Rempart (110, 111): a slide of 2 to 3 (or 4) squares; the squares crossed become holes, so with the departure the slide leaves a line of holes behind the piece. Bélier (112, 113): after the slide, the enemy piece on the next square in the same direction is pushed in that direction up to the last free square before an edge, a hole or a piece; the square it leaves stays free (112) or becomes a hole (113). It must move at least one square. Only the slide gives its point.
 
 ## Hidden hands
 
@@ -105,7 +107,7 @@ The effects of the other cards are in `deck.cpp`, in `Gen::card`, each with its 
 
 On the cluster, `git pull` the repository. Then, from a login node, in `tmp/deck`:
 
-    bash cluster/run.sh submit a       # 204 tasks: each card alone, depths 3 and 4, 1000 openings × 2 colours
+    bash cluster/run.sh submit a       # 212 tasks: each card alone (not the Blindages), depths 3 and 4, 1000 openings × 2 colours
     bash cluster/run.sh submit b       # 78 tasks: 10 counters, 2 Jokers and the empty hand against 6 big cards, depth 3
     bash cluster/run.sh submit b2      # 66 tasks: each counter by category against its category and one card outside it,
                                        # the empty hand and Annulation against the same cards

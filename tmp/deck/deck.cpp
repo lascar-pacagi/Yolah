@@ -68,6 +68,10 @@ enum Card : uint8_t {
     // Blindage (103..109, kept in hand): the first counter played against us fails (any counter,
     // or only the counter of a category: Rappel, Maçon, Éboulement, Ancrage, Libération, Sabotage)
     BLINDAGE, BLINDAGE_DEPL, BLINDAGE_BLOC, BLINDAGE_TROUS, BLINDAGE_PIECES, BLINDAGE_EFFETS, BLINDAGE_OBJ,
+    // Rempart (110, 111): a slide of 2 to 3 or 4 squares, the squares crossed become holes;
+    // Bélier (112, 113): the enemy piece just ahead of the arrival pushed in the direction of the
+    // slide up to the last free square, the square it leaves free or a hole
+    REMPART3, REMPART4, BELIER, BELIER_TROU,
     NB_CARDS
 };
 const char* CARD_NAME[NB_CARDS] = {
@@ -101,6 +105,7 @@ const char* CARD_NAME[NB_CARDS] = {
     "Rappel", "Macon", "Eboulement", "Ancrage", "Liberation", "Sabotage",
     "Blindage", "Blindage (deplacement)", "Blindage (blocage)", "Blindage (trous)",
     "Blindage (pieces)", "Blindage (effets)", "Blindage (objectifs)",
+    "Rempart (3 cases)", "Rempart (4 cases)", "Belier", "Belier (trou)",
 };
 static_assert(sizeof(CARD_NAME) / sizeof(CARD_NAME[0]) == NB_CARDS);
 // The objective of a permanent card (active from the start, never played), 0 otherwise.
@@ -124,7 +129,7 @@ uint8_t category(int c) {
     switch (c) {
     case 1: case 2: case 3: case 4: case 5: case 6: case 20: case 21: case 24: case 25: case 34: case 47:
         return CAT_MOVE;
-    case 16: case 17: case 18: case 39:
+    case 16: case 17: case 18: case 39: case 112: case 113:
         return CAT_PIECES;
     default: return CAT_OTHER;
     }
@@ -757,6 +762,29 @@ struct Gen {
                 if (blocked(bit(o) | bit(t))) return;
                 Raw z = q; z.slide(opp, o, t);
                 out.push_back(make(z, c, 1, a, b, o));
+            });
+            break;
+        case REMPART3: case REMPART4: {
+            int maxl = c == REMPART3 ? 3 : 4;
+            with_slide([&](Raw& q, int a, int b, int) {
+                int len = std::max(std::abs(fl(b) - fl(a)), std::abs(rk(b) - rk(a)));
+                if (len < 2 || len > maxl) return;
+                Raw z = q; z.hole |= PATH[a][b] & ~bit(b);
+                out.push_back(make(z, c, 1, a, b));
+            });
+            break;
+        }
+        case BELIER: case BELIER_TROU:
+            with_slide([&](Raw& q, int a, int b, int d) {
+                int o = ahead(b, d, 1);
+                if (o < 0 || !(q.pc[opp] & bit(o)) || blocked(bit(o))) return;
+                uint64_t qfr = q.free();
+                int t = -1;
+                for (int n = ahead(o, d, 1); n >= 0 && (qfr & bit(n)) && !blocked(bit(n)); n = ahead(n, d, 1)) t = n;
+                if (t < 0) return;
+                Raw z = q; z.pc[opp] ^= bit(o) | bit(t);
+                if (c == BELIER_TROU) z.hole |= bit(o);
+                out.push_back(make(z, c, 1, a, b, o, t));
             });
             break;
         case ASPIRATION:
