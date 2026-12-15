@@ -1,4 +1,4 @@
-# Deck builder: 102 cards and the cluster campaign
+# Deck builder: 109 cards and the cluster campaign
 
 v3 brings together:
 - the prototype of `~/tmp/yolah_deck` (cards 1–30);
@@ -9,7 +9,7 @@ v3 brings together:
   - restrictions of movement (62–66);
   - Abnégation (67–69);
   - objectives (70–77);
-  - Roi (78–81), Zone interdite (82–85), Fraternité (86–88), Cadrans (89–92), Joker (93–94), Échange (95–96), counters by category (97–102).
+  - Roi (78–81), Zone interdite (82–85), Fraternité (86–88), Cadrans (89–92), Joker (93–94), Échange (95–96), counters by category (97–102), Blindage (103–109).
 
 `deck.cpp` is compiled with the engine's sources of this repository, which it does not modify (`build.sh`).
 With `--eval nnue`, it uses dev's network, `models/nnue_persp_k8_them_g046_qat_ib4f_ref2u_az20_distill.quantized.txt` (the file of `config/search_study/dev_u29.cfg`).
@@ -23,6 +23,7 @@ Run the commands from `tmp/deck`.
     ./deck game --black 50,57 --white 11,77 --depth 3 --card-plies 3 --eval nnue
     ./deck solo --cards 1,2 --n 100 --depth 3 --card-plies 3 --eval nnue
     ./deck duel --a 28 --b 11 ...
+    ./deck duel --a 11,105 --b 98 --hidden 1    hidden hands
     ./deck evalduel --n 100 --depth 3           network against heuristic, no card
 
 ## The AI
@@ -71,7 +72,7 @@ Jumps are not limited. A pass caused by a restriction does not count towards the
 
 **Cadrans.** After the slide, two of the four quarters (a1-d4, e1-h4, a5-d8, e5-h8; any pair) stay active for 3 or 5 turns, for both sides (89, 90) or the opponent alone (91, 92). The restricted side's pieces in the inactive quarters cannot move, its slides stay inside the active quarters, and its cards cannot touch the inactive ones. A pass caused by the restriction does not count towards the end of the game.
 
-**Joker.** Played as a card of the opponent's deck (93: any card dealt to it, played or not; 94: only a card still in its hand), with that card's rules. Only the Joker leaves our hand. Against an empty hand it is worth nothing: it is measured in phase b, with the counters.
+**Joker.** Played as a card of the opponent (93: a card it has already played; 94: a card still in its hand), with that card's rules. Only the Joker leaves our hand. Against an empty hand it is worth nothing: it is measured in phase b, with the counters.
 
 **Échange.** Instead of the move, we slide an enemy piece; the opponent's next turn is a slide of one of our pieces, with no card. The point of each of these two slides goes to the piece's side (95) or to the side that plays it (96).
 
@@ -88,6 +89,16 @@ Jumps are not limited. A pass caused by a restriction does not count towards the
 
 Maçon and Éboulement look at the squares the card changed: a card that moves a hole can be answered by both. Givre cannot be answered: its pass comes before any card.
 
+**Blindage.** Kept in hand, never played. The first counter the opponent plays against us fails: its card is spent, its turn is lost (no slide, no point), and the Blindage is spent. Blindage (103) stops any counter (Annulation, Réparation, Riposte, Contre-terrain, Sanction, 97–102); the other six stop only the counter of their category (104 Rappel, 105 Maçon, 106 Éboulement, 107 Ancrage, 108 Libération, 109 Sabotage). A Blindage cannot be countered. Against a deck without counters it is worth nothing: it is a bet on the opponent's deck.
+
+## Hidden hands
+
+The decks are built without seeing the opponent's. The cards are revealed when they are played (the number of cards in hand is known).
+
+With `--hidden 1`, each side searches without seeing the opponent's hand. In its search, the opponent plays no card, and its Blindage and permanent objectives are unknown until they act. The action chosen is then played in the real game, where a counter may meet a Blindage.
+
+Without the option, each side sees both hands. It never plays a counter against a Blindage, so the Blindage is never triggered. Phases a, b and b2 are played this way; b3, c and d with hidden hands.
+
 The effects of the other cards are in `deck.cpp`, in `Gen::card`, each with its comment.
 
 ## The campaign (`cluster/`)
@@ -98,6 +109,8 @@ On the cluster, `git pull` the repository. Then, from a login node, in `tmp/deck
     bash cluster/run.sh submit b       # 78 tasks: 10 counters, 2 Jokers and the empty hand against 6 big cards, depth 3
     bash cluster/run.sh submit b2      # 66 tasks: each counter by category against its category and one card outside it,
                                        # the empty hand and Annulation against the same cards
+    bash cluster/run.sh submit b3      # 33 tasks, hidden hands: a card alone and with its Blindage (or the generic one)
+                                       # against the counter of its category, and against an empty hand
     bash cluster/run.sh status
     bash cluster/run.sh resubmit a     # the lost tasks (time limit, node failure)
     python3 cluster/bilan.py > cluster/bilan.md
@@ -106,7 +119,8 @@ Cards added later: `python3 cluster/plan.py <phase>` appends their tasks after t
 
 Once a and b are done:
 
-    python3 cluster/plan.py prices     # price = 2 × gain at depth 4, at least 1; counters: their gain in b
+    python3 cluster/plan.py prices     # price = 2 × gain at depth 4, at least 1; counters: their gain in b;
+                                       # Blindage: a quarter of its gain against the counter (a category: an eighth)
     bash cluster/run.sh submit c       # pairs (interactions), small cards against a big one at equal price
     bash cluster/run.sh submit d       # tournaments of 12 decks at budgets 4, 8 and 12
 

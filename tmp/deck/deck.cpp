@@ -65,6 +65,9 @@ enum Card : uint8_t {
     ECHANGE_PROPRIO, ECHANGE_JOUEUR,
     // Counters by category (97..102)
     RAPPEL, MACON, EBOULEMENT, ANCRAGE, LIBERATION, SABOTAGE,
+    // Blindage (103..109, kept in hand): the first counter played against us fails (any counter,
+    // or only the counter of a category: Rappel, Maçon, Éboulement, Ancrage, Libération, Sabotage)
+    BLINDAGE, BLINDAGE_DEPL, BLINDAGE_BLOC, BLINDAGE_TROUS, BLINDAGE_PIECES, BLINDAGE_EFFETS, BLINDAGE_OBJ,
     NB_CARDS
 };
 const char* CARD_NAME[NB_CARDS] = {
@@ -96,6 +99,8 @@ const char* CARD_NAME[NB_CARDS] = {
     "Joker (paquet adverse)", "Joker (main adverse)",
     "Echange (point au proprietaire)", "Echange (point au joueur)",
     "Rappel", "Macon", "Eboulement", "Ancrage", "Liberation", "Sabotage",
+    "Blindage", "Blindage (deplacement)", "Blindage (blocage)", "Blindage (trous)",
+    "Blindage (pieces)", "Blindage (effets)", "Blindage (objectifs)",
 };
 static_assert(sizeof(CARD_NAME) / sizeof(CARD_NAME[0]) == NB_CARDS);
 // The objective of a permanent card (active from the start, never played), 0 otherwise.
@@ -123,6 +128,18 @@ uint8_t category(int c) {
         return CAT_PIECES;
     default: return CAT_OTHER;
     }
+}
+
+// The counters: the cards played against a card or an effect of the opponent.
+bool is_counter(int c) {
+    return c == ANNULATION || c == RIPOSTE || c == CONTRE_TERRAIN || c == SANCTION || c == REPARATION
+        || (c >= RAPPEL && c <= SABOTAGE);
+}
+// The Blindage of `hand` that stops counter c (the one of its category first), 0 if none.
+int blindage_for(int c, Hand hand) {
+    if (!is_counter(c)) return 0;
+    if (c >= RAPPEL && c <= SABOTAGE && (hand & hbit(BLINDAGE_DEPL + (c - RAPPEL)))) return BLINDAGE_DEPL + (c - RAPPEL);
+    return (hand & hbit(BLINDAGE)) ? BLINDAGE : 0;
 }
 
 // ─── squares ────────────────────────────────────────────────────────────────
@@ -154,7 +171,7 @@ struct Raw {
 struct St {
     Yolah p;
     Hand hand[2] = {0, 0};       // the cards not yet played (bit = card id)
-    Hand deck[2] = {0, 0};       // the cards dealt (Joker)
+    Hand played[2] = {0, 0};     // the cards played so far, seen by the opponent (Joker)
     uint8_t rest[2] = {0, 0};    // after a card, the next own turn is ordinary
     uint8_t frozen = 0;          // bit per side: Givre / Riposte, the side passes its next turn
     uint8_t shield_vs = 2;       // Bouclier: the side that cannot enter `shield` during its next turn
@@ -189,6 +206,10 @@ struct St {
     // Échange: the side whose next turn is a slide of an enemy piece (2: none); the point
     // goes to the piece's side (swap_owner) or to the side that plays.
     uint8_t swap_vs = 2, swap_owner = 0;
+    uint8_t perm[2] = {0, 0};    // the permanent objectives (bits Obj), unseen by the opponent until reached
+    // Hidden hands (--hidden 1): in a search, the side whose hand the searching side does not
+    // see (2: none). That side plays no card, its Blindage and permanent objectives are unknown.
+    uint8_t blind = 2;
 };
 
 struct Child {
@@ -196,6 +217,7 @@ struct Child {
     uint8_t card = NONE;
     int8_t a = -1, b = -1, x = -1, y = -1;   // for the display
     uint8_t copy = NONE;                     // Joker: the card copied
+    bool failed = false;                     // a counter stopped by a Blindage
 };
 
 struct Rules {
@@ -204,6 +226,7 @@ struct Rules {
     int card_plies = 2;   // the AI searches the cards in the first plies only
     int bonus = 2;        // points of an objective reached
     int eval = 0;         // 0: the minimax heuristic, 1: the network of dev
+    int hidden = 0;       // 1: each side searches without seeing the opponent's hand
 };
 Rules RULES;
 
@@ -328,7 +351,7 @@ int final_diff(const St& s, int side) {
         return w * std::max(1, w * d);
     }
     for (int t = 0; t < 2; t++)
-        if ((s.obj[t] & O_DERNIER) && s.last_actor == t) d += (t == side ? 1 : -1) * RULES.bonus;
+        if ((s.obj[t] & O_DERNIER) && s.last_actor == t && !(s.blind == t && (s.perm[t] & O_DERNIER))) d += (t == side ? 1 : -1) * RULES.bonus;
     return d;
 }
 // How far `side` is from its objectives not reached, in thousandths of a point (it guides
@@ -340,6 +363,7 @@ int progress(const St& c, int side) {
         hunt = lib ? 4000 / lib : 0;
     }
     uint8_t todo = c.obj[side] & ~c.obj_done[side];
+    if (c.blind == side) todo &= uint8_t(~c.perm[side]);
     if (!todo) return hunt;
     Raw r(c.p);
     uint64_t own = r.pc[side], other = r.pc[1 - side], fr = r.free();
@@ -450,6 +474,7 @@ struct Gen {
         c.card = card; c.a = a; c.b = b; c.x = x; c.y = y;
         if (card) {
             c.s.hand[side] &= ~hbit(card); c.s.used[side]++;
+            c.s.played[side] |= hbit(card);
             c.s.lastid[side] = card;
             if (s.emb_turns[side] && s.emb_kind[side] == 0) { Raw z(c.s.p); z.sc[opp] += 2; z.put(c.s.p); }   // Embargo
             if (s.emb_turns[side] && s.emb_kind[side] == 2) c.s.frozen |= uint8_t(1 << side);
@@ -1243,7 +1268,8 @@ struct Gen {
         }
         // ── Joker: the actions of a card of the opponent, the Joker leaves our hand ──
         case JOKER_PAQUET: case JOKER_MAIN: {
-            Hand pool = (c == JOKER_PAQUET ? s.deck[opp] : s.hand[opp]) & ~(hbit(JOKER_PAQUET) | hbit(JOKER_MAIN));
+            // Joker (paquet): a card the opponent has already played; (main): a card of its hand
+            Hand pool = (c == JOKER_PAQUET ? s.played[opp] : s.hand[opp]) & ~(hbit(JOKER_PAQUET) | hbit(JOKER_MAIN));
             for (Hand hh = pool; hh; hh &= hh - 1) {
                 int c2 = hctz(hh);
                 if (permanent_objective(c2)) continue;   // not a card that is played
@@ -1252,6 +1278,7 @@ struct Gen {
                 for (size_t i = i0; i < out.size(); i++) {
                     out[i].s.hand[side] &= ~hbit(c);
                     if (s.hand[side] & hbit(c2)) out[i].s.hand[side] |= hbit(c2);   // our own copy stays
+                    out[i].s.played[side] = s.played[side] | hbit(c);
                     out[i].card = c;
                     out[i].copy = uint8_t(c2);
                     out[i].s.lastid[side] = uint8_t(c2);
@@ -1344,7 +1371,7 @@ struct Gen {
             g.normal();
             for (auto& ch : tmp) {
                 ch.card = c;
-                ch.s.hand[side] &= ~hbit(c); ch.s.used[side]++;
+                ch.s.hand[side] &= ~hbit(c); ch.s.used[side]++; ch.s.played[side] |= hbit(c);
                 ch.s.rest[side] = 1; ch.s.lastcard[side] = 1; ch.s.lastid[side] = c;
                 out.push_back(ch);
             }
@@ -1353,6 +1380,7 @@ struct Gen {
         case SABOTAGE: {
             // an enemy objective not reached yet is cancelled, then the slide
             uint8_t todo = s.obj[opp] & ~s.obj_done[opp];
+            if (s.blind == opp) todo &= uint8_t(~s.perm[opp]);   // its permanent ones are unknown
             if (!todo) break;
             for (int o = 1; o < 256; o <<= 1) {
                 if (!(todo & o)) continue;
@@ -1384,9 +1412,21 @@ struct Gen {
                 }
             break;
         }
-        default: break;
+        default: break;   // Blindage: never played
         }
         keep_best(from);
+        // a Blindage of the opponent (if this side sees its hand): the counter fails
+        if (out.size() > from && opp != s.blind)
+            if (int bl = blindage_for(c, s.hand[opp])) { out.resize(from); out.push_back(failed(c, bl)); }
+    }
+    // A counter stopped by Blindage bl: the card is spent, nothing else happens (no point), the
+    // Blindage is spent.
+    Child failed(uint8_t c, int bl) {
+        Child ch = make(Raw(s.p), c, 0);
+        ch.s.hand[opp] &= ~hbit(bl); ch.s.used[opp]++; ch.s.played[opp] |= hbit(bl);
+        ch.s.lastcard[side] = 0;
+        ch.failed = true;
+        return ch;
     }
 };
 
@@ -1415,7 +1455,7 @@ void children(const St& s, const Hist& h, bool cards, std::vector<Child>& out) {
     }
     g.normal();
     bool may = !s.rest[side] && free_count(s) <= RULES.threshold && !(s.emb_turns[side] && s.emb_kind[side] == 1);
-    if (cards && may)
+    if (cards && may && side != s.blind)
         for (Hand hand = s.hand[side]; hand; hand &= hand - 1) g.card(uint8_t(hctz(hand)));
     if (out.empty()) {
         // No action: a pass. It counts for the end unless the side only waited for its rest.
@@ -1467,7 +1507,24 @@ struct AI {
         hist.pop_back();
         return best;
     }
-    Child choose(const St& s, const Hist& game, std::mt19937_64& rng) {
+    // Hidden hands: the search does not see the opponent's hand; the action chosen is then
+    // played in the real game (a counter may meet a Blindage there).
+    Child choose(const St& real, const Hist& game, std::mt19937_64& rng) {
+        int side = real.p.current_player();
+        St s = real;
+        if (RULES.hidden) s.blind = uint8_t(1 - side);
+        Child c = search(s, game, rng);
+        c.s.blind = 2;
+        if (RULES.hidden && (blindage_for(c.card, real.hand[1 - side]) || blindage_for(c.copy, real.hand[1 - side]))) {
+            std::vector<Child> out;
+            Gen g(real, game, out);
+            g.card(c.card);
+            for (auto& x : out)
+                if (x.failed && x.copy == c.copy) return x;
+        }
+        return c;
+    }
+    Child search(const St& s, const Hist& game, std::mt19937_64& rng) {
         hist = game;
         std::vector<Child> ch;
         children(s, hist, true, ch);
@@ -1497,6 +1554,7 @@ std::string describe(const Child& c) {
     if (c.a >= 0) s += sqname(c.a) + "-" + sqname(c.b);
     if (c.x >= 0) s += " (" + sqname(c.x) + (c.y >= 0 ? "," + sqname(c.y) : "") + ")";
     if (c.a < 0 && !c.card) s += "passe";
+    if (c.failed) s += "arrete par Blindage";
     return s;
 }
 
@@ -1504,10 +1562,9 @@ std::string describe(const Child& c) {
 // The hands of a game: the permanent objectives leave the hand and are active at once.
 void deal(St& s, Hand hb, Hand hw) {
     s.hand[0] = hb; s.hand[1] = hw;
-    s.deck[0] = hb; s.deck[1] = hw;
     for (int side = 0; side < 2; side++)
         for (Hand h = s.hand[side]; h; h &= h - 1)
-            if (uint8_t o = permanent_objective(hctz(h))) { s.obj[side] |= o; s.hand[side] &= ~hbit(hctz(h)); }
+            if (uint8_t o = permanent_objective(hctz(h))) { s.obj[side] |= o; s.perm[side] |= o; s.hand[side] &= ~hbit(hctz(h)); }
     note_groups(s);
 }
 
@@ -1612,6 +1669,7 @@ int main(int argc, char** argv) {
     RULES.card_plies = int(opt("--card-plies", 2));
     RULES.bonus = int(opt("--bonus", 2));
     RULES.eval = sopt("--eval", "heur") == "nnue";
+    RULES.hidden = int(opt("--hidden", 0));
     std::string net = sopt("--net", "../../models/nnue_persp_k8_them_g046_qat_ib4f_ref2u_az20_distill.quantized.txt");   // from tmp/deck
     if (RULES.eval || mode == "evalduel") NET = std::make_unique<NNUE_Persp>(net);
     omp_set_num_threads(int(opt("--threads", 8)));

@@ -5,12 +5,14 @@
     python3 cluster/plan.py a        every card alone against an empty hand, depths 3 and 4
     python3 cluster/plan.py b        the counters against the big cards
     python3 cluster/plan.py b2       the counters by category against their category
+    python3 cluster/plan.py b3       the Blindages: a card and its Blindage against a counter (hidden hands)
     python3 cluster/plan.py c        (after a) pairs of cards, and small cards against a big one
     python3 cluster/plan.py d        (after a and b) tournaments of decks at three budgets
     python3 cluster/plan.py prices   (after a and b) the prices, cluster/prices.tsv
 
 All use the network of dev, the cards searched in the whole tree (card plies = depth),
-the same openings (seed 1) for the measures that are compared.
+the same openings (seed 1) for the measures that are compared. Phases b3, c and d are
+played with hidden hands (each side searches without seeing the opponent's hand).
 """
 import itertools
 import os
@@ -24,6 +26,7 @@ MAN = os.path.join(HERE, "manifests")
 RES = os.path.join(HERE, "results")
 
 COMMON = "--eval nnue --threshold 28 --reserve 0.5 --bonus 2"
+HIDDEN = "--hidden 1"
 N_SOLO, N_DUEL, N_PAIR, N_TOUR = 1000, 1000, 500, 500
 
 COUNTERS = [28, 53, 41, 42, 43, 57, 58, 59, 60, 61,   # Annulation, Réparation, Riposte, Contre-terrain, Sanction, Embargo ×5
@@ -33,8 +36,12 @@ ATTACKERS = [11, 10, 14, 1, 50, 44]                   # Cage, Météores, Glisse
 TARGETED = {97: [1, 2, 25], 98: [11, 10, 50], 99: [15, 32, 52], 100: [16, 18, 39],
             101: [92, 83, 62, 79], 102: [72, 75, 77, 86]}   # Rappel, Maçon, Éboulement, Ancrage, Libération, Sabotage
 OUTSIDE = {97: 11, 98: 1, 99: 11, 100: 11, 101: 11, 102: 11}
-# conditional cards: alone they are worth nothing, priced from phases b and b2
-CONDITIONAL = set(COUNTERS) | {26, 27} | set(TARGETED)   # + Machine 2 and 4
+# Blindages (phase b3): a card of the category and the counter it stops; the generic Blindage
+# (103) against all of them and against Annulation
+SHIELDED = {104: (1, 97), 105: (11, 98), 106: (15, 99), 107: (16, 100), 108: (92, 101), 109: (72, 102)}
+GENERIC_PAIRS = list(SHIELDED.values()) + [(11, 28)]
+# conditional cards: alone they are worth nothing, priced from phases b, b2 and b3
+CONDITIONAL = set(COUNTERS) | {26, 27} | set(TARGETED) | set(SHIELDED) | {103}   # + Machine 2 and 4
 RANDOM_CARD = set()                                   # random cards, kept out of the decks (none implemented)
 
 
@@ -65,9 +72,17 @@ def solo(d, c, n=N_SOLO):
     return (f"solo_d{d}_{c}", f"solo --cards {c} --n {n} --depth {d} --card-plies {d} --seed 1 {COMMON}")
 
 
-def duel(label, a, b, d, n, seed=1):
+def duel(label, a, b, d, n, seed=1, hidden=False):
     hands = "".join(f" --{k} {','.join(map(str, h))}" for k, h in (("a", a), ("b", b)) if h)
-    return (label, f"duel{hands} --n {n} --depth {d} --card-plies {d} --seed {seed} {COMMON}")
+    return (label, f"duel{hands} --n {n} --depth {d} --card-plies {d} --seed {seed} {COMMON}" + (f" {HIDDEN}" if hidden else ""))
+
+
+def hlabel(h):
+    return "_".join(map(str, h)) if h else "0"
+
+
+def b3_label(a, b):
+    return f"b3_{hlabel(a)}_vs_{hlabel(b)}"
 
 
 # ── results ────────────────────────────────────────────────────────────────
@@ -124,7 +139,13 @@ def counter_values():
                  if f"b2_{c}_vs_{a}" in r2 and f"b2_0_vs_{a}" in r2]
         if diffs:
             v[c] = sum(diffs) / len(diffs)
-    for c in CONDITIONAL - set(TARGETED):
+    r3 = results("b3")
+    for bl, pairs in [(b, [p]) for b, p in SHIELDED.items()] + [(103, GENERIC_PAIRS)]:
+        diffs = [r3[b3_label([a, bl], [k])][0] - r3[b3_label([a], [k])][0] for a, k in pairs
+                 if b3_label([a, bl], [k]) in r3 and b3_label([a], [k]) in r3]
+        if diffs:
+            v[bl] = sum(diffs) / len(diffs)
+    for c in CONDITIONAL - set(TARGETED) - set(SHIELDED) - {103}:
         diffs = []
         for a in ATTACKERS:
             x, e = r.get(f"b_{c}_vs_{a}"), r.get(f"b_0_vs_{a}")
@@ -143,7 +164,10 @@ def prices():
     for c in cards():
         if c in CONDITIONAL:
             if c in cv:
-                p[c] = max(1, round(cv[c]))
+                # a Blindage only counts against a counter of the right kind: a quarter of its
+                # value for the generic one, an eighth for a category (to adjust after phase d)
+                k = 0.25 if c == 103 else 0.125 if c in SHIELDED else 1
+                p[c] = max(1, round(k * cv[c]))
         elif c in g:
             p[c] = max(1, round(2 * g[c]))
     return p
@@ -172,6 +196,21 @@ def phase_b2():
     write("b2", rows)
 
 
+def phase_b3():
+    """Hidden hands. For each card and the counter of its category: the card alone and with its
+    Blindage, against the counter and against an empty hand; with the generic Blindage against the
+    counter (and against Annulation)."""
+    rows = {}
+    add = lambda a, b: rows.setdefault(b3_label(a, b), duel(b3_label(a, b), a, b, 3, N_DUEL, hidden=True))
+    for bl, (a, k) in SHIELDED.items():
+        for hand in ([a], [a, bl], [a, 103]):
+            add(hand, [k])
+        add([a], []); add([a, bl], [])
+    a, k = 11, 28
+    add([a], [k]); add([a, 103], [k]); add([a, 103], [])
+    write("b3", list(rows.values()))
+
+
 def phase_c():
     g, p = gains(), prices()
     if len(g) < 40:
@@ -180,7 +219,7 @@ def phase_c():
     # pairs: 20 cards spread over the gains, every pair against an empty hand
     step = max(1, len(pool) // 20)
     chosen = pool[::step][:20]
-    rows = [duel(f"pair_{a}_{b}", [a, b], [], 3, N_PAIR) for a, b in itertools.combinations(chosen, 2)]
+    rows = [duel(f"pair_{a}_{b}", [a, b], [], 3, N_PAIR, hidden=True) for a, b in itertools.combinations(chosen, 2)]
     # small cards against a big one at the same price: the 8 strongest, 5 sets each
     strong = sorted(pool, key=lambda c: -g[c])[:8]
     rng = random.Random(1)
@@ -189,7 +228,7 @@ def phase_c():
         sets = [x for k in (2, 3) for x in itertools.combinations(smaller, k) if sum(p[c] for c in x) == p[s]]
         rng.shuffle(sets)
         for x in sets[:5]:
-            rows.append(duel(f"small_{'_'.join(map(str, x))}_vs_{s}", list(x), [s], 3, N_PAIR))
+            rows.append(duel(f"small_{'_'.join(map(str, x))}_vs_{s}", list(x), [s], 3, N_PAIR, hidden=True))
     write("c", rows)
 
 
@@ -236,7 +275,7 @@ def phase_d():
             for nm in names:
                 f.write(f"{nm}\t{','.join(map(str, decks[nm]))}\t{sum(p[c] for c in decks[nm])}\n")
         for a, b in itertools.combinations(names, 2):
-            rows.append(duel(f"t{budget}_{a}_vs_{b}", decks[a], decks[b], 3, N_TOUR, seed=1))
+            rows.append(duel(f"t{budget}_{a}_vs_{b}", decks[a], decks[b], 3, N_TOUR, seed=1, hidden=True))
     write("d", rows)
 
 
@@ -248,7 +287,7 @@ if __name__ == "__main__":
             for c in sorted(p):
                 f.write(f"{c}\t{names[c]}\t{p[c]}\n")
         print(open(os.path.join(HERE, "prices.tsv")).read())
-    elif what in ("a", "b", "b2", "c", "d"):
+    elif what in ("a", "b", "b2", "b3", "c", "d"):
         globals()["phase_" + what]()
     else:
         print(__doc__)

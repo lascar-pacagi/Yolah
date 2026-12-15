@@ -74,6 +74,22 @@ if header("b2", "b2. Contres par catégorie (profondeur 3)"):
             cell = lambda v: f"{v[0]:+.2f} ({v[0] - e[0]:+.2f})" if v and e else (f"{v[0]:+.2f}" if v else "")
             print(f"| {nm(c)} | {nm(a)} | {f'{e[0]:+.2f}' if e else ''} | {cell(an)} | {cell(x)} |")
 
+if header("b3", "b3. Blindages (profondeur 3, mains cachées)"):
+    r = plan.results("b3")
+    g = lambda a, b: r.get(plan.b3_label(a, b))
+    f = lambda x: f"{x[0]:+.2f}" if x else ""
+    print("Gain de la main avec la carte face au contre ; entre parenthèses, l'écart à la carte seule. "
+          "Sans contre en face : la carte seule et avec son Blindage.\n")
+    print("| Carte | Contre | seule | + son Blindage | + Blindage | sans contre : seule | avec Blindage |")
+    print("|---|---|---|---|---|---|---|")
+    for a, k in plan.GENERIC_PAIRS:
+        bl = next((b for b, p in plan.SHIELDED.items() if p == (a, k)), None)
+        base = g([a], [k])
+        d = lambda x: f"{x[0]:+.2f} ({x[0] - base[0]:+.2f})" if x and base else f(x)
+        own = d(g([a, bl], [k])) if bl else ""
+        print(f"| {nm(a)} | {nm(k)} | {f(base)} | {own} | {d(g([a, 103], [k]))} | {f(g([a], []))} | "
+              f"{f(g([a, bl or 103], []))} |")
+
 if header("c", "c. Paires et petites cartes contre une grosse (profondeur 3)"):
     r, a = plan.results("c"), plan.results("a")
     g3 = {c: a[f"solo_d3_{c}"] for c in names if f"solo_d3_{c}" in a}
