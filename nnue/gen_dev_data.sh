@@ -49,7 +49,7 @@ THROTTLE="${THROTTLE:-32}"                        # tasks at a time (scontrol up
 GEN_CPUS="${GEN_CPUS:-16}"                        # logical CPUs per task = games at a time
 GEN_MEM="${GEN_MEM:-8G}"
 GEN_TIME="${GEN_TIME:-3-00:00:00}"                # ~12 h on an EPYC, ~40 h on an old Xeon (16 games at a time)
-EXCLUDE="${EXCLUDE:-crn02,crn03,crn04,crn05,crn06,crn07,crn13,crn14,crn15}"   # broken for containers / no AVX2; crn02-03 fail every task in a second (2026-12-10)
+EXCLUDE="${EXCLUDE:-crn01,crn02,crn03,crn04,crn05,crn06,crn07,crn13,crn14,crn15}"   # broken for containers / no AVX2; crn02-03 fail every task in a second (2026-12-10), crn01 likewise (2026-12-15)
 MAX_NODES="${MAX_NODES:-4000000}"
 NODE_JITTER="${NODE_JITTER:-0.1}"
 RANDOM_PLIES="${RANDOM_PLIES:-0-9}"
