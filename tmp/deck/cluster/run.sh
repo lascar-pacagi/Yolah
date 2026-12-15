@@ -65,7 +65,7 @@ resubmit)
     q=$(queued "$phase")
     submit "$phase" "$(tasks_todo "$phase" | grep -vxF -f <(echo "$q") | ranges)" ;;
 status)
-    for phase in ${2:-a b c d}; do
+    for phase in ${2:-a b b2 c d}; do
         m="$HERE/manifests/$phase.tsv"
         [ -f "$m" ] || continue
         total=$(wc -l < "$m")

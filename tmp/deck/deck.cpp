@@ -63,6 +63,8 @@ enum Card : uint8_t {
     // Échange (95, 96): we slide an enemy piece, then the opponent slides one of ours;
     // the point to the piece's side, or to the side that plays
     ECHANGE_PROPRIO, ECHANGE_JOUEUR,
+    // Counters by category (97..102)
+    RAPPEL, MACON, EBOULEMENT, ANCRAGE, LIBERATION, SABOTAGE,
     NB_CARDS
 };
 const char* CARD_NAME[NB_CARDS] = {
@@ -93,6 +95,7 @@ const char* CARD_NAME[NB_CARDS] = {
     "Cadrans (les deux, 3)", "Cadrans (les deux, 5)", "Cadrans (adversaire, 3)", "Cadrans (adversaire, 5)",
     "Joker (paquet adverse)", "Joker (main adverse)",
     "Echange (point au proprietaire)", "Echange (point au joueur)",
+    "Rappel", "Macon", "Eboulement", "Ancrage", "Liberation", "Sabotage",
 };
 static_assert(sizeof(CARD_NAME) / sizeof(CARD_NAME[0]) == NB_CARDS);
 // The objective of a permanent card (active from the start, never played), 0 otherwise.
@@ -106,6 +109,19 @@ uint8_t permanent_objective(int c) {
     case 87: return 64;   // O_FRAT3
     case 88: return 128;  // O_FRAT4
     default: return 0;
+    }
+}
+
+// The category of a card, for the counters Rappel (special moves) and Ancrage (cards that
+// move our pieces); Maçon and Éboulement look at the squares the card changed.
+enum Cat : uint8_t { CAT_OTHER, CAT_MOVE, CAT_PIECES };
+uint8_t category(int c) {
+    switch (c) {
+    case 1: case 2: case 3: case 4: case 5: case 6: case 20: case 21: case 24: case 25: case 34: case 47:
+        return CAT_MOVE;
+    case 16: case 17: case 18: case 39:
+        return CAT_PIECES;
+    default: return CAT_OTHER;
     }
 }
 
@@ -146,6 +162,7 @@ struct St {
     uint8_t forced_vs = 2;       // Sommation: the side forced to move `forced_sq` during its next turn
     uint8_t forced_sq = 64;
     uint8_t lastcard[2] = {0, 0};// the side's last action used a card (Annulation / Riposte / Contre-terrain / Sanction)
+    uint8_t lastid[2] = {0, 0};  // that card (for a Joker: the card copied)
     uint8_t passes = 0;          // consecutive passes that count for the end of the game
     uint8_t used[2] = {0, 0};    // cards played so far (statistics)
     // Embargo against a side: its turns left, the penalty (0: 2 points to the other side,
@@ -433,6 +450,7 @@ struct Gen {
         c.card = card; c.a = a; c.b = b; c.x = x; c.y = y;
         if (card) {
             c.s.hand[side] &= ~hbit(card); c.s.used[side]++;
+            c.s.lastid[side] = card;
             if (s.emb_turns[side] && s.emb_kind[side] == 0) { Raw z(c.s.p); z.sc[opp] += 2; z.put(c.s.p); }   // Embargo
             if (s.emb_turns[side] && s.emb_kind[side] == 2) c.s.frozen |= uint8_t(1 << side);
         }
@@ -1236,6 +1254,7 @@ struct Gen {
                     if (s.hand[side] & hbit(c2)) out[i].s.hand[side] |= hbit(c2);   // our own copy stays
                     out[i].card = c;
                     out[i].copy = uint8_t(c2);
+                    out[i].s.lastid[side] = uint8_t(c2);
                 }
             }
             break;
@@ -1249,6 +1268,101 @@ struct Gen {
                 ch.s.swap_owner = owner;
                 out.push_back(ch);
             });
+            break;
+        }
+        // ── counters by category: after an enemy card (Libération: an effect against us) ──
+        case RAPPEL: case MACON: case EBOULEMENT: case ANCRAGE: {
+            if (!s.lastcard[opp] || h.empty()) break;
+            const Raw prev(h.back().p);   // before the enemy's last action
+            uint64_t gone = prev.pc[opp] & ~r.pc[opp], came = r.pc[opp] & ~prev.pc[opp];
+            std::vector<std::pair<Raw, std::array<int8_t, 2>>> eff;
+            if (c == RAPPEL) {
+                // the enemy piece back to its square (which is free again), its arrival a hole; +1 point
+                if (category(s.lastid[opp]) != CAT_MOVE || std::popcount(gone) != 1 || std::popcount(came) != 1) break;
+                if (blocked(gone | came)) break;
+                Raw q = r;
+                q.pc[opp] = (q.pc[opp] & ~came) | gone;
+                q.hole = (q.hole & ~gone) | came;
+                q.sc[side]++;
+                eff.push_back({q, {int8_t(std::countr_zero(gone)), -1}});
+            } else if (c == MACON) {
+                // the squares the card closed (not the departure of the slide) free again,
+                // then a free square next to an enemy piece closed
+                uint64_t closed = r.hole & ~prev.hole & ~gone & ~r.pc[0] & ~r.pc[1];
+                if (!closed || blocked(closed)) break;
+                Raw q0 = r; q0.hole &= ~closed;
+                uint64_t near = 0;
+                for (uint64_t bb = q0.pc[opp]; bb; bb &= bb - 1) near |= AROUND8[std::countr_zero(bb)];
+                for (uint64_t t = near & q0.free() & ~forbid; t; t &= t - 1) {
+                    Raw q = q0; q.hole |= t & -t;
+                    eff.push_back({q, {int8_t(std::countr_zero(closed)), int8_t(std::countr_zero(t))}});
+                }
+                if (eff.empty()) eff.push_back({q0, {int8_t(std::countr_zero(closed)), -1}});
+            } else if (c == EBOULEMENT) {
+                // the holes the card opened (and still free) closed again
+                uint64_t opened = prev.hole & ~r.hole & r.free();
+                if (!opened || blocked(opened)) break;
+                Raw q = r; q.hole |= opened;
+                eff.push_back({q, {int8_t(std::countr_zero(opened)), -1}});
+            } else {
+                // Ancrage: our pieces back where they were (an enemy piece standing there goes to
+                // the square ours leaves), those squares free again; +1 point
+                if (category(s.lastid[opp]) != CAT_PIECES) break;
+                uint64_t was = prev.pc[side], now = r.pc[side];
+                if (was == now) break;
+                uint64_t back = was & ~now, left = now & ~was;
+                if (std::popcount(back) != std::popcount(left) || blocked(back | left)) break;
+                Raw q = r;
+                uint64_t displaced = q.pc[opp] & back;   // Permutation: the enemy piece on our square
+                q.pc[side] = was;
+                q.pc[opp] = (q.pc[opp] & ~displaced);
+                if (displaced) {   // to the squares ours leave, in order
+                    uint64_t l = left;
+                    for (uint64_t d = displaced; d && l; d &= d - 1, l &= l - 1) q.pc[opp] |= l & -l;
+                }
+                q.hole &= ~back;
+                q.sc[side]++;
+                eff.push_back({q, {int8_t(std::countr_zero(back)), -1}});
+            }
+            before_move(c, eff);
+            break;
+        }
+        case LIBERATION: {
+            // every effect against us lifted (Embargo, restrictions, Zone interdite, Cadrans,
+            // Roi, Sommation, Bouclier), then an ordinary slide
+            bool any = s.emb_turns[side] || s.restr_turns[side] || s.zone_turns[side] || s.off_turns[side]
+                    || s.king_turns[opp] || s.forced_vs == side || s.shield_vs == side;
+            if (!any) break;
+            St free_s = s;
+            free_s.emb_turns[side] = 0; free_s.restr_turns[side] = 0; free_s.dirs[side] = 255; free_s.maxlen[side] = 7;
+            free_s.zone_turns[side] = 0; free_s.zone[side] = 0; free_s.off_turns[side] = 0; free_s.off[side] = 0;
+            free_s.king_turns[opp] = 0; free_s.king[opp] = 64;
+            if (free_s.forced_vs == side) { free_s.forced_vs = 2; free_s.forced_sq = 64; }
+            if (free_s.shield_vs == side) { free_s.shield_vs = 2; free_s.shield = 0; }
+            std::vector<Child> tmp;
+            Gen g(free_s, h, tmp);
+            g.normal();
+            for (auto& ch : tmp) {
+                ch.card = c;
+                ch.s.hand[side] &= ~hbit(c); ch.s.used[side]++;
+                ch.s.rest[side] = 1; ch.s.lastcard[side] = 1; ch.s.lastid[side] = c;
+                out.push_back(ch);
+            }
+            break;
+        }
+        case SABOTAGE: {
+            // an enemy objective not reached yet is cancelled, then the slide
+            uint8_t todo = s.obj[opp] & ~s.obj_done[opp];
+            if (!todo) break;
+            for (int o = 1; o < 256; o <<= 1) {
+                if (!(todo & o)) continue;
+                with_slide([&](Raw& q, int a, int b, int) {
+                    Child ch = make(q, c, 1, a, b);
+                    ch.s.obj[opp] &= uint8_t(~o);
+                    if (o == O_CIBLES) ch.s.targets[opp] = 0;
+                    out.push_back(ch);
+                });
+            }
             break;
         }
         // ── Cadrans: the slide, then only two quarters active ──

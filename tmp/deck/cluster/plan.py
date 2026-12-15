@@ -4,6 +4,7 @@
 
     python3 cluster/plan.py a        every card alone against an empty hand, depths 3 and 4
     python3 cluster/plan.py b        the counters against the big cards
+    python3 cluster/plan.py b2       the counters by category against their category
     python3 cluster/plan.py c        (after a) pairs of cards, and small cards against a big one
     python3 cluster/plan.py d        (after a and b) tournaments of decks at three budgets
     python3 cluster/plan.py prices   (after a and b) the prices, cluster/prices.tsv
@@ -28,8 +29,12 @@ N_SOLO, N_DUEL, N_PAIR, N_TOUR = 1000, 1000, 500, 500
 COUNTERS = [28, 53, 41, 42, 43, 57, 58, 59, 60, 61,   # Annulation, Réparation, Riposte, Contre-terrain, Sanction, Embargo ×5
             93, 94]                                   # Joker (deck, hand)
 ATTACKERS = [11, 10, 14, 1, 50, 44]                   # Cage, Météores, Glissement, Saut libre, Nasse, Tempo
-# conditional cards: alone they are worth nothing, priced from phase b
-CONDITIONAL = set(COUNTERS) | {26, 27}                # + Machine 2 and 4
+# counters by category (phase b2): their targets, and a card outside the category
+TARGETED = {97: [1, 2, 25], 98: [11, 10, 50], 99: [15, 32, 52], 100: [16, 18, 39],
+            101: [92, 83, 62, 79], 102: [72, 75, 77, 86]}   # Rappel, Maçon, Éboulement, Ancrage, Libération, Sabotage
+OUTSIDE = {97: 11, 98: 1, 99: 11, 100: 11, 101: 11, 102: 11}
+# conditional cards: alone they are worth nothing, priced from phases b and b2
+CONDITIONAL = set(COUNTERS) | {26, 27} | set(TARGETED)   # + Machine 2 and 4
 RANDOM_CARD = set()                                   # random cards, kept out of the decks (none implemented)
 
 
@@ -109,10 +114,17 @@ def gains():
 
 
 def counter_values():
-    """The mean gain a conditional card brings against the attackers (b, minus the empty hand)."""
+    """The mean gain a conditional card brings against the attackers (b, minus the empty hand);
+    a counter by category: against the cards of its category (b2)."""
     r = results("b")
     v = {}
-    for c in CONDITIONAL:
+    r2 = results("b2")
+    for c, targets in TARGETED.items():
+        diffs = [r2[f"b2_{c}_vs_{a}"][0] - r2[f"b2_0_vs_{a}"][0] for a in targets
+                 if f"b2_{c}_vs_{a}" in r2 and f"b2_0_vs_{a}" in r2]
+        if diffs:
+            v[c] = sum(diffs) / len(diffs)
+    for c in CONDITIONAL - set(TARGETED):
         diffs = []
         for a in ATTACKERS:
             x, e = r.get(f"b_{c}_vs_{a}"), r.get(f"b_0_vs_{a}")
@@ -148,6 +160,16 @@ def phase_b():
         for c in [0] + COUNTERS:
             rows.append(duel(f"b_{c}_vs_{a}", [c] if c else [], [a], 3, N_DUEL))
     write("b", rows)
+
+
+def phase_b2():
+    """Each counter by category against the cards of its category and one outside it; the
+    empty hand and Annulation against the same cards."""
+    attackers = sorted({a for t in TARGETED.values() for a in t} | set(OUTSIDE.values()))
+    rows = [duel(f"b2_{c}_vs_{a}", [c] if c else [], [a], 3, N_DUEL) for a in attackers for c in (0, 28)]
+    for c, targets in TARGETED.items():
+        rows += [duel(f"b2_{c}_vs_{a}", [c], [a], 3, N_DUEL) for a in targets + [OUTSIDE[c]]]
+    write("b2", rows)
 
 
 def phase_c():
@@ -226,7 +248,7 @@ if __name__ == "__main__":
             for c in sorted(p):
                 f.write(f"{c}\t{names[c]}\t{p[c]}\n")
         print(open(os.path.join(HERE, "prices.tsv")).read())
-    elif what in ("a", "b", "c", "d"):
+    elif what in ("a", "b", "b2", "c", "d"):
         globals()["phase_" + what]()
     else:
         print(__doc__)

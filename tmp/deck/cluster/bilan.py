@@ -63,6 +63,17 @@ if header("b", "b. Contres (profondeur 3)"):
                 cells.append(f"{x[0]:+.2f}")
         print(f"| {nm(c) if c else 'main vide'} | " + " | ".join(cells) + " |")
 
+if header("b2", "b2. Contres par catégorie (profondeur 3)"):
+    r = plan.results("b2")
+    print("Gain face à la carte ; entre parenthèses, l'écart à la main vide. La dernière carte de chaque contre est hors de sa catégorie.\n")
+    print("| Contre | Carte adverse | main vide | Annulation | le contre |")
+    print("|---|---|---|---|---|")
+    for c, targets in plan.TARGETED.items():
+        for a in targets + [plan.OUTSIDE[c]]:
+            e, an, x = (r.get(f"b2_{k}_vs_{a}") for k in (0, 28, c))
+            cell = lambda v: f"{v[0]:+.2f} ({v[0] - e[0]:+.2f})" if v and e else (f"{v[0]:+.2f}" if v else "")
+            print(f"| {nm(c)} | {nm(a)} | {f'{e[0]:+.2f}' if e else ''} | {cell(an)} | {cell(x)} |")
+
 if header("c", "c. Paires et petites cartes contre une grosse (profondeur 3)"):
     r, a = plan.results("c"), plan.results("a")
     g3 = {c: a[f"solo_d3_{c}"] for c in names if f"solo_d3_{c}" in a}
