@@ -60,6 +60,9 @@ enum Card : uint8_t {
     CADRANS_TOUS3, CADRANS_TOUS5, CADRANS_ADV3, CADRANS_ADV5,
     // Joker (93, 94): played as a card of the opponent's deck (or of its hand only)
     JOKER_PAQUET, JOKER_MAIN,
+    // Échange (95, 96): we slide an enemy piece, then the opponent slides one of ours;
+    // the point to the piece's side, or to the side that plays
+    ECHANGE_PROPRIO, ECHANGE_JOUEUR,
     NB_CARDS
 };
 const char* CARD_NAME[NB_CARDS] = {
@@ -89,6 +92,7 @@ const char* CARD_NAME[NB_CARDS] = {
     "Fraternite (2 pieces, +1)", "Fraternite (3 pieces, +2)", "Fraternite (4 pieces, +3)",
     "Cadrans (les deux, 3)", "Cadrans (les deux, 5)", "Cadrans (adversaire, 3)", "Cadrans (adversaire, 5)",
     "Joker (paquet adverse)", "Joker (main adverse)",
+    "Echange (point au proprietaire)", "Echange (point au joueur)",
 };
 static_assert(sizeof(CARD_NAME) / sizeof(CARD_NAME[0]) == NB_CARDS);
 // The objective of a permanent card (active from the start, never played), 0 otherwise.
@@ -165,6 +169,9 @@ struct St {
     // move, its slides cannot touch them), turns left.
     uint64_t off[2] = {0, 0};
     uint8_t off_turns[2] = {0, 0};
+    // Échange: the side whose next turn is a slide of an enemy piece (2: none); the point
+    // goes to the piece's side (swap_owner) or to the side that plays.
+    uint8_t swap_vs = 2, swap_owner = 0;
 };
 
 struct Child {
@@ -338,6 +345,7 @@ int progress(const St& c, int side) {
 // Bookkeeping after an action of `side`.
 void after_action(St& c, int side, bool card, bool pass_counts, bool pass) {
     if (c.shield_vs == side) { c.shield_vs = 2; c.shield = 0; }
+    if (c.swap_vs == side) c.swap_vs = 2;
     if (c.forced_vs == side) { c.forced_vs = 2; c.forced_sq = 64; }
     c.rest[side] = card;
     c.lastcard[side] = card;
@@ -464,6 +472,23 @@ struct Gen {
                     fn(a, t, d);
                 }
             }
+        }
+    }
+    // Échange: every slide of a piece of `owner` (not the side to move), the point to the
+    // piece's side or to the side that plays; fn(child).
+    template <class F> void enemy_slides(int owner, bool to_owner, uint8_t card, F fn) {
+        Raw r(s.p);
+        uint64_t occ = r.occ();
+        for (uint64_t bb = r.pc[owner]; bb; bb &= bb - 1) {
+            int a = std::countr_zero(bb);
+            for (int d = 0; d < 8; d++)
+                for (int f = fl(a) + DF[d], k = rk(a) + DR[d]; on(f, k); f += DF[d], k += DR[d]) {
+                    int t = sqr(f, k);
+                    if ((occ & bit(t)) || blocked(PATH[a][t])) break;
+                    Raw q = r; q.slide(owner, a, t);
+                    if (to_owner) q.sc[owner]++;
+                    fn(make(q, card, to_owner ? 0 : 1, a, t));
+                }
         }
     }
     void normal() {
@@ -1215,6 +1240,17 @@ struct Gen {
             }
             break;
         }
+        // ── Échange: a slide of an enemy piece, the opponent's next turn a slide of ours ──
+        case ECHANGE_PROPRIO: case ECHANGE_JOUEUR: {
+            if (active_forced(r) >= 0) break;
+            bool owner = c == ECHANGE_PROPRIO;
+            enemy_slides(opp, owner, c, [&](Child ch) {
+                ch.s.swap_vs = uint8_t(opp);
+                ch.s.swap_owner = owner;
+                out.push_back(ch);
+            });
+            break;
+        }
         // ── Cadrans: the slide, then only two quarters active ──
         case CADRANS_TOUS3: case CADRANS_TOUS5: case CADRANS_ADV3: case CADRANS_ADV5: {
             bool both = c == CADRANS_TOUS3 || c == CADRANS_TOUS5;
@@ -1253,6 +1289,16 @@ void children(const St& s, const Hist& h, bool cards, std::vector<Child>& out) {
         return;
     }
     Gen g(s, h, out);
+    if (s.swap_vs == side) {   // Échange: a slide of an enemy piece, no card
+        g.enemy_slides(1 - side, s.swap_owner, NONE, [&](Child ch) { out.push_back(ch); });
+        if (out.empty()) {
+            Child c; c.s = s;
+            c.s.p.play(Move::none());
+            after_action(c.s, side, false, true, true);
+            out.push_back(c);
+        }
+        return;
+    }
     g.normal();
     bool may = !s.rest[side] && free_count(s) <= RULES.threshold && !(s.emb_turns[side] && s.emb_kind[side] == 1);
     if (cards && may)

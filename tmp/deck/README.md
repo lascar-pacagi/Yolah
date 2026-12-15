@@ -1,4 +1,4 @@
-# Deck builder: 94 cards and the cluster campaign
+# Deck builder: 96 cards and the cluster campaign
 
 v3 brings together:
 - the prototype of `~/tmp/yolah_deck` (cards 1–30);
@@ -9,7 +9,7 @@ v3 brings together:
   - restrictions of movement (62–66);
   - Abnégation (67–69);
   - objectives (70–77);
-  - Roi (78–81), Zone interdite (82–85), Fraternité (86–88), Cadrans (89–92), Joker (93–94).
+  - Roi (78–81), Zone interdite (82–85), Fraternité (86–88), Cadrans (89–92), Joker (93–94), Échange (95–96).
 
 `deck.cpp` is compiled with the engine's sources of this repository, which it does not modify (`build.sh`).
 With `--eval nnue`, it uses dev's network, `models/nnue_persp_k8_them_g046_qat_ib4f_ref2u_az20_distill.quantized.txt` (the file of `config/search_study/dev_u29.cfg`).
@@ -73,13 +73,15 @@ Jumps are not limited. A pass caused by a restriction does not count towards the
 
 **Joker.** Played as a card of the opponent's deck (93: any card dealt to it, played or not; 94: only a card still in its hand), with that card's rules. Only the Joker leaves our hand. Against an empty hand it is worth nothing: it is measured in phase b, with the counters.
 
+**Échange.** Instead of the move, we slide an enemy piece; the opponent's next turn is a slide of one of our pieces, with no card. The point of each of these two slides goes to the piece's side (95) or to the side that plays it (96).
+
 The effects of the other cards are in `deck.cpp`, in `Gen::card`, each with its comment.
 
 ## The campaign (`cluster/`)
 
 On the cluster, `git pull` the repository. Then, from a login node, in `tmp/deck`:
 
-    bash cluster/run.sh submit a       # 188 tasks: each card alone, depths 3 and 4, 1000 openings × 2 colours
+    bash cluster/run.sh submit a       # 192 tasks: each card alone, depths 3 and 4, 1000 openings × 2 colours
     bash cluster/run.sh submit b       # 78 tasks: 10 counters, 2 Jokers and the empty hand against 6 big cards, depth 3
     bash cluster/run.sh status
     bash cluster/run.sh resubmit a     # the lost tasks (time limit, node failure)

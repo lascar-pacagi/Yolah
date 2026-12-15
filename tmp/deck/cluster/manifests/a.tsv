@@ -186,3 +186,7 @@
 186	solo_d3_94	solo --cards 94 --n 1000 --depth 3 --card-plies 3 --seed 1 --eval nnue --threshold 28 --reserve 0.5 --bonus 2
 187	solo_d4_93	solo --cards 93 --n 1000 --depth 4 --card-plies 4 --seed 1 --eval nnue --threshold 28 --reserve 0.5 --bonus 2
 188	solo_d4_94	solo --cards 94 --n 1000 --depth 4 --card-plies 4 --seed 1 --eval nnue --threshold 28 --reserve 0.5 --bonus 2
+189	solo_d3_95	solo --cards 95 --n 1000 --depth 3 --card-plies 3 --seed 1 --eval nnue --threshold 28 --reserve 0.5 --bonus 2
+190	solo_d3_96	solo --cards 96 --n 1000 --depth 3 --card-plies 3 --seed 1 --eval nnue --threshold 28 --reserve 0.5 --bonus 2
+191	solo_d4_95	solo --cards 95 --n 1000 --depth 4 --card-plies 4 --seed 1 --eval nnue --threshold 28 --reserve 0.5 --bonus 2
+192	solo_d4_96	solo --cards 96 --n 1000 --depth 4 --card-plies 4 --seed 1 --eval nnue --threshold 28 --reserve 0.5 --bonus 2
