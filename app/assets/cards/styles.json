@@ -1,0 +1,54 @@
+{
+  "cage": {
+    "color": "#cf99ff",
+    "icon": "M-30 30V-30M0 30V-30M30 30V-30M-40 -16H40M-40 16H40"
+  },
+  "saut-libre": {
+    "color": "#5fe3ed",
+    "icon": "M-39 24Q-8 -55 35 6M34 -23L36 8L6 10"
+  },
+  "meteores": {
+    "color": "#ff9e56",
+    "icon": "M-36 0L0 -22L36 0L0 22Z M-36 0V15L0 37L36 15V0 M0 -40V-11"
+  },
+  "blindage": {
+    "color": "#ff7e80",
+    "icon": "M0 -37L33 -24Q34 17 0 37Q-34 17 -33 -24Z M-14 0L-3 11L16 -11"
+  },
+  "annulation": {
+    "color": "#ff7e80",
+    "icon": "M-30 -30L30 30M-30 30L30 -30"
+  },
+  "deplacement": {
+    "color": "#5fe3ed",
+    "icon": "M-39 24Q-8 -55 35 6M34 -23L36 8L6 10"
+  },
+  "blocage": {
+    "color": "#cf99ff",
+    "icon": "M-30 30V-30M0 30V-30M30 30V-30M-40 -16H40M-40 16H40"
+  },
+  "trous": {
+    "color": "#ff9e56",
+    "icon": "M-36 0L0 -22L36 0L0 22Z M-36 0V15L0 37L36 15V0 M0 -40V-11"
+  },
+  "contres": {
+    "color": "#ff7e80",
+    "icon": "M0 -37L33 -24Q34 17 0 37Q-34 17 -33 -24Z M-14 0L-3 11L16 -11"
+  },
+  "pieces": {
+    "color": "#48dfa8",
+    "icon": "M-38 -11H33L14 -30M38 11H-33L-14 30"
+  },
+  "duree": {
+    "color": "#a7caff",
+    "icon": "M0 -36A36 36 0 1 1 -1 -36M0 -21V0L17 11"
+  },
+  "objectifs": {
+    "color": "#f2e998",
+    "icon": "M0 -37L34 0L0 37L-34 0Z M-13 0L-3 10L16 -11"
+  },
+  "temps": {
+    "color": "#ffcf56",
+    "icon": "M-26 -34H26M-26 34H26M-22 -33Q-22 -10 0 0Q22 10 22 33M22 -33Q22 -10 0 0Q-22 10 -22 33"
+  }
+}

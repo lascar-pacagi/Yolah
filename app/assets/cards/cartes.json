@@ -1,0 +1,2564 @@
+{
+  "saut-libre": {
+    "cout": 6,
+    "fr": {
+      "nom": "SAUT LIBRE",
+      "categorie": "DÉPLACEMENT",
+      "regle": [
+        "Au lieu de glisser, un de vos disques saute",
+        "sur n’importe quelle case libre."
+      ]
+    },
+    "en": {
+      "nom": "Free jump",
+      "categorie": "Movement",
+      "regle": [
+        "Instead of sliding, one of your discs",
+        "jumps to any free square."
+      ]
+    },
+    "id": 1,
+    "illustration": "saut-libre"
+  },
+  "cavalier": {
+    "id": 2,
+    "illustration": "cavalier",
+    "style": "deplacement",
+    "cout": 3,
+    "fr": {
+      "nom": "Cavalier",
+      "categorie": "DÉPLACEMENT",
+      "regle": [
+        "Sautez en L sur une case libre,",
+        "deux cases sur un axe, une sur l’autre."
+      ]
+    },
+    "en": {
+      "nom": "Knight jump",
+      "categorie": "Movement",
+      "regle": [
+        "Jump to a free square in an L shape,",
+        "two squares on one axis, one on the other."
+      ]
+    }
+  },
+  "franchissement": {
+    "id": 3,
+    "illustration": "franchissement",
+    "style": "deplacement",
+    "cout": 3,
+    "fr": {
+      "nom": "Franchissement",
+      "categorie": "DÉPLACEMENT",
+      "regle": [
+        "Sautez par-dessus un disque ou un trou",
+        "voisin vers la case libre juste derrière."
+      ]
+    },
+    "en": {
+      "nom": "Vault",
+      "categorie": "Movement",
+      "regle": [
+        "Jump over an adjacent disc or hole",
+        "to the free square just beyond it."
+      ]
+    }
+  },
+  "antipodes": {
+    "id": 4,
+    "illustration": "antipodes",
+    "style": "deplacement",
+    "cout": 3,
+    "fr": {
+      "nom": "Antipodes",
+      "categorie": "DÉPLACEMENT",
+      "regle": [
+        "Sautez sur la case symétrique par rapport",
+        "au centre du plateau si elle est libre."
+      ]
+    },
+    "en": {
+      "nom": "Antipodes",
+      "categorie": "Movement",
+      "regle": [
+        "Jump to the square opposite yours across",
+        "the board’s center if it is free."
+      ]
+    }
+  },
+  "forage": {
+    "id": 5,
+    "illustration": "forage",
+    "style": "deplacement",
+    "cout": 3,
+    "fr": {
+      "nom": "Forage",
+      "categorie": "DÉPLACEMENT",
+      "regle": [
+        "Rouvrez un trou voisin et entrez-y.",
+        "Votre case de départ devient un trou."
+      ]
+    },
+    "en": {
+      "nom": "Drill",
+      "categorie": "Movement",
+      "regle": [
+        "Reopen an adjacent hole and enter it.",
+        "Your starting square becomes a hole."
+      ]
+    }
+  },
+  "double-pas": {
+    "id": 6,
+    "illustration": "double-pas",
+    "style": "deplacement",
+    "cout": 2,
+    "fr": {
+      "nom": "Double pas",
+      "categorie": "DÉPLACEMENT",
+      "regle": [
+        "Faites deux pas avec le même disque",
+        "sur des cases libres. Marquez 2 points."
+      ]
+    },
+    "en": {
+      "nom": "Double step",
+      "categorie": "Movement",
+      "regle": [
+        "Move one disc twice, each time to a free",
+        "adjacent square. Score 2 points."
+      ]
+    }
+  },
+  "sillage": {
+    "id": 7,
+    "illustration": "sillage",
+    "style": "blocage",
+    "cout": 3,
+    "fr": {
+      "nom": "Sillage",
+      "categorie": "BLOCAGE",
+      "regle": [
+        "Après la glissade, fermez la case libre",
+        "juste derrière votre départ."
+      ]
+    },
+    "en": {
+      "nom": "Wake",
+      "categorie": "Blocking",
+      "regle": [
+        "After sliding, close the free square",
+        "just behind your starting square."
+      ]
+    }
+  },
+  "flanc": {
+    "id": 8,
+    "illustration": "flanc",
+    "style": "blocage",
+    "cout": 3,
+    "fr": {
+      "nom": "Flanc",
+      "categorie": "BLOCAGE",
+      "regle": [
+        "Glissez, puis fermez une case libre",
+        "sur le côté de votre arrivée."
+      ]
+    },
+    "en": {
+      "nom": "Flank",
+      "categorie": "Blocking",
+      "regle": [
+        "Slide, then close a free square",
+        "to the side of your landing square."
+      ]
+    }
+  },
+  "eclipse": {
+    "id": 9,
+    "illustration": "eclipse",
+    "style": "blocage",
+    "cout": 3,
+    "fr": {
+      "nom": "Éclipse",
+      "categorie": "BLOCAGE",
+      "regle": [
+        "Glissez, puis fermez la case libre",
+        "à l’opposé de l’arrivée par le centre."
+      ]
+    },
+    "en": {
+      "nom": "Eclipse",
+      "categorie": "Blocking",
+      "regle": [
+        "Slide, then close the free square opposite",
+        "your destination across the centre."
+      ]
+    }
+  },
+  "meteores": {
+    "cout": 5,
+    "fr": {
+      "nom": "MÉTÉORES",
+      "categorie": "TROUS",
+      "regle": [
+        "Avant votre coup, deux cases libres",
+        "de votre choix deviennent des trous."
+      ]
+    },
+    "en": {
+      "nom": "Meteors",
+      "categorie": "Holes",
+      "regle": [
+        "Before your move, two free squares",
+        "of your choice become holes."
+      ]
+    },
+    "id": 10,
+    "illustration": "meteores"
+  },
+  "cage": {
+    "cout": 5,
+    "fr": {
+      "nom": "CAGE",
+      "categorie": "BLOCAGE",
+      "regle": [
+        "Avant votre coup, fermez les cases libres",
+        "(4 au plus) autour d’un disque adverse."
+      ]
+    },
+    "en": {
+      "nom": "Cage",
+      "categorie": "Blocking",
+      "regle": [
+        "Before your move, close the free squares",
+        "(4 at most) around an opposing disc."
+      ]
+    },
+    "id": 11,
+    "illustration": "cage"
+  },
+  "source": {
+    "id": 12,
+    "illustration": "source",
+    "style": "trous",
+    "cout": 3,
+    "fr": {
+      "nom": "Source",
+      "categorie": "TROUS",
+      "regle": [
+        "Glissez, puis rouvrez un trou",
+        "voisin de votre case de départ."
+      ]
+    },
+    "en": {
+      "nom": "Spring",
+      "categorie": "Holes",
+      "regle": [
+        "Slide, then reopen a hole next to",
+        "your starting square."
+      ]
+    }
+  },
+  "ecluse": {
+    "id": 13,
+    "illustration": "ecluse",
+    "style": "trous",
+    "cout": 3,
+    "fr": {
+      "nom": "Écluse",
+      "categorie": "TROUS",
+      "regle": [
+        "Glissez. Rouvrez devant l’arrivée",
+        "et fermez derrière le départ."
+      ]
+    },
+    "en": {
+      "nom": "Sluice",
+      "categorie": "Holes",
+      "regle": [
+        "Slide. Reopen just ahead of your landing",
+        "and close just behind your start."
+      ]
+    }
+  },
+  "glissement": {
+    "id": 14,
+    "illustration": "glissement",
+    "style": "trous",
+    "cout": 3,
+    "fr": {
+      "nom": "Glissement de mur",
+      "categorie": "TROUS",
+      "regle": [
+        "Déplacez un trou sur une case libre",
+        "de votre choix, puis glissez."
+      ]
+    },
+    "en": {
+      "nom": "Wall shift",
+      "categorie": "Holes",
+      "regle": [
+        "Move a hole to any free square,",
+        "then slide."
+      ]
+    }
+  },
+  "pont": {
+    "id": 15,
+    "illustration": "pont",
+    "style": "trous",
+    "cout": 3,
+    "fr": {
+      "nom": "Pont",
+      "categorie": "TROUS",
+      "regle": [
+        "Rouvrez deux trous de votre choix,",
+        "puis glissez."
+      ]
+    },
+    "en": {
+      "nom": "Bridge",
+      "categorie": "Holes",
+      "regle": [
+        "Reopen any two holes, then slide."
+      ]
+    }
+  },
+  "permutation": {
+    "id": 16,
+    "illustration": "permutation",
+    "style": "pieces",
+    "cout": 3,
+    "fr": {
+      "nom": "Permutation",
+      "categorie": "PIÈCES",
+      "regle": [
+        "Glissez, puis échangez votre disque",
+        "avec un disque adverse voisin."
+      ]
+    },
+    "en": {
+      "nom": "Swap",
+      "categorie": "Discs",
+      "regle": [
+        "Slide, then swap that disc with",
+        "an adjacent enemy disc."
+      ]
+    }
+  },
+  "refoulement": {
+    "id": 17,
+    "illustration": "refoulement",
+    "style": "pieces",
+    "cout": 3,
+    "fr": {
+      "nom": "Refoulement",
+      "categorie": "PIÈCES",
+      "regle": [
+        "Glissez. Poussez le disque adverse devant",
+        "vous d’une case. Sa case se ferme."
+      ]
+    },
+    "en": {
+      "nom": "Pushback",
+      "categorie": "Discs",
+      "regle": [
+        "Slide. Push the enemy disc ahead one",
+        "square forward. Its old square closes."
+      ]
+    }
+  },
+  "aspiration": {
+    "id": 18,
+    "illustration": "aspiration",
+    "style": "pieces",
+    "cout": 3,
+    "fr": {
+      "nom": "Aspiration",
+      "categorie": "PIÈCES",
+      "regle": [
+        "Glissez. Attirez sur votre départ le disque",
+        "adverse juste derrière. Sa case se ferme."
+      ]
+    },
+    "en": {
+      "nom": "Slipstream",
+      "categorie": "Discs",
+      "regle": [
+        "Slide. Pull the enemy disc just behind you",
+        "onto your start. Its old square closes."
+      ]
+    }
+  },
+  "givre": {
+    "id": 19,
+    "illustration": "givre",
+    "style": "duree",
+    "cout": 3,
+    "fr": {
+      "nom": "Givre",
+      "categorie": "EFFETS DURABLES",
+      "regle": [
+        "Jouez votre coup. L’adversaire",
+        "passe son prochain tour."
+      ]
+    },
+    "en": {
+      "nom": "Frost",
+      "categorie": "Lasting effects",
+      "regle": [
+        "Make your move. Your opponent",
+        "skips their next turn."
+      ]
+    }
+  },
+  "ricochet-1": {
+    "id": 20,
+    "illustration": "ricochet",
+    "style": "deplacement",
+    "cout": 2,
+    "fr": {
+      "nom": "Ricochet",
+      "categorie": "DÉPLACEMENT",
+      "regle": [
+        "Glissez en diagonale avec un rebond",
+        "sur les bords, jamais dans un coin."
+      ]
+    },
+    "en": {
+      "nom": "Ricochet",
+      "categorie": "Movement",
+      "regle": [
+        "Slide diagonally and bounce once",
+        "off the edges, never in a corner."
+      ]
+    },
+    "famille": "ricochet"
+  },
+  "ricochet-2": {
+    "id": 21,
+    "illustration": "ricochet-21",
+    "style": "deplacement",
+    "cout": 2,
+    "fr": {
+      "nom": "Ricochet",
+      "categorie": "DÉPLACEMENT",
+      "regle": [
+        "Glissez en diagonale avec un ou deux rebonds",
+        "sur les bords, jamais dans un coin."
+      ]
+    },
+    "en": {
+      "nom": "Ricochet",
+      "categorie": "Movement",
+      "regle": [
+        "Slide diagonally and bounce once or twice",
+        "off the edges, never in a corner."
+      ]
+    },
+    "famille": "ricochet"
+  },
+  "bouclier-22": {
+    "id": 22,
+    "illustration": "bouclier",
+    "style": "duree",
+    "cout": 3,
+    "fr": {
+      "nom": "Bouclier",
+      "categorie": "EFFETS DURABLES",
+      "regle": [
+        "Glissez. Au prochain tour adverse, protégez",
+        "un de vos disques dans un rayon de 1."
+      ]
+    },
+    "en": {
+      "nom": "Shelter",
+      "categorie": "Lasting effects",
+      "regle": [
+        "Slide. Next enemy turn, bar entry within",
+        "1 square of one of your discs."
+      ]
+    },
+    "famille": "bouclier"
+  },
+  "bouclier-23": {
+    "id": 23,
+    "illustration": "bouclier-23",
+    "style": "duree",
+    "cout": 3,
+    "fr": {
+      "nom": "Bouclier",
+      "categorie": "EFFETS DURABLES",
+      "regle": [
+        "Glissez. Au prochain tour adverse, protégez",
+        "un de vos disques dans un rayon de 2."
+      ]
+    },
+    "en": {
+      "nom": "Shelter",
+      "categorie": "Lasting effects",
+      "regle": [
+        "Slide. Next enemy turn, bar entry within",
+        "2 squares of one of your discs."
+      ]
+    },
+    "famille": "bouclier"
+  },
+  "teleportation-1": {
+    "id": 24,
+    "illustration": "teleportation",
+    "style": "deplacement",
+    "cout": 2,
+    "fr": {
+      "nom": "Téléportation",
+      "categorie": "DÉPLACEMENT",
+      "regle": [
+        "Sautez sur une case libre voisine d’un autre",
+        "de vos disques. Marquez 1 point."
+      ]
+    },
+    "en": {
+      "nom": "Teleport",
+      "categorie": "Movement",
+      "regle": [
+        "Jump to a free square next to another",
+        "of your discs. Score 1 point."
+      ]
+    }
+  },
+  "teleportation-2": {
+    "id": 25,
+    "illustration": "teleportation",
+    "style": "deplacement",
+    "cout": 3,
+    "fr": {
+      "nom": "Téléportation",
+      "categorie": "DÉPLACEMENT",
+      "regle": [
+        "Sautez sur une case libre voisine d’un autre",
+        "de vos disques. Marquez 2 points."
+      ]
+    },
+    "en": {
+      "nom": "Teleport",
+      "categorie": "Movement",
+      "regle": [
+        "Jump to a free square next to another",
+        "of your discs. Score 2 points."
+      ]
+    }
+  },
+  "machine-26": {
+    "id": 26,
+    "illustration": "machine",
+    "style": "temps",
+    "cout": 3,
+    "fr": {
+      "nom": "Machine",
+      "categorie": "TEMPS",
+      "regle": [
+        "Revenez 2 demi-coups en arrière",
+        "sur le plateau, puis jouez."
+      ]
+    },
+    "en": {
+      "nom": "Time machine",
+      "categorie": "Time",
+      "regle": [
+        "Restore the board from 2 moves ago,",
+        "then play."
+      ]
+    },
+    "famille": "machine"
+  },
+  "machine-27": {
+    "id": 27,
+    "illustration": "machine-27",
+    "style": "temps",
+    "cout": 3,
+    "fr": {
+      "nom": "Machine",
+      "categorie": "TEMPS",
+      "regle": [
+        "Revenez 4 demi-coups en arrière",
+        "sur le plateau, puis jouez."
+      ]
+    },
+    "en": {
+      "nom": "Time machine",
+      "categorie": "Time",
+      "regle": [
+        "Restore the board from 4 moves ago,",
+        "then play."
+      ]
+    },
+    "famille": "machine"
+  },
+  "annulation": {
+    "cout": 4,
+    "fr": {
+      "nom": "ANNULATION",
+      "categorie": "CONTRES",
+      "regle": [
+        "Après une carte adverse, le plateau revient",
+        "à votre tour précédent ; rejouez."
+      ]
+    },
+    "en": {
+      "nom": "Cancellation",
+      "categorie": "Counters",
+      "regle": [
+        "After an opposing card, the board returns",
+        "to your previous turn; play again."
+      ]
+    },
+    "id": 28,
+    "illustration": "annulation"
+  },
+  "zugzwang-29": {
+    "id": 29,
+    "illustration": "zugzwang",
+    "style": "temps",
+    "cout": 3,
+    "fr": {
+      "nom": "Zugzwang",
+      "categorie": "TEMPS",
+      "regle": [
+        "Passez et marquez 1 point."
+      ]
+    },
+    "en": {
+      "nom": "Zugzwang",
+      "categorie": "Time",
+      "regle": [
+        "Pass and score 1 point."
+      ]
+    }
+  },
+  "zugzwang-30": {
+    "id": 30,
+    "illustration": "zugzwang",
+    "style": "temps",
+    "cout": 3,
+    "fr": {
+      "nom": "Zugzwang",
+      "categorie": "TEMPS",
+      "regle": [
+        "Passez sans marquer de point."
+      ]
+    },
+    "en": {
+      "nom": "Zugzwang",
+      "categorie": "Time",
+      "regle": [
+        "Pass without scoring."
+      ]
+    }
+  },
+  "eclat": {
+    "id": 31,
+    "illustration": "eclat",
+    "style": "trous",
+    "cout": 3,
+    "fr": {
+      "nom": "Éclat",
+      "categorie": "TROUS",
+      "regle": [
+        "Fermez une case libre de votre choix,",
+        "puis glissez."
+      ]
+    },
+    "en": {
+      "nom": "Burst",
+      "categorie": "Holes",
+      "regle": [
+        "Close any free square, then slide."
+      ]
+    }
+  },
+  "passerelle": {
+    "id": 32,
+    "illustration": "passerelle",
+    "style": "trous",
+    "cout": 3,
+    "fr": {
+      "nom": "Passerelle",
+      "categorie": "TROUS",
+      "regle": [
+        "Rouvrez un trou à côté d’un de vos disques,",
+        "hors diagonale, puis glissez."
+      ]
+    },
+    "en": {
+      "nom": "Footbridge",
+      "categorie": "Holes",
+      "regle": [
+        "Reopen a hole next to one of your discs,",
+        "excluding diagonals, then slide."
+      ]
+    }
+  },
+  "decalage": {
+    "id": 33,
+    "illustration": "decalage",
+    "style": "trous",
+    "cout": 3,
+    "fr": {
+      "nom": "Décalage",
+      "categorie": "TROUS",
+      "regle": [
+        "Glissez. Près de l’arrivée, rouvrez un trou",
+        "et fermez une case libre voisine."
+      ]
+    },
+    "en": {
+      "nom": "Offset",
+      "categorie": "Holes",
+      "regle": [
+        "Slide. Next to your destination, reopen",
+        "a hole and close a free square."
+      ]
+    }
+  },
+  "saut-axe": {
+    "id": 34,
+    "illustration": "saut-axe",
+    "style": "deplacement",
+    "cout": 3,
+    "fr": {
+      "nom": "Saut d’axe",
+      "categorie": "DÉPLACEMENT",
+      "regle": [
+        "Sautez de 2 ou 3 cases sur un axe",
+        "horizontal ou vertical vers une case libre."
+      ]
+    },
+    "en": {
+      "nom": "Axis jump",
+      "categorie": "Movement",
+      "regle": [
+        "Jump 2 or 3 squares along a row or column",
+        "and land on a free square."
+      ]
+    }
+  },
+  "entrave": {
+    "id": 35,
+    "illustration": "entrave",
+    "style": "blocage",
+    "cout": 3,
+    "fr": {
+      "nom": "Entrave",
+      "categorie": "BLOCAGE",
+      "regle": [
+        "Fermez deux libertés d’un disque adverse",
+        "qui en a au moins trois, puis glissez."
+      ]
+    },
+    "en": {
+      "nom": "Pinch",
+      "categorie": "Blocking",
+      "regle": [
+        "Close two of an enemy disc’s three",
+        "or more liberties, then slide."
+      ]
+    }
+  },
+  "cloison": {
+    "id": 36,
+    "illustration": "cloison",
+    "style": "blocage",
+    "cout": 3,
+    "fr": {
+      "nom": "Cloison",
+      "categorie": "BLOCAGE",
+      "regle": [
+        "Fermez deux cases libres côte à côte",
+        "dont une à portée 2, puis glissez."
+      ]
+    },
+    "en": {
+      "nom": "Partition",
+      "categorie": "Blocking",
+      "regle": [
+        "Close two edge-adjacent free squares,",
+        "one within two of your discs. Then slide."
+      ]
+    }
+  },
+  "empreinte": {
+    "id": 37,
+    "illustration": "empreinte",
+    "style": "blocage",
+    "cout": 3,
+    "fr": {
+      "nom": "Empreinte",
+      "categorie": "BLOCAGE",
+      "regle": [
+        "Après votre glissade, fermez une case",
+        "libre voisine de votre arrivée."
+      ]
+    },
+    "en": {
+      "nom": "Imprint",
+      "categorie": "Blocking",
+      "regle": [
+        "After sliding, close a free square",
+        "next to your destination."
+      ]
+    }
+  },
+  "ouverture": {
+    "id": 38,
+    "illustration": "ouverture",
+    "style": "trous",
+    "cout": 3,
+    "fr": {
+      "nom": "Ouverture",
+      "categorie": "TROUS",
+      "regle": [
+        "Après votre glissade, rouvrez un trou",
+        "voisin de votre arrivée."
+      ]
+    },
+    "en": {
+      "nom": "Opening",
+      "categorie": "Holes",
+      "regle": [
+        "After sliding, reopen a hole",
+        "next to your destination."
+      ]
+    }
+  },
+  "choc": {
+    "id": 39,
+    "illustration": "choc",
+    "style": "pieces",
+    "cout": 3,
+    "fr": {
+      "nom": "Choc",
+      "categorie": "PIÈCES",
+      "regle": [
+        "Glissez. Décalez un disque adverse voisin",
+        "d’une case libre. Son départ se ferme."
+      ]
+    },
+    "en": {
+      "nom": "Jolt",
+      "categorie": "Discs",
+      "regle": [
+        "Slide. Move an adjacent enemy disc to",
+        "a free neighbour. Its old square closes."
+      ]
+    }
+  },
+  "levitation": {
+    "id": 40,
+    "illustration": "levitation",
+    "style": "deplacement",
+    "cout": 2,
+    "fr": {
+      "nom": "Lévitation",
+      "categorie": "DÉPLACEMENT",
+      "regle": [
+        "Après votre glissade, la case de départ",
+        "reste libre."
+      ]
+    },
+    "en": {
+      "nom": "Levitation",
+      "categorie": "Movement",
+      "regle": [
+        "After you slide, your starting square",
+        "remains free."
+      ]
+    }
+  },
+  "riposte": {
+    "id": 41,
+    "illustration": "riposte",
+    "style": "contres",
+    "cout": 3,
+    "fr": {
+      "nom": "Riposte",
+      "categorie": "CONTRES",
+      "regle": [
+        "Après une carte adverse, rouvrez près de",
+        "vous si possible. Jouez. L’autre camp passe."
+      ]
+    },
+    "en": {
+      "nom": "Retort",
+      "categorie": "Counters",
+      "regle": [
+        "After an enemy card, reopen beside you",
+        "if possible. Move. Your rival skips a turn."
+      ]
+    }
+  },
+  "contre-terrain": {
+    "id": 42,
+    "illustration": "contre-terrain",
+    "style": "contres",
+    "cout": 3,
+    "fr": {
+      "nom": "Contre-terrain",
+      "categorie": "CONTRES",
+      "regle": [
+        "Rétablissez le terrain inoccupé modifié",
+        "par la carte adverse, puis jouez."
+      ]
+    },
+    "en": {
+      "nom": "Terrain reset",
+      "categorie": "Counters",
+      "regle": [
+        "Undo the last enemy card’s changes",
+        "to unoccupied terrain, then move."
+      ]
+    }
+  },
+  "sanction": {
+    "id": 43,
+    "illustration": "sanction",
+    "style": "contres",
+    "cout": 3,
+    "fr": {
+      "nom": "Sanction",
+      "categorie": "CONTRES",
+      "regle": [
+        "Après une carte adverse, glissez pour",
+        "4 points ou prenez 3 points si bloqué."
+      ]
+    },
+    "en": {
+      "nom": "Penalty",
+      "categorie": "Counters",
+      "regle": [
+        "After an enemy card, slide for 4 points",
+        "or score 3 if you cannot slide."
+      ]
+    }
+  },
+  "tempo": {
+    "id": 44,
+    "illustration": "tempo",
+    "style": "blocage",
+    "cout": 3,
+    "fr": {
+      "nom": "Tempo",
+      "categorie": "BLOCAGE",
+      "regle": [
+        "Au lieu de glisser, fermez une case libre.",
+        "Marquez 1 point."
+      ]
+    },
+    "en": {
+      "nom": "Tempo",
+      "categorie": "Blocking",
+      "regle": [
+        "Instead of sliding, close a free square.",
+        "Score 1 point."
+      ]
+    }
+  },
+  "sommation": {
+    "id": 45,
+    "illustration": "sommation",
+    "style": "pieces",
+    "cout": 3,
+    "fr": {
+      "nom": "Sommation",
+      "categorie": "PIÈCES",
+      "regle": [
+        "Glissez. Désignez un disque adverse mobile.",
+        "Il devra bouger au prochain tour adverse."
+      ]
+    },
+    "en": {
+      "nom": "Summons",
+      "categorie": "Discs",
+      "regle": [
+        "Slide. Choose a mobile enemy disc.",
+        "Your opponent must move it next turn."
+      ]
+    }
+  },
+  "sablier": {
+    "id": 46,
+    "illustration": "sablier",
+    "style": "trous",
+    "cout": 3,
+    "fr": {
+      "nom": "Sablier",
+      "categorie": "TROUS",
+      "regle": [
+        "Au lieu de glisser, rouvrez un trou voisin",
+        "d’un de vos disques. Marquez 1 point."
+      ]
+    },
+    "en": {
+      "nom": "Hourglass",
+      "categorie": "Holes",
+      "regle": [
+        "Instead of sliding, reopen a hole beside",
+        "one of your discs. Score 1 point."
+      ]
+    }
+  },
+  "traversee": {
+    "id": 47,
+    "illustration": "traversee",
+    "style": "deplacement",
+    "cout": 4,
+    "fr": {
+      "nom": "Traversée",
+      "categorie": "DÉPLACEMENT",
+      "regle": [
+        "Sautez sur la case libre de votre choix",
+        "sur la même rangée horizontale."
+      ]
+    },
+    "en": {
+      "nom": "Crossing",
+      "categorie": "Movement",
+      "regle": [
+        "Jump to any free square",
+        "in the same horizontal row."
+      ]
+    }
+  },
+  "puits": {
+    "id": 48,
+    "illustration": "puits",
+    "style": "trous",
+    "cout": 3,
+    "fr": {
+      "nom": "Puits",
+      "categorie": "TROUS",
+      "regle": [
+        "Rouvrez un trou voisin d’un de vos",
+        "disques, puis glissez."
+      ]
+    },
+    "en": {
+      "nom": "Well",
+      "categorie": "Holes",
+      "regle": [
+        "Reopen a hole next to one of your",
+        "discs, then slide."
+      ]
+    }
+  },
+  "impact": {
+    "id": 49,
+    "illustration": "impact",
+    "style": "blocage",
+    "cout": 3,
+    "fr": {
+      "nom": "Impact",
+      "categorie": "BLOCAGE",
+      "regle": [
+        "Fermez une case libre voisine d’un de",
+        "vos disques, puis glissez."
+      ]
+    },
+    "en": {
+      "nom": "Impact",
+      "categorie": "Blocking",
+      "regle": [
+        "Close a free square next to one of",
+        "your discs, then slide."
+      ]
+    }
+  },
+  "nasse": {
+    "id": 50,
+    "illustration": "nasse",
+    "style": "blocage",
+    "cout": 3,
+    "fr": {
+      "nom": "Nasse",
+      "categorie": "BLOCAGE",
+      "regle": [
+        "Fermez la dernière liberté ou les deux",
+        "dernières d’un disque adverse, puis jouez."
+      ]
+    },
+    "en": {
+      "nom": "Snare",
+      "categorie": "Blocking",
+      "regle": [
+        "Close the last one or two liberties",
+        "of an enemy disc, then move."
+      ]
+    }
+  },
+  "taquin": {
+    "id": 51,
+    "illustration": "taquin",
+    "style": "trous",
+    "cout": 3,
+    "fr": {
+      "nom": "Taquin",
+      "categorie": "TROUS",
+      "regle": [
+        "Près de vos disques, déplacez un trou",
+        "sur une case libre voisine, puis glissez."
+      ]
+    },
+    "en": {
+      "nom": "Shuffle",
+      "categorie": "Holes",
+      "regle": [
+        "Near your discs, shift a hole to an",
+        "adjacent free square, then slide."
+      ]
+    }
+  },
+  "galerie": {
+    "id": 52,
+    "illustration": "galerie",
+    "style": "trous",
+    "cout": 3,
+    "fr": {
+      "nom": "Galerie",
+      "categorie": "TROUS",
+      "regle": [
+        "Glissez, puis rouvrez les deux trous",
+        "alignés juste devant votre arrivée."
+      ]
+    },
+    "en": {
+      "nom": "Tunnel",
+      "categorie": "Holes",
+      "regle": [
+        "Slide, then reopen the two holes",
+        "directly ahead of your destination."
+      ]
+    }
+  },
+  "reparation": {
+    "id": 53,
+    "illustration": "reparation",
+    "style": "contres",
+    "cout": 3,
+    "fr": {
+      "nom": "Réparation",
+      "categorie": "CONTRES",
+      "regle": [
+        "Rouvrez un trou créé par la dernière",
+        "carte adverse, puis glissez."
+      ]
+    },
+    "en": {
+      "nom": "Repair",
+      "categorie": "Counters",
+      "regle": [
+        "Reopen one hole made by the last",
+        "enemy card, then slide."
+      ]
+    }
+  },
+  "attente-54": {
+    "id": 54,
+    "illustration": "attente",
+    "style": "temps",
+    "cout": 3,
+    "fr": {
+      "nom": "Attente",
+      "categorie": "TEMPS",
+      "regle": [
+        "S’il reste un nombre impair de cases",
+        "libres, passez et marquez 1 point."
+      ]
+    },
+    "en": {
+      "nom": "Wait",
+      "categorie": "Time",
+      "regle": [
+        "If the number of free squares is odd,",
+        "pass and score 1 point."
+      ]
+    }
+  },
+  "attente-55": {
+    "id": 55,
+    "illustration": "attente",
+    "style": "temps",
+    "cout": 3,
+    "fr": {
+      "nom": "Attente",
+      "categorie": "TEMPS",
+      "regle": [
+        "Passez votre tour et marquez 2 points."
+      ]
+    },
+    "en": {
+      "nom": "Wait",
+      "categorie": "Time",
+      "regle": [
+        "Pass your turn and score 2 points."
+      ]
+    }
+  },
+  "acceleration": {
+    "id": 56,
+    "illustration": "acceleration",
+    "style": "deplacement",
+    "cout": 1,
+    "fr": {
+      "nom": "Accélération",
+      "categorie": "DÉPLACEMENT",
+      "regle": [
+        "Si le nombre de cases libres est pair,",
+        "votre glissade rapporte 2 points."
+      ]
+    },
+    "en": {
+      "nom": "Acceleration",
+      "categorie": "Movement",
+      "regle": [
+        "If the number of free squares is even,",
+        "your slide scores 2 points."
+      ]
+    }
+  },
+  "embargo-57": {
+    "id": 57,
+    "illustration": "embargo",
+    "style": "duree",
+    "cout": 3,
+    "fr": {
+      "nom": "Embargo",
+      "categorie": "EFFETS DURABLES",
+      "regle": [
+        "Glissez. Pendant 4 tours adverses,",
+        "chaque carte jouée lui coûte 2 points."
+      ]
+    },
+    "en": {
+      "nom": "Embargo",
+      "categorie": "Lasting effects",
+      "regle": [
+        "Slide. For 4 enemy turns, your rival",
+        "loses 2 points per card played."
+      ]
+    },
+    "famille": "embargo"
+  },
+  "embargo-58": {
+    "id": 58,
+    "illustration": "embargo-58",
+    "style": "duree",
+    "cout": 3,
+    "fr": {
+      "nom": "Embargo",
+      "categorie": "EFFETS DURABLES",
+      "regle": [
+        "Glissez. Pendant 4 tours adverses,",
+        "l’adversaire ne peut jouer aucune carte."
+      ]
+    },
+    "en": {
+      "nom": "Embargo",
+      "categorie": "Lasting effects",
+      "regle": [
+        "Slide. For 4 enemy turns, your rival",
+        "cannot play cards."
+      ]
+    },
+    "famille": "embargo"
+  },
+  "embargo-59": {
+    "id": 59,
+    "illustration": "embargo-59",
+    "style": "duree",
+    "cout": 3,
+    "fr": {
+      "nom": "Embargo",
+      "categorie": "EFFETS DURABLES",
+      "regle": [
+        "Glissez. Pendant 4 tours adverses, jouer",
+        "une carte lui fait passer son tour suivant."
+      ]
+    },
+    "en": {
+      "nom": "Embargo",
+      "categorie": "Lasting effects",
+      "regle": [
+        "Slide. For 4 enemy turns, playing a card",
+        "makes them skip their next turn."
+      ]
+    },
+    "famille": "embargo"
+  },
+  "embargo-60": {
+    "id": 60,
+    "illustration": "embargo-60",
+    "style": "duree",
+    "cout": 3,
+    "fr": {
+      "nom": "Embargo",
+      "categorie": "EFFETS DURABLES",
+      "regle": [
+        "Glissez. Pendant 2 tours adverses,",
+        "chaque carte jouée lui coûte 2 points."
+      ]
+    },
+    "en": {
+      "nom": "Embargo",
+      "categorie": "Lasting effects",
+      "regle": [
+        "Slide. For 2 enemy turns, your rival",
+        "loses 2 points per card played."
+      ]
+    },
+    "famille": "embargo"
+  },
+  "embargo-61": {
+    "id": 61,
+    "illustration": "embargo-61",
+    "style": "duree",
+    "cout": 3,
+    "fr": {
+      "nom": "Embargo",
+      "categorie": "EFFETS DURABLES",
+      "regle": [
+        "Glissez. Pendant 6 tours adverses,",
+        "chaque carte jouée lui coûte 2 points."
+      ]
+    },
+    "en": {
+      "nom": "Embargo",
+      "categorie": "Lasting effects",
+      "regle": [
+        "Slide. For 6 enemy turns, your rival",
+        "loses 2 points per card played."
+      ]
+    },
+    "famille": "embargo"
+  },
+  "directions-62": {
+    "id": 62,
+    "illustration": "directions",
+    "style": "duree",
+    "cout": 3,
+    "fr": {
+      "nom": "Tour",
+      "categorie": "EFFETS DURABLES",
+      "regle": [
+        "Glissez. Pendant 3 tours, l’adversaire",
+        "glisse uniquement en ligne ou colonne."
+      ]
+    },
+    "en": {
+      "nom": "Rook",
+      "categorie": "Lasting effects",
+      "regle": [
+        "Slide. For 3 turns, your rival may slide",
+        "only along rows or columns."
+      ]
+    },
+    "famille": "directions"
+  },
+  "directions-63": {
+    "id": 63,
+    "illustration": "directions-63",
+    "style": "duree",
+    "cout": 3,
+    "fr": {
+      "nom": "Fou",
+      "categorie": "EFFETS DURABLES",
+      "regle": [
+        "Glissez. Pendant 3 tours, l’adversaire",
+        "glisse uniquement en diagonale."
+      ]
+    },
+    "en": {
+      "nom": "Bishop",
+      "categorie": "Lasting effects",
+      "regle": [
+        "Slide. For 3 turns, your rival may slide",
+        "only along diagonals."
+      ]
+    },
+    "famille": "directions"
+  },
+  "directions-64": {
+    "id": 64,
+    "illustration": "directions-64",
+    "style": "duree",
+    "cout": 3,
+    "fr": {
+      "nom": "Tour",
+      "categorie": "EFFETS DURABLES",
+      "regle": [
+        "Glissez. Pendant 4 tours, les deux camps",
+        "glissent uniquement en ligne ou colonne."
+      ]
+    },
+    "en": {
+      "nom": "Rook",
+      "categorie": "Lasting effects",
+      "regle": [
+        "Slide. For 4 turns, both sides may slide",
+        "only along rows or columns."
+      ]
+    },
+    "famille": "directions"
+  },
+  "directions-65": {
+    "id": 65,
+    "illustration": "directions-65",
+    "style": "duree",
+    "cout": 3,
+    "fr": {
+      "nom": "Fou",
+      "categorie": "EFFETS DURABLES",
+      "regle": [
+        "Glissez. Pendant 4 tours, les deux camps",
+        "glissent uniquement en diagonale."
+      ]
+    },
+    "en": {
+      "nom": "Bishop",
+      "categorie": "Lasting effects",
+      "regle": [
+        "Slide. For 4 turns, both sides may slide",
+        "only along diagonals."
+      ]
+    },
+    "famille": "directions"
+  },
+  "directions-66": {
+    "id": 66,
+    "illustration": "directions-66",
+    "style": "duree",
+    "cout": 3,
+    "fr": {
+      "nom": "Lenteur",
+      "categorie": "EFFETS DURABLES",
+      "regle": [
+        "Glissez. Pendant 3 tours, l’adversaire",
+        "glisse de deux cases au plus."
+      ]
+    },
+    "en": {
+      "nom": "Slowdown",
+      "categorie": "Lasting effects",
+      "regle": [
+        "Slide. For 3 turns, your rival may slide",
+        "at most two squares."
+      ]
+    },
+    "famille": "directions"
+  },
+  "abnegation-67": {
+    "id": 67,
+    "illustration": "abnegation",
+    "style": "trous",
+    "cout": 3,
+    "fr": {
+      "nom": "Abnégation",
+      "categorie": "TROUS",
+      "regle": [
+        "Cédez jusqu’à 2 libertés d’un disque.",
+        "Rouvrez autant près des autres et jouez."
+      ]
+    },
+    "en": {
+      "nom": "Sacrifice",
+      "categorie": "Holes",
+      "regle": [
+        "Give up up to 2 liberties on one disc.",
+        "Reopen as many by the others and move."
+      ]
+    },
+    "famille": "abnegation"
+  },
+  "abnegation-68": {
+    "id": 68,
+    "illustration": "abnegation-68",
+    "style": "trous",
+    "cout": 3,
+    "fr": {
+      "nom": "Abnégation",
+      "categorie": "TROUS",
+      "regle": [
+        "Cédez jusqu’à 3 libertés d’un disque.",
+        "Rouvrez autant près des autres et jouez."
+      ]
+    },
+    "en": {
+      "nom": "Sacrifice",
+      "categorie": "Holes",
+      "regle": [
+        "Give up up to 3 liberties on one disc.",
+        "Reopen as many by the others and move."
+      ]
+    },
+    "famille": "abnegation"
+  },
+  "abnegation-69": {
+    "id": 69,
+    "illustration": "abnegation-69",
+    "style": "trous",
+    "cout": 3,
+    "fr": {
+      "nom": "Abnégation",
+      "categorie": "TROUS",
+      "regle": [
+        "Cédez le maximum de libertés d’un disque.",
+        "Rouvrez autant près des autres et jouez."
+      ]
+    },
+    "en": {
+      "nom": "Sacrifice",
+      "categorie": "Holes",
+      "regle": [
+        "Give up all possible liberties on one disc.",
+        "Reopen as many by the others and move."
+      ]
+    },
+    "famille": "abnegation"
+  },
+  "alignement-70": {
+    "id": 70,
+    "illustration": "alignement",
+    "style": "objectifs",
+    "cout": 3,
+    "fr": {
+      "nom": "Alignement",
+      "categorie": "OBJECTIFS",
+      "regle": [
+        "Objectif permanent. +2 points.",
+        "Alignez 3 de vos disques sur un axe."
+      ]
+    },
+    "en": {
+      "nom": "Alignment",
+      "categorie": "Goals",
+      "regle": [
+        "Permanent goal. +2 points.",
+        "Line up 3 of your discs on any axis."
+      ]
+    }
+  },
+  "alignement-71": {
+    "id": 71,
+    "illustration": "alignement",
+    "style": "objectifs",
+    "cout": 3,
+    "fr": {
+      "nom": "Alignement",
+      "categorie": "OBJECTIFS",
+      "regle": [
+        "Glissez et déclarez cet objectif. +2 points.",
+        "Alignez 3 de vos disques sur un axe."
+      ]
+    },
+    "en": {
+      "nom": "Alignment",
+      "categorie": "Goals",
+      "regle": [
+        "Slide and declare this goal. +2 points.",
+        "Line up 3 of your discs on any axis."
+      ]
+    }
+  },
+  "geolier-72": {
+    "id": 72,
+    "illustration": "geolier",
+    "style": "objectifs",
+    "cout": 3,
+    "fr": {
+      "nom": "Geôlier",
+      "categorie": "OBJECTIFS",
+      "regle": [
+        "Objectif permanent. +2 points.",
+        "Privez un disque adverse de toute liberté."
+      ]
+    },
+    "en": {
+      "nom": "Jailer",
+      "categorie": "Goals",
+      "regle": [
+        "Permanent goal. +2 points.",
+        "Leave an enemy disc with no liberties."
+      ]
+    }
+  },
+  "geolier-73": {
+    "id": 73,
+    "illustration": "geolier",
+    "style": "objectifs",
+    "cout": 3,
+    "fr": {
+      "nom": "Geôlier",
+      "categorie": "OBJECTIFS",
+      "regle": [
+        "Glissez et déclarez cet objectif. +2 points.",
+        "Privez un disque adverse de toute liberté."
+      ]
+    },
+    "en": {
+      "nom": "Jailer",
+      "categorie": "Goals",
+      "regle": [
+        "Slide and declare this goal. +2 points.",
+        "Leave an enemy disc with no liberties."
+      ]
+    }
+  },
+  "dernier-mot": {
+    "id": 74,
+    "illustration": "dernier-mot",
+    "style": "objectifs",
+    "cout": 3,
+    "fr": {
+      "nom": "Dernier mot",
+      "categorie": "OBJECTIFS",
+      "regle": [
+        "Objectif permanent. Marquez 2 points",
+        "si vous jouez le dernier coup."
+      ]
+    },
+    "en": {
+      "nom": "Last word",
+      "categorie": "Goals",
+      "regle": [
+        "Permanent goal. Score 2 points",
+        "if you make the final move."
+      ]
+    }
+  },
+  "territoire-75": {
+    "id": 75,
+    "illustration": "territoire",
+    "style": "objectifs",
+    "cout": 3,
+    "fr": {
+      "nom": "Territoire",
+      "categorie": "OBJECTIFS",
+      "regle": [
+        "Objectif permanent. +2 points.",
+        "Bordez seuls une région de 8 cases libres ou plus."
+      ]
+    },
+    "en": {
+      "nom": "Territory",
+      "categorie": "Goals",
+      "regle": [
+        "Permanent goal. +2 points.",
+        "Alone, border a region of 8+ free squares."
+      ]
+    }
+  },
+  "territoire-76": {
+    "id": 76,
+    "illustration": "territoire",
+    "style": "objectifs",
+    "cout": 3,
+    "fr": {
+      "nom": "Territoire",
+      "categorie": "OBJECTIFS",
+      "regle": [
+        "Glissez et déclarez cet objectif. +2 points.",
+        "Bordez seuls une région de 8 cases libres ou plus."
+      ]
+    },
+    "en": {
+      "nom": "Territory",
+      "categorie": "Goals",
+      "regle": [
+        "Slide and declare this goal. +2 points.",
+        "Alone, border a region of 8+ free squares."
+      ]
+    }
+  },
+  "cibles": {
+    "id": 77,
+    "illustration": "cibles",
+    "style": "objectifs",
+    "cout": 3,
+    "fr": {
+      "nom": "Cibles",
+      "categorie": "OBJECTIFS",
+      "regle": [
+        "Visez deux cases libres accessibles, puis",
+        "glissez. Visitez les deux pour 2 points."
+      ]
+    },
+    "en": {
+      "nom": "Targets",
+      "categorie": "Goals",
+      "regle": [
+        "Pick two reachable free squares and",
+        "slide. Visit both to score 2 points."
+      ]
+    }
+  },
+  "roi-78": {
+    "id": 78,
+    "illustration": "roi",
+    "style": "duree",
+    "cout": 3,
+    "fr": {
+      "nom": "Roi",
+      "categorie": "EFFETS DURABLES",
+      "regle": [
+        "Glissez. Visez un rival à 1 ou 2 libertés.",
+        "Enfermez-le en 3 tours adverses pour gagner."
+      ]
+    },
+    "en": {
+      "nom": "King",
+      "categorie": "Lasting effects",
+      "regle": [
+        "Slide. Target a rival disc with 1–2 liberties.",
+        "Trap it within 3 enemy turns to win."
+      ]
+    },
+    "famille": "roi"
+  },
+  "roi-79": {
+    "id": 79,
+    "illustration": "roi-79",
+    "style": "duree",
+    "cout": 3,
+    "fr": {
+      "nom": "Roi",
+      "categorie": "EFFETS DURABLES",
+      "regle": [
+        "Glissez. Visez un rival à 1 ou 2 libertés.",
+        "Enfermez-le en 5 tours adverses pour gagner."
+      ]
+    },
+    "en": {
+      "nom": "King",
+      "categorie": "Lasting effects",
+      "regle": [
+        "Slide. Target a rival disc with 1–2 liberties.",
+        "Trap it within 5 enemy turns to win."
+      ]
+    },
+    "famille": "roi"
+  },
+  "roi-80": {
+    "id": 80,
+    "illustration": "roi-80",
+    "style": "duree",
+    "cout": 3,
+    "fr": {
+      "nom": "Roi",
+      "categorie": "EFFETS DURABLES",
+      "regle": [
+        "Glissez. Visez un rival à au moins 3 libertés.",
+        "Enfermez-le en 3 tours adverses pour gagner."
+      ]
+    },
+    "en": {
+      "nom": "King",
+      "categorie": "Lasting effects",
+      "regle": [
+        "Slide. Target a rival disc with 3+ liberties.",
+        "Trap it within 3 enemy turns to win."
+      ]
+    },
+    "famille": "roi"
+  },
+  "roi-81": {
+    "id": 81,
+    "illustration": "roi-81",
+    "style": "duree",
+    "cout": 3,
+    "fr": {
+      "nom": "Roi",
+      "categorie": "EFFETS DURABLES",
+      "regle": [
+        "Glissez. Visez un rival à au moins 3 libertés.",
+        "Enfermez-le en 5 tours adverses pour gagner."
+      ]
+    },
+    "en": {
+      "nom": "King",
+      "categorie": "Lasting effects",
+      "regle": [
+        "Slide. Target a rival disc with 3+ liberties.",
+        "Trap it within 5 enemy turns to win."
+      ]
+    },
+    "famille": "roi"
+  },
+  "zone-82": {
+    "id": 82,
+    "illustration": "zone",
+    "style": "duree",
+    "cout": 3,
+    "fr": {
+      "nom": "Zone interdite",
+      "categorie": "EFFETS DURABLES",
+      "regle": [
+        "Interdisez à l’adversaire 2 cases libres",
+        "3 tours durant, même en transit. Glissez."
+      ]
+    },
+    "en": {
+      "nom": "No entry",
+      "categorie": "Lasting effects",
+      "regle": [
+        "Bar your rival from 2 free squares for 3",
+        "turns, even in transit. Slide."
+      ]
+    },
+    "famille": "zone"
+  },
+  "zone-83": {
+    "id": 83,
+    "illustration": "zone-83",
+    "style": "duree",
+    "cout": 3,
+    "fr": {
+      "nom": "Zone interdite",
+      "categorie": "EFFETS DURABLES",
+      "regle": [
+        "Interdisez à l’adversaire 2 cases libres",
+        "5 tours durant, même en transit. Glissez."
+      ]
+    },
+    "en": {
+      "nom": "No entry",
+      "categorie": "Lasting effects",
+      "regle": [
+        "Bar your rival from 2 free squares for 5",
+        "turns, even in transit. Slide."
+      ]
+    },
+    "famille": "zone"
+  },
+  "zone-84": {
+    "id": 84,
+    "illustration": "zone-84",
+    "style": "duree",
+    "cout": 3,
+    "fr": {
+      "nom": "Zone interdite",
+      "categorie": "EFFETS DURABLES",
+      "regle": [
+        "Interdisez à l’adversaire 3 cases libres",
+        "3 tours durant, même en transit. Glissez."
+      ]
+    },
+    "en": {
+      "nom": "No entry",
+      "categorie": "Lasting effects",
+      "regle": [
+        "Bar your rival from 3 free squares for 3",
+        "turns, even in transit. Slide."
+      ]
+    },
+    "famille": "zone"
+  },
+  "zone-85": {
+    "id": 85,
+    "illustration": "zone-85",
+    "style": "duree",
+    "cout": 3,
+    "fr": {
+      "nom": "Zone interdite",
+      "categorie": "EFFETS DURABLES",
+      "regle": [
+        "Interdisez à l’adversaire 3 cases libres",
+        "5 tours durant, même en transit. Glissez."
+      ]
+    },
+    "en": {
+      "nom": "No entry",
+      "categorie": "Lasting effects",
+      "regle": [
+        "Bar your rival from 3 free squares for 5",
+        "turns, even in transit. Slide."
+      ]
+    },
+    "famille": "zone"
+  },
+  "fraternite-86": {
+    "id": 86,
+    "illustration": "fraternite",
+    "style": "objectifs",
+    "cout": 3,
+    "fr": {
+      "nom": "Fraternité",
+      "categorie": "OBJECTIFS",
+      "regle": [
+        "Objectif permanent.",
+        "Passez d’un groupe plus petit à 2 disques",
+        "reliés ou plus. Gagnez 1 point."
+      ]
+    },
+    "en": {
+      "nom": "Kinship",
+      "categorie": "Goals",
+      "regle": [
+        "Permanent objective.",
+        "Grow a smaller group to 2 or more",
+        "connected discs. Gain 1 point."
+      ]
+    },
+    "famille": "fraternite"
+  },
+  "fraternite-87": {
+    "id": 87,
+    "illustration": "fraternite-87",
+    "style": "objectifs",
+    "cout": 3,
+    "fr": {
+      "nom": "Fraternité",
+      "categorie": "OBJECTIFS",
+      "regle": [
+        "Objectif permanent.",
+        "Passez d’un groupe plus petit à 3 disques",
+        "reliés ou plus. Gagnez 2 points."
+      ]
+    },
+    "en": {
+      "nom": "Kinship",
+      "categorie": "Goals",
+      "regle": [
+        "Permanent objective.",
+        "Grow a smaller group to 3 or more",
+        "connected discs. Gain 2 points."
+      ]
+    },
+    "famille": "fraternite"
+  },
+  "fraternite-88": {
+    "id": 88,
+    "illustration": "fraternite-88",
+    "style": "objectifs",
+    "cout": 3,
+    "fr": {
+      "nom": "Fraternité",
+      "categorie": "OBJECTIFS",
+      "regle": [
+        "Objectif permanent.",
+        "Passez d’un groupe plus petit à 4 disques",
+        "reliés ou plus. Gagnez 3 points."
+      ]
+    },
+    "en": {
+      "nom": "Kinship",
+      "categorie": "Goals",
+      "regle": [
+        "Permanent objective.",
+        "Grow a smaller group to 4 or more",
+        "connected discs. Gain 3 points."
+      ]
+    },
+    "famille": "fraternite"
+  },
+  "cadrans-89": {
+    "id": 89,
+    "illustration": "cadrans",
+    "style": "duree",
+    "cout": 3,
+    "fr": {
+      "nom": "Cadrans",
+      "categorie": "EFFETS DURABLES",
+      "regle": [
+        "Glissez. Seuls deux quarts restent actifs",
+        "3 tours pour les deux camps."
+      ]
+    },
+    "en": {
+      "nom": "Quadrants",
+      "categorie": "Lasting effects",
+      "regle": [
+        "Slide. Keep only two quadrants active",
+        "for both sides for 3 turns."
+      ]
+    },
+    "famille": "cadrans"
+  },
+  "cadrans-90": {
+    "id": 90,
+    "illustration": "cadrans-90",
+    "style": "duree",
+    "cout": 3,
+    "fr": {
+      "nom": "Cadrans",
+      "categorie": "EFFETS DURABLES",
+      "regle": [
+        "Glissez. Seuls deux quarts restent actifs",
+        "5 tours pour les deux camps."
+      ]
+    },
+    "en": {
+      "nom": "Quadrants",
+      "categorie": "Lasting effects",
+      "regle": [
+        "Slide. Keep only two quadrants active",
+        "for both sides for 5 turns."
+      ]
+    },
+    "famille": "cadrans"
+  },
+  "cadrans-91": {
+    "id": 91,
+    "illustration": "cadrans-91",
+    "style": "duree",
+    "cout": 3,
+    "fr": {
+      "nom": "Cadrans",
+      "categorie": "EFFETS DURABLES",
+      "regle": [
+        "Glissez. Seuls deux quarts restent actifs",
+        "3 tours pour l’adversaire."
+      ]
+    },
+    "en": {
+      "nom": "Quadrants",
+      "categorie": "Lasting effects",
+      "regle": [
+        "Slide. Keep only two quadrants active",
+        "for your opponent for 3 turns."
+      ]
+    },
+    "famille": "cadrans"
+  },
+  "cadrans-92": {
+    "id": 92,
+    "illustration": "cadrans-92",
+    "style": "duree",
+    "cout": 3,
+    "fr": {
+      "nom": "Cadrans",
+      "categorie": "EFFETS DURABLES",
+      "regle": [
+        "Glissez. Seuls deux quarts restent actifs",
+        "5 tours pour l’adversaire."
+      ]
+    },
+    "en": {
+      "nom": "Quadrants",
+      "categorie": "Lasting effects",
+      "regle": [
+        "Slide. Keep only two quadrants active",
+        "for your opponent for 5 turns."
+      ]
+    },
+    "famille": "cadrans"
+  },
+  "joker-93": {
+    "id": 93,
+    "illustration": "joker",
+    "style": "contres",
+    "cout": 3,
+    "fr": {
+      "nom": "Joker",
+      "categorie": "CONTRES",
+      "regle": [
+        "Copiez une carte déjà jouée par",
+        "l’adversaire et appliquez son effet."
+      ]
+    },
+    "en": {
+      "nom": "Wild card",
+      "categorie": "Counters",
+      "regle": [
+        "Copy and play a card your opponent",
+        "has already used."
+      ]
+    }
+  },
+  "joker-94": {
+    "id": 94,
+    "illustration": "joker",
+    "style": "contres",
+    "cout": 3,
+    "fr": {
+      "nom": "Joker",
+      "categorie": "CONTRES",
+      "regle": [
+        "Jouez une copie d’une carte de la main",
+        "adverse, hors Joker et permanentes."
+      ]
+    },
+    "en": {
+      "nom": "Wild card",
+      "categorie": "Counters",
+      "regle": [
+        "Copy and play a card from the enemy",
+        "hand, excluding wild and permanent cards."
+      ]
+    }
+  },
+  "echange-95": {
+    "id": 95,
+    "illustration": "echange",
+    "style": "pieces",
+    "cout": 3,
+    "fr": {
+      "nom": "Échange",
+      "categorie": "PIÈCES",
+      "regle": [
+        "Jouez un disque adverse, puis l’autre camp",
+        "joue un des vôtres. Point au propriétaire."
+      ]
+    },
+    "en": {
+      "nom": "Trade",
+      "categorie": "Discs",
+      "regle": [
+        "Move an enemy disc. Your rival then moves",
+        "one of yours. Each disc’s owner scores."
+      ]
+    }
+  },
+  "echange-96": {
+    "id": 96,
+    "illustration": "echange",
+    "style": "pieces",
+    "cout": 3,
+    "fr": {
+      "nom": "Échange",
+      "categorie": "PIÈCES",
+      "regle": [
+        "Jouez un disque adverse, puis l’autre camp",
+        "joue un des vôtres. Point à qui joue."
+      ]
+    },
+    "en": {
+      "nom": "Trade",
+      "categorie": "Discs",
+      "regle": [
+        "Move an enemy disc. Your rival then moves",
+        "one of yours. The player moving scores."
+      ]
+    }
+  },
+  "rappel": {
+    "id": 97,
+    "illustration": "rappel",
+    "style": "contres",
+    "cout": 3,
+    "fr": {
+      "nom": "Rappel",
+      "categorie": "CONTRES",
+      "regle": [
+        "Renvoyez le disque du coup spécial adverse.",
+        "Fermez son arrivée. +1 point, puis jouez."
+      ]
+    },
+    "en": {
+      "nom": "Recall",
+      "categorie": "Counters",
+      "regle": [
+        "Return the disc from an enemy special move.",
+        "Close its landing. Gain 1 point, then move."
+      ]
+    }
+  },
+  "macon": {
+    "id": 98,
+    "illustration": "macon",
+    "style": "contres",
+    "cout": 3,
+    "fr": {
+      "nom": "Maçon",
+      "categorie": "CONTRES",
+      "regle": [
+        "Rouvrez les fermetures adverses hors départ.",
+        "Fermez près d’eux si possible, puis jouez."
+      ]
+    },
+    "en": {
+      "nom": "Mason",
+      "categorie": "Counters",
+      "regle": [
+        "Undo enemy closures except the start.",
+        "Close near them if possible, then move."
+      ]
+    }
+  },
+  "eboulement": {
+    "id": 99,
+    "illustration": "eboulement",
+    "style": "contres",
+    "cout": 3,
+    "fr": {
+      "nom": "Éboulement",
+      "categorie": "CONTRES",
+      "regle": [
+        "Refermez les trous rouverts par la carte",
+        "adverse et encore libres, puis jouez."
+      ]
+    },
+    "en": {
+      "nom": "Cave-in",
+      "categorie": "Counters",
+      "regle": [
+        "Close holes reopened by the last enemy",
+        "card that are still free, then move."
+      ]
+    }
+  },
+  "ancrage": {
+    "id": 100,
+    "illustration": "ancrage",
+    "style": "contres",
+    "cout": 3,
+    "fr": {
+      "nom": "Ancrage",
+      "categorie": "CONTRES",
+      "regle": [
+        "Remettez vos disques déplacés par la carte",
+        "adverse. Gagnez 1 point, puis jouez."
+      ]
+    },
+    "en": {
+      "nom": "Anchor",
+      "categorie": "Counters",
+      "regle": [
+        "Restore your discs displaced by the last",
+        "enemy card. Gain 1 point, then move."
+      ]
+    }
+  },
+  "liberation": {
+    "id": 101,
+    "illustration": "liberation",
+    "style": "contres",
+    "cout": 3,
+    "fr": {
+      "nom": "Libération",
+      "categorie": "CONTRES",
+      "regle": [
+        "Levez les effets adverses en cours",
+        "qui vous touchent, puis glissez."
+      ]
+    },
+    "en": {
+      "nom": "Release",
+      "categorie": "Counters",
+      "regle": [
+        "Remove ongoing enemy effects",
+        "on you, then slide."
+      ]
+    }
+  },
+  "sabotage": {
+    "id": 102,
+    "illustration": "sabotage",
+    "style": "contres",
+    "cout": 3,
+    "fr": {
+      "nom": "Sabotage",
+      "categorie": "CONTRES",
+      "regle": [
+        "Annulez un objectif adverse connu",
+        "encore inachevé, puis glissez."
+      ]
+    },
+    "en": {
+      "nom": "Sabotage",
+      "categorie": "Counters",
+      "regle": [
+        "Cancel a known, unfinished enemy goal,",
+        "then slide."
+      ]
+    }
+  },
+  "blindage": {
+    "cout": 3,
+    "fr": {
+      "nom": "Blindage",
+      "categorie": "CONTRES",
+      "regle": [
+        "Gardez cette carte en main.",
+        "Le premier contre adverse échoue."
+      ]
+    },
+    "en": {
+      "nom": "Armor",
+      "categorie": "Counters",
+      "regle": [
+        "Keep this card in hand.",
+        "The first opposing counter fails."
+      ]
+    },
+    "id": 103,
+    "illustration": "blindage"
+  },
+  "blindage-deplacement": {
+    "id": 104,
+    "illustration": "blindage-deplacement",
+    "style": "contres",
+    "cout": 3,
+    "fr": {
+      "nom": "Blindage · Rappel",
+      "categorie": "CONTRES",
+      "regle": [
+        "Gardez cette carte en main. Le premier",
+        "contre Rappel adverse échoue."
+      ]
+    },
+    "en": {
+      "nom": "Armor · Recall",
+      "categorie": "Counters",
+      "regle": [
+        "Keep in hand. Your opponent’s first",
+        "Recall counter fails."
+      ]
+    }
+  },
+  "blindage-blocage": {
+    "id": 105,
+    "illustration": "blindage-blocage",
+    "style": "contres",
+    "cout": 3,
+    "fr": {
+      "nom": "Blindage · Maçon",
+      "categorie": "CONTRES",
+      "regle": [
+        "Gardez cette carte en main. Le premier",
+        "contre Maçon adverse échoue."
+      ]
+    },
+    "en": {
+      "nom": "Armor · Mason",
+      "categorie": "Counters",
+      "regle": [
+        "Keep in hand. Your opponent’s first",
+        "Mason counter fails."
+      ]
+    }
+  },
+  "blindage-trous": {
+    "id": 106,
+    "illustration": "blindage-trous",
+    "style": "contres",
+    "cout": 3,
+    "fr": {
+      "nom": "Blindage · Éboulement",
+      "categorie": "CONTRES",
+      "regle": [
+        "Gardez cette carte en main. Le premier",
+        "contre Éboulement adverse échoue."
+      ]
+    },
+    "en": {
+      "nom": "Armor · Cave-in",
+      "categorie": "Counters",
+      "regle": [
+        "Keep in hand. Your opponent’s first",
+        "Cave-in counter fails."
+      ]
+    }
+  },
+  "blindage-pieces": {
+    "id": 107,
+    "illustration": "blindage-pieces",
+    "style": "contres",
+    "cout": 3,
+    "fr": {
+      "nom": "Blindage · Ancrage",
+      "categorie": "CONTRES",
+      "regle": [
+        "Gardez cette carte en main. Le premier",
+        "contre Ancrage adverse échoue."
+      ]
+    },
+    "en": {
+      "nom": "Armor · Anchor",
+      "categorie": "Counters",
+      "regle": [
+        "Keep in hand. Your opponent’s first",
+        "Anchor counter fails."
+      ]
+    }
+  },
+  "blindage-duree": {
+    "id": 108,
+    "illustration": "blindage-duree",
+    "style": "contres",
+    "cout": 3,
+    "fr": {
+      "nom": "Blindage · Libération",
+      "categorie": "CONTRES",
+      "regle": [
+        "Gardez cette carte en main. Le premier",
+        "contre Libération adverse échoue."
+      ]
+    },
+    "en": {
+      "nom": "Armor · Release",
+      "categorie": "Counters",
+      "regle": [
+        "Keep in hand. Your opponent’s first",
+        "Release counter fails."
+      ]
+    }
+  },
+  "blindage-objectifs": {
+    "id": 109,
+    "illustration": "blindage-objectifs",
+    "style": "contres",
+    "cout": 3,
+    "fr": {
+      "nom": "Blindage · Sabotage",
+      "categorie": "CONTRES",
+      "regle": [
+        "Gardez cette carte en main. Le premier",
+        "contre Sabotage adverse échoue."
+      ]
+    },
+    "en": {
+      "nom": "Armor · Sabotage",
+      "categorie": "Counters",
+      "regle": [
+        "Keep in hand. Your opponent’s first",
+        "Sabotage counter fails."
+      ]
+    }
+  },
+  "rempart": {
+    "id": 110,
+    "illustration": "rempart",
+    "style": "trous",
+    "cout": 3,
+    "fr": {
+      "nom": "Rempart",
+      "categorie": "TROUS",
+      "regle": [
+        "Glissez de 2 ou 3 cases : les cases",
+        "traversées deviennent des trous."
+      ]
+    },
+    "en": {
+      "nom": "Rampart",
+      "categorie": "Holes",
+      "regle": [
+        "Slide 2 or 3 squares: the",
+        "squares you cross become holes."
+      ]
+    }
+  },
+  "grand-rempart": {
+    "id": 111,
+    "illustration": "rempart",
+    "style": "trous",
+    "cout": 3,
+    "fr": {
+      "nom": "Grand rempart",
+      "categorie": "TROUS",
+      "regle": [
+        "Glissez de 2 à 4 cases : les cases",
+        "traversées deviennent des trous."
+      ]
+    },
+    "en": {
+      "nom": "Great rampart",
+      "categorie": "Holes",
+      "regle": [
+        "Slide 2 to 4 squares: the",
+        "squares you cross become holes."
+      ]
+    }
+  },
+  "belier": {
+    "id": 112,
+    "illustration": "belier",
+    "style": "pieces",
+    "cout": 3,
+    "fr": {
+      "nom": "Bélier",
+      "categorie": "PIÈCES",
+      "regle": [
+        "Après votre glissade, le disque adverse juste",
+        "devant vous recule dans la même direction,",
+        "jusqu'à un bord, un trou ou un disque."
+      ]
+    },
+    "en": {
+      "nom": "Battering ram",
+      "categorie": "Discs",
+      "regle": [
+        "After your slide, the enemy disc right in",
+        "front of you is pushed back the same",
+        "way, up to an edge, a hole or a disc."
+      ]
+    }
+  },
+  "belier-brisant": {
+    "id": 113,
+    "illustration": "belier-brisant",
+    "style": "pieces",
+    "cout": 3,
+    "fr": {
+      "nom": "Bélier brisant",
+      "categorie": "PIÈCES",
+      "regle": [
+        "Comme Bélier, et la case que quitte",
+        "le disque adverse devient un trou."
+      ]
+    },
+    "en": {
+      "nom": "Breaking ram",
+      "categorie": "Discs",
+      "regle": [
+        "As Battering ram, and the square the",
+        "enemy disc leaves becomes a hole."
+      ]
+    }
+  },
+  "percee": {
+    "id": 114,
+    "illustration": "percee",
+    "style": "trous",
+    "cout": 3,
+    "fr": {
+      "nom": "Percée",
+      "categorie": "TROUS",
+      "regle": [
+        "Au lieu de glisser, un de vos disques traverse",
+        "en ligne droite au moins un trou ; les trous",
+        "traversés et l'arrivée redeviennent libres."
+      ]
+    },
+    "en": {
+      "nom": "Breakthrough",
+      "categorie": "Holes",
+      "regle": [
+        "Instead of sliding, one of your discs goes",
+        "straight through at least one hole; the holes",
+        "crossed and the arrival become free again."
+      ]
+    }
+  },
+  "explosion": {
+    "id": 115,
+    "illustration": "explosion",
+    "style": "trous",
+    "cout": 3,
+    "fr": {
+      "nom": "Explosion",
+      "categorie": "TROUS",
+      "regle": [
+        "Avant votre coup, si aucun disque ne",
+        "touche un de vos disques, tous les trous",
+        "autour de lui redeviennent libres."
+      ]
+    },
+    "en": {
+      "nom": "Blast",
+      "categorie": "Holes",
+      "regle": [
+        "Before your move, if no disc touches one of your",
+        "discs, all the holes around it become free again."
+      ]
+    }
+  }
+}
