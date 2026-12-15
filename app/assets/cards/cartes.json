@@ -2433,16 +2433,16 @@
       "nom": "Rempart",
       "categorie": "TROUS",
       "regle": [
-        "Glissez de 2 ou 3 cases : les cases",
-        "traversées deviennent des trous."
+        "Glissez de 2 ou 3 cases : les cases traversées",
+        "deviennent des trous, +1 point chacune."
       ]
     },
     "en": {
       "nom": "Rampart",
       "categorie": "Holes",
       "regle": [
-        "Slide 2 or 3 squares: the",
-        "squares you cross become holes."
+        "Slide 2 or 3 squares: the squares you",
+        "cross become holes, +1 point each."
       ]
     }
   },
@@ -2455,16 +2455,16 @@
       "nom": "Grand rempart",
       "categorie": "TROUS",
       "regle": [
-        "Glissez de 2 à 4 cases : les cases",
-        "traversées deviennent des trous."
+        "Glissez de 2 à 4 cases : les cases traversées",
+        "deviennent des trous, +1 point chacune."
       ]
     },
     "en": {
       "nom": "Great rampart",
       "categorie": "Holes",
       "regle": [
-        "Slide 2 to 4 squares: the",
-        "squares you cross become holes."
+        "Slide 2 to 4 squares: the squares you",
+        "cross become holes, +1 point each."
       ]
     }
   },
@@ -2477,18 +2477,18 @@
       "nom": "Bélier",
       "categorie": "PIÈCES",
       "regle": [
-        "Après votre glissade, le disque adverse juste",
-        "devant vous recule dans la même direction,",
-        "jusqu'à un bord, un trou ou un disque."
+        "Après votre glissade, un disque adverse voisin",
+        "est repoussé en ligne droite, jusqu'à",
+        "un bord, un trou ou un disque."
       ]
     },
     "en": {
       "nom": "Battering ram",
       "categorie": "Discs",
       "regle": [
-        "After your slide, the enemy disc right in",
-        "front of you is pushed back the same",
-        "way, up to an edge, a hole or a disc."
+        "After your slide, an adjacent enemy disc",
+        "is pushed straight away, up to",
+        "an edge, a hole or a disc."
       ]
     }
   },

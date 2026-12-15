@@ -3,6 +3,7 @@
 "id <tab> label <tab> arguments of ./deck".
 
     python3 cluster/plan.py a        every card alone against an empty hand, depths 3 and 4
+    python3 cluster/plan.py ar       the same at depth 3 with a card in hand worth 0 and 1 point
     python3 cluster/plan.py b        the counters against the big cards
     python3 cluster/plan.py b2       the counters by category against their category
     python3 cluster/plan.py b3       the Blindages: a card and its Blindage against a counter (hidden hands)
@@ -68,8 +69,12 @@ def write(phase, rows):
     print(f"{phase}: {len(rows)} tasks -> {os.path.join(MAN, phase + '.tsv')}")
 
 
-def solo(d, c, n=N_SOLO):
-    return (f"solo_d{d}_{c}", f"solo --cards {c} --n {n} --depth {d} --card-plies {d} --seed 1 {COMMON}")
+def solo(d, c, n=N_SOLO, reserve=None):
+    """reserve: the value of a card in hand for the AI, if not that of COMMON."""
+    if reserve is None:
+        return (f"solo_d{d}_{c}", f"solo --cards {c} --n {n} --depth {d} --card-plies {d} --seed 1 {COMMON}")
+    common = COMMON.replace("--reserve 0.5", f"--reserve {reserve}")
+    return (f"solo_d{d}_r{reserve}_{c}", f"solo --cards {c} --n {n} --depth {d} --card-plies {d} --seed 1 {common}")
 
 
 def duel(label, a, b, d, n, seed=1, hidden=False):
@@ -117,14 +122,21 @@ def results(phase):
 
 
 def gains():
-    """The gain of each card alone: depth 4 if measured, else depth 3."""
-    r = results("a")
+    """The gain of each card alone: depth 4 if measured, else depth 3. The AI plays a card
+    sooner or later depending on the value it gives a card in hand (reserve); a player picks
+    the right moment, so the gain at depth 3 with the best reserve (phase ar) replaces the
+    one with 0.5 when higher, and the difference is added to the gain at depth 4."""
+    r, rr = results("a"), results("ar")
     g = {}
     for c in cards():
         for d in (4, 3):
             if f"solo_d{d}_{c}" in r:
                 g[c] = r[f"solo_d{d}_{c}"][0]
                 break
+        base = r.get(f"solo_d3_{c}")
+        best = max((rr[k][0] for k in (f"solo_d3_r{x}_{c}" for x in RESERVES) if k in rr), default=None)
+        if c in g and base and best is not None:
+            g[c] += max(0.0, best - base[0])
     return g
 
 
@@ -178,6 +190,15 @@ def phase_a():
     """The cards added later go after the tasks already listed; the Blindages are left out
     (alone they are worth nothing)."""
     write("a", [solo(d, c) for d in (3, 4) for c in sorted(cards()) if c not in set(SHIELDED) | {103}])
+
+
+RESERVES = (0, 1)
+
+
+def phase_ar():
+    """The cards of phase a, depth 3, with a card in hand worth 0 and 1 point for the AI."""
+    write("ar", [solo(3, c, reserve=x) for x in RESERVES for c in sorted(cards())
+                 if c not in set(SHIELDED) | {103}])
 
 
 def phase_b():
@@ -289,7 +310,7 @@ if __name__ == "__main__":
             for c in sorted(p):
                 f.write(f"{c}\t{names[c]}\t{p[c]}\n")
         print(open(os.path.join(HERE, "prices.tsv")).read())
-    elif what in ("a", "b", "b2", "b3", "c", "d"):
+    elif what in ("a", "ar", "b", "b2", "b3", "c", "d"):
         globals()["phase_" + what]()
     else:
         print(__doc__)

@@ -68,9 +68,9 @@ enum Card : uint8_t {
     // Blindage (103..109, kept in hand): the first counter played against us fails (any counter,
     // or only the counter of a category: Rappel, Maçon, Éboulement, Ancrage, Libération, Sabotage)
     BLINDAGE, BLINDAGE_DEPL, BLINDAGE_BLOC, BLINDAGE_TROUS, BLINDAGE_PIECES, BLINDAGE_EFFETS, BLINDAGE_OBJ,
-    // Rempart (110, 111): a slide of 2 to 3 or 4 squares, the squares crossed become holes;
-    // Bélier (112, 113): the enemy piece just ahead of the arrival pushed in the direction of the
-    // slide up to the last free square, the square it leaves free or a hole
+    // Rempart (110, 111): a slide of 2 to 3 or 4 squares, the squares crossed become holes, +1
+    // point each; Bélier (112, 113): an enemy piece next to the arrival pushed away from it up to
+    // the last free square, the square it leaves free or a hole
     REMPART3, REMPART4, BELIER, BELIER_TROU,
     // Percée (114): instead of the slide, a piece goes in a line through holes and free squares
     // (at least one hole), up to a piece or the edge; the holes crossed and the arrival free again.
@@ -774,22 +774,25 @@ struct Gen {
             with_slide([&](Raw& q, int a, int b, int) {
                 int len = std::max(std::abs(fl(b) - fl(a)), std::abs(rk(b) - rk(a)));
                 if (len < 2 || len > maxl) return;
-                Raw z = q; z.hole |= PATH[a][b] & ~bit(b);
-                out.push_back(make(z, c, 1, a, b));
+                Raw z = q; uint64_t walls = PATH[a][b] & ~bit(b);
+                z.hole |= walls;
+                out.push_back(make(z, c, 1 + std::popcount(walls), a, b));
             });
             break;
         }
         case BELIER: case BELIER_TROU:
-            with_slide([&](Raw& q, int a, int b, int d) {
-                int o = ahead(b, d, 1);
-                if (o < 0 || !(q.pc[opp] & bit(o)) || blocked(bit(o))) return;
+            with_slide([&](Raw& q, int a, int b, int) {
                 uint64_t qfr = q.free();
-                int t = -1;
-                for (int n = ahead(o, d, 1); n >= 0 && (qfr & bit(n)) && !blocked(bit(n)); n = ahead(n, d, 1)) t = n;
-                if (t < 0) return;
-                Raw z = q; z.pc[opp] ^= bit(o) | bit(t);
-                if (c == BELIER_TROU) z.hole |= bit(o);
-                out.push_back(make(z, c, 1, a, b, o, t));
+                for (int d = 0; d < 8; d++) {
+                    int o = ahead(b, d, 1);
+                    if (o < 0 || !(q.pc[opp] & bit(o)) || blocked(bit(o))) continue;
+                    int t = -1;
+                    for (int n = ahead(o, d, 1); n >= 0 && (qfr & bit(n)) && !blocked(bit(n)); n = ahead(n, d, 1)) t = n;
+                    if (t < 0) continue;
+                    Raw z = q; z.pc[opp] ^= bit(o) | bit(t);
+                    if (c == BELIER_TROU) z.hole |= bit(o);
+                    out.push_back(make(z, c, 1, a, b, o, t));
+                }
             });
             break;
         case PERCEE:

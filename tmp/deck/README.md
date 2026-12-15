@@ -91,7 +91,9 @@ Maçon and Éboulement look at the squares the card changed: a card that moves a
 
 **Blindage.** Kept in hand, never played. The first counter the opponent plays against us fails: its card is spent, its turn is lost (no slide, no point), and the Blindage is spent. Blindage (103) stops any counter (Annulation, Réparation, Riposte, Contre-terrain, Sanction, 97–102); the other six stop only the counter of their category (104 Rappel, 105 Maçon, 106 Éboulement, 107 Ancrage, 108 Libération, 109 Sabotage). A Blindage cannot be countered. Against a deck without counters it is worth nothing: it is a bet on the opponent's deck.
 
-**Rempart and Bélier.** Rempart (110, 111): a slide of 2 to 3 (or 4) squares; the squares crossed become holes, so with the departure the slide leaves a line of holes behind the piece. Bélier (112, 113): after the slide, the enemy piece on the next square in the same direction is pushed in that direction up to the last free square before an edge, a hole or a piece; the square it leaves stays free (112) or becomes a hole (113). It must move at least one square. Only the slide gives its point.
+**Rempart and Bélier.** Rempart (110, 111): a slide of 2 to 3 (or 4) squares; the squares crossed become holes, so with the departure the slide leaves a line of holes behind the piece, and each of them gives a point (with the slide's, 2 to 3 or 4 points). Bélier (112, 113): after the slide, an enemy piece next to the arrival square is pushed away from it, in the line from the arrival to that piece, up to the last free square before an edge, a hole or a piece; the square it leaves stays free (112) or becomes a hole (113). It must move at least one square. Only the slide gives its point.
+
+The first versions lost points or were rarely played (500 openings, depth 3): Rempart, with no point for the holes, −0.14 ± 0.10; Bélier, pushing only along the slide, +0.13 ± 0.07, played 10 %. With these rules: Rempart +0.51 (3 squares) and +0.61 (4), played 82 %; Bélier +0.62, played 43 %, and +0.89 with the hole.
 
 **Percée and Explosion.** Percée (114), instead of the slide: a piece goes in a straight line through holes and free squares, crossing at least one hole, and stops where the player chooses, before a piece or at the edge; the holes crossed and the arrival square are free again. Explosion (115), before the move: if none of the 8 squares around one of our pieces holds a piece, all the holes around it are free again.
 
@@ -110,6 +112,7 @@ The effects of the other cards are in `deck.cpp`, in `Gen::card`, each with its 
 On the cluster, `git pull` the repository. Then, from a login node, in `tmp/deck`:
 
     bash cluster/run.sh submit a       # 216 tasks: each card alone (not the Blindages), depths 3 and 4, 1000 openings × 2 colours
+    bash cluster/run.sh submit ar      # 216 tasks: the same at depth 3, a card in hand worth 0 and 1 point to the AI
     bash cluster/run.sh submit b       # 78 tasks: 10 counters, 2 Jokers and the empty hand against 6 big cards, depth 3
     bash cluster/run.sh submit b2      # 66 tasks: each counter by category against its category and one card outside it,
                                        # the empty hand and Annulation against the same cards
@@ -121,9 +124,12 @@ On the cluster, `git pull` the repository. Then, from a login node, in `tmp/deck
 
 Cards added later: `python3 cluster/plan.py <phase>` appends their tasks after those already listed (the ids do not change), then `bash cluster/run.sh resubmit <phase>` submits only the tasks neither done nor queued.
 
+The AI values a card still in hand at 0.5 point (`--reserve`), which decides when it plays it. The best moment differs from card to card: measured locally (500 openings, depth 3), Météores gains +4.0 with a reserve of 0 and +3.3 with 1, Percée +2.8 and +3.6. Phase ar measures every card with 0 and 1.
+
 Once a and b are done:
 
-    python3 cluster/plan.py prices     # price = 2 × gain at depth 4, at least 1; counters: their gain in b;
+    python3 cluster/plan.py prices     # price = 2 × gain at depth 4, at least 1, plus what the best reserve (ar) adds at depth 3;
+                                       # counters: their gain in b;
                                        # Blindage: a quarter of its gain against the counter (a category: an eighth)
     bash cluster/run.sh submit c       # pairs (interactions), small cards against a big one at equal price
     bash cluster/run.sh submit d       # tournaments of 12 decks at budgets 4, 8 and 12

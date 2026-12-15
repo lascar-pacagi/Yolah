@@ -46,6 +46,23 @@ if header("a", "a. Cartes seules contre une main vide"):
             cells += [f"{x[0]:+.2f} ± {x[1]:.2f}", f"{x[2]:.1f}", f"{x[3]:.0f}"] if x else ["", "", ""]
         print(f"| {nm(c)} | " + " | ".join(cells) + " |")
 
+if header("ar", "ar. Cartes seules, profondeur 3, selon la valeur d'une carte en main"):
+    r, a = plan.results("ar"), plan.results("a")
+    print("Réserve : ce que vaut pour l'IA une carte encore en main (0,5 dans les autres phases). "
+          "Gain en points, jouée % entre parenthèses.\n")
+    print("| Carte | réserve 0 | réserve 0,5 | réserve 1 | écart max |")
+    print("|---|---|---|---|---|")
+    rows = []
+    for c in names:
+        xs = [r.get(f"solo_d3_r0_{c}"), a.get(f"solo_d3_{c}"), r.get(f"solo_d3_r1_{c}")]
+        if not any(xs):
+            continue
+        g = [x[0] for x in xs if x]
+        rows.append((max(g) - min(g), c, xs))
+    for spread, c, xs in sorted(rows, key=lambda t: -t[0]):
+        cells = [f"{x[0]:+.2f} ({x[3]:.0f})" if x else "" for x in xs]
+        print(f"| {nm(c)} | " + " | ".join(cells) + f" | {spread:.2f} |")
+
 if header("b", "b. Contres (profondeur 3)"):
     r = plan.results("b")
     print("Gain de la main du contre face à l'attaquant ; entre parenthèses, l'écart à la main vide.\n")
