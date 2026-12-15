@@ -1,4 +1,4 @@
-# Deck builder: 113 cards and the cluster campaign
+# Deck builder: 115 cards and the cluster campaign
 
 v3 brings together:
 - the prototype of `~/tmp/yolah_deck` (cards 1–30);
@@ -9,7 +9,7 @@ v3 brings together:
   - restrictions of movement (62–66);
   - Abnégation (67–69);
   - objectives (70–77);
-  - Roi (78–81), Zone interdite (82–85), Fraternité (86–88), Cadrans (89–92), Joker (93–94), Échange (95–96), counters by category (97–102), Blindage (103–109), Rempart (110–111), Bélier (112–113).
+  - Roi (78–81), Zone interdite (82–85), Fraternité (86–88), Cadrans (89–92), Joker (93–94), Échange (95–96), counters by category (97–102), Blindage (103–109), Rempart (110–111), Bélier (112–113), Percée (114), Explosion (115).
 
 `deck.cpp` is compiled with the engine's sources of this repository, which it does not modify (`build.sh`).
 With `--eval nnue`, it uses dev's network, `models/nnue_persp_k8_them_g046_qat_ib4f_ref2u_az20_distill.quantized.txt` (the file of `config/search_study/dev_u29.cfg`).
@@ -93,6 +93,8 @@ Maçon and Éboulement look at the squares the card changed: a card that moves a
 
 **Rempart and Bélier.** Rempart (110, 111): a slide of 2 to 3 (or 4) squares; the squares crossed become holes, so with the departure the slide leaves a line of holes behind the piece. Bélier (112, 113): after the slide, the enemy piece on the next square in the same direction is pushed in that direction up to the last free square before an edge, a hole or a piece; the square it leaves stays free (112) or becomes a hole (113). It must move at least one square. Only the slide gives its point.
 
+**Percée and Explosion.** Percée (114), instead of the slide: a piece goes in a straight line through holes and free squares, crossing at least one hole, and stops where the player chooses, before a piece or at the edge; the holes crossed and the arrival square are free again. Explosion (115), before the move: if none of the 8 squares around one of our pieces holds a piece, all the holes around it are free again.
+
 ## Hidden hands
 
 The decks are built without seeing the opponent's. The cards are revealed when they are played (the number of cards in hand is known).
@@ -107,7 +109,7 @@ The effects of the other cards are in `deck.cpp`, in `Gen::card`, each with its 
 
 On the cluster, `git pull` the repository. Then, from a login node, in `tmp/deck`:
 
-    bash cluster/run.sh submit a       # 212 tasks: each card alone (not the Blindages), depths 3 and 4, 1000 openings × 2 colours
+    bash cluster/run.sh submit a       # 216 tasks: each card alone (not the Blindages), depths 3 and 4, 1000 openings × 2 colours
     bash cluster/run.sh submit b       # 78 tasks: 10 counters, 2 Jokers and the empty hand against 6 big cards, depth 3
     bash cluster/run.sh submit b2      # 66 tasks: each counter by category against its category and one card outside it,
                                        # the empty hand and Annulation against the same cards

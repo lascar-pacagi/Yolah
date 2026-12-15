@@ -72,6 +72,10 @@ enum Card : uint8_t {
     // Bélier (112, 113): the enemy piece just ahead of the arrival pushed in the direction of the
     // slide up to the last free square, the square it leaves free or a hole
     REMPART3, REMPART4, BELIER, BELIER_TROU,
+    // Percée (114): instead of the slide, a piece goes in a line through holes and free squares
+    // (at least one hole), up to a piece or the edge; the holes crossed and the arrival free again.
+    // Explosion (115): before the move, the holes around one of our pieces with no piece around it free again
+    PERCEE, EXPLOSION,
     NB_CARDS
 };
 const char* CARD_NAME[NB_CARDS] = {
@@ -106,6 +110,7 @@ const char* CARD_NAME[NB_CARDS] = {
     "Blindage", "Blindage (deplacement)", "Blindage (blocage)", "Blindage (trous)",
     "Blindage (pieces)", "Blindage (effets)", "Blindage (objectifs)",
     "Rempart (3 cases)", "Rempart (4 cases)", "Belier", "Belier (trou)",
+    "Percee", "Explosion",
 };
 static_assert(sizeof(CARD_NAME) / sizeof(CARD_NAME[0]) == NB_CARDS);
 // The objective of a permanent card (active from the start, never played), 0 otherwise.
@@ -127,7 +132,7 @@ uint8_t permanent_objective(int c) {
 enum Cat : uint8_t { CAT_OTHER, CAT_MOVE, CAT_PIECES };
 uint8_t category(int c) {
     switch (c) {
-    case 1: case 2: case 3: case 4: case 5: case 6: case 20: case 21: case 24: case 25: case 34: case 47:
+    case 1: case 2: case 3: case 4: case 5: case 6: case 20: case 21: case 24: case 25: case 34: case 47: case 114:
         return CAT_MOVE;
     case 16: case 17: case 18: case 39: case 112: case 113:
         return CAT_PIECES;
@@ -787,6 +792,35 @@ struct Gen {
                 out.push_back(make(z, c, 1, a, b, o, t));
             });
             break;
+        case PERCEE:
+            for (uint64_t bb = r.pc[side]; bb; bb &= bb - 1) {
+                int a = std::countr_zero(bb);
+                for (int d = 0; d < 8; d++) {
+                    uint64_t crossed = 0;
+                    for (int t = ahead(a, d, 1); t >= 0 && !((r.pc[0] | r.pc[1]) & bit(t)); t = ahead(t, d, 1)) {
+                        crossed |= bit(t);
+                        uint64_t opened = crossed & r.hole;
+                        if (!opened) continue;
+                        Raw q = r; q.hole &= ~opened;
+                        jump(c, q, a, t, crossed);
+                    }
+                }
+            }
+            break;
+        case EXPLOSION: {
+            std::vector<std::pair<Raw, std::array<int8_t, 2>>> eff;
+            for (uint64_t bb = r.pc[side]; bb; bb &= bb - 1) {
+                int x = std::countr_zero(bb);
+                uint64_t around = AROUND8[x];
+                if (around & (r.pc[0] | r.pc[1])) continue;
+                uint64_t opened = around & r.hole;
+                if (!opened || blocked(opened)) continue;
+                Raw q = r; q.hole &= ~opened;
+                eff.push_back({q, {int8_t(x), -1}});
+            }
+            before_move(c, eff);
+            break;
+        }
         case ASPIRATION:
             with_slide([&](Raw& q, int a, int b, int d) {
                 int o = ahead(a, (d + 4) & 7, 1);
