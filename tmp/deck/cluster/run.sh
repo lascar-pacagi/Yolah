@@ -17,7 +17,7 @@ ROOT="$(dirname "$HERE")"
 YOLAH_DIR="${YOLAH_DIR:-$(cd "$ROOT/../.." && pwd)}"   # the repository (tmp/deck is inside it)
 PARTITION="${PARTITION:-insa-cpu}"
 CPUS=8
-EXCLUDE="${EXCLUDE:-crn02,crn03,crn04,crn05,crn06,crn07,crn13,crn14,crn15}"
+EXCLUDE="${EXCLUDE:-crn01,crn02,crn03,crn04,crn05,crn06,crn07,crn13,crn14,crn15}"
 MEM="${MEM:-4G}"
 CONCURRENT="${CONCURRENT:-100}"
 
