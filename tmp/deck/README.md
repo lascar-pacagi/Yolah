@@ -1,4 +1,4 @@
-# Deck builder: 88 cards and the cluster campaign
+# Deck builder: 94 cards and the cluster campaign
 
 v3 brings together:
 - the prototype of `~/tmp/yolah_deck` (cards 1–30);
@@ -9,7 +9,7 @@ v3 brings together:
   - restrictions of movement (62–66);
   - Abnégation (67–69);
   - objectives (70–77);
-  - Roi (78–81), Zone interdite (82–85), Fraternité (86–88).
+  - Roi (78–81), Zone interdite (82–85), Fraternité (86–88), Cadrans (89–92), Joker (93–94).
 
 `deck.cpp` is compiled with the engine's sources of this repository, which it does not modify (`build.sh`).
 With `--eval nnue`, it uses dev's network, `models/nnue_persp_k8_them_g046_qat_ib4f_ref2u_az20_distill.quantized.txt` (the file of `config/search_study/dev_u29.cfg`).
@@ -69,19 +69,23 @@ Jumps are not limited. A pass caused by a restriction does not count towards the
 
 **Fraternité (permanent objectives).** Reached when one of our actions forms a group of 2, 3 or 4 touching pieces (horizontally, vertically or diagonally): 1, 2 or 3 points. At the start, d5-e4 and d4-e5 already touch: a group present before the action does not count.
 
+**Cadrans.** After the slide, two of the four quarters (a1-d4, e1-h4, a5-d8, e5-h8; any pair) stay active for 3 or 5 turns, for both sides (89, 90) or the opponent alone (91, 92). The restricted side's pieces in the inactive quarters cannot move, its slides stay inside the active quarters, and its cards cannot touch the inactive ones. A pass caused by the restriction does not count towards the end of the game.
+
+**Joker.** Played as a card of the opponent's deck (93: any card dealt to it, played or not; 94: only a card still in its hand), with that card's rules. Only the Joker leaves our hand. Against an empty hand it is worth nothing: it is measured in phase b, with the counters.
+
 The effects of the other cards are in `deck.cpp`, in `Gen::card`, each with its comment.
 
 ## The campaign (`cluster/`)
 
 On the cluster, `git pull` the repository. Then, from a login node, in `tmp/deck`:
 
-    bash cluster/run.sh submit a       # 176 tasks: each card alone, depths 3 and 4, 1000 openings × 2 colours
-    bash cluster/run.sh submit b       # 66 tasks: 10 counters + the empty hand against 6 big cards, depth 3
+    bash cluster/run.sh submit a       # 188 tasks: each card alone, depths 3 and 4, 1000 openings × 2 colours
+    bash cluster/run.sh submit b       # 78 tasks: 10 counters, 2 Jokers and the empty hand against 6 big cards, depth 3
     bash cluster/run.sh status
     bash cluster/run.sh resubmit a     # the lost tasks (time limit, node failure)
     python3 cluster/bilan.py > cluster/bilan.md
 
-Cards added later: `python3 cluster/plan.py a` appends their tasks after those already listed (the ids do not change), then `bash cluster/run.sh resubmit a` submits only the tasks neither done nor queued.
+Cards added later: `python3 cluster/plan.py <phase>` appends their tasks after those already listed (the ids do not change), then `bash cluster/run.sh resubmit <phase>` submits only the tasks neither done nor queued.
 
 Once a and b are done:
 

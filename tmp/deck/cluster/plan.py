@@ -25,7 +25,8 @@ RES = os.path.join(HERE, "results")
 COMMON = "--eval nnue --threshold 28 --reserve 0.5 --bonus 2"
 N_SOLO, N_DUEL, N_PAIR, N_TOUR = 1000, 1000, 500, 500
 
-COUNTERS = [28, 53, 41, 42, 43, 57, 58, 59, 60, 61]   # Annulation, Réparation, Riposte, Contre-terrain, Sanction, Embargo ×5
+COUNTERS = [28, 53, 41, 42, 43, 57, 58, 59, 60, 61,   # Annulation, Réparation, Riposte, Contre-terrain, Sanction, Embargo ×5
+            93, 94]                                   # Joker (deck, hand)
 ATTACKERS = [11, 10, 14, 1, 50, 44]                   # Cage, Météores, Glissement, Saut libre, Nasse, Tempo
 # conditional cards: alone they are worth nothing, priced from phase b
 CONDITIONAL = set(COUNTERS) | {26, 27}                # + Machine 2 and 4
@@ -42,7 +43,13 @@ def cards():
 
 
 def write(phase, rows):
+    """The tasks already listed keep their ids (some may be submitted); new ones go after."""
     os.makedirs(MAN, exist_ok=True)
+    man = os.path.join(MAN, phase + ".tsv")
+    if os.path.exists(man):
+        old = [tuple(l.rstrip("\n").split("\t")[1:]) for l in open(man)]
+        have = {label for label, _ in old}
+        rows = old + [r for r in rows if r[0] not in have]
     with open(os.path.join(MAN, phase + ".tsv"), "w") as f:
         for i, (label, args) in enumerate(rows, 1):
             f.write(f"{i}\t{label}\t{args}\n")
@@ -132,14 +139,7 @@ def prices():
 
 # ── phases ─────────────────────────────────────────────────────────────────
 def phase_a():
-    """Cards added later go after the tasks already listed: the ids of the submitted tasks
-    do not change (then: run.sh resubmit a)."""
-    rows, man = [], os.path.join(MAN, "a.tsv")
-    if os.path.exists(man):
-        rows = [tuple(l.rstrip("\n").split("\t")[1:]) for l in open(man)]
-    have = {label for label, _ in rows}
-    rows += [t for d in (3, 4) for c in sorted(cards()) if (t := solo(d, c))[0] not in have]
-    write("a", rows)
+    write("a", [solo(d, c) for d in (3, 4) for c in sorted(cards())])
 
 
 def phase_b():

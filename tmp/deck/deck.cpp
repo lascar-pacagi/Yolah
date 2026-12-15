@@ -56,6 +56,10 @@ enum Card : uint8_t {
     ZONE2_3, ZONE2_5, ZONE3_3, ZONE3_5,
     // Fraternité (86..88, permanent objectives): 2, 3 or 4 of our pieces touching
     FRAT2, FRAT3, FRAT4,
+    // Cadrans (89..92): only two quarters of the board active, for both sides or the opponent, 3 or 5 turns
+    CADRANS_TOUS3, CADRANS_TOUS5, CADRANS_ADV3, CADRANS_ADV5,
+    // Joker (93, 94): played as a card of the opponent's deck (or of its hand only)
+    JOKER_PAQUET, JOKER_MAIN,
     NB_CARDS
 };
 const char* CARD_NAME[NB_CARDS] = {
@@ -83,6 +87,8 @@ const char* CARD_NAME[NB_CARDS] = {
     "Zone interdite (2 cases, 3 tours)", "Zone interdite (2 cases, 5 tours)",
     "Zone interdite (3 cases, 3 tours)", "Zone interdite (3 cases, 5 tours)",
     "Fraternite (2 pieces, +1)", "Fraternite (3 pieces, +2)", "Fraternite (4 pieces, +3)",
+    "Cadrans (les deux, 3)", "Cadrans (les deux, 5)", "Cadrans (adversaire, 3)", "Cadrans (adversaire, 5)",
+    "Joker (paquet adverse)", "Joker (main adverse)",
 };
 static_assert(sizeof(CARD_NAME) / sizeof(CARD_NAME[0]) == NB_CARDS);
 // The objective of a permanent card (active from the start, never played), 0 otherwise.
@@ -128,6 +134,7 @@ struct Raw {
 struct St {
     Yolah p;
     Hand hand[2] = {0, 0};       // the cards not yet played (bit = card id)
+    Hand deck[2] = {0, 0};       // the cards dealt (Joker)
     uint8_t rest[2] = {0, 0};    // after a card, the next own turn is ordinary
     uint8_t frozen = 0;          // bit per side: Givre / Riposte, the side passes its next turn
     uint8_t shield_vs = 2;       // Bouclier: the side that cannot enter `shield` during its next turn
@@ -154,12 +161,17 @@ struct St {
     // Zone interdite against a side: squares where it can neither stop nor pass, turns left.
     uint64_t zone[2] = {0, 0};
     uint8_t zone_turns[2] = {0, 0};
+    // Cadrans against a side: the squares of the inactive quarters (its pieces there cannot
+    // move, its slides cannot touch them), turns left.
+    uint64_t off[2] = {0, 0};
+    uint8_t off_turns[2] = {0, 0};
 };
 
 struct Child {
     St s;
     uint8_t card = NONE;
     int8_t a = -1, b = -1, x = -1, y = -1;   // for the display
+    uint8_t copy = NONE;                     // Joker: the card copied
 };
 
 struct Rules {
@@ -334,6 +346,7 @@ void after_action(St& c, int side, bool card, bool pass_counts, bool pass) {
     if (c.emb_turns[side]) c.emb_turns[side]--;
     if (c.restr_turns[side] && --c.restr_turns[side] == 0) { c.dirs[side] = 255; c.maxlen[side] = 7; }
     if (c.zone_turns[side] && --c.zone_turns[side] == 0) c.zone[side] = 0;
+    if (c.off_turns[side] && --c.off_turns[side] == 0) c.off[side] = 0;
     if (!pass) check_objectives(c, side);
     note_groups(c);
     // Roi: the hunted piece of each hunter, enclosed or not
@@ -390,12 +403,14 @@ struct Gen {
     const Hist& h;
     int side, opp;
     std::vector<Child>& out;
-    uint64_t forbid;   // the shield against this side
+    uint64_t forbid;   // the shield, Zone interdite and Cadrans against this side
+    uint64_t off;      // Cadrans: the inactive squares, where this side's pieces cannot move
     int KE = 8, KC = 10;
 
     Gen(const St& s_, const Hist& h_, std::vector<Child>& o) : s(s_), h(h_), out(o) {
         side = s.p.current_player(); opp = 1 - side;
-        forbid = (s.shield_vs == side ? s.shield : 0) | (s.zone_turns[side] ? s.zone[side] : 0);
+        off = s.off_turns[side] ? s.off[side] : 0;
+        forbid = (s.shield_vs == side ? s.shield : 0) | (s.zone_turns[side] ? s.zone[side] : 0) | off;
     }
     bool blocked(uint64_t touched) const { return touched & forbid; }
 
@@ -437,7 +452,7 @@ struct Gen {
         uint64_t occ = r.occ();
         int fs = active_forced(r);
         uint64_t pcs = (fs >= 0) ? bit(fs) : r.pc[side];
-        for (uint64_t bb = pcs; bb; bb &= bb - 1) {
+        for (uint64_t bb = pcs & ~off; bb; bb &= bb - 1) {
             int a = std::countr_zero(bb);
             for (int d = 0; d < 8; d++) {
                 if (!(s.dirs[side] >> d & 1)) continue;   // a restriction of movement
@@ -499,7 +514,7 @@ struct Gen {
     void jump(uint8_t card, const Raw& r, int a, int b, uint64_t touched, int pts = 1, int x = -1) {
         int fs = active_forced(r);
         if (fs >= 0 && a != fs) return;
-        if (blocked(touched | bit(b))) return;
+        if (blocked(touched | bit(b)) || (off & bit(a))) return;
         Raw q = r; q.slide(side, a, b);
         out.push_back(make(q, card, pts, a, b, x));
     }
@@ -1183,6 +1198,42 @@ struct Gen {
                 });
             break;
         }
+        // ── Joker: the actions of a card of the opponent, the Joker leaves our hand ──
+        case JOKER_PAQUET: case JOKER_MAIN: {
+            Hand pool = (c == JOKER_PAQUET ? s.deck[opp] : s.hand[opp]) & ~(hbit(JOKER_PAQUET) | hbit(JOKER_MAIN));
+            for (Hand hh = pool; hh; hh &= hh - 1) {
+                int c2 = hctz(hh);
+                if (permanent_objective(c2)) continue;   // not a card that is played
+                size_t i0 = out.size();
+                card(uint8_t(c2));
+                for (size_t i = i0; i < out.size(); i++) {
+                    out[i].s.hand[side] &= ~hbit(c);
+                    if (s.hand[side] & hbit(c2)) out[i].s.hand[side] |= hbit(c2);   // our own copy stays
+                    out[i].card = c;
+                    out[i].copy = uint8_t(c2);
+                }
+            }
+            break;
+        }
+        // ── Cadrans: the slide, then only two quarters active ──
+        case CADRANS_TOUS3: case CADRANS_TOUS5: case CADRANS_ADV3: case CADRANS_ADV5: {
+            bool both = c == CADRANS_TOUS3 || c == CADRANS_TOUS5;
+            int turns = c == CADRANS_TOUS3 || c == CADRANS_ADV3 ? 3 : 5;
+            const uint64_t Q[4] = {0x0F0F0F0FULL, 0xF0F0F0F0ULL, 0x0F0F0F0FULL << 32, 0xF0F0F0F0ULL << 32};
+            for (int i = 0; i < 4; i++)
+                for (int j = i + 1; j < 4; j++) {
+                    uint64_t inactive = ~(Q[i] | Q[j]);
+                    with_slide([&](Raw& q, int a, int b, int) {
+                        Child ch = make(q, c, 1, a, b, std::countr_zero(Q[i]), std::countr_zero(Q[j]));
+                        for (int t : {opp, side}) {
+                            if (t == side && !both) continue;
+                            ch.s.off[t] = inactive; ch.s.off_turns[t] = uint8_t(turns);
+                        }
+                        out.push_back(ch);
+                    });
+                }
+            break;
+        }
         default: break;
         }
         keep_best(from);
@@ -1211,7 +1262,7 @@ void children(const St& s, const Hist& h, bool cards, std::vector<Child>& out) {
         Child c; c.s = s;
         c.s.p.play(Move::none());
         // Nor does the pass of a side whose slides are restricted for a while.
-        bool counts = !((s.rest[side] || (s.emb_turns[side] && s.emb_kind[side] == 1)) && s.hand[side]) && !s.restr_turns[side] && !s.zone_turns[side];
+        bool counts = !((s.rest[side] || (s.emb_turns[side] && s.emb_kind[side] == 1)) && s.hand[side]) && !s.restr_turns[side] && !s.zone_turns[side] && !s.off_turns[side];
         after_action(c.s, side, false, counts, true);
         out.push_back(c);
     }
@@ -1282,7 +1333,7 @@ struct AI {
 struct Result { int diff; int used[2]; int plies; };
 
 std::string describe(const Child& c) {
-    std::string s = c.card ? std::string(CARD_NAME[c.card]) + ": " : "";
+    std::string s = c.card ? std::string(CARD_NAME[c.card]) + (c.copy ? std::string(" = ") + CARD_NAME[c.copy] : "") + ": " : "";
     if (c.a >= 0) s += sqname(c.a) + "-" + sqname(c.b);
     if (c.x >= 0) s += " (" + sqname(c.x) + (c.y >= 0 ? "," + sqname(c.y) : "") + ")";
     if (c.a < 0 && !c.card) s += "passe";
@@ -1293,6 +1344,7 @@ std::string describe(const Child& c) {
 // The hands of a game: the permanent objectives leave the hand and are active at once.
 void deal(St& s, Hand hb, Hand hw) {
     s.hand[0] = hb; s.hand[1] = hw;
+    s.deck[0] = hb; s.deck[1] = hw;
     for (int side = 0; side < 2; side++)
         for (Hand h = s.hand[side]; h; h &= h - 1)
             if (uint8_t o = permanent_objective(hctz(h))) { s.obj[side] |= o; s.hand[side] &= ~hbit(hctz(h)); }

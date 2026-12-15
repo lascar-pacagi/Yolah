@@ -64,3 +64,15 @@
 64	b_59_vs_44	duel --a 59 --b 44 --n 1000 --depth 3 --card-plies 3 --seed 1 --eval nnue --threshold 28 --reserve 0.5 --bonus 2
 65	b_60_vs_44	duel --a 60 --b 44 --n 1000 --depth 3 --card-plies 3 --seed 1 --eval nnue --threshold 28 --reserve 0.5 --bonus 2
 66	b_61_vs_44	duel --a 61 --b 44 --n 1000 --depth 3 --card-plies 3 --seed 1 --eval nnue --threshold 28 --reserve 0.5 --bonus 2
+67	b_93_vs_11	duel --a 93 --b 11 --n 1000 --depth 3 --card-plies 3 --seed 1 --eval nnue --threshold 28 --reserve 0.5 --bonus 2
+68	b_94_vs_11	duel --a 94 --b 11 --n 1000 --depth 3 --card-plies 3 --seed 1 --eval nnue --threshold 28 --reserve 0.5 --bonus 2
+69	b_93_vs_10	duel --a 93 --b 10 --n 1000 --depth 3 --card-plies 3 --seed 1 --eval nnue --threshold 28 --reserve 0.5 --bonus 2
+70	b_94_vs_10	duel --a 94 --b 10 --n 1000 --depth 3 --card-plies 3 --seed 1 --eval nnue --threshold 28 --reserve 0.5 --bonus 2
+71	b_93_vs_14	duel --a 93 --b 14 --n 1000 --depth 3 --card-plies 3 --seed 1 --eval nnue --threshold 28 --reserve 0.5 --bonus 2
+72	b_94_vs_14	duel --a 94 --b 14 --n 1000 --depth 3 --card-plies 3 --seed 1 --eval nnue --threshold 28 --reserve 0.5 --bonus 2
+73	b_93_vs_1	duel --a 93 --b 1 --n 1000 --depth 3 --card-plies 3 --seed 1 --eval nnue --threshold 28 --reserve 0.5 --bonus 2
+74	b_94_vs_1	duel --a 94 --b 1 --n 1000 --depth 3 --card-plies 3 --seed 1 --eval nnue --threshold 28 --reserve 0.5 --bonus 2
+75	b_93_vs_50	duel --a 93 --b 50 --n 1000 --depth 3 --card-plies 3 --seed 1 --eval nnue --threshold 28 --reserve 0.5 --bonus 2
+76	b_94_vs_50	duel --a 94 --b 50 --n 1000 --depth 3 --card-plies 3 --seed 1 --eval nnue --threshold 28 --reserve 0.5 --bonus 2
+77	b_93_vs_44	duel --a 93 --b 44 --n 1000 --depth 3 --card-plies 3 --seed 1 --eval nnue --threshold 28 --reserve 0.5 --bonus 2
+78	b_94_vs_44	duel --a 94 --b 44 --n 1000 --depth 3 --card-plies 3 --seed 1 --eval nnue --threshold 28 --reserve 0.5 --bonus 2
