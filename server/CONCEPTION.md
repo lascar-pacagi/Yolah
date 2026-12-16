@@ -16,9 +16,10 @@ Gravité utilisée dans les listes de contrôle : **bloquant** (avant le jalon i
   handicaps (pièces enfermées, points d'avance) et, quand il existera, le deck builder
   (section 18). Une partie est décrite par un **réglage** ; ajouter un mode ne change ni
   le protocole ni le stockage.
-- **Une application mobile** (Android, puis iOS) faite pour jouer sur le serveur :
-  la même base de code, sans les grandes IA ni la stratégie parfaite de Baby Yolah
-  (section 20).
+- **Plus tard (version 2), une application mobile** (Android, puis iOS) faite pour
+  jouer sur le serveur : la même base de code, sans les grandes IA ni la stratégie
+  parfaite de Baby Yolah ; premières pistes en section 20, à étudier après le premier
+  déploiement.
 - **Une base de puzzles** sur le serveur, où le développeur dépose facilement de
   nouveaux puzzles depuis l'éditeur de l'application ou en ligne de commande ;
   l'application les télécharge (section 19).
@@ -51,7 +52,7 @@ deck builder (prévu dans la conception, ouvert quand ses règles seront fixées
 | Deck builder | Prévu dès maintenant dans le réglage, le protocole (actions) et le stockage ; ouvert quand ses règles et ses prix seront fixés (section 18.3) | développeur |
 | Puzzles | Base sur le serveur, dépôt par l'éditeur ou un outil en ligne de commande, résolus dans l'application (section 19) | développeur |
 | Connexion | **Email vérifié + mot de passe** seulement ; table de comptes extensible | les deux |
-| Plateformes | **Linux puis Windows** au lancement, macOS ensuite ; **application mobile** légère (Android puis iOS) dont le but est de jouer sur le serveur, préparée dès maintenant (section 20) | les deux, complété par le développeur |
+| Plateformes | **Linux puis Windows** au lancement, macOS ensuite ; **application mobile** légère (Android puis iOS) pour jouer sur le serveur en **version 2**, après le premier déploiement (pistes en section 20) | les deux, complété par le développeur |
 | Nom | « Yolah en ligne », sur un sous-domaine `play.` du domaine Yolah (HTTP et WSS au même endroit) | Astra |
 | Dépôt | `server/` dans le dépôt Yolah (tests C++ ↔ Go, protocole synchronisé). Secrets seulement dans l'environnement protégé de production ; si le dépôt est public, la configuration de production et les seuils anti-triche dans un petit dépôt privé | les deux |
 | Production | **Promotion manuelle** du digest testé ; automatique seulement après des exercices de retour arrière réussis | les deux |
@@ -604,8 +605,8 @@ Trafic, IPv4, conservation et coût d'une restauration à chiffrer au lancement.
    venir tôt : pas de temps réel).
 8. **Défis** : Baby Yolah et handicaps entre deux joueurs, non classés.
 9. **Deck builder** : quand ses règles et ses prix seront fixés (section 18.3).
-10. **Application mobile** : profil de construction mobile, interface tactile,
-    Android en test fermé, puis iOS (section 20).
+Version 2, après le premier déploiement : **l'application mobile** (section 20, à
+étudier alors).
 
 Reporté : autres cadences, variantes en file, mobiles, connexions tierces,
 correspondance, services séparés, haute disponibilité.
@@ -745,7 +746,12 @@ joueur, **pas à un classement compétitif** ; un classement des puzzles (comme 
 viendra seulement si l'on accepte cette limite. Limite de débit : 60 tentatives par
 heure et par compte.
 
-## 20. L'application mobile
+## 20. L'application mobile (version 2)
+
+Mise de côté jusqu'après le premier déploiement : ces pistes seront reprises et
+étudiées à ce moment-là. Rien de la première version n'en dépend, sinon ce qui est déjà
+prévu pour toutes les plateformes (champ `platform`, versions minimales, suppression du
+compte).
 
 ### 20.1 Le but et le contenu
 L'application mobile sert à **jouer sur le serveur** (file, défis, tous les modes de la
