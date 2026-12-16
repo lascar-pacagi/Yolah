@@ -489,7 +489,7 @@ Tree build_tree() {
 }
 </script>
 <div class="col">
-<p><code>task[b][r]</code> is the bridge between the two programs: <code>--task i</code> solves <code>tasks[i]</code>, and <code>--combine</code> reads the value of each leaf (b, r) at <code>task[b][r]</code>, which is the <code>task_of(p)</code> of the combination below. Each program rebuilds the tree itself rather than reading it from a file: the order of the moves is fixed, so the numbers come out the same every time.</p>
+<p><code>task[b][r]</code> is the bridge between the two programs: <code>--task i</code> solves <code>tasks[i]</code>, and <code>--combine</code> reads the value of each leaf (b, r) at <code>task[b][r]</code> (the combination below). Each program rebuilds the tree itself rather than reading it from a file: the order of the moves is fixed, so the numbers come out the same every time.</p>
 </div>
 <div class="tbl"><table>
 <tr><th>level</th><th class="num-r">count</th><th>what it is</th></tr>
@@ -599,51 +599,95 @@ int NormalPlaySolver::search(State s, int alpha, int beta) {   // value for the 
 <p><strong>Resubmitting.</strong> <code>resubmit</code> walks the 304 numbers and keeps those with no <code>task_i.txt</code> that are not in the queue (<code>squeue</code>): they were killed. It submits an array of exactly those numbers (<code>--array=17,203,…</code>). Nothing is lost by running a task twice; a task already solved is never run again.</p>
 </div>
 <div class="col">
-<p><strong>Combining the results.</strong> A task's value is from Black's side (Black is to move in every task): +1 a Black win, 0 a draw, −1 a loss. The combination goes back up the two plies:</p>
+<p><strong>Combining the results.</strong> <code>--combine</code> goes back up the two plies cut off at the top, with the tree of <code>build_tree</code> above: <code>tree.black[b]</code> is Black's b-th first move, <code>tree.task[b]</code> the task of each White reply to it. A task's value is Black's (Black is to move in every task): +1 a Black win, 0 a draw, −1 a White win. While tasks are still running, some values are missing, and the code says what can already be concluded. The pseudo code follows the C++ line by line, with the same names:</p>
 </div>
-<script type="text/x-code" data-lang="python" data-title="pseudo code · combining the tasks (test/sixsix_solve_main.cpp --combine; doc/final_baby.cpp combine)">
-# value[t]: the result of task t, read from results/task_t.txt, for BLACK (Black is to move in every task):
-#   +1 Black wins, 0 draw, -1 White wins.  A task not finished yet has no value.
+<script type="text/x-code" data-lang="python" data-title="pseudo code · combining the tasks (test/sixsix_solve_main.cpp --combine and --open)">
+# ── The values solved so far ──────────────────────────────────────────────────────────
+# Each finished task i has written results/task_i.txt: one line "i value nodes seconds".
+# sixsix_solve --combine results/task_*.txt reads them all (sixsix_solve.sh combine, status).
+val = {}                                         # task number -> Black's value (+1, 0, -1)
+for f in files:
+    i, v = f.read().split()[:2]
+    val[int(i)] = int(v)                         # a task still running has no file: not in val
 
-def value_of_black_move(b):
-    """What Black's first move b is worth to Black: +1, 0, -1, or None (not known yet)."""
-    white_best = None                       # White's best reply to b, among the replies already solved
-    unsolved = 0                            # replies to b whose task is not finished
-    for r in white_replies(b):              # 31 to 35 replies
-        p = start.play(b).play(r)           # the position two plies deep (Black to move)
-        t = task_of(p)                      # its task: p, or a symmetric image of p
-        if t not in value:
-            unsolved += 1
+# ── --combine ─────────────────────────────────────────────────────────────────────────
+best = -2              # the best value for Black among the first moves already known (-2: none)
+unknown_moves = 0      # first moves whose value is not known yet
+capped = 0             # first moves that can no longer win for Black
+for b in range(len(tree.black)):                 # Black's 36 first moves
+    w = -2             # White's best reply to b among those solved, for WHITE (-2: none solved)
+    missing = 0        # replies to b not solved yet
+    for t in tree.task[b]:                       # the task of each White reply (31 to 35)
+        if t not in val:
+            missing += 1
             continue
-        for_white = -value[t]               # the same result, seen by White (a Black win is a White loss)
-        if white_best is None or for_white > white_best:
-            white_best = for_white          # White will play its best reply
-    if white_best == +1:                    # one reply wins for White: White plays it,
-        return -1                           #   b loses for Black, whatever the unsolved replies give
-    if unsolved == 0:                       # every reply solved: White's best is exact
-        return -white_best                  #   b is worth to Black the opposite of White's best
-    return None                             # otherwise White may still have a better reply among the unsolved
+        w = max(w, -val[t])                      # the task's value is Black's: White gets the opposite
+    known = w == 1 or missing == 0               # a reply that wins for White settles b (White plays it,
+                                                 #   the unsolved ones cannot change that); otherwise
+                                                 #   every reply must be solved
+    print(move_name(b), "loss for Black" if known and w == 1 else
+                        "draw"           if known and w == 0 else
+                        "win for Black"  if known else
+                        "unknown, at best a draw for Black" if w == 0 else "unknown")
+    if known:
+        best = max(best, -w)                     # b is worth -w to Black; Black keeps its best move
+    else:
+        unknown_moves += 1
+    if w >= 0:
+        capped += 1                              # a solved reply already holds the draw for White
 
-def value_of_start():
-    known = [value_of_black_move(b) for b in black_moves]   # 36 values, some None
-    if +1 in known:  return +1             # one Black move wins: Black plays it, Black wins
-    if None in known: return None          # an unknown move might still be better than the known ones
-    return max(known)                      # all known: Black's best (a draw or a loss)
+# the start: Black plays its best first move
+if best == 1:                                    # a first move known to win: Black plays it
+    print("WIN for Black")
+elif unknown_moves == 0:                         # every first move known: the best of them
+    print("DRAW" if best == 0 else "LOSS for Black")
+elif best == 0 and capped == len(tree.black):    # a first move known to draw, and none can still win
+    print("DRAW")
+else:
+    print("not known yet")
+
+# ── --open: the tasks to run first (sixsix_solve.sh prioritize) ──────────────────────
+open_tasks = set()
+closest, fewest = -1, INFINITY                   # the first move closest to a proven value:
+for b in range(len(tree.black)):                 #   some replies unsolved, but the fewest
+    missing = sum(1 for t in tree.task[b] if t not in val)
+    if 0 < missing < fewest:
+        closest, fewest = b, missing
+if closest >= 0:
+    open_tasks |= {t for t in tree.task[closest] if t not in val}
+for b in range(len(tree.black)):
+    if any(t in val and val[t] <= 0 for t in tree.task[b]):
+        continue                                 # capped: a reply holds the draw, b cannot win
+    open_tasks |= {t for t in tree.task[b] if t not in val}   # b may still win: all its unsolved replies
+print(*sorted(open_tasks))                       # moved to the front of the queue
 </script>
 <div class="col">
-<p>Two levels of choice, in opposite directions. After Black's move <code>b</code>, <strong>White</strong> chooses among its replies the one that is best for White. At the start, <strong>Black</strong> chooses among its 36 moves the one that is best for Black. The tasks give values from Black's side, so at White's level they are negated: a task worth +1 (Black wins) is a reply worth −1 to White.</p>
-<p><strong>Why "task" and not "reply".</strong> The 1 212 positions two plies deep are only 304 different positions up to symmetry. <code>task_of(p)</code> finds the one that was solved: <code>p</code> itself or a symmetric image of it, which has the same value. So the same task serves several replies, often after several different Black moves.</p>
+<p>Two levels of choice, in opposite directions. After Black's move <code>b</code>, <strong>White</strong> picks the reply best for White: <code>w</code> is a <em>maximum</em> over the replies, from White's side. The tasks give values from Black's side, so they are negated there (<code>-val[t]</code>): a task worth +1 (Black wins) is a reply worth −1 to White. Back at the start, <code>b</code> is worth <code>-w</code> to Black, and <strong>Black</strong> picks its best first move: <code>best</code> is a maximum over the first moves, from Black's side.</p>
+<p><strong>Why <code>tree.task[b]</code> and not the position.</strong> The 1 212 positions two plies deep are only 304 different positions up to symmetry. <code>build_tree</code> gave each one the number of its class, so <code>tree.task[b]</code> already holds, for each reply, the task that was solved: the position itself or a symmetric image of it, which has the same value. The same task serves several replies, often after several different Black moves.</p>
 <p><strong>A worked example: Black's move b2–c2</strong>, which has 35 White replies, so 35 positions to know.</p>
 </div>
 <div class="tbl wide"><table>
-<tr><th>what is solved among the 35</th><th>White's best so far</th><th>unsolved</th><th>b2–c2 for Black</th><th>why</th></tr>
-<tr><td>20 replies, all tasks +1 (Black wins after each)</td><td class="num-r">−1</td><td class="num-r">15</td><td><em>unknown</em></td><td>every reply tried so far loses for White, but one of the 15 others may win for White</td></tr>
-<tr><td>the same 20, then one task −1 (White wins)</td><td class="num-r">+1</td><td class="num-r">14</td><td><strong>−1, lost</strong></td><td>White has a winning reply; the 14 others cannot change that</td></tr>
-<tr><td>all 35, all +1</td><td class="num-r">−1</td><td class="num-r">0</td><td><strong>+1, won</strong></td><td>whatever White replies, Black wins: so the start is won for Black</td></tr>
-<tr><td>all 35, some 0, none −1</td><td class="num-r">0</td><td class="num-r">0</td><td><strong>0, draw</strong></td><td>White's best is a draw; the start is known only when all 36 moves are</td></tr>
+<tr><th>what is solved among the 35</th><th class="num-r">w</th><th class="num-r">missing</th><th>known</th><th>printed</th><th>why</th></tr>
+<tr><td>20 replies, all tasks +1 (Black wins after each)</td><td class="num-r">−1</td><td class="num-r">15</td><td>no</td><td><em>unknown</em></td><td>every reply tried so far loses for White, but one of the 15 others may draw or win for White</td></tr>
+<tr><td>the same 20, then one task 0 (a draw)</td><td class="num-r">0</td><td class="num-r">14</td><td>no</td><td><em>unknown, at best a draw for Black</em></td><td>White can hold the draw with that reply (capped); whether White can win is still open</td></tr>
+<tr><td>the same 20, then one task −1 (White wins)</td><td class="num-r">+1</td><td class="num-r">14</td><td>yes</td><td><strong>loss for Black</strong></td><td>White has a winning reply; the 14 others cannot change that</td></tr>
+<tr><td>all 35, all +1</td><td class="num-r">−1</td><td class="num-r">0</td><td>yes</td><td><strong>win for Black</strong></td><td>whatever White replies, Black wins: so the start is won for Black</td></tr>
+<tr><td>all 35, some 0, none −1</td><td class="num-r">0</td><td class="num-r">0</td><td>yes</td><td><strong>draw</strong></td><td>White's best is a draw</td></tr>
 </table></div>
 <div class="col">
-<p><strong>The two directions are not the same price.</strong> A Black move is <em>refuted</em> by a single task (one White reply that wins). It is <em>proved</em> winning only by all of its 31 to 35 replies, every one of them a Black win. The start follows the same pattern one level up: a win needs one Black move, proved; a draw or a loss needs all 36 Black moves, each settled. So the value of the start does not need the 304 tasks. If the start is a draw, it needs one Black first move with every reply solved and none won by White (a draw proven for Black), and for each of the 36 first moves one White reply that holds the draw (Black cannot win). If Black wins, it needs one first move with every reply won. About 50 tasks, if the right ones are known. The array runs in number order; <code>prioritize</code> (<code>sixsix_solve --open</code>), run by hand, puts first the tasks that decide the start's value: every unsolved reply to the first moves that can still win (no White reply holding the draw yet), and the missing replies of the first move closest to a proven value. The other tasks still run to the end: their values choose between the optimal moves (§2.9).</p>
+<p><strong>The start, from the 36 first moves.</strong></p>
+</div>
+<div class="tbl wide"><table>
+<tr><th>the 36 first moves</th><th class="num-r">best</th><th class="num-r">unknown_moves</th><th class="num-r">capped</th><th>the start</th></tr>
+<tr><td>one is known to win, whatever the others</td><td class="num-r">+1</td><td class="num-r">any</td><td class="num-r">any</td><td><strong>WIN for Black</strong></td></tr>
+<tr><td>all known, the best a draw</td><td class="num-r">0</td><td class="num-r">0</td><td class="num-r">36</td><td><strong>DRAW</strong></td></tr>
+<tr><td>all known, all lost</td><td class="num-r">−1</td><td class="num-r">0</td><td class="num-r">36</td><td><strong>LOSS for Black</strong></td></tr>
+<tr><td>one known to draw, every other one capped (even if not known)</td><td class="num-r">0</td><td class="num-r">&gt; 0</td><td class="num-r">36</td><td><strong>DRAW</strong>: no first move can win any more</td></tr>
+<tr><td>one known to draw, one not capped</td><td class="num-r">0</td><td class="num-r">&gt; 0</td><td class="num-r">&lt; 36</td><td><em>not known yet</em>: that move may still win</td></tr>
+<tr><td>none known</td><td class="num-r">−2</td><td class="num-r">&gt; 0</td><td class="num-r">any</td><td><em>not known yet</em></td></tr>
+</table></div>
+<div class="col">
+<p><strong>The two directions are not the same price.</strong> A Black move is <em>refuted</em> by a single task (one White reply that wins). It is <em>proved</em> winning only by all of its 31 to 35 replies, every one of them a Black win. The start follows the same pattern one level up: a win needs one Black move, proved; a loss needs all 36 Black moves lost; a draw needs one first move proved a draw and, under each of the others, one reply that holds the draw. So the value of the start does not need the 304 tasks. If the start is a draw, it needs one Black first move with every reply solved and none won by White (a draw proven for Black), and for each of the 36 first moves one White reply that holds the draw (Black cannot win). If Black wins, it needs one first move with every reply won. About 50 tasks, if the right ones are known. The array runs in number order; <code>prioritize</code> (<code>sixsix_solve --open</code>), run by hand, puts first the tasks that decide the start's value: every unsolved reply to the first moves that can still win (no White reply holding the draw yet), and the missing replies of the first move closest to a proven value. The other tasks still run to the end: their values choose between the optimal moves (§2.9).</p>
 </div>
 
 <h3 id="sw-strategy"><span class="num">2.8</span>From the value to the strategy, and checking it</h3>
