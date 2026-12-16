@@ -12,6 +12,13 @@ Gravité utilisée dans les listes de contrôle : **bloquant** (avant le jalon i
 
 - Jouer en ligne entre applications Yolah : comptes, recherche d'adversaire, parties
   à la pendule, classement, historique.
+- **Tous les modes de jeu** de l'application : le Yolah normal, Baby Yolah, les
+  handicaps (pièces enfermées, points d'avance) et, quand il existera, le deck builder
+  (section 18). Une partie est décrite par un **réglage** ; ajouter un mode ne change ni
+  le protocole ni le stockage.
+- **Une base de puzzles** sur le serveur, où le développeur dépose facilement de
+  nouveaux puzzles depuis l'éditeur de l'application ou en ligne de commande ;
+  l'application les télécharge (section 19).
 - **Le serveur est l'arbitre** : il vérifie chaque coup, tient les pendules, joue les
   passes obligatoires, décide du résultat et met à jour le classement. Un client
   modifié ne peut ni jouer un coup illégal, ni changer un score, ni gagner du temps.
@@ -26,7 +33,8 @@ Gravité utilisée dans les listes de contrôle : **bloquant** (avant le jalon i
   (section 13). Aucune capacité n'est promise avant un essai de charge.
 
 Pas dans la première version : IA en ligne, discussion, tournois, spectateurs,
-analyse, correspondance, connexion Google/Apple, mobiles, anti-triche automatique.
+analyse, correspondance, connexion Google/Apple, mobiles, anti-triche automatique,
+deck builder (prévu dans la conception, ouvert quand ses règles seront fixées).
 
 ## 2. Décisions (les questions ouvertes de la version 1)
 
@@ -36,12 +44,15 @@ analyse, correspondance, connexion Google/Apple, mobiles, anti-triche automatiqu
 | Nulle par accord | **Non** : nulle seulement à égalité de points ; pas de messages d'offre | les deux |
 | Cadences | **Une seule file 5+3** au départ (réunir les joueurs, pas de compensation réseau). 3+2 et 10+5 quand l'attente le permet ; pas de bullet avant une compensation éprouvée ; pas de correspondance | Astra (Gemini : 3+2, 5+3, 10+5) |
 | Baby Yolah | Dans les règles et les tests dès le début (une variante = une position de départ) ; ouvert d'abord en défi direct non classé, file séparée plus tard | les deux |
+| Handicaps | Pièces enfermées (0 à 3 par camp) et points d'avance, en **défi** entre deux joueurs, non classés au début (section 18.2) | développeur |
+| Deck builder | Prévu dès maintenant dans le réglage, le protocole (actions) et le stockage ; ouvert quand ses règles et ses prix seront fixés (section 18.3) | développeur |
+| Puzzles | Base sur le serveur, dépôt par l'éditeur ou un outil en ligne de commande, résolus dans l'application (section 19) | développeur |
 | Connexion | **Email vérifié + mot de passe** seulement ; table de comptes extensible | les deux |
 | Plateformes | **Linux puis Windows** au lancement, macOS ensuite, mobiles après (trousseaux, suspensions réseau, exigences des boutiques) | les deux |
 | Nom | « Yolah en ligne », sur un sous-domaine `play.` du domaine Yolah (HTTP et WSS au même endroit) | Astra |
 | Dépôt | `server/` dans le dépôt Yolah (tests C++ ↔ Go, protocole synchronisé). Secrets seulement dans l'environnement protégé de production ; si le dépôt est public, la configuration de production et les seuils anti-triche dans un petit dépôt privé | les deux |
 | Production | **Promotion manuelle** du digest testé ; automatique seulement après des exercices de retour arrière réussis | les deux |
-| Âge minimal | **16 ans** dans les CGU, avec attestation à l'inscription (évite le consentement parental pays par pays) ; à faire valider | Gemini |
+| Âge minimal | **Aucun** : ni discussion ni publicité, données minimales, base légale = exécution du contrat (le seuil de 15 ans en France, 13 à 16 dans l'UE, ne vise que les traitements fondés sur le consentement). Si le service est distribué aux États-Unis : 13 ans dans les CGU (COPPA). À faire valider | décision du développeur (Gemini proposait 16 ans) |
 
 ## 3. Vue d'ensemble
 
@@ -87,8 +98,9 @@ teste sans réseau ni base, et se rejoue à l'identique.
 ## 5. Les règles sur le serveur
 
 `rules` réécrit en Go ce qu'il faut de `game/game.cpp` : position (trois bitboards,
-scores, demi-coup), coups légaux, jouer, passe, fin, résultat. Deux points du moteur à
-respecter exactement :
+scores, demi-coup), coups légaux, jouer, passe, fin, résultat ; et la construction de
+la position de départ d'un réglage (section 18 : Baby Yolah, `handicap_position` de
+l'application). Deux points du moteur à respecter exactement :
 
 - **Le passe compte un demi-coup** : `Yolah::play(Move::none())` incrémente `ply`.
   Après une glissade, si le camp suivant est bloqué et pas l'autre, le serveur joue
@@ -119,7 +131,8 @@ Un binaire, des paquets séparés dès le début, déployés ensemble :
   d'écriture par socket avec file bornée et délai d'écriture (un client trop lent est
   déconnecté puis se resynchronise).
 - `lobby` : files d'attente et appariement.
-- `api` : HTTP (comptes, profils, historique, signalements).
+- `api` : HTTP (comptes, profils, historique, signalements, puzzles).
+- `puzzles` : catalogue, dépôt et validation, statistiques (section 19).
 - `cmd/yolah-server` : configuration, démarrage, arrêt propre.
 
 ### 6.1 Les contrats internes
@@ -151,6 +164,10 @@ permettront plusieurs machines (section 13).
 | `GET /accounts/me/export` | export des données |
 | `GET /users/{pseudo}`, `GET /users/{pseudo}/games?before=…` | profil public, historique par pages |
 | `GET /games/{id}` | une partie terminée ; une partie en cours seulement pour ses deux joueurs |
+| `GET /puzzles?since=…` | le catalogue des puzzles publiés, par changements depuis un curseur (section 19) |
+| `GET /puzzles/{id}` | un puzzle (sa dernière version publiée) |
+| `POST /puzzles/{id}/attempts` | le résultat d'une tentative (statistiques) |
+| `PUT /admin/puzzles/{id}`, `POST /admin/puzzles/{id}/publish`, `.../retire` | dépôt et publication (administrateur seulement, section 19.2) |
 | `POST /reports` | signalement (motif dans une liste fixe, 5 par jour et par joueur) |
 | `GET /status` | version, `min_proto` |
 
@@ -175,7 +192,9 @@ Client → serveur :
 | `hello` | `token`, `proto`, `app`, `platform` | authentifie ; `PROTO_TOO_OLD` avec `min_proto` si l'application est trop ancienne |
 | `seek` / `cancel_seek` | `pool` (`"standard-5+3"`), `ticket` | une seule recherche par compte ; une seconde renvoie `ALREADY_SEEKING` |
 | `ready` | `game` | accusé de préparation après `game_found` ; la partie démarre quand les deux sont prêts |
-| `move` | `game`, `command_id`, `rev`, `move` (`"c2:c5"`) | une glissade |
+| `act` | `game`, `command_id`, `rev`, `action` | une action ; aujourd'hui `{"slide": "c2:c5"}`, avec le deck builder aussi `{"card": 10, "squares": [...], "slide": "c2:c5"}` (section 18.3) |
+| `challenge` | `to` (pseudo, ou rien pour un lien), `setup`, `tc`, `rated` | un défi : n'importe quel réglage (variante, handicap, plus tard paquets) |
+| `challenge_accept`, `challenge_decline`, `challenge_cancel` | `challenge` | |
 | `resign` | `game`, `command_id`, `rev` | abandon |
 | `abort` | `game`, `command_id`, `rev` | annulation, seulement avant la première glissade de chaque camp |
 | `claim_win` | `game`, `command_id` | après le délai de grâce d'un adversaire déconnecté (section 8.3) |
@@ -188,8 +207,9 @@ Serveur → client :
 |---|---|
 | `welcome` | utilisateur, classement, `proto` utilisé, partie en cours éventuelle |
 | `game_found` | partie, adversaire, cadence ; attend `ready` |
-| `game_start` | position de départ (8 × 8), variante, version des règles, pendules |
-| `event` | `rev`, `ply`, `kind` (`move`, `pass`), coup, pendules après transition, camp actif ; envoyé à toutes les sessions des deux joueurs |
+| `challenge_received` | un défi reçu : auteur, réglage, cadence |
+| `game_start` | le réglage, la position de départ (8 × 8) calculée par le serveur, version des règles, pendules ; avec le deck builder, **sa propre main seulement** et le nombre de cartes adverses |
+| `event` | `rev`, `ply`, `kind` (`move`, `pass`, plus tard `card`), action, pendules après transition, camp actif ; envoyé à toutes les sessions des deux joueurs |
 | `ack` | `id`, `command_id`, `rev` : la commande est **validée en base** |
 | `state` | la partie entière (réponse à `resync`) |
 | `opponent_status` | connecté / déconnecté, `grace_ms` restant |
@@ -203,7 +223,7 @@ Serveur → client :
 L'acteur de la partie traite ses commandes **une à une** :
 
 1. vérifier que l'auteur est un des deux joueurs, sur l'appareil qui a la main, et que
-   c'est son tour pour un `move` ;
+   c'est son tour pour un `act` ;
 2. chercher le **reçu** de ce `command_id` : même contenu → renvoyer le résultat déjà
    enregistré (idempotence) ; contenu différent sous la même clé → refus ;
 3. si `rev` n'est pas la révision courante → `STALE_REV` avec l'état courant ;
@@ -397,8 +417,12 @@ d'inspection des processus du client (inefficace et intrusif).
 - Prestataires dans l'UE avec accord de sous-traitance : machine, stockage S3
   (régions UE), emails.
 - **Avant l'ouverture** : mentions légales (LCEN : éditeur, contact, hébergeur), CGU
-  courtes (âge minimal, interdiction de l'aide d'une IA en partie, anti-arrangement,
-  modération), politique de confidentialité. À faire valider.
+  courtes (interdiction de l'aide d'une IA en partie, anti-arrangement, modération),
+  politique de confidentialité. À faire valider.
+- Pas d'âge minimal tant qu'il n'y a ni discussion ni publicité et que rien n'est fondé
+  sur le consentement ; à revoir si l'une de ces conditions change (une discussion
+  entre joueurs, en particulier) ou si le service est distribué aux États-Unis (COPPA :
+  13 ans).
 - Mobiles (plus tard) : Apple exige la suppression dans l'application, « Se connecter
   avec Apple » ou une option équivalente si d'autres connexions tierces existent, les
   étiquettes de confidentialité ; Google exige aussi une page web de suppression et le
@@ -538,7 +562,7 @@ partitionnement quand le volume l'impose.
 - Jeton dans le trousseau du système : libsecret (Linux, sinon fichier créé en 0600),
   Gestionnaire d'identifiants ou DPAPI (Windows), Keychain (macOS) ; jetons séparés par
   serveur (production, préproduction, local).
-- Écrans : connexion / inscription (attestation d'âge, CGU), salon (file 5+3), partie
+- Écrans : connexion / inscription (CGU), salon (file 5+3), partie
   en ligne (pendules, état de la connexion, délai réseau, abandon), profil, historique,
   appareils connectés, suppression du compte. Textes français avec leur entrée dans
   `en.json`.
@@ -571,6 +595,11 @@ Trafic, IPv4, conservation et coût d'une restauration à chiffrer au lancement.
    de sécurité humaine.
 6. **Classé** : seulement après les tests du calcul, de la transaction finale et les
    exercices de panne.
+7. **Puzzles** : dépôt depuis l'éditeur et en ligne de commande, catalogue,
+   téléchargement par l'application, statistiques (indépendant des jalons 2 à 6, peut
+   venir tôt : pas de temps réel).
+8. **Défis** : Baby Yolah et handicaps entre deux joueurs, non classés.
+9. **Deck builder** : quand ses règles et ses prix seront fixés (section 18.3).
 
 Reporté : autres cadences, variantes en file, mobiles, connexions tierces,
 correspondance, services séparés, haute disponibilité.
@@ -592,7 +621,7 @@ Bloquant :
 - [ ] GitHub Actions : droits minimaux, actions épinglées, préproduction éphémère,
       promotion manuelle du digest, clé de déploiement restreinte, 2FA partout ;
 - [ ] TLS du client vérifié par un test ;
-- [ ] suppression par anonymisation, âge minimal, mentions légales, CGU, politique de
+- [ ] suppression par anonymisation, mentions légales, CGU, politique de
       confidentialité, prestataires UE, SPF/DKIM/DMARC.
 
 Important :
@@ -605,6 +634,110 @@ Important :
 - [ ] jeton client dans le trousseau du système ;
 - [ ] modération des pseudos ;
 - [ ] `trivy`, images épinglées, attestation, rotation des journaux.
+
+## 18. Les modes de jeu
+
+### 18.1 Le réglage d'une partie
+Une partie est décrite par un **réglage** (`setup`), choisi par la file ou par le défi,
+enregistré avec la partie :
+
+```json
+{"variant": "standard",                 // "standard" ou "baby"
+ "handicap": {"black": 0, "white": 2},  // pièces enfermées dans leur coin, 0 à 3
+ "bonus": {"black": 0, "white": 0},     // points au départ, 0 à 20
+ "decks": null}                         // deck builder (18.3)
+```
+
+Le **serveur calcule la position de départ** à partir du réglage ; le client ne
+l'envoie jamais. Le réglage est validé : Baby Yolah sans handicap (ses coins sont dans
+la couronne de trous, comme dans l'application) ; bornes des handicaps et des points.
+La construction des positions (Baby Yolah, `handicap_position`) est vérifiée contre
+l'application par le test différentiel de la section 5.
+
+Les autres modes de l'application (pouvoirs, Exploit), s'ils passent un jour en ligne,
+suivent le même chemin : un champ du réglage, sa validation, ses règles en Go et leur
+test différentiel.
+
+### 18.2 Où se joue chaque mode
+
+| Mode | File d'attente | Défi | Classé |
+|---|---|---|---|
+| Normal | oui (5+3) | oui | oui (file) ; non ou au choix (défi) |
+| Baby Yolah | plus tard, file à part | oui | plus tard, classement à part |
+| Handicaps | non | oui | non au début ; plus tard peut-être, avec une espérance de score corrigée par le handicap (l'application en a déjà une estimation pour ses IA) |
+| Deck builder | plus tard, par budget | oui | plus tard, classement à part |
+
+Un **défi** vise un pseudo ou crée un lien à partager ; il expire après quelques
+minutes ; une seule partie en cours par compte reste la règle.
+
+### 18.3 Le deck builder (prévu, ouvert plus tard)
+Le serveur arbitre s'y prête bien : il connaît les deux mains, **n'envoie à chaque
+joueur que la sienne** et le nombre de cartes adverses, et ne révèle une carte que quand
+elle est jouée. Ce qu'il faut, et que la conception prévoit dès maintenant :
+- dans le réglage, `decks` : la liste de cartes de chaque camp et le budget ; le serveur
+  vérifie le budget avec la **table des prix versionnée** (`card_set_version`), qui
+  vient de la campagne de calibration (`tmp/deck/`) ;
+- dans le protocole, l'**action** générale (`act`) plutôt qu'un simple coup : une
+  glissade, ou une carte avec ses cases et sa glissade ;
+- les règles des cartes en Go, vérifiées contre l'implémentation C++ de l'application
+  par le même test différentiel que les règles (actions légales et états, à chaque
+  demi-coup, sur des parties au hasard avec des mains au hasard) ;
+- les paquets enregistrés par joueur (table `decks`) ;
+- une file et un classement par budget.
+
+Les cartes à effets durables (Embargo, Cadrans, Roi…) ajoutent à l'état de la partie ;
+l'état est un JSON versionné (Annexe A), le stockage ne change pas.
+
+## 19. Les puzzles
+
+### 19.1 Le principe
+Les puzzles sont **résolus dans l'application**, contre l'IA locale qu'ils désignent
+(le solveur exact, dev…) : le serveur n'a pas d'IA. Il **distribue** les puzzles et
+**collecte** les résultats. L'application garde ses puzzles intégrés et ajoute ceux du
+serveur ; elle les met en cache et les joue hors ligne.
+
+Le format est **le fichier JSON de l'éditeur de l'application**, tel quel
+(`app/assets/puzzles/<id>.json` : plateau, camp au trait, joueur, adversaire, but,
+marge, cibles, thème, textes…). Un puzzle a un identifiant stable, des **versions**, un
+statut (brouillon, publié, retiré) et peut appartenir à une **collection** ordonnée
+(une série comme « pascal », un niveau).
+
+### 19.2 Déposer un puzzle
+Deux chemins, la même API d'administration (`PUT /admin/puzzles/{id}`, puis
+`publish`) :
+1. **depuis l'éditeur de l'application** : un bouton « Publier sur le serveur », visible
+   seulement d'un compte administrateur ;
+2. **en ligne de commande**, pour les lots : `yolahctl puzzles push fichiers.json…`
+   (`--collection pascal`, `--publish`), avec un jeton d'administration personnel.
+
+Le serveur **valide** chaque dépôt : taille, schéma, bornes (les constantes de
+l'éditeur : points, marge, cibles…), plateau légal (pièces, trous, camp au trait),
+références à des thèmes et images **qui existent dans l'application** (d'où la
+`min_app_version` du puzzle). Le **verdict de « Vérifier »** (faisable, coups clés)
+est calculé par l'éditeur, qui a le solveur exact ; il est **obligatoire** pour publier
+et enregistré avec le puzzle. (Un vérificateur sur une machine à part, comme
+`--verify-puzzle` de l'application, pourra le recalculer plus tard.)
+
+Publier, corriger (nouvelle version) ou retirer un puzzle est immédiat, sans
+livraison du serveur. Toute action d'administration va dans `moderation_log`. Le compte
+administrateur exige une 2FA (TOTP), seul compte qui en a besoin.
+
+### 19.3 Le catalogue
+`GET /puzzles?since=<curseur>` renvoie les puzzles publiés, modifiés ou retirés depuis
+le curseur, et le nouveau curseur (une séquence incrémentée à chaque changement) ;
+`ETag` et cache HTTP. L'application ne télécharge que ce qui a changé, et ignore les
+puzzles dont la `min_app_version` dépasse la sienne. À grande échelle, le catalogue,
+public et rarement modifié, se sert depuis un CDN.
+
+### 19.4 Les résultats
+Une tentative envoie le puzzle, sa version, les coups joués, réussi ou non, la durée.
+Le serveur **rejoue les coups avec `rules`** et vérifie qu'ils sont légaux et que le but
+est atteint (`valid`) ; il ne peut pas vérifier que les coups de l'adversaire sont ceux
+de l'IA locale. Les résultats servent donc d'abord aux **statistiques** (taux de
+réussite, difficulté réelle d'un puzzle, ordre des collections) et à la progression du
+joueur, **pas à un classement compétitif** ; un classement des puzzles (comme lichess)
+viendra seulement si l'on accepte cette limite. Limite de débit : 60 tentatives par
+heure et par compte.
 
 ## Annexe A. Schéma SQL de départ
 
@@ -649,6 +782,7 @@ CREATE TABLE games (
   base_ms bigint NOT NULL CHECK (base_ms > 0), inc_ms bigint NOT NULL CHECK (inc_ms >= 0),
   status text NOT NULL CHECK (status IN ('waiting','active','paused','finished','aborted')),
   rev bigint NOT NULL DEFAULT 0, ply integer NOT NULL DEFAULT 0,
+  setup jsonb NOT NULL,                                    -- le réglage (section 18)
   initial_state jsonb NOT NULL, state jsonb NOT NULL,     -- bitboards en hexadécimal
   black_ms bigint NOT NULL, white_ms bigint NOT NULL,
   running_side smallint CHECK (running_side IN (0,1)),
@@ -710,6 +844,35 @@ CREATE TABLE rating_changes (
   FOREIGN KEY (game_id, user_id) REFERENCES seats(game_id, user_id)
 );
 
+CREATE TABLE puzzles (
+  id text PRIMARY KEY,                -- l'identifiant de l'éditeur (pascal_12)
+  version integer NOT NULL, status text NOT NULL CHECK (status IN ('draft','published','retired')),
+  collection text, position_in_collection integer,
+  content jsonb NOT NULL,             -- le fichier de l'éditeur, tel quel
+  content_hash bytea NOT NULL, verdict jsonb NOT NULL,   -- le verdict de « Vérifier »
+  min_app_version text NOT NULL, rules_version integer NOT NULL,
+  published_at timestamptz, updated_at timestamptz NOT NULL DEFAULT now(),
+  change_seq bigint NOT NULL          -- curseur du catalogue (séquence)
+);
+CREATE INDEX puzzles_changes ON puzzles(change_seq);
+CREATE TABLE puzzle_versions (        -- l'historique de chaque puzzle
+  id text REFERENCES puzzles, version integer, content jsonb NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (id, version)
+);
+CREATE TABLE puzzle_attempts (
+  puzzle_id text, puzzle_version integer, user_id uuid REFERENCES users,
+  solved boolean NOT NULL, moves jsonb NOT NULL, duration_ms bigint, valid boolean,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  FOREIGN KEY (puzzle_id, puzzle_version) REFERENCES puzzle_versions(id, version)
+);
+CREATE INDEX puzzle_attempts_user ON puzzle_attempts(user_id, created_at DESC);
+
+CREATE TABLE decks (                  -- deck builder (plus tard) : les paquets enregistrés
+  id uuid PRIMARY KEY, user_id uuid NOT NULL REFERENCES users, name text NOT NULL,
+  card_set_version integer NOT NULL, cards integer[] NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
 CREATE TABLE reports (
   id uuid PRIMARY KEY, reporter_id uuid NOT NULL REFERENCES users,
   target_id uuid NOT NULL REFERENCES users, game_id uuid REFERENCES games,
@@ -739,3 +902,4 @@ CREATE TABLE moderation_log (
 | Capacités et coûts | paliers chiffrés | protocole d'essai de charge ; coûts à confirmer |
 | Déménagement | « moins d'une heure » | écritures fermées avant la bascule, durée mesurée |
 | Questions ouvertes | 9 | tranchées (section 2) |
+| Âge minimal | 15 ans | aucun (pas de discussion, base contractuelle) ; 13 ans si distribution aux États-Unis |
