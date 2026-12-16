@@ -1,0 +1,902 @@
+<meta charset="utf-8">
+<title>Yolah Deck Builder AI</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700;800&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,600;1,7..72,400&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+/* Layout: a sticky table of contents on the left (wide screens), one reading column of ~70 characters,
+   code, diagrams and widgets allowed to run wider than the text column. */
+:root {
+  --paper: #f3f5f7;
+  --panel: #ffffff;
+  --ink: #17202b;
+  --ink-2: #4b5667;
+  --ink-3: #7a8494;
+  --rule: #d8dde4;
+  --accent: #2c55c9;
+  --accent-soft: #e3e9fa;
+  --black-pc: #c0701a;
+  --black-soft: #f6e3cc;
+  --white-pc: #117f74;
+  --white-soft: #cfeee9;
+  --hole: #4d5563;
+  --neutral: #b7bec9;
+  --good: #2e8a3e;
+  --bad: #c2412d;
+  --code-bg: #111821;
+  --code-ink: #dbe2ea;
+  --code-dim: #7f8b9b;
+  --code-kw: #ff9e64;
+  --code-ty: #7dcfff;
+  --code-fn: #9ece6a;
+  --code-num: #e0af68;
+  --code-str: #c3e88d;
+  --code-com: #6c7a8c;
+  --code-pre: #bb9af7;
+  --font-display: "Archivo", "Helvetica Neue", Arial, sans-serif;
+  --font-body: "Literata", Georgia, "Times New Roman", serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --measure: 70ch;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --paper: #0e1319; --panel: #151c25; --ink: #e2e7ee; --ink-2: #a2adbb; --ink-3: #758092; --rule: #273140;
+    --accent: #84a2ff; --accent-soft: #1d2a4a; --black-pc: #eaa04c; --black-soft: #3c2a15; --white-pc: #45c7b6;
+    --white-soft: #123a36; --hole: #8b94a3; --neutral: #4c5564; --good: #5cc46c; --bad: #ef6f5a;
+    --code-bg: #0a0f15; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --paper: #0e1319; --panel: #151c25; --ink: #e2e7ee; --ink-2: #a2adbb; --ink-3: #758092; --rule: #273140;
+  --accent: #84a2ff; --accent-soft: #1d2a4a; --black-pc: #eaa04c; --black-soft: #3c2a15; --white-pc: #45c7b6;
+  --white-soft: #123a36; --hole: #8b94a3; --neutral: #4c5564; --good: #5cc46c; --bad: #ef6f5a;
+  --code-bg: #0a0f15; color-scheme: dark;
+}
+*, *::before, *::after { box-sizing: border-box; }
+body {
+  background: var(--paper); color: var(--ink); font-family: var(--font-body); font-size: 17px; line-height: 1.62;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 0 64px;
+}
+.page { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 48px; max-width: 1280px; margin: 0 auto; }
+@media (max-width: 1050px) { .page { grid-template-columns: minmax(0, 1fr); gap: 0; } nav.toc { display: none; } }
+nav.toc { position: sticky; top: env(safe-area-inset-top, 0px); align-self: start; max-height: 100vh; overflow-y: auto; padding: 28px 0 40px; font-family: var(--font-display); font-size: 13.5px; }
+nav.toc .toc-title { font-weight: 800; letter-spacing: .08em; text-transform: uppercase; font-size: 11.5px; color: var(--ink-3); margin-bottom: 10px; }
+nav.toc ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+nav.toc ol ol { padding-left: 14px; margin: 2px 0 6px; }
+nav.toc a { color: var(--ink-2); text-decoration: none; display: block; padding: 2px 8px; border-left: 2px solid transparent; }
+nav.toc a:hover, nav.toc a:focus-visible { color: var(--accent); border-left-color: var(--accent); outline: none; }
+nav.toc ol ol a { font-size: 12.5px; color: var(--ink-3); }
+main { min-width: 0; padding-top: 28px; }
+.col { max-width: var(--measure); }
+.wide { max-width: 980px; }
+header.hero { padding: 24px 0 8px; border-bottom: 1px solid var(--rule); margin-bottom: 32px; }
+.eyebrow { font-family: var(--font-display); font-weight: 700; font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: var(--accent); }
+h1 { font-family: var(--font-display); font-weight: 800; font-size: clamp(34px, 5vw, 54px); line-height: 1.04; letter-spacing: -.02em; margin: 10px 0 14px; text-wrap: balance; }
+.lede { font-size: 19px; color: var(--ink-2); max-width: 62ch; margin: 0 0 20px; }
+h2 { font-family: var(--font-display); font-weight: 800; font-size: 30px; letter-spacing: -.01em; line-height: 1.15; margin: 64px 0 14px; padding-top: 18px; border-top: 3px solid var(--ink); text-wrap: balance; }
+h2 .num, h3 .num { color: var(--accent); margin-right: .4em; font-variant-numeric: tabular-nums; }
+h3 { font-family: var(--font-display); font-weight: 700; font-size: 21px; margin: 40px 0 8px; text-wrap: balance; }
+h4 { font-family: var(--font-display); font-weight: 700; font-size: 16px; margin: 24px 0 4px; color: var(--ink-2); }
+p { margin: 0 0 14px; }
+a { color: var(--accent); }
+strong { font-weight: 600; }
+code, kbd { font-family: var(--font-mono); font-size: .84em; background: var(--accent-soft); padding: .08em .32em; border-radius: 4px; }
+ul, ol { padding-left: 1.3em; margin: 0 0 14px; }
+li { margin: 3px 0; }
+.note { border-left: 3px solid var(--accent); padding: 8px 14px; background: var(--panel); margin: 18px 0; font-size: 15.5px; color: var(--ink-2); }
+.note strong { color: var(--ink); }
+table { border-collapse: collapse; font-size: 14.5px; font-variant-numeric: tabular-nums; }
+.tbl { overflow-x: auto; margin: 14px 0 20px; }
+th, td { text-align: left; padding: 6px 12px 6px 0; border-bottom: 1px solid var(--rule); vertical-align: top; }
+th { font-family: var(--font-display); font-weight: 700; font-size: 12.5px; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-3); border-bottom: 2px solid var(--ink); }
+td code { white-space: nowrap; }
+.num-r { text-align: right; padding-right: 16px; }
+.formula { font-family: var(--font-mono); font-size: 15px; background: var(--panel); border: 1px solid var(--rule); padding: 10px 14px; margin: 12px 0 18px; overflow-x: auto; white-space: pre; line-height: 1.5; }
+figure { margin: 22px 0 26px; }
+figcaption { font-family: var(--font-display); font-size: 13px; color: var(--ink-3); margin-top: 8px; }
+figure.code { margin: 16px 0 22px; max-width: 980px; }
+figure.code .code-head { font-family: var(--font-mono); font-size: 12px; color: var(--code-dim); background: var(--code-bg); padding: 8px 14px 0; border-radius: 8px 8px 0 0; }
+figure.code pre { margin: 0; background: var(--code-bg); color: var(--code-ink); padding: 10px 14px 14px; border-radius: 0 0 8px 8px; overflow-x: auto; font-family: var(--font-mono); font-size: 13px; line-height: 1.55; tab-size: 4; }
+figure.code pre code { background: none; padding: 0; font-size: inherit; color: inherit; }
+.hljs-keyword, .hljs-built_in { color: var(--code-kw); }
+.hljs-type { color: var(--code-ty); }
+.hljs-title, .hljs-title.function_ { color: var(--code-fn); }
+.hljs-number, .hljs-literal { color: var(--code-num); }
+.hljs-string { color: var(--code-str); }
+.hljs-comment { color: var(--code-com); font-style: italic; }
+.hljs-meta, .hljs-meta .hljs-keyword { color: var(--code-pre); }
+.diagram { overflow-x: auto; background: var(--panel); border: 1px solid var(--rule); border-radius: 10px; padding: 16px; margin: 18px 0 8px; }
+.diagram svg { display: block; max-width: none; }
+.diagram svg text { font-family: var(--font-display); fill: var(--ink); }
+.widget { background: var(--panel); border: 1px solid var(--rule); border-radius: 10px; padding: 16px; margin: 20px 0 8px; max-width: 980px; }
+.widget-head { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.widget-title { font-family: var(--font-display); font-weight: 700; font-size: 14px; letter-spacing: .03em; }
+.controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+button { font-family: var(--font-display); font-weight: 600; font-size: 13px; color: var(--ink); background: var(--paper); border: 1px solid var(--rule); border-radius: 6px; padding: 6px 12px; cursor: pointer; }
+button:hover { border-color: var(--accent); color: var(--accent); }
+button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button.primary { background: var(--accent); color: var(--panel); border-color: var(--accent); }
+button.primary:hover { color: var(--panel); filter: brightness(1.08); }
+label { font-family: var(--font-display); font-size: 13px; color: var(--ink-2); display: inline-flex; gap: 6px; align-items: center; }
+input[type=range] { accent-color: var(--accent); width: 150px; }
+.readout { font-family: var(--font-mono); font-size: 13px; color: var(--ink-2); background: var(--paper); border-radius: 6px; padding: 8px 12px; margin-top: 10px; white-space: pre-wrap; overflow-x: auto; }
+.log { font-family: var(--font-display); font-size: 14px; color: var(--ink); min-height: 2.8em; margin-top: 10px; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-family: var(--font-display); font-size: 12.5px; color: var(--ink-2); margin-top: 10px; }
+.sw { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -1px; margin-right: 5px; }
+.twocol { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 18px; align-items: start; }
+.twocol > * { min-width: 0; }
+.board-wrap { display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-start; }
+.board-wrap > * { min-width: 0; }
+.tag { display: inline-block; font-family: var(--font-display); font-size: 11.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; padding: 1px 7px; border-radius: 4px; background: var(--accent-soft); color: var(--accent); vertical-align: 2px; }
+.stat-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin: 18px 0 8px; max-width: 980px; }
+.stat { background: var(--panel); border: 1px solid var(--rule); border-radius: 8px; padding: 12px 14px; }
+.stat b { display: block; font-family: var(--font-display); font-size: 24px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.stat span { font-family: var(--font-display); font-size: 12.5px; color: var(--ink-3); }
+details.mobile-toc { display: none; margin: 8px 0 20px; font-family: var(--font-display); font-size: 14px; }
+@media (max-width: 1050px) { details.mobile-toc { display: block; } }
+details.mobile-toc summary { cursor: pointer; font-weight: 700; color: var(--accent); }
+details.mobile-toc ol { columns: 1; }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+<div class="page">
+<div class="page">
+<nav class="toc" aria-label="Contents">
+  <div class="toc-title">Contents</div>
+  <ol id="toc-list"></ol>
+</nav>
+<main>
+<header class="hero">
+  <div class="eyebrow">Yolah · deck builder · tmp/deck/deck.cpp · tmp/deck/cluster/</div>
+  <h1>Yolah Deck Builder AI</h1>
+  <p class="lede">The cards of the deck builder are chosen before the game and played once, at any turn. To give each a price, an alpha-beta AI plays thousands of games with them, and what a card brings is measured against an empty hand on the same openings. This page explains that AI, built from the engine's players, which were never designed for cards; how it decides when to play a card; how a card's strength is measured on the cluster; and the limits of the measure. The same code, commented line by line in French: <code>doc/final_deck.cpp</code>.</p>
+  <div class="stat-row">
+    <div class="stat"><b>115</b><span>cards in the prototype</span></div>
+    <div class="stat"><b>1000 × 2</b><span>openings × colours for the gain of one card</span></div>
+    <div class="stat"><b>± 0.1</b><span>point: the 95 % interval of such a gain</span></div>
+    <div class="stat"><b>3 – 4</b><span>plies of search, the network of dev as evaluation</span></div>
+  </div>
+</header>
+<details class="mobile-toc"><summary>Contents</summary><ol id="toc-list-m"></ol></details>
+
+<section id="s1">
+<h2><span class="num">1</span>What is measured</h2>
+<div class="col">
+<p>A deck is a hand of cards bought with a budget: a card's <strong>price</strong> should match what it brings. What it brings is measured, not guessed: the AI plays a game with the card against the same AI with no card, from a random opening of 4 plies, then the same opening with the colours swapped. The <strong>gain</strong> is the card's side score minus the other's, averaged over the two games, then over the openings; the <strong>wins</strong> count a draw as half a win. Playing both colours cancels the advantage of the first player and of the opening, and the same seed gives the same opening to every card, so two cards (or two settings of one card) can be compared opening by opening.</p>
+<p>The gain is in points, the unit of the score: a card that gains +1 is worth one point of a normal game, the slide of one piece. A price of about twice the gain at depth 4 is the first rule (section 6).</p>
+</div>
+<div class="tbl wide"><table>
+<thead><tr><th>Where</th><th>What</th></tr></thead>
+<tbody>
+<tr><td><code>tmp/deck/deck.cpp</code></td><td>the prototype: the rules of the cards, the AI, the games and the measures (one file, built against the engine's sources, which it does not modify)</td></tr>
+<tr><td><code>tmp/deck/README.md</code></td><td>the commands, the rules of the new cards, the campaign</td></tr>
+<tr><td><code>tmp/deck/cluster/plan.py</code></td><td>the tasks of each phase (manifests), the profile chosen for each card, the gains and the prices</td></tr>
+<tr><td><code>tmp/deck/cluster/run.sh</code>, <code>bilan.py</code></td><td>the SLURM arrays (submit, status, resubmit) and the tables of the results</td></tr>
+<tr><td><code>app/assets/cards/cartes.json</code></td><td>the cards as the player sees them (names, texts, art)</td></tr>
+<tr><td><code>doc/final_deck.cpp</code></td><td>the prototype commented in French, checked by <code>test/final_deck_check.sh</code></td></tr>
+</tbody></table></div>
+</section>
+
+<section id="s2">
+<h2><span class="num">2</span>A game with cards</h2>
+<div class="col">
+<p>The engine knows only slides. The prototype keeps its position (<code>Yolah</code>) and adds, in a state <code>St</code>, everything the cards bring: the hands, the cards already played (a Joker copies them), the effects under way (Givre, Bouclier, Embargo, restrictions of movement, Zone interdite, Cadrans, the hunt of the Roi), the objectives and their targets. A card's effect is computed on the raw bitboards (<code>Raw</code>: pieces, holes, scores, ply), then put back into the engine's position. The state is copied whole at each action: the search keeps every child as it is, there is no move to undo.</p>
+<p>A card is played at the place of the slide (Saut libre, Percée), before it (Météores, Puits: an effect, then a slide), or after it (Sillage, Rempart: the slide, then an effect). It is spent; after a card, the side's next turn is an ordinary one. The permanent objectives (Alignement, Géôlier, Fraternité…) leave the hand at the deal and are active from the start: they are never “played”.</p>
+</div>
+<h3 id="s2-gen"><span class="num">2.1</span>Too many actions: KE and KC</h3>
+<div class="col">
+<p><code>Gen</code> generates the children: the ordinary slides, then for each card of the hand its actions. Some cards have more than a thousand: Météores closes any two free squares, each pair followed by every slide. Searching them all would drown the search, and would favour the cards rich in actions. Two cuts, both by the static value of the side that plays:</p>
+<ul>
+<li><strong>KE = 8</strong>: of the effects played before the move, the 8 best are kept, each followed by every slide;</li>
+<li><strong>KC = 10</strong>: of all the actions of one card, the 10 best are kept.</li>
+</ul>
+<p>The search thus sees the best ways to play each card. Measured: KE = 24 and KC = 30 give the same gains.</p>
+</div>
+<script type="text/x-code" data-lang="cpp" data-title="tmp/deck/deck.cpp · Gen::keep_best, Gen::before_move">
+    // The children of a card, the best KC kept (static value for side).
+    void keep_best(size_t from) {
+        if (out.size() - from <= size_t(KC)) return;
+        std::vector<std::pair<int, size_t>> v;
+        for (size_t i = from; i < out.size(); i++) v.push_back({-stat(out[i].s, side), i});
+        std::partial_sort(v.begin(), v.begin() + KC, v.end());
+        std::vector<Child> kept;
+        for (int i = 0; i < KC; i++) kept.push_back(out[v[i].second]);
+        out.resize(from);
+        out.insert(out.end(), kept.begin(), kept.end());
+    }
+    // A card played before the move: effects (raw positions, side to move) of which the best
+    // KE are kept, each followed by every ordinary slide.
+    void before_move(uint8_t card, std::vector<std::pair<Raw, std::array<int8_t, 2>>>& eff) {
+        if (eff.empty()) return;
+        if (int(eff.size()) > KE) {
+            std::vector<std::pair<int, size_t>> v;
+            Yolah y;
+            for (size_t i = 0; i < eff.size(); i++) { eff[i].first.put(y); v.push_back({-stat(y, side), i}); }
+            std::partial_sort(v.begin(), v.begin() + KE, v.end());
+            std::vector<std::pair<Raw, std::array<int8_t, 2>>> k;
+            for (int i = 0; i < KE; i++) k.push_back(eff[v[i].second]);
+            eff = k;
+        }
+        for (auto& [r, xy] : eff)
+            slides(r, [&](int a, int b, int) {
+                Raw q = r; q.slide(side, a, b);
+                Child c = make(q, card, 1, a, b, xy[0], xy[1]);
+                if (card == GIVRE || card == RIPOSTE) c.s.frozen |= uint8_t(1 << opp);
+                out.push_back(c);
+            });
+    }
+</script>
+<div class="col">
+<p><code>children</code> puts it together. A card is offered unless the side played one at its previous turn, is under an Embargo “no card”, has more free squares than the AI's threshold (section 4), or is the side whose hand the searcher does not see. A side with no slide passes, even with cards in hand: they are optional.</p>
+</div>
+<script type="text/x-code" data-lang="cpp" data-title="tmp/deck/deck.cpp · children">
+// Every action of the side to move.
+void children(const St& s, const Hist& h, bool cards, std::vector<Child>& out) {
+    out.clear();
+    int side = s.p.current_player();
+    if (s.frozen & (1 << side)) {   // Givre: a forced pass, not counted for the end
+        Child c; c.s = s;
+        c.s.frozen &= uint8_t(~(1 << side));
+        c.s.p.play(Move::none());
+        after_action(c.s, side, false, false, true);
+        out.push_back(c);
+        return;
+    }
+    Gen g(s, h, out);
+    if (s.swap_vs == side) {   // Échange: a slide of an enemy piece, no card
+        g.enemy_slides(1 - side, s.swap_owner, NONE, [&](Child ch) { out.push_back(ch); });
+        if (out.empty()) {
+            Child c; c.s = s;
+            c.s.p.play(Move::none());
+            after_action(c.s, side, false, true, true);
+            out.push_back(c);
+        }
+        return;
+    }
+    g.normal();
+    bool slides = !out.empty();
+    bool may = !s.rest[side] && free_count(s) <= RULES.threshold && !(s.emb_turns[side] && s.emb_kind[side] == 1);
+    if (cards && may && side != s.blind)
+        for (Hand hand = s.hand[side]; hand; hand &= hand - 1) g.card(uint8_t(hctz(hand)));
+    if (!slides) {
+        // No slide: a pass, also with cards (they are optional). It counts for the end unless
+        // the side only waited for its rest.
+        Child c; c.s = s;
+        c.s.p.play(Move::none());
+        // Nor does the pass of a side whose slides are restricted for a while.
+        bool counts = !((s.rest[side] || (s.emb_turns[side] && s.emb_kind[side] == 1)) && s.hand[side]) && !s.restr_turns[side] && !s.zone_turns[side] && !s.off_turns[side];
+        after_action(c.s, side, false, counts, true);
+        out.push_back(c);
+    }
+}
+</script>
+</section>
+
+<section id="s3">
+<h2><span class="num">3</span>The AI</h2>
+<h3 id="s3-eval"><span class="num">3.1</span>The static value</h3>
+<div class="col">
+<p>The AI comes from the engine's players, which ignore the cards. Its static value of a state, for the side <em>s</em>, in thousandths of a point, is a sum:</p>
+</div>
+<div class="diagram wide" id="d-stat"></div>
+<div class="col">
+<p>The <strong>position</strong> is the network of the dev player (<code>--eval nnue</code>, its value in [−1, 1] counted 4 points) or the minimax heuristic. With a card, a side can have more moves than the engine's move list holds (75, pieces moved early to the open centre); the heuristic, which lists them, is then replaced by the mobility. The network does not list moves.</p>
+<p>The <strong>progress</strong> guides the search towards the objectives it would only see a few plies away: an enemy piece one liberty from being enclosed (Géôlier), a group one piece short (Fraternité), a region almost big enough (Territoire), the targets in reach (Cibles), and, for the Roi, 4 points divided by the free neighbours of the hunted piece.</p>
+<p>The <strong>reserve</strong>, the value of the cards still in hand, decides when a card is played: section 4.</p>
+</div>
+<script type="text/x-code" data-lang="cpp" data-title="tmp/deck/deck.cpp · position_value, stat, hand_value">
+int position_value(const Yolah& y, int side) {
+    if (g_eval == 1) {
+        thread_local NNUE_Persp::Accumulator acc;
+        NET->init(y, acc);
+        float v = NET->value(acc, y);
+        return int(NET_SCALE * (y.current_player() == side ? v : -v));
+    }
+    // The heuristic lists the moves of both sides in the engine's MoveList (MAX_NB_MOVES); a
+    // card can make more (pieces moved to the open centre early): the mobility instead.
+    Raw r(y);
+    uint64_t occ = r.occ(), fr = r.free();
+    int mob[2] = {0, 0};
+    for (int t = 0; t < 2; t++)
+        for (uint64_t b = r.pc[t]; b; b &= b - 1) mob[t] += std::popcount(attacks_bb(Square(std::countr_zero(b)), occ) & fr);
+    if (std::max(mob[0], mob[1]) >= Yolah::MAX_NB_MOVES) return 100 * (mob[side] - mob[1 - side]);
+    return heuristic::evaluation(uint8_t(side), y);
+}
+// Static value for `side`: the position plus the score (a point = 1000).
+inline int stat(const Yolah& y, int side) {
+    return position_value(y, side) + 1000 * y.score(uint8_t(side));
+}
+// The same with the cards still in hand (RULES.reserve each) and the progress towards the
+// objectives.
+// The cards in hand of side t; those of a hand the searching side does not see count
+// RULES.reserve each.
+int hand_value(const St& s, int t) {
+    if (!RULES.profiled || s.blind == t) return RULES.reserve * hpop(s.hand[t]);
+    int f = free_count(s), v = 0;
+    for (Hand h = s.hand[t]; h; h &= h - 1) {
+        int c = hctz(h);
+        v += std::max(0, RULES.r0[c] + RULES.slope[c] * (f - 20) / 36);
+    }
+    return v;
+}
+inline int stat(const St& s, int side) {
+    return stat(s.p, side) + hand_value(s, side) - hand_value(s, 1 - side)
+         + progress(s, side) - progress(s, 1 - side);
+}
+</script>
+<details><summary>progress: the objectives not reached yet</summary>
+<script type="text/x-code" data-lang="cpp" data-title="tmp/deck/deck.cpp · progress">
+// How far `side` is from its objectives not reached, in thousandths of a point (it guides
+// the AI, which would only see an objective a few plies away).
+int progress(const St& c, int side) {
+    int hunt = 0;
+    if (c.king_turns[side] && c.king[side] < 64) {   // Roi: the fewer free neighbours, the closer the win
+        int lib = std::popcount(AROUND8[c.king[side]] & c.p.free_squares());
+        hunt = lib ? 4000 / lib : 0;
+    }
+    uint8_t todo = c.obj[side] & ~c.obj_done[side];
+    if (c.blind == side) todo &= uint8_t(~c.perm[side]);
+    if (!todo) return hunt;
+    Raw r(c.p);
+    uint64_t own = r.pc[side], other = r.pc[1 - side], fr = r.free();
+    double p = 0;
+    if (todo & O_GEOLIER) { int m = fewest_liberties(other, fr); p += m == 1 ? 0.5 : m == 2 ? 0.25 : 0; }
+    for (int o : {O_FRAT2, O_FRAT3, O_FRAT4})
+        if (todo & o) {   // a group one piece short, not formed yet
+            int g = largest_group(own);
+            if (c.group[side] < frat_size(o) && g == frat_size(o) - 1) p += 0.3 * obj_bonus(o) / RULES.bonus;
+        }
+    if (todo & O_TERRITOIRE) p += 0.5 * std::min(0.9, largest_own_region(own, other, fr) / double(TERRITORY));
+    if (todo & O_CIBLES) {
+        uint64_t open = c.targets[side] & ~c.reached[side], att = 0, occ = r.occ();
+        for (uint64_t b = own; b; b &= b - 1) att |= attacks_bb(Square(std::countr_zero(b)), occ);
+        p += 0.5 * std::popcount(c.reached[side] & c.targets[side]) / 2.0 + 0.2 * std::popcount(open & att & fr);
+    }
+    return hunt + int(1000 * RULES.bonus * p);
+}
+</script>
+</details>
+<h3 id="s3-search"><span class="num">3.2</span>The search</h3>
+<div class="col">
+<p>A negamax alpha-beta at a fixed depth of 3 or 4 plies, with no table and no iterative deepening: simple, deterministic for a given seed, and fast enough to play hundreds of thousands of games. The cards are searched in the first <code>card_plies</code> plies only (the whole depth in the campaign: the search sees the opponent's answer to a card), the slides below. The children of a node of depth 2 or more are sorted by static value. A finished game is worth its score difference plus 200 points for the winner: a short win is preferred to a big lost score.</p>
+</div>
+<script type="text/x-code" data-lang="cpp" data-title="tmp/deck/deck.cpp · AI::value">
+    int value(const St& s, int d, int alpha, int beta, int ply) {
+        nodes++;
+        int side = s.p.current_player();
+        if (terminal(s)) {
+            int diff = final_diff(s, side);
+            return diff * 1000 + (diff > 0 ? 200000 : diff < 0 ? -200000 : 0);
+        }
+        if (d == 0) return stat(s, side);
+        if (int(buf.size()) <= ply) buf.resize(ply + 1);
+        auto& ch = buf[ply];
+        children(s, hist, ply < RULES.card_plies, ch);
+        if (d >= 2 && ch.size() > 1) {
+            std::vector<std::pair<int, int>> ord;
+            for (size_t i = 0; i < ch.size(); i++) ord.push_back({-stat(ch[i].s, side), int(i)});
+            std::sort(ord.begin(), ord.end());
+            std::vector<Child> sorted;
+            for (auto& [v, i] : ord) sorted.push_back(ch[i]);
+            ch.swap(sorted);
+        }
+        int best = -1000000;
+        hist.push_back(s);
+        for (size_t i = 0; i < buf[ply].size(); i++) {
+            St c = buf[ply][i].s;
+            int v = -value(c, d - 1, -beta, -alpha, ply + 1);
+            if (v > best) best = v;
+            if (v > alpha) alpha = v;
+            if (alpha >= beta) break;
+        }
+        hist.pop_back();
+        return best;
+    }
+</script>
+<div class="col">
+<p>At the root, every action is searched with a window that keeps the ties, and one of the best is drawn with the game's seed: two games of the same opening do not always repeat each other.</p>
+</div>
+<script type="text/x-code" data-lang="cpp" data-title="tmp/deck/deck.cpp · AI::search">
+    Child search(const St& s, const Hist& game, std::mt19937_64& rng) {
+        hist = game;
+        std::vector<Child> ch;
+        children(s, hist, true, ch);
+        if (ch.size() == 1) return ch[0];
+        int side = s.p.current_player();
+        std::vector<std::pair<int, int>> ord;
+        for (size_t i = 0; i < ch.size(); i++) ord.push_back({-stat(ch[i].s, side), int(i)});
+        std::sort(ord.begin(), ord.end());
+        int best = -1000000, alpha = -1000000;
+        std::vector<int> bests;
+        hist.push_back(s);
+        for (auto& [o, i] : ord) {
+            int v = -value(ch[i].s, depth - 1, -1000000, -alpha + 1, 1);
+            if (v > best) { best = v; bests = {i}; }
+            else if (v == best) bests.push_back(i);
+            if (v > alpha) alpha = v;
+        }
+        return ch[bests[rng() % bests.size()]];
+    }
+</script>
+<h3 id="s3-hidden"><span class="num">3.3</span>Hidden hands</h3>
+<div class="col">
+<p>The decks are built without seeing the opponent's; a card is revealed when it is played. With <code>--hidden 1</code>, each side searches a copy of the state where the opponent's hand is “blind”: there the opponent plays no card, its Blindages and its permanent objectives are unknown (no points for them in the search, and Sabotage cannot aim at them). The action chosen is then played in the real game, where a counter may meet a Blindage and fail. Without it, a side never plays a counter into a Blindage, and Blindage is never triggered: the phases about counters and Blindages (b3, c, d) are played with hidden hands.</p>
+</div>
+<script type="text/x-code" data-lang="cpp" data-title="tmp/deck/deck.cpp · AI::choose">
+    // Hidden hands: the search does not see the opponent's hand; the action chosen is then
+    // played in the real game (a counter may meet a Blindage there).
+    Child choose(const St& real, const Hist& game, std::mt19937_64& rng) {
+        int side = real.p.current_player();
+        St s = real;
+        if (RULES.hidden) s.blind = uint8_t(1 - side);
+        Child c = search(s, game, rng);
+        c.s.blind = 2;
+        if (RULES.hidden && (blindage_for(c.card, real.hand[1 - side]) || blindage_for(c.copy, real.hand[1 - side]))) {
+            std::vector<Child> out;
+            Gen g(real, game, out);
+            g.card(c.card);
+            for (auto& x : out)
+                if (x.failed && x.copy == c.copy) return x;
+        }
+        return c;
+    }
+</script>
+</section>
+
+<section id="s4">
+<h2><span class="num">4</span>When to play a card</h2>
+<div class="col">
+<p>The rules let a card be played at any turn; choosing the moment is the player's skill. The price of a card should be its value <em>played at a good moment</em>. An AI of 3 plies does not see the end of the game: it plays a card as soon as the card brings more, within its horizon, than keeping it. Two settings of the AI, never of the rules, shape that choice.</p>
+</div>
+<script type="text/x-code" data-lang="cpp" data-title="tmp/deck/deck.cpp · Rules">
+struct Rules {
+    int threshold = 64;   // the AI plays cards only when at most this many squares are free (64: always)
+    int reserve = 500;    // the value of a card still in hand for the AI (1000 = a point)
+    // The value of card c in hand, per card (--profile): max(0, r0 + slope × (free − 20) / 36),
+    // r0 = reserve and slope = 0 unless given. A positive slope keeps the card for the end.
+    int r0[NB_CARDS], slope[NB_CARDS];
+    bool profiled = false;
+    int card_plies = 2;   // the AI searches the cards in the first plies only
+    int bonus = 2;        // points of an objective reached
+    int eval = 0;         // 0: the minimax heuristic, 1: the network of dev
+    int hidden = 0;       // 1: each side searches without seeing the opponent's hand
+};
+</script>
+<h3 id="s4-threshold"><span class="num">4.1</span>The threshold</h3>
+<div class="col">
+<p>The AI plays cards only when at most <code>threshold</code> squares are free. Phases a to b3 used 28, the middle of the game. Against an empty hand, allowing a card earlier can only help a perfect player (it can still wait), so a gain that falls when the threshold rises is a mistake of the AI's timing, not a property of the card. Measured (300 openings, depth 3): Cage gains +5.4 allowed at 56 free squares; Pont, Puits, Saut libre, Abnégation and Roi lose, spent at once. And 28 undervalues the cards of the opening: Sillage +0.43 at 28, +0.99 at 40. The default is now 64: the AI may play from the first move, and its timing is set per card by the reserve.</p>
+</div>
+<h3 id="s4-reserve"><span class="num">4.2</span>The reserve and the timing profiles</h3>
+<div class="col">
+<p>A card still in hand is worth <code>reserve</code> points to the AI (0.5 by default). With 0, any small gain plays the card; with 1, it waits for an action worth a point more than the ordinary move. The best value differs from card to card (500 openings, depth 3):</p>
+</div>
+<div class="tbl wide"><table>
+<thead><tr><th>Card</th><th class="num-r">reserve 0</th><th class="num-r">0.5</th><th class="num-r">1</th></tr></thead>
+<tbody>
+<tr><td>Météores</td><td class="num-r"><strong>+4.01</strong></td><td class="num-r">+3.58</td><td class="num-r">+3.32</td></tr>
+<tr><td>Percée</td><td class="num-r">+2.78</td><td class="num-r">+3.50</td><td class="num-r"><strong>+3.62</strong></td></tr>
+<tr><td>Sillage</td><td class="num-r"><strong>+0.46</strong></td><td class="num-r">+0.39</td><td class="num-r">+0.39</td></tr>
+</tbody></table></div>
+<div class="col">
+<p>A constant value does not tell the AI that a card kept for the end must not be kept forever: a card left in hand at the end is lost. A <strong>timing profile</strong> makes the value of a card in hand fall as the board fills: max(0, r0 + slope × (free − 20) / 36) points, free being the free squares (56 at the deal, about 20 in the middle game, 0 at the end). With a slope, the card is precious early and cheap late, so the AI keeps it for the right action and spends it before the end.</p>
+</div>
+<div class="widget" id="w-prof">
+  <div class="widget-head">
+    <div class="widget-title">The value of a card in hand during the game</div>
+    <div class="controls">
+      <label for="pf-r">r0 <input id="pf-r" type="range" min="0" max="2" step="0.25" value="0.5"> <span id="pf-rv"></span></label>
+      <label for="pf-s">slope <input id="pf-s" type="range" min="0" max="10" step="0.5" value="5"> <span id="pf-sv"></span></label>
+    </div>
+  </div>
+  <div style="overflow-x:auto"><svg id="pf-svg" width="760" height="250" viewBox="0 0 760 250" role="img" aria-label="value of a card in hand against the free squares"></svg></div>
+  <div class="readout" id="pf-out"></div>
+</div>
+<div class="col">
+<p>In grey, the six profiles of phase tp: (r0, slope) = (0, 0), (0.5, 0), (1, 0), (0.5, 2.5), (0.5, 5), (0.5, 10). Measured with cards allowed from the first move (200 openings, depth 3):</p>
+</div>
+<div class="tbl wide"><table>
+<thead><tr><th>Card</th><th class="num-r">0.5 : 0</th><th class="num-r">0.5 : 2.5</th><th class="num-r">0.5 : 5</th></tr></thead>
+<tbody>
+<tr><td>Pont</td><td class="num-r">+1.36</td><td class="num-r">+1.97</td><td class="num-r"><strong>+3.06</strong></td></tr>
+<tr><td>Puits</td><td class="num-r">+1.54</td><td class="num-r">+1.71</td><td class="num-r"><strong>+2.23</strong></td></tr>
+<tr><td>Saut libre</td><td class="num-r">+2.73</td><td class="num-r">+3.83</td><td class="num-r"><strong>+3.92</strong></td></tr>
+</tbody></table></div>
+<div class="col">
+<p>A profile is a setting of the AI for one card (<code>--profile c:r0:slope</code>); the opponent's hidden cards count the common reserve. The counters, Jokers and Blindages are not timed (their moment is the opponent's card), nor the permanent objectives (never in hand).</p>
+</div>
+</section>
+
+<section id="s5">
+<h2><span class="num">5</span>Measuring a card</h2>
+<div class="col">
+<p><code>duel</code> plays hand a against hand b on n openings, both colours, in parallel (OpenMP, one game per thread). <code>solo</code> is a duel of each card against the empty hand. Besides the gain and the wins, it counts how often the card was played (<em>jouée</em>; a permanent objective: reached). With <code>--dump</code>, each opening's result is written, “seed gain win played”: two runs with the same seed can then be compared opening by opening, which removes the variance of the openings.</p>
+</div>
+<script type="text/x-code" data-lang="cpp" data-title="tmp/deck/deck.cpp · duel">
+// Hand a against hand b over n openings, each played with both colours.
+// gain = (a's score − b's), averaged over the two games of an opening.
+Stat duel(Hand a, Hand b, int n, uint64_t seed0, int depth, int opening) {
+    std::vector<Result> rb(n), rw(n);
+#pragma omp parallel for schedule(dynamic)
+    for (int i = 0; i < n; i++) {
+        rb[i] = play_game(a, b, seed0 + i, depth, opening);
+        rw[i] = play_game(b, a, seed0 + i, depth, opening);
+    }
+    Stat st;
+    for (int i = 0; i < n; i++) {
+        double g = (rb[i].diff - rw[i].diff) / 2.0;
+        double w = ((rb[i].diff > 0) + 0.5 * (rb[i].diff == 0) + (rw[i].diff < 0) + 0.5 * (rw[i].diff == 0)) / 2.0;
+        double u = ((rb[i].used[0] > 0) + (rw[i].used[1] > 0)) / 2.0;
+        st.add(g, w, u);
+    }
+    if (!DUMP.empty())
+        if (FILE* f = fopen(DUMP.c_str(), "a")) {
+            for (int i = 0; i < n; i++) {
+                double g = (rb[i].diff - rw[i].diff) / 2.0;
+                double w = ((rb[i].diff > 0) + 0.5 * (rb[i].diff == 0) + (rw[i].diff < 0) + 0.5 * (rw[i].diff == 0)) / 2.0;
+                double u = ((rb[i].used[0] > 0) + (rw[i].used[1] > 0)) / 2.0;
+                fprintf(f, "%llu\t%.1f\t%.2f\t%.1f\n", (unsigned long long)(seed0 + i), g, w, u);
+            }
+            fclose(f);
+        }
+    return st;
+}
+</script>
+<div class="col">
+<p>The 95 % interval is 1.96 standard deviations of the mean. At 1000 openings, the gain of a card is known to about ± 0.1 to 0.2 point, its wins to ± 0.5 to 1.5 %. A paired difference (the same openings) is tighter still, since most of the variance comes from the opening. Depth 4 is the reference (about 30 to 60 minutes per card for 1000 openings on 8 cores, 4 to 8 at depth 3): depth 3 can be off by half a point (Saut libre +4.34 at depth 3, +3.76 at depth 4).</p>
+</div>
+<script type="text/x-code" data-lang="cpp" data-title="tmp/deck/deck.cpp · play_game">
+// ev: the evaluation of each side (-1: RULES.eval).
+Result play_game(Hand hb, Hand hw, uint64_t seed, int depth, int opening, bool verbose = false, int ev_b = -1, int ev_w = -1) {
+    std::mt19937_64 rng(seed);
+    St s;
+    Yolah::MoveList ml;
+    for (int i = 0; i < opening; i++) {
+        s.p.moves(ml);
+        s.p.play(ml[rng() % ml.size()]);
+    }
+    deal(s, hb, hw);
+    AI ai; ai.depth = depth;
+    int ev[2] = {ev_b < 0 ? RULES.eval : ev_b, ev_w < 0 ? RULES.eval : ev_w};
+    Hist game;
+    std::mt19937_64 tie(seed * 7 + 1);
+    int n = 0;
+    while (!terminal(s) && n < 200) {
+        g_eval = ev[s.p.current_player()];
+        Child c = ai.choose(s, game, tie);
+        if (verbose) printf("%3d %s %s\n", s.p.nb_plies(), s.p.current_player() ? "B" : "N", describe(c).c_str());
+        game.push_back(s);
+        s = c.s;
+        n++;
+    }
+    Result r;
+    r.diff = final_diff(s, Yolah::BLACK);
+    // "played" for a permanent objective: reached
+    r.used[0] = s.used[0] + std::popcount(s.obj_done[0]) + ((s.obj[0] & O_DERNIER) && s.last_actor == 0);
+    r.used[1] = s.used[1] + std::popcount(s.obj_done[1]) + ((s.obj[1] & O_DERNIER) && s.last_actor == 1);
+    r.plies = n;
+    return r;
+}
+</script>
+</section>
+
+<section id="s6">
+<h2><span class="num">6</span>The campaign on the cluster</h2>
+<div class="col">
+<p>Each phase is a list of tasks (<code>cluster/manifests/&lt;phase&gt;.tsv</code>, written by <code>plan.py</code>), submitted as a SLURM array by <code>run.sh</code>. A task compiles the prototype for its node, runs one command on 8 cores and writes its output, ending with <code>STATUS=OK</code>, and the result of each opening.</p>
+</div>
+<script type="text/x-code" data-lang="bash" data-title="tmp/deck/cluster/run.sh · a task">
+    out="$HERE/results/$phase/$id.txt"
+    rm -f "$HERE/results/$phase/$id.tsv"   # the result of each opening (--dump), for paired comparisons
+    {
+        echo "# $label"
+        echo "# $args"
+        echo "# node $(hostname), $(date -Is)"
+        # shellcheck disable=SC2086
+        start=$SECONDS
+        "$tmp/deck" $args --threads $CPUS --dump "$HERE/results/$phase/$id.tsv" --net "$YOLAH_DIR/models/nnue_persp_k8_them_g046_qat_ib4f_ref2u_az20_distill.quantized.txt" 2>&1
+        echo "# $((SECONDS - start)) s"
+        echo "# STATUS=OK"
+    } > "$out.tmp"
+    mv "$out.tmp" "$out" ;;
+</script>
+<div class="tbl wide"><table>
+<thead><tr><th>Phase</th><th>What</th><th>Settings</th></tr></thead>
+<tbody>
+<tr><td>a</td><td>each card alone against the empty hand (not the Blindages)</td><td>depths 3 and 4, 1000 openings, threshold 28</td></tr>
+<tr><td>ar</td><td>the same with a reserve of 0 and of 1</td><td>depth 3</td></tr>
+<tr><td><strong>tp</strong></td><td>each card kept in hand with the six timing profiles</td><td>cards from the first move, depth 3, 200 openings (seed 101)</td></tr>
+<tr><td><strong>tpb</strong></td><td>the profile chosen for each card in tp</td><td>depth 4, 500 other openings (seed 5001)</td></tr>
+<tr><td>b, b2</td><td>the counters and Jokers against 6 big cards; each counter by category against its category</td><td>depth 3</td></tr>
+<tr><td>b3</td><td>a card with and without its Blindage against the counter of its category</td><td>hidden hands</td></tr>
+<tr><td>c</td><td>pairs (interactions); small cards against a big one at equal price</td><td>hidden hands</td></tr>
+<tr><td>d</td><td>tournaments of 12 decks at budgets 4, 8 and 12</td><td>hidden hands</td></tr>
+</tbody></table></div>
+<h3 id="s6-choice"><span class="num">6.1</span>Choosing a profile without inflating the gain</h3>
+<div class="col">
+<p>Picking the best of six measures and reporting its value overestimates it: the winner is partly the luckiest (the winner's curse). So the choice and the measure are split. In tp, the six profiles of a card are played on the same 200 openings; the one with the best wins replaces the common one (0.5, 0) only if their paired difference, opening by opening, is significant. Then tpb measures the chosen profile at depth 4 on 500 other openings: that gain sets the price.</p>
+</div>
+<script type="text/x-code" data-lang="python" data-title="tmp/deck/cluster/plan.py · the profiles">
+# Timing profiles (phase tp): r0 and slope of the value of the card in hand,
+# max(0, r0 + slope × (free squares − 20) / 36) points; (0.5, 0) is the common reserve.
+PROFILES = [(0, 0), (0.5, 0), (1, 0), (0.5, 2.5), (0.5, 5), (0.5, 10)]
+BASE_PROFILE = (0.5, 0)
+TIMED_COMMON = "--eval nnue --reserve 0.5 --bonus 2"   # no --threshold: cards from the first move
+N_TP, N_TPB = 200, 500
+PERMANENT = {70, 72, 74, 75, 86, 87, 88}               # objectives that never stay in hand
+</script>
+<script type="text/x-code" data-lang="python" data-title="tmp/deck/cluster/plan.py · chosen_profiles">
+def chosen_profiles():
+    """{card: profile}. The profile with the best wins (a draw half a win), the gain breaking
+    ties; it replaces the common one only if its paired difference with it is significant
+    (on the wins, or on the gain when both win nearly always), else the common one stays."""
+    out = {}
+    for c in timed_cards():
+        runs = {prof: openings("tp", tp_label(c, prof)) for prof in PROFILES}
+        if any(not r for r in runs.values()):
+            continue
+        mean = lambda r, k: sum(v[k] for v in r.values()) / len(r)
+        best = max(PROFILES, key=lambda p: (round(mean(runs[p], 1), 3), mean(runs[p], 0)))
+        base = runs[BASE_PROFILE]
+        choice = BASE_PROFILE
+        if best != BASE_PROFILE:
+            k = 0 if mean(base, 1) > 0.95 and mean(runs[best], 1) > 0.95 else 1
+            m, h = paired(runs[best], base, k)
+            if m - h > 0:
+                choice = best
+        out[c] = choice
+    return out
+</script>
+<script type="text/x-code" data-lang="python" data-title="tmp/deck/cluster/plan.py · gains">
+def gains():
+    """The gain of each card alone. With cards playable from the first move: the gain of
+    phase tpb (its timing profile chosen in tp, measured on other openings at depth 4, so
+    that the choice does not inflate it). Otherwise the gain of phase a (depth 4 if measured,
+    else depth 3; the AI plays cards when at most 28 squares are free)."""
+    r, rb = results("a"), results("tpb")
+    g = {}
+    for c in cards():
+        if f"tpb_{c}" in rb:
+            g[c] = rb[f"tpb_{c}"][0]
+            continue
+        for d in (4, 3):
+            if f"solo_d{d}_{c}" in r:
+                g[c] = r[f"solo_d{d}_{c}"][0]
+                break
+    return g
+</script>
+<h3 id="s6-prices"><span class="num">6.2</span>From gains to prices</h3>
+<div class="col">
+<p>The first prices (<code>plan.py prices</code>): twice the gain at depth 4, rounded, at least 1. A counter is worth what it gains against the cards it answers (phases b and b2), halved: it is worth something only against a deck with big cards. A Blindage: a quarter of what it saves against the counter (an eighth for one category). Phase a gave gains from −0.3 to +5.3 points; a third of the cards gain less than 0.4 point. Those are to be reworked (their effect, or the points they give), not dropped: a card can be weak alone and strong in a deck.</p>
+</div>
+</section>
+
+<section id="s7">
+<h2><span class="num">7</span>Using it</h2>
+<div class="col">
+<p>Locally, in <code>tmp/deck</code> (<code>sh build.sh</code> builds <code>./deck</code>); keep runs short, the cluster is for the campaign:</p>
+</div>
+<script type="text/x-code" data-lang="bash" data-title="tmp/deck · a few commands">
+./deck list                                            # the cards and their numbers
+./deck game --black 10,48 --white 15 --seed 5          # one game, move by move
+./deck solo --cards 7,15 --n 100 --eval nnue           # each card against the empty hand
+./deck solo --cards 15 --n 100 --eval nnue --profile 15:0.5:5 --dump pont.tsv
+./deck duel --a 1,10 --b 28,103 --n 100 --hidden 1     # a hand against another
+./deck tournament --decks "A:1,2,3;B:4,5,6;C:7,8,9" --n 50
+./deck check --n 3000                                  # random games: the rules keep the invariants
+</script>
+<script type="text/x-code" data-lang="bash" data-title="on the cluster, in tmp/deck">
+bash cluster/run.sh submit tp                          # 498 tasks
+bash cluster/run.sh status tp
+python3 cluster/plan.py tpb && bash cluster/run.sh submit tpb
+python3 cluster/bilan.py > cluster/bilan.md            # the tables
+python3 cluster/plan.py prices                         # the prices
+</script>
+<div class="tbl wide"><table>
+<thead><tr><th>Option</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>--n</code>, <code>--seed</code>, <code>--opening</code></td><td>openings (each played with both colours), the first seed, random plies before the deal (4)</td></tr>
+<tr><td><code>--depth</code>, <code>--card-plies</code></td><td>plies of search (3); plies where cards are searched (2; 3 in the campaign)</td></tr>
+<tr><td><code>--eval nnue</code>, <code>--net</code></td><td>the network of dev as the position's value (else the heuristic); its file</td></tr>
+<tr><td><code>--threshold</code>, <code>--reserve</code>, <code>--profile</code></td><td>the AI's timing: free squares at most to play a card (64), value of a card in hand (0.5), per-card profiles</td></tr>
+<tr><td><code>--bonus</code>, <code>--hidden</code></td><td>points of an objective (2); hands hidden from the opponent's search</td></tr>
+<tr><td><code>--threads</code>, <code>--dump</code></td><td>games in parallel (8); the file of the result of each opening</td></tr>
+</tbody></table></div>
+<h3 id="s7-limits"><span class="num">7.1</span>What the measure does not say</h3>
+<div class="col">
+<ul>
+<li><strong>The AI's skill, not the card's.</strong> A 3-ply AI built for games without cards may miss a card's best use, or its timing. A low gain is first a question: is it the card, or the AI? The profiles answer part of it; looking at games (<code>game</code>) the rest.</li>
+<li><strong>Alone, not in a deck.</strong> The gain is against an empty hand. Cards combine (a hole made by one is used by another), and counters are worth something only against cards. The pairs (phase c) and tournaments (phase d) measure that, at a much higher cost.</li>
+<li><strong>Open hands.</strong> Without <code>--hidden 1</code>, each side sees the other's hand; the counters and Blindages are measured with hidden hands.</li>
+<li><strong>Depth.</strong> Depth 4 is the reference; deeper AIs would value the cards of the end of the game differently.</li>
+</ul>
+</div>
+</section>
+
+<section id="s8">
+<h2><span class="num">8</span>Checks</h2>
+<div class="col">
+<ul>
+<li><code>./deck check --n 3000</code>: random games with random hands of 4 cards, every action of every card: 4 pieces a side, disjoint bitboards, an end within 300 actions (170 347 actions, at most 79 per game).</li>
+<li>AddressSanitizer and UndefinedBehaviorSanitizer on <code>check</code>: they found the overflow of the engine's move list when a card is played early (75 moves at most), now avoided by the mobility (section 3.1).</li>
+<li>The changes that should not move the measures are checked on a known result: Bélier +0.62, played 42.5 %, before and after the optional pass and the hidden permanent objectives.</li>
+<li><code>test/final_deck_check.sh</code>: the commented copy <code>doc/final_deck.cpp</code> is the same code as the prototype (the two files without comments), and the two programs give the same output on random games, games, solos and duels, with both evaluations, hidden hands and profiles.</li>
+</ul>
+</div>
+</section>
+<footer class="col" style="margin-top:56px; padding-top:14px; border-top:1px solid var(--rule); font-family:var(--font-display); font-size:13px; color:var(--ink-3)">
+Repository state: December 2026, the deck builder prototype and its calibration campaign (phases a to b3 done, tp and tpb prepared).
+</footer>
+</main>
+</div>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" style="fill:var(--ink-3)"/></marker>
+    <marker id="arr-acc" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" style="fill:var(--accent)"/></marker>
+    <marker id="arr-good" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" style="fill:var(--good)"/></marker>
+  </defs>
+</svg>
+<style>
+.dg-box { fill: var(--paper); stroke: var(--rule); stroke-width: 1.2; }
+.dg-box.k-acc { fill: var(--accent-soft); stroke: var(--accent); }
+.dg-box.k-b { fill: var(--black-soft); stroke: var(--black-pc); }
+.dg-box.k-w { fill: var(--white-soft); stroke: var(--white-pc); }
+.dg-box.k-good { fill: var(--paper); stroke: var(--good); stroke-width: 1.6; }
+.dg-box.k-dim { fill: var(--panel); stroke: var(--rule); stroke-dasharray: 4 3; }
+.dg-t { font-size: 13px; font-weight: 700; fill: var(--ink); }
+.dg-s { font-size: 11.5px; fill: var(--ink-2); }
+.dg-m { font-family: var(--font-mono) !important; font-size: 11px; fill: var(--ink-2); }
+.dg-a { stroke: var(--ink-3); stroke-width: 1.4; fill: none; marker-end: url(#arr); }
+.dg-a.acc { stroke: var(--accent); marker-end: url(#arr-acc); }
+.dg-a.good { stroke: var(--good); marker-end: url(#arr-good); }
+.dg-a.dash { stroke-dasharray: 5 4; }
+.dg-lbl { font-size: 11px; fill: var(--ink-3); font-weight: 600; }
+.dg-ret { font-size: 11px; fill: var(--good); font-weight: 700; }
+.cells { display: grid; gap: 2px; font-family: var(--font-mono); font-size: 10.5px; margin: 4px 0 10px; }
+.cell { min-width: 22px; height: 22px; display: flex; align-items: center; justify-content: center; background: var(--paper); border: 1px solid var(--rule); border-radius: 3px; color: var(--ink); font-variant-numeric: tabular-nums; padding: 0 2px; }
+.cell.z { color: var(--ink-3); }
+.cell.hl { background: var(--accent-soft); border-color: var(--accent); }
+.cell.ok { background: var(--white-soft); border-color: var(--white-pc); }
+.cell.wt { background: var(--black-soft); border-color: var(--black-pc); }
+.reg-row { display: flex; gap: 8px; align-items: center; }
+.reg-name { font-family: var(--font-mono); font-size: 11px; color: var(--ink-2); width: 120px; flex: none; text-align: right; }
+</style>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+<script>
+(function () {
+"use strict";
+const $ = id => document.getElementById(id);
+const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+
+/* ── code blocks ─────────────────────────────────────────────────────────── */
+document.querySelectorAll('script[type="text/x-code"]').forEach(sc => {
+  const fig = document.createElement("figure");
+  fig.className = "code";
+  const head = document.createElement("div");
+  head.className = "code-head";
+  head.textContent = sc.dataset.title || "";
+  const pre = document.createElement("pre");
+  const code = document.createElement("code");
+  code.className = "language-" + (sc.dataset.lang || "cpp");
+  code.textContent = sc.textContent.replace(/^\n/, "").replace(/\s+$/, "");
+  pre.appendChild(code);
+  fig.appendChild(head);
+  fig.appendChild(pre);
+  sc.replaceWith(fig);
+  try { if (window.hljs) window.hljs.highlightElement(code); } catch (e) { /* plain text */ }
+});
+
+/* ── table of contents ───────────────────────────────────────────────────── */
+(function toc() {
+  const lists = [$("toc-list"), $("toc-list-m")];
+  const label = h => { const n = h.querySelector(".num"); return n ? n.textContent + "  " + h.textContent.slice(n.textContent.length) : h.textContent; };
+  document.querySelectorAll("main section").forEach(sec => {
+    const h2 = sec.querySelector("h2");
+    if (!h2) return;
+    lists.forEach(list => {
+      const li = document.createElement("li");
+      const a = document.createElement("a");
+      a.href = "#" + sec.id;
+      a.textContent = label(h2);
+      li.appendChild(a);
+      const subs = sec.querySelectorAll("h3[id]");
+      if (subs.length) {
+        const ol = document.createElement("ol");
+        subs.forEach(h3 => {
+          const l2 = document.createElement("li");
+          const a2 = document.createElement("a");
+          a2.href = "#" + h3.id;
+          a2.textContent = label(h3);
+          l2.appendChild(a2);
+          ol.appendChild(l2);
+        });
+        li.appendChild(ol);
+      }
+      list.appendChild(li);
+    });
+  });
+})();
+
+/* ── SVG diagram helpers ─────────────────────────────────────────────────── */
+const esc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+function B(x, y, w, h, title, sub, kind) {
+  let s = `<rect class="dg-box ${kind || ""}" x="${x}" y="${y}" width="${w}" height="${h}" rx="7"/>`;
+  const lines = sub ? (Array.isArray(sub) ? sub : [sub]) : [];
+  const total = 16 + lines.length * 14;
+  let ty = y + h / 2 - total / 2 + 12;
+  s += `<text class="dg-t" x="${x + w / 2}" y="${ty}" text-anchor="middle">${esc(title)}</text>`;
+  lines.forEach((l, i) => { s += `<text class="dg-s" x="${x + w / 2}" y="${ty + 15 + i * 14}" text-anchor="middle">${esc(l)}</text>`; });
+  return s;
+}
+function A(x1, y1, x2, y2, cls, label, lx, ly) {
+  let s = `<path class="dg-a ${cls || ""}" d="M${x1},${y1} L${x2},${y2}"/>`;
+  if (label) s += `<text class="dg-lbl" x="${lx ?? (x1 + x2) / 2 + 4}" y="${ly ?? (y1 + y2) / 2 - 4}">${esc(label)}</text>`;
+  return s;
+}
+function P(d, cls) { return `<path class="dg-a ${cls || ""}" d="${d}"/>`; }
+function T(x, y, text, cls, anchor) { return `<text class="${cls || "dg-s"}" x="${x}" y="${y}" text-anchor="${anchor || "start"}">${esc(text)}</text>`; }
+function svg(id, w, h, body, label) {
+  const el = $(id);
+  if (el) el.innerHTML = `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img" aria-label="${esc(label || id)}">${body}</svg>`;
+}
+
+
+
+/* 3.1 the static value */
+(function () {
+  let s = "";
+  const parts = [["position", ["network × 4 pts", "or heuristic"], "k-b"], ["score", ["1000 per point"], ""],
+                 ["reserve", ["cards in hand", "hand_value"], "k-acc"], ["progress", ["objectives", "Roi"], "k-w"]];
+  parts.forEach(([t, sub, k], i) => {
+    const x = 10 + i * 175;
+    s += B(x, 20, 150, 56, t, sub, k);
+    if (i < 3) s += T(x + 157, 54, "+", "dg-t");
+  });
+  s += T(10, 104, "each term for s minus the same for the opponent; with --eval nnue the position is the dev player's network", "dg-lbl");
+  svg("d-stat", 720, 116, s, "the static value");
+})();
+
+/* 4.2 the profile widget */
+(function () {
+  if (!$("pf-svg")) return;
+  const PROF = [[0, 0], [0.5, 0], [1, 0], [0.5, 2.5], [0.5, 5], [0.5, 10]];
+  const v = (r, s, f) => Math.max(0, r + s * (f - 20) / 36);
+  const X0 = 50, Y0 = 210, W = 680, H = 190, VMAX = 10;
+  const px = f => X0 + W * (56 - f) / 56, py = y => Y0 - H * Math.min(y, VMAX) / VMAX;
+  function curve(r, s, style) {
+    let d = "";
+    for (let f = 56; f >= 0; f--) d += (d ? " L" : "M") + px(f).toFixed(1) + "," + py(v(r, s, f)).toFixed(1);
+    return `<path d="${d}" style="fill:none;${style}"/>`;
+  }
+  function render() {
+    const r = parseFloat($("pf-r").value), sl = parseFloat($("pf-s").value);
+    $("pf-rv").textContent = r.toFixed(2); $("pf-sv").textContent = sl.toFixed(1);
+    let g = "";
+    for (let y = 0; y <= VMAX; y += 2) {
+      g += `<line x1="${X0}" y1="${py(y)}" x2="${X0 + W}" y2="${py(y)}" style="stroke:var(--rule)"/>`;
+      g += `<text x="${X0 - 8}" y="${py(y) + 4}" text-anchor="end" style="font-family:var(--font-display);font-size:11px;fill:var(--ink-3)">${y}</text>`;
+    }
+    for (let f = 56; f >= 0; f -= 8)
+      g += `<text x="${px(f)}" y="${Y0 + 16}" text-anchor="middle" style="font-family:var(--font-display);font-size:11px;fill:var(--ink-3)">${f}</text>`;
+    g += `<text x="${X0 + W}" y="${Y0 + 32}" text-anchor="end" style="font-family:var(--font-display);font-size:11.5px;fill:var(--ink-2)">free squares (the game goes this way →)</text>`;
+    g += `<text x="${X0 - 40}" y="14" style="font-family:var(--font-display);font-size:11.5px;fill:var(--ink-2)">points</text>`;
+    PROF.forEach(([a, b]) => { g += curve(a, b, "stroke:var(--ink-3);stroke-width:1;stroke-dasharray:4 3;opacity:.7"); });
+    g += curve(r, sl, "stroke:var(--accent);stroke-width:2.5");
+    $("pf-svg").innerHTML = g;
+    const at = f => v(r, sl, f).toFixed(2);
+    $("pf-out").textContent =
+      `--profile c:${r}:${sl}   value in hand: ${at(56)} pt at the deal (56 free), ${at(40)} at 40, ${at(20)} at 20, ${at(10)} at 10, ${at(0)} at the end\n` +
+      (sl > 0 ? `the AI keeps the card early (it is worth ${at(56)} points in hand) and spends it more easily as the board fills` :
+                `a constant reserve: the AI plays the card whenever an action is worth ${r} point more than the best slide`);
+  }
+  $("pf-r").addEventListener("input", render);
+  $("pf-s").addEventListener("input", render);
+  render();
+})();
+
+const rerender = () => (window.__rerender || []).forEach(f => { try { f(); } catch (e) { /* ignore */ } });
+try { matchMedia("(prefers-color-scheme: dark)").addEventListener("change", rerender); } catch (e) { /* old browsers */ }
+new MutationObserver(rerender).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+})();
+</script>
+
