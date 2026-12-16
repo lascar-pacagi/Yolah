@@ -1,0 +1,741 @@
+# Serveur de jeu en ligne Yolah : conception
+
+Version 2, décembre 2026 : la version 1 relue par Astra (architecture, montée en
+charge, exploitation) et Gemini (sécurité, protocole, conformité), leurs remarques
+intégrées. Rien n'est encore écrit ni mesuré : les valeurs de réglage (limites,
+délais) sont des points de départ à valider en préproduction et en essai de charge.
+
+Gravité utilisée dans les listes de contrôle : **bloquant** (avant le jalon indiqué),
+**important** (avant l'ouverture au public), **amélioration** (quand le besoin apparaît).
+
+## 1. Objectifs
+
+- Jouer en ligne entre applications Yolah : comptes, recherche d'adversaire, parties
+  à la pendule, classement, historique.
+- **Le serveur est l'arbitre** : il vérifie chaque coup, tient les pendules, joue les
+  passes obligatoires, décide du résultat et met à jour le classement. Un client
+  modifié ne peut ni jouer un coup illégal, ni changer un score, ni gagner du temps.
+- **Léger** : aucune IA sur le serveur.
+- **Sécurisé** dès la première version (section 10).
+- **Facile à corriger** : un push teste et construit ; une promotion déploie
+  exactement l'image testée (section 11).
+- **Facile à déménager** : aucun service propre à un hébergeur (section 12).
+- **Prêt à grandir** : une seule machine au début, mais des contrats internes
+  (commande, propriété d'une partie, persistance, notification) qui permettent
+  d'ajouter des machines sans réécrire les parties, les règles ni le classement
+  (section 13). Aucune capacité n'est promise avant un essai de charge.
+
+Pas dans la première version : IA en ligne, discussion, tournois, spectateurs,
+analyse, correspondance, connexion Google/Apple, mobiles, anti-triche automatique.
+
+## 2. Décisions (les questions ouvertes de la version 1)
+
+| Question | Décision | Origine |
+|---|---|---|
+| Comptes invités | **Non** au lancement ; invitations privées pour la bêta. Peut-être plus tard, en non classé seulement | les deux |
+| Nulle par accord | **Non** : nulle seulement à égalité de points ; pas de messages d'offre | les deux |
+| Cadences | **Une seule file 5+3** au départ (réunir les joueurs, pas de compensation réseau). 3+2 et 10+5 quand l'attente le permet ; pas de bullet avant une compensation éprouvée ; pas de correspondance | Astra (Gemini : 3+2, 5+3, 10+5) |
+| Baby Yolah | Dans les règles et les tests dès le début (une variante = une position de départ) ; ouvert d'abord en défi direct non classé, file séparée plus tard | les deux |
+| Connexion | **Email vérifié + mot de passe** seulement ; table de comptes extensible | les deux |
+| Plateformes | **Linux puis Windows** au lancement, macOS ensuite, mobiles après (trousseaux, suspensions réseau, exigences des boutiques) | les deux |
+| Nom | « Yolah en ligne », sur un sous-domaine `play.` du domaine Yolah (HTTP et WSS au même endroit) | Astra |
+| Dépôt | `server/` dans le dépôt Yolah (tests C++ ↔ Go, protocole synchronisé). Secrets seulement dans l'environnement protégé de production ; si le dépôt est public, la configuration de production et les seuils anti-triche dans un petit dépôt privé | les deux |
+| Production | **Promotion manuelle** du digest testé ; automatique seulement après des exercices de retour arrière réussis | les deux |
+| Âge minimal | **16 ans** dans les CGU, avec attestation à l'inscription (évite le consentement parental pays par pays) ; à faire valider | Gemini |
+
+## 3. Vue d'ensemble
+
+```
+ application Yolah (SDL3)                          serveur (une machine au début)
+ ┌──────────────────────┐   HTTPS (comptes)      ┌───────────────────────────────────┐
+ │ thread réseau :      │ ─────────────────────▶ │ Caddy : TLS, en-têtes, tailles     │
+ │  client WebSocket    │   WSS (jeu)            │   │ (seuls ports publiés : 80, 443) │
+ │  + TLS vérifié       │ ◀────────────────────▶ │   ▼                               │
+ └──────────────────────┘                        │ yolah-server (Go, un binaire)     │
+                                                 │  session → router → games         │
+                                                 │  lobby, api, rules, rating        │
+                                                 │  (/metrics sur un port interne)   │
+                                                 │   │ réseau Docker interne         │
+                                                 │   ▼                               │
+                                                 │ PostgreSQL 17                     │
+                                                 └───────────────────────────────────┘
+    pg_dump | restic --stdin ──▶ stockage S3 d'un autre hébergeur (clé sans droit d'effacer)
+```
+
+Conteneurs décrits par `compose.yaml` ; la même description sert en local, dans la
+préproduction éphémère de l'intégration continue et en production.
+
+## 4. Choix techniques
+
+| Sujet | Choix |
+|---|---|
+| Serveur | **Go** : binaire statique, goroutines, bibliothèque standard (HTTP, TLS, crypto), sûr en mémoire |
+| Temps réel | **WebSocket**, `github.com/coder/websocket`, compression désactivée au début |
+| Messages | **JSON** versionné ; le client ignore les champs inconnus (évolutions additives) |
+| Base | **PostgreSQL 17**, `fsync=on`, `synchronous_commit=on` ; `pgx` (pool borné, réserve pour l'exploitation) + `sqlc` (SQL écrit à la main, code typé) |
+| Migrations | `goose`, fichiers SQL dans le dépôt, **exécutées une fois par le déploiement** sous verrou, jamais au démarrage des serveurs (section 11.3) |
+| Frontal | **Caddy** (Let's Encrypt automatique) ; `stream_close_delay` pour ne pas couper les WebSocket à chaque rechargement de configuration |
+| Classement | **Glicko-2**, adapté à une mise à jour par partie (section 9) |
+| Mots de passe | **argon2id** au format PHC (section 10.3) |
+| Sauvegardes | `pg_dump` en flux vers **restic**, stockage S3 hors hébergeur (section 12.2) |
+| Client (app) | **IXWebSocket** derrière une interface remplaçable, à valider sur chaque système (certificats, nom d'hôte, veille, reconnexion) |
+
+Le cœur des parties est un **noyau de transition déterministe** : (état, commande,
+instant) → (nouvel état, événements). Pas d'entrée-sortie, horloge injectée : il se
+teste sans réseau ni base, et se rejoue à l'identique.
+
+## 5. Les règles sur le serveur
+
+`rules` réécrit en Go ce qu'il faut de `game/game.cpp` : position (trois bitboards,
+scores, demi-coup), coups légaux, jouer, passe, fin, résultat. Deux points du moteur à
+respecter exactement :
+
+- **Le passe compte un demi-coup** : `Yolah::play(Move::none())` incrémente `ply`.
+  Après une glissade, si le camp suivant est bloqué et pas l'autre, le serveur joue
+  ce passe lui-même : une glissade peut donc produire deux événements. La fin
+  (`game_over`) se teste avant tout passe. Les 56 coups au plus d'une partie sont les
+  glissades ; les passes s'y ajoutent.
+- **Baby Yolah utilise les cases b2 à g7 du plateau 8 × 8** (couronne de trous
+  `0xff818181818181ff`, Noirs b2 g7 e4 d5, Blancs b7 g2 d4 e5), affichées a1 à f6 par
+  l'application. **Le réseau parle toujours en coordonnées 8 × 8** ; la conversion est
+  un affichage. Chaque partie enregistre sa variante et sa **version des règles**.
+
+**Vérification différentielle** : `server/tools/rules_dump.cpp` (lié au moteur) écrit
+des parties au hasard, avec une graine : à chaque demi-coup la position, la liste triée
+des coups légaux, les scores, les passes, la fin, pour les deux départs. Un test Go
+rejoue tout avec `rules` et exige l'identité. Un fichier fixe de quelques Mo tourne
+dans l'intégration continue ; une version longue (millions de parties) après tout
+changement de règles.
+
+## 6. Le serveur, module par module
+
+Un binaire, des paquets séparés dès le début, déployés ensemble :
+
+- `rules`, `rating` : sans dépendance.
+- `games` : **un acteur (goroutine) par partie**, seul à décider pour elle ; il applique
+  le noyau de transition et passe par `Store` et `Notifier`.
+- `router` : achemine une commande vers l'acteur propriétaire de la partie.
+- `session` : une connexion WebSocket = une session ; authentifie, limite, une boucle
+  d'écriture par socket avec file bornée et délai d'écriture (un client trop lent est
+  déconnecté puis se resynchronise).
+- `lobby` : files d'attente et appariement.
+- `api` : HTTP (comptes, profils, historique, signalements).
+- `cmd/yolah-server` : configuration, démarrage, arrêt propre.
+
+### 6.1 Les contrats internes
+
+| Contrat | Garantie |
+|---|---|
+| `Router.Submit(cmd)` | atteint l'acteur propriétaire, ou renvoie une erreur réessayable avec le même `command_id` |
+| `Store.Apply(game, gen, rev, transition)` | vérifie propriétaire, génération, révision attendue et statut, puis écrit événements, état, reçu de commande et éventuel résultat **dans une seule transaction** |
+| `Store.Load(game)` | relit sur le primaire un état cohérent (révision, résultat), même si la réponse d'une écriture a été perdue |
+| `Notifier.Publish(game, rev)` | après validation seulement ; les destinataires tolèrent pertes et doublons (ils comparent les révisions et se resynchronisent) |
+
+Première version : un routeur local, un `Notifier` en mémoire, une seule instance
+active. Ce sont ces contrats, et non le simple remplacement d'un « bus », qui
+permettront plusieurs machines (section 13).
+
+## 7. Le protocole
+
+### 7.1 HTTP (sous `/api/v1/`)
+
+| Requête | Rôle |
+|---|---|
+| `POST /accounts` | inscription ; **même réponse** que l'email existe ou non (« vérifiez votre boîte mail ») ; si l'email existe, l'adresse reçoit une alerte discrète |
+| `POST /accounts/verify`, `POST /accounts/verify/resend` | vérification de l'email |
+| `POST /sessions` | connexion → jeton |
+| `GET /sessions`, `DELETE /sessions/{id}`, `DELETE /sessions` | appareils connectés ; déconnecter un appareil ou tous |
+| `POST /password/forgot`, `POST /password/reset` | réinitialisation (révoque toutes les sessions) |
+| `POST /accounts/me/email`, `POST /accounts/me/password` | changements, avec le mot de passe actuel |
+| `DELETE /accounts/me` | suppression (mot de passe actuel requis ; anonymisation, section 10.7) |
+| `GET /accounts/me/export` | export des données |
+| `GET /users/{pseudo}`, `GET /users/{pseudo}/games?before=…` | profil public, historique par pages |
+| `GET /games/{id}` | une partie terminée ; une partie en cours seulement pour ses deux joueurs |
+| `POST /reports` | signalement (motif dans une liste fixe, 5 par jour et par joueur) |
+| `GET /status` | version, `min_proto` |
+
+Corps JSON lus avec une taille maximale et un typage strict (champs inconnus refusés).
+
+### 7.2 WebSocket (`wss://play.…/ws`)
+
+- Le premier message doit être `hello`, **dans les 5 s** ; tout autre message avant, ou
+  un second `hello`, ferme la connexion. Le jeton n'apparaît jamais dans l'URL ni dans
+  les journaux.
+- Maintien de connexion par les **trames ping/pong du protocole WebSocket**, envoyées
+  par le serveur (toutes les 10 s en partie, 30 s sinon) ; pas de ping applicatif en
+  double. Le serveur en tire aussi la mesure du délai aller-retour.
+- Chaque message client porte un `id` de requête ; la réponse (succès ou erreur) le
+  rappelle. Les mutations de partie portent en plus un **`command_id`** (UUID stable à
+  travers les reconnexions) et la **révision attendue `rev`**.
+
+Client → serveur :
+
+| `t` | Champs | Rôle |
+|---|---|---|
+| `hello` | `token`, `proto`, `app`, `platform` | authentifie ; `PROTO_TOO_OLD` avec `min_proto` si l'application est trop ancienne |
+| `seek` / `cancel_seek` | `pool` (`"standard-5+3"`), `ticket` | une seule recherche par compte ; une seconde renvoie `ALREADY_SEEKING` |
+| `ready` | `game` | accusé de préparation après `game_found` ; la partie démarre quand les deux sont prêts |
+| `move` | `game`, `command_id`, `rev`, `move` (`"c2:c5"`) | une glissade |
+| `resign` | `game`, `command_id`, `rev` | abandon |
+| `abort` | `game`, `command_id`, `rev` | annulation, seulement avant la première glissade de chaque camp |
+| `claim_win` | `game`, `command_id` | après le délai de grâce d'un adversaire déconnecté (section 8.3) |
+| `take_control` | `game` | cet appareil devient celui qui joue (section 7.4) |
+| `resync` | `game` | l'état complet, partie en cours ou terminée |
+
+Serveur → client :
+
+| `t` | Contenu |
+|---|---|
+| `welcome` | utilisateur, classement, `proto` utilisé, partie en cours éventuelle |
+| `game_found` | partie, adversaire, cadence ; attend `ready` |
+| `game_start` | position de départ (8 × 8), variante, version des règles, pendules |
+| `event` | `rev`, `ply`, `kind` (`move`, `pass`), coup, pendules après transition, camp actif ; envoyé à toutes les sessions des deux joueurs |
+| `ack` | `id`, `command_id`, `rev` : la commande est **validée en base** |
+| `state` | la partie entière (réponse à `resync`) |
+| `opponent_status` | connecté / déconnecté, `grace_ms` restant |
+| `paused`, `resumed` | arrêt planifié du serveur, reprise |
+| `game_end` | résultat (`black`, `white`, `draw`, `void`), raison, score, variations de classement |
+| `server_notice` | « le serveur redémarre », maintenance |
+| `error` | `id`, code (`ILLEGAL_MOVE`, `STALE_REV`, `NOT_YOUR_TURN`, `GAME_ENDED`, `RATE_LIMIT`, …), message |
+
+### 7.3 Le traitement d'une commande
+
+L'acteur de la partie traite ses commandes **une à une** :
+
+1. vérifier que l'auteur est un des deux joueurs, sur l'appareil qui a la main, et que
+   c'est son tour pour un `move` ;
+2. chercher le **reçu** de ce `command_id` : même contenu → renvoyer le résultat déjà
+   enregistré (idempotence) ; contenu différent sous la même clé → refus ;
+3. si `rev` n'est pas la révision courante → `STALE_REV` avec l'état courant ;
+4. calculer la transition sur une copie (glissade, passe automatique éventuel, fin,
+   pendules, classement) ;
+5. `Store.Apply` : tout dans une transaction ;
+6. **après le COMMIT seulement** : remplacer l'état en mémoire, envoyer `ack` et les
+   `event`. Si le résultat du COMMIT est inconnu, relire le reçu avant de réessayer.
+
+Aucun appel réseau vers un client pendant une transaction. Le client garde une
+commande tant qu'il n'a pas son `ack` ; sans réponse en ~3 s, il envoie `resync`.
+
+### 7.4 Les cas limites
+
+| Cas | Comportement |
+|---|---|
+| Coup envoyé deux fois | le reçu renvoie le même résultat, sans erreur |
+| Réponse perdue | le coup est en base ; `resync` donne l'état qui fait foi |
+| Deux appareils du même compte | **une seule partie en cours par compte** ; tous les appareils reçoivent les événements, **un seul a la main** (le dernier qui a envoyé `take_control` ou `hello` avec la partie) ; l'ancien reçoit `error CONTROL_LOST` s'il joue. La présence compte les sessions par compte, une déconnexion n'efface jamais une session plus récente |
+| Deux recherches simultanées du même compte | la seconde est refusée (contrainte en base) |
+| Réclamation pendant une reconnexion | la reconnexion annule le délai de grâce ; une réclamation arrivée ensuite est refusée (`OPPONENT_RECONNECTED`) |
+| Abandons simultanés | le premier traité termine la partie ; le second reçoit `GAME_ENDED` ; la transaction finale a une garde `status = 'active'` : jamais deux mises à jour du classement |
+| Coup et chute du drapeau au même instant | section 8.2 |
+
+## 8. Les pendules
+
+### 8.1 Principes
+- **Le temps déclaré par le client n'est jamais utilisé.**
+- Durées mesurées avec l'**horloge monotone** de Go dans le processus ; l'heure UTC sert
+  à l'audit et à la reprise (une lecture monotone ne passe pas d'une machine à l'autre).
+- Le tour d'un joueur commence quand la transition précédente est **validée en base**
+  et mise dans les files de sortie ; il ne dépend jamais d'un accusé du client.
+- Une commande est horodatée à son **entrée** dans le serveur, complète et authentifiée.
+
+### 8.2 Le décompte
+- Si le temps écoulé atteint le solde : défaite au temps, avant tout incrément.
+- Sinon, sur une glissade légale : solde = solde − temps écoulé + incrément.
+- Un passe automatique ne coûte ni ne rapporte de temps ; si l'adversaire passe, le
+  même joueur reprend la main.
+- Un coup illégal ne change ni le début ni la durée du tour.
+- **Course avec le minuteur** : avant de déclarer la chute, l'acteur traite les
+  commandes arrivées avant l'échéance ; un réveil tardif du minuteur ne prolonge rien ;
+  à égalité exacte, le temps l'emporte.
+- Les messages donnent les soldes, le camp actif et la révision ; le client anime une
+  estimation et attend le verdict du serveur.
+
+### 8.3 Pas de compensation réseau au lancement
+La 5+3 démarre **sans compensation** : le trajet réseau est en partie décompté au
+joueur. C'est un désavantage réel pour les connexions lentes, à signaler ; une seule
+région proche des joueurs, l'incrément et l'affichage du délai réseau le limitent.
+Plus tard, avant d'ouvrir des cadences rapides : un crédit borné **par coup et par
+partie**, fondé sur l'aller-retour mesuré par le serveur (médiane des derniers
+ping/pong), par exemple au plus min(aller-retour médian + 50 ms, 300 ms) par coup et
+500 ms à 1 s par partie ; crédit restant connu au début du tour, persisté, aucun
+crédit nouveau à la reconnexion. À valider en comparant les résultats selon la latence.
+
+### 8.4 Trois incidents différents
+
+| Incident | Politique |
+|---|---|
+| **Un client disparaît** | sa pendule continue. Pendant le tour adverse, après un délai de grâce (min(60 s, max(15 s, ¼ du temps initial))), l'adversaire peut réclamer la victoire ; la grâce cumulée sur une partie est plafonnée (90 s), sinon le joueur perd au temps normalement. Reconnexion avec attente croissante et aléatoire |
+| **Arrêt planifié** (livraison) | fermer les nouvelles parties, traiter les commandes admises, **figer les deux soldes**, écrire `paused` et la révision, prévenir (`paused`), fermer les sockets. Reprise commune quand les deux joueurs sont revenus ; si l'un manque à l'expiration du délai annoncé, partie annulée sans classement (pendant la bêta ; surveiller les abus) |
+| **Panne** (processus tué, base perdue) | aucun verdict pendant l'incertitude ; reprise sous une nouvelle génération (section 13), depuis la dernière révision et le **dernier point d'horloge sûr** ; rien n'est débité après ce point. Si une partie classée ne peut être reconstituée avec certitude : neutralisée, incident tracé |
+
+Un journal des coups ne dit pas quand la machine est tombée : l'acteur enregistre
+**périodiquement les soldes** des tours longs (par exemple toutes les 10 s, écritures
+groupées, conditionnées à la même révision et génération), et surveille l'âge de ce
+point.
+
+## 9. Classement
+
+- Glicko-2 défini par périodes ; on l'adapte à **une mise à jour par partie**, avec
+  l'inactivité, la volatilité, τ et les arrondis **documentés et versionnés** (chaque
+  résultat garde la version de l'algorithme). Test du calcul de référence de l'article,
+  puis de l'adaptation.
+- **Un seul groupe de classement** au début (la file 5+3) ; départ 1500, RD 350, note
+  provisoire (« 1500? ») tant que RD > 110.
+- À la fin d'une partie classée, dans **la même transaction** que le résultat : les
+  deux notes verrouillées dans un ordre stable, calculées à partir des deux anciennes,
+  le détail par joueur enregistré. Une partie annulée ne change rien.
+- Contre l'abus du classement : pas d'appariement classé automatique entre deux comptes
+  de même IP (ils peuvent jouer en non classé), au plus 3 parties classées comptées par
+  24 h entre les deux mêmes joueurs, délai d'attente après des annulations répétées
+  (plus de 3 par heure), domaines d'emails jetables refusés.
+
+## 10. Sécurité
+
+### 10.1 Machine et réseau
+- **Pare-feu de l'hébergeur** (en amont de la machine) : 80, 443 et SSH seulement.
+  `ufw` ne suffit pas : **Docker contourne ufw** pour les ports publiés. Seul Caddy
+  publie des ports ; PostgreSQL, `/metrics` (port interne dédié) et l'administration
+  n'en publient aucun (ou sur `127.0.0.1`).
+- SSH par clé seulement, pas de root, `fail2ban` ; mises à jour de sécurité
+  automatiques.
+- Serveur en conteneur `distroless`, sans privilèges, système de fichiers en lecture
+  seule ; limites `mem_limit`, `cpus`, `pids_limit`.
+- Si Cloudflare est ajouté devant : n'ouvrir 80/443 qu'à ses plages d'adresses.
+- L'adresse IP du client ne se lit dans `X-Forwarded-For` **que si la requête vient de
+  Caddy** (réseau Docker interne), Caddy remplaçant l'en-tête au lieu de le compléter.
+- **2FA obligatoire sur tous les comptes d'infrastructure** : GitHub, hébergeur,
+  stockage S3, registrar (avec DNSSEC et verrou de transfert), service d'emails.
+
+### 10.2 TLS
+- Serveur : TLS seulement, HSTS, enregistrement DNS CAA (Let's Encrypt).
+- Client : TLS 1.2 au moins, **vérification stricte du certificat et du nom d'hôte**,
+  magasin de certificats du système (ou bundle Mozilla à jour) ; un test automatisé
+  prouve que l'application refuse un certificat auto-signé, expiré ou d'un autre nom.
+
+### 10.3 Comptes
+- **argon2id** : au moins m = 19 MiB, t = 2, p = 1 (OWASP), sel de 16 octets, format PHC
+  (paramètres relevables, re-hachage à la connexion), mesuré sur la machine.
+  **Calculs simultanés bornés** (sémaphore de 2 à 4 sur 2 vCPU, attente 1 à 2 s puis
+  `503` + `Retry-After`) : sinon 100 connexions simultanées épuisent la mémoire.
+  **Hachage factice** quand le compte n'existe pas (pas d'énumération par le temps de
+  réponse).
+- Mots de passe : **15 caractères au moins** (repère NIST quand le mot de passe est le
+  seul facteur), jusqu'à 128, espaces permis ; liste locale des mots de passe compromis
+  les plus courants.
+- **Tous les jetons** (session, vérification, réinitialisation) : 256 bits de
+  `crypto/rand`, préfixe reconnaissable (`ylh_`), **seul leur SHA-256 est stocké**.
+  Vérification et réinitialisation : usage unique, 1 h.
+- Sessions : expiration après 30 jours d'inactivité **et 180 jours au plus** ;
+  `last_used_at` mis à jour au plus toutes les 15 min ; colonne `client_type` (`app`,
+  plus tard `web`).
+- Réinitialisation ou changement du mot de passe : **toutes les sessions révoquées dans
+  la même transaction**, WebSocket fermées.
+- Comptes non vérifiés supprimés après 7 jours (pas de squat de pseudos).
+- Pseudos : 3 à 20 caractères `[A-Za-z0-9_-]`, forme canonique unique (minuscules,
+  substitutions simples 0→o, 1→i, 3→e, sans `_` ni `-`) contrôlée contre les mots
+  réservés (`admin`, `yolah`, `support`, `deleted`…) et injurieux ; renommage forcé par
+  l'administrateur ; signalement d'un pseudo.
+- Emails : 254 octets au plus, aucun caractère de contrôle ; envoi par l'API HTTP du
+  prestataire ; SPF, DKIM et DMARC (`p=quarantine` puis `p=reject`) dès le premier jour.
+- Pas de 2FA pour les joueurs en première version (ni argent ni objets à voler).
+- Futur site web : cookie `HttpOnly; Secure; SameSite=Lax`, protection CSRF, contrôle
+  de l'en-tête `Origin` sur `/ws` ; jamais de jeton dans `localStorage`.
+
+### 10.4 Débits et tailles (valeurs de départ)
+
+| Limite | Valeur | Où |
+|---|---|---|
+| Requête HTTP | 16 Ko | Caddy et Go (`MaxBytesReader`) |
+| Message WebSocket entrant | 4 Ko (`SetReadLimit`) ; limite distincte, plus grande, côté client pour `state` | Go, client |
+| Connexion (`POST /sessions`) | 20/min par IP (rafale 10) **et** 5 échecs / 15 min par compte, attente croissante | Go |
+| Inscription | 3/h et 10/jour par IP | Go |
+| Emails (vérification, oubli) | 3/h par adresse et par IP | Go |
+| Messages WebSocket | 5/s (rafale 15) ; `seek` 1/s ; fermeture au-delà de 30 en rafale | Go (`session`) |
+| Connexions WebSocket | 10 par IP, 5 par compte, 5 000 au total ; `hello` sous 5 s | Go |
+
+Toute entrée est vérifiée ; un coup illégal est refusé, jamais « corrigé ». Requêtes
+SQL toutes paramétrées.
+
+### 10.5 Secrets, dépendances, journaux
+- Aucun secret dans le dépôt : fichier de variables sur la machine (600) ; secrets de
+  GitHub dans l'environnement protégé de production seulement.
+- `govulncheck`, Dependabot (Go et GitHub Actions), `trivy` sur l'image ; images de
+  base épinglées par digest ; images reconstruites chaque semaine.
+- Journaux JSON sans mots de passe, jetons (même dans `hello`), emails en clair ;
+  rotation Docker (`max-size 10m`, `max-file 3`), conservation 14 jours ; Caddy ne
+  journalise ni `Authorization` ni cookies.
+- Métriques sans donnée personnelle ni identifiant de partie dans les étiquettes.
+
+### 10.6 Triche
+L'application contient des IA bien plus fortes que les humains ; aucun site
+n'empêche de les consulter, on détecte après coup. La première version **enregistre de
+quoi détecter plus tard** sans changer le serveur :
+- par coup : demi-coup, coup, temps mesuré par le serveur, soldes après le coup,
+  crédit réseau (0 au début) ;
+- par partie : version et plateforme de l'application, déconnexions, aller-retour
+  moyen ;
+- par compte : statut (`active`, `flagged`, `restricted`, `banned`), motif, date ;
+  table `moderation_log` (journal d'audit) et table des signalements.
+
+Analyse future hors ligne (autre machine, joueur dev) : accord avec l'IA sur les
+positions non triviales seulement, perte moyenne, régularité des temps de réflexion
+rapportée à la difficulté, progression anormale. **Jamais de sanction sur une seule
+partie** (au moins 5 à 10, seuils prudents), **toujours une validation humaine** (RGPD,
+art. 22), notification et procédure de recours, parties conservées pour réexamen. Pas
+d'inspection des processus du client (inefficace et intrusif).
+
+### 10.7 RGPD, boutiques, mentions légales
+- **Suppression d'un compte = anonymisation**, comme lichess : dans une transaction,
+  email, hash, sessions et jetons effacés, pseudo remplacé par un identifiant non
+  réutilisable (« Compte supprimé »), `deleted_at` ; les parties et les classements des
+  adversaires restent cohérents. Réappliquer les suppressions après une restauration
+  de sauvegarde.
+- Bases légales : exécution du contrat (compte, jeu, classement, emails de service) ;
+  intérêt légitime (journaux de sécurité, limites, anti-triche). Aucun email marketing.
+- Conservation : comptes non vérifiés 7 jours ; anonymisation après 2 à 3 ans
+  d'inactivité ; journaux 14 jours ; sauvegardes 30 jours.
+- Prestataires dans l'UE avec accord de sous-traitance : machine, stockage S3
+  (régions UE), emails.
+- **Avant l'ouverture** : mentions légales (LCEN : éditeur, contact, hébergeur), CGU
+  courtes (âge minimal, interdiction de l'aide d'une IA en partie, anti-arrangement,
+  modération), politique de confidentialité. À faire valider.
+- Mobiles (plus tard) : Apple exige la suppression dans l'application, « Se connecter
+  avec Apple » ou une option équivalente si d'autres connexions tierces existent, les
+  étiquettes de confidentialité ; Google exige aussi une page web de suppression et le
+  formulaire Data Safety.
+
+## 11. Corriger et déployer
+
+### 11.1 Intégration continue (chaque pull request et chaque push)
+`permissions: contents: read` par défaut ; actions épinglées par **SHA de commit** ;
+jamais `pull_request_target` ; aucun secret de production.
+1. `gofmt`, `go vet`, `staticcheck` ;
+2. tests unitaires avec le détecteur de courses (`-race`), vérification différentielle
+   des règles, Glicko-2 ;
+3. tests d'intégration contre un vrai PostgreSQL : parties complètes, et les cas
+   limites de la section 7.4, l'arrêt planifié et la reprise, des arrêts provoqués avant
+   et après COMMIT, pendant un passe et à la fin (aucun double effet) ;
+4. compatibilité du protocole courant et précédent ; migrations ; **ancien binaire sur
+   le nouveau schéma** ;
+5. `govulncheck`, construction de l'image, `trivy`.
+
+### 11.2 Livraison
+- Sur `main` : l'image est construite **une fois**, publiée sur `ghcr.io` (droit
+  `packages: write` dans ce seul job), attestée (`actions/attest-build-provenance`),
+  puis testée dans une **préproduction éphémère** créée par l'intégration continue
+  (base isolée, comptes fictifs, emails capturés) : pas de préproduction sur la machine
+  de production.
+- La production reçoit **exactement le même digest**, sur déclenchement manuel depuis
+  une branche protégée (les approbations d'environnement de GitHub dépendent du forfait
+  et de la visibilité du dépôt : en solo, un `workflow_dispatch` protégé suffit).
+- Clé SSH dédiée : dans `authorized_keys`,
+  `command="/usr/local/bin/deploy.sh",restrict` ; `deploy.sh` appartient à root (0755),
+  valide l'argument (`^sha256:[0-9a-f]{64}$`), ne tire que
+  `ghcr.io/<compte>/yolah-server@<digest>`. Empreinte d'hôte vérifiée
+  (`StrictHostKeyChecking=yes`). Le service de jeu n'a ni shell ni accès au socket
+  Docker.
+
+### 11.3 Une livraison, pas à pas
+1. télécharger l'image ;
+2. migrer (ajouts compatibles seulement), une fois, sous verrou, rôle SQL dédié, délai
+   de verrou court ;
+3. fermer les nouvelles parties, mettre les parties en cours en pause (section 8.4) ;
+4. arrêter le seul service de jeu (Caddy et PostgreSQL ne sont pas recréés), démarrer
+   le nouveau, recharger les parties ;
+5. jouer une partie synthétique ; rouvrir ;
+6. en cas d'échec : revenir au digest précédent.
+
+**Migrations en deux temps** : version N ajoute le champ facultatif, garde l'ancien,
+écrit les deux ; remplissage par lots reprenables ; version N+1 lit le nouveau ;
+l'ancien champ n'est supprimé que quand aucune version de repli autorisée ne s'en sert.
+Jamais d'inversion automatique d'une migration destructrice.
+
+### 11.4 Surveillance
+- Trois sondes : vivant, prêt à accueillir des parties, version publique ; une sonde
+  extérieure qui ouvre une WSS et fait `hello` + `resync` avec un compte technique.
+- Alertes : pas de sauvegarde récente, disque, attente SQL, files saturées, latence p99,
+  retard des minuteurs, échec de reprise, reconnexions massives. Une fiche courte par
+  alerte (diagnostic, action sûre, retour à la normale).
+
+## 12. Sauvegardes et déménagement
+
+### 12.1 Objectifs à décider avant le classé
+La **perte de données maximale acceptable** et le **délai de reprise**. Une sauvegarde
+quotidienne expose à près d'un jour de perte : suffisant pour la bêta, à revoir avant
+le classé (sauvegardes physiques et archivage continu du WAL, par exemple pgBackRest,
+avec restauration à un instant choisi ; plus tard, réplication synchrone si chaque
+coup confirmé doit survivre à la perte de la machine).
+
+### 12.2 Sauvegardes
+- `pg_dump -Fc | restic backup --stdin` (aucun fichier en clair), plus les rôles, la
+  configuration et la procédure de récupération des secrets.
+- Sur la machine, une clé S3 **sans droit d'effacer** (ou Object Lock) ; le nettoyage
+  (`restic forget --prune`) depuis une autre machine avec une autre clé ; phrase de
+  passe restic hors de la machine (gestionnaire de mots de passe) ; une copie hors ligne.
+- `restic check --read-data` et **une vraie restauration** dans un environnement isolé
+  (sans emails ni clients) : version, comptes, relecture des parties, résultats,
+  classements. Chronométrée avant l'ouverture, puis chaque mois ; un déménagement
+  complet de test chaque trimestre.
+
+### 12.3 Déménager
+Nouvelle machine (`provision.sh` : Docker, pare-feu, utilisateur de déploiement,
+mises à jour), certificat prêt, TTL du DNS baissé à l'avance ; **fermer les écritures
+sur l'ancienne machine**, dernier dump, vérification du dernier état, bascule du DNS,
+ancienne machine en maintenance (ou relais). Jamais deux bases en écriture en même
+temps. Durée à mesurer lors de l'exercice, pas promise d'avance.
+
+## 13. Grandir
+
+### 13.1 Propriété d'une partie
+Sur une machine : un registre local, une instance active. À plusieurs :
+- le propriétaire d'une partie est **attribué en base** à sa création ;
+- chaque instance a un identifiant de démarrage, un **bail** renouvelé selon l'heure du
+  primaire, et chaque reprise d'une partie incrémente sa **génération** ;
+- une reprise verrouille la ligne, vérifie l'expiration du bail, change le propriétaire
+  et la génération ; chaque écriture (coup, temps, fin) vérifie génération et bail
+  sous le même verrou ; zéro ligne modifiée = l'ancien acteur s'arrête et relit ;
+- si le primaire est perdu, aucune décision définitive ;
+- ajouter ou retirer une machine ne déplace jamais d'elle-même une partie en cours.
+
+### 13.2 Connexions
+Une socket reste liée à sa passerelle ; après reconnexion, n'importe quelle passerelle
+authentifie et route vers le propriétaire (pas d'affinité de répartiteur nécessaire).
+Entre machines, NATS par exemple (requête/réponse vers le propriétaire, notifications
+aux passerelles abonnées) : NATS peut perdre une notification, d'où la détection des
+trous par révision et un échange périodique des révisions. Un service séparé pour les
+WebSocket (comme lila-ws chez lichess) seulement si la mémoire des sockets, les
+reconnexions ou les livraisons le justifient.
+
+### 13.3 Appariement
+Première version : une file et un apparieur unique ; une transaction crée les deux
+réservations, les deux sièges et la partie en attente ; `game_found`, puis `ready` des
+deux ; une rencontre incomplète expire sans classement, le joueur présent reprend sa
+place. Plus tard : tickets SQL expirables, plusieurs apparieurs avec
+`FOR UPDATE SKIP LOCKED`, verrouillage des comptes dans l'ordre de leurs UUID.
+
+### 13.4 Identifiants
+UUID v4 pour tout (des identifiants courts de 8 caractères base62 entreraient en
+collision : environ 20 % de risque d'au moins une collision à dix millions de parties,
+calcul « des anniversaires ») ; un alias court lisible reste possible, unique avec
+réessai. Autorisation vérifiée à chaque ressource.
+
+### 13.5 Charge : mesurer, ne pas promettre
+Ordre de grandeur du scénario « 10 000 parties, un coup toutes les 5 s par partie » :
+2 000 glissades/s, 20 000 connexions, ~2 000 transactions/s, 4 000 notifications/s ;
+sur 2 cœurs, au plus 1 ms de CPU par glissade pour **tout** (TLS, JSON, SQL…). Rien de
+cela n'est mesuré. **Essai de charge** reproductible depuis une autre machine : clients
+Go jouant des coups légaux, par paliers (sockets inactives, parties actives, écritures,
+clients lents, sauvegarde concurrente, reconnexion de tous) ; mesurer p50/p95/p99 de
+« réception → décision → COMMIT → envoi », attente du pool SQL, WAL/s, mémoire par
+connexion, CPU, descripteurs, erreurs de pendule ; limiter les admissions avant la
+saturation. Ensuite seulement : PostgreSQL sur sa machine quand les disques dominent,
+passerelles séparées quand les sockets dominent, réplique asynchrone pour l'historique,
+partitionnement quand le volume l'impose.
+
+## 14. Côté application
+- Un thread réseau (comme les threads d'IA) ; l'interface ne bloque jamais.
+- Un coup est montré « en attente » jusqu'à son `ack`.
+- Jeton dans le trousseau du système : libsecret (Linux, sinon fichier créé en 0600),
+  Gestionnaire d'identifiants ou DPAPI (Windows), Keychain (macOS) ; jetons séparés par
+  serveur (production, préproduction, local).
+- Écrans : connexion / inscription (attestation d'âge, CGU), salon (file 5+3), partie
+  en ligne (pendules, état de la connexion, délai réseau, abandon), profil, historique,
+  appareils connectés, suppression du compte. Textes français avec leur entrée dans
+  `en.json`.
+
+## 15. Coûts de départ (estimations, à confirmer par devis datés)
+
+| Poste | Ordre de grandeur |
+|---|---|
+| Machine 2 vCPU / 4 Go (machine d'essai) | ~5 €/mois |
+| Stockage S3 des sauvegardes | quelques €/mois au plus au début |
+| Domaine | ~10 €/an |
+| Emails transactionnels | offre gratuite aux premiers volumes |
+| GitHub Actions, ghcr.io, surveillance externe | gratuits à ce volume (selon forfait) |
+
+Trafic, IPv4, conservation et coût d'une restauration à chiffrer au lancement.
+
+## 16. Jalons
+
+1. **Fondations** : protocole, pendules, invariants et scénarios de panne écrits ;
+   règles en Go + vérification différentielle ; squelette (Compose, PostgreSQL, goose,
+   intégration continue).
+2. **Première partie privée** : deux clients réels, sur invitation, comptes de test, une
+   partie 5+3 complète, chronométrée, enregistrée, rejouable ; la reconnexion.
+3. **Résistance** : arrêts provoqués (avant et après COMMIT, pendant un passe, à la
+   fin), zéro double effet, reprise des pendules ; arrêt planifié ; bêta privée
+   déployée ; restauration ailleurs réussie **avant d'accepter de vraies données**.
+4. **Comptes** : inscription par email, sessions, appariement simple, historique,
+   surveillance ; suppression, export, signalements.
+5. **Avant le public** : liste de contrôle de la section 17, essai de charge, relecture
+   de sécurité humaine.
+6. **Classé** : seulement après les tests du calcul, de la transaction finale et les
+   exercices de panne.
+
+Reporté : autres cadences, variantes en file, mobiles, connexions tierces,
+correspondance, services séparés, haute disponibilité.
+
+## 17. Liste de contrôle avant l'ouverture au public
+
+Bloquant :
+- [ ] argon2id (paramètres OWASP, PHC, hachage factice, sémaphore) ;
+- [ ] tous les jetons hachés ; sessions révoquées et sockets fermées au changement de
+      mot de passe ;
+- [ ] pare-feu de l'hébergeur, aucun port publié hors Caddy, `/metrics` interne ;
+- [ ] WebSocket : `hello` sous 5 s, `SetReadLimit`, plafonds de connexions,
+      `X-Forwarded-For` de Caddy seulement ;
+- [ ] pendules : aucun temps déclaré par le client, horloge monotone, course
+      coup/minuteur testée ;
+- [ ] commandes idempotentes, `ack` après COMMIT, une seule fin de partie ;
+- [ ] sauvegardes : flux chiffré, clé sans effacement, phrase hors machine,
+      restauration complète réussie sur une machine vierge ;
+- [ ] GitHub Actions : droits minimaux, actions épinglées, préproduction éphémère,
+      promotion manuelle du digest, clé de déploiement restreinte, 2FA partout ;
+- [ ] TLS du client vérifié par un test ;
+- [ ] suppression par anonymisation, âge minimal, mentions légales, CGU, politique de
+      confidentialité, prestataires UE, SPF/DKIM/DMARC.
+
+Important :
+- [ ] expiration absolue des sessions, liste et révocation des appareils, purge des
+      comptes non vérifiés ;
+- [ ] protections du classement (même IP, paires répétées, annulations, emails
+      jetables) ;
+- [ ] tous les cas limites de la section 7.4 en tests d'intégration ;
+- [ ] données anti-triche enregistrées, signalements, `moderation_log` ;
+- [ ] jeton client dans le trousseau du système ;
+- [ ] modération des pseudos ;
+- [ ] `trivy`, images épinglées, attestation, rotation des journaux.
+
+## Annexe A. Schéma SQL de départ
+
+Esquisse (Astra, complétée), non exécutée : à intégrer avec goose et à tester. Durées
+en millisecondes, instants en UTC.
+
+```sql
+CREATE TABLE users (
+  id uuid PRIMARY KEY,
+  handle text,                      -- NULL une fois le compte anonymisé
+  handle_canonical text,
+  email text, password_hash text,   -- PHC argon2id
+  status text NOT NULL DEFAULT 'active' CHECK (status IN ('active','flagged','restricted','banned')),
+  status_reason text, status_updated_at timestamptz,
+  verified_at timestamptz, deleted_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CHECK (handle IS NULL OR handle ~ '^[A-Za-z0-9_-]{3,20}$'),
+  CHECK (deleted_at IS NOT NULL OR (handle IS NOT NULL AND email IS NOT NULL AND password_hash IS NOT NULL))
+);
+CREATE UNIQUE INDEX users_handle ON users(handle_canonical);
+CREATE UNIQUE INDEX users_email ON users(lower(email));
+
+CREATE TABLE sessions (
+  id uuid PRIMARY KEY, token_hash bytea UNIQUE NOT NULL,
+  user_id uuid NOT NULL REFERENCES users, client_type text NOT NULL DEFAULT 'app',
+  device text, created_at timestamptz NOT NULL DEFAULT now(),
+  last_used_at timestamptz NOT NULL DEFAULT now(),
+  expires_at timestamptz NOT NULL,  -- 180 jours au plus après la création
+  revoked_at timestamptz
+);
+CREATE INDEX sessions_user ON sessions(user_id);
+
+CREATE TABLE account_tokens (
+  token_hash bytea PRIMARY KEY, user_id uuid NOT NULL REFERENCES users,
+  purpose text NOT NULL CHECK (purpose IN ('verify','reset','email_change')),
+  expires_at timestamptz NOT NULL, consumed_at timestamptz
+);
+
+CREATE TABLE games (
+  id uuid PRIMARY KEY, variant text NOT NULL, rules_version integer NOT NULL,
+  rated boolean NOT NULL, pool text NOT NULL,
+  base_ms bigint NOT NULL CHECK (base_ms > 0), inc_ms bigint NOT NULL CHECK (inc_ms >= 0),
+  status text NOT NULL CHECK (status IN ('waiting','active','paused','finished','aborted')),
+  rev bigint NOT NULL DEFAULT 0, ply integer NOT NULL DEFAULT 0,
+  initial_state jsonb NOT NULL, state jsonb NOT NULL,     -- bitboards en hexadécimal
+  black_ms bigint NOT NULL, white_ms bigint NOT NULL,
+  running_side smallint CHECK (running_side IN (0,1)),
+  clock_at timestamptz,                                    -- dernier point d'horloge sûr
+  owner_id uuid, epoch bigint NOT NULL DEFAULT 1, lease_until timestamptz,
+  app_versions jsonb, disconnects jsonb, avg_rtt_ms jsonb, -- anti-triche, par camp
+  created_at timestamptz NOT NULL DEFAULT now(), finished_at timestamptz,
+  result text CHECK (result IN ('black','white','draw','void')), reason text,
+  CHECK ((status = 'active') = (running_side IS NOT NULL)),
+  CHECK ((status IN ('finished','aborted')) = (finished_at IS NOT NULL)),
+  CHECK ((finished_at IS NOT NULL) = (result IS NOT NULL))
+);
+CREATE INDEX games_resume ON games(status, lease_until) WHERE finished_at IS NULL;
+
+CREATE TABLE seats (
+  game_id uuid REFERENCES games, side smallint CHECK (side IN (0,1)),
+  user_id uuid NOT NULL REFERENCES users, seated_at timestamptz NOT NULL DEFAULT now(),
+  released_at timestamptz, PRIMARY KEY (game_id, side), UNIQUE (game_id, user_id)
+);
+CREATE UNIQUE INDEX one_live_game ON seats(user_id) WHERE released_at IS NULL;
+CREATE INDEX seats_history ON seats(user_id, seated_at DESC, game_id DESC);
+
+CREATE TABLE seeks (
+  user_id uuid PRIMARY KEY REFERENCES users, ticket uuid UNIQUE NOT NULL,
+  pool text NOT NULL, queued_at timestamptz NOT NULL DEFAULT now(),
+  expires_at timestamptz NOT NULL
+);
+CREATE INDEX seeks_order ON seeks(pool, queued_at);
+
+CREATE TABLE game_events (
+  game_id uuid REFERENCES games, rev bigint CHECK (rev > 0),
+  kind text NOT NULL CHECK (kind IN ('start','move','pass','pause','resume','end')),
+  ply integer NOT NULL, side smallint CHECK (side IN (0,1)), payload jsonb NOT NULL,
+  black_ms bigint NOT NULL, white_ms bigint NOT NULL,
+  think_ms bigint,                  -- mesuré par le serveur
+  credit_ms bigint NOT NULL DEFAULT 0,
+  recorded_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  PRIMARY KEY (game_id, rev)
+);
+CREATE UNIQUE INDEX game_one_ply ON game_events(game_id, ply) WHERE kind IN ('move','pass');
+CREATE UNIQUE INDEX game_one_end ON game_events(game_id) WHERE kind = 'end';
+
+CREATE TABLE command_receipts (
+  game_id uuid, user_id uuid, command_id uuid, request_hash bytea NOT NULL,
+  last_rev bigint NOT NULL, reply jsonb NOT NULL,
+  PRIMARY KEY (game_id, user_id, command_id),
+  FOREIGN KEY (game_id, user_id) REFERENCES seats(game_id, user_id)
+);
+
+CREATE TABLE ratings (
+  user_id uuid REFERENCES users, pool text, mu double precision NOT NULL,
+  rd double precision NOT NULL CHECK (rd > 0), volatility double precision NOT NULL CHECK (volatility > 0),
+  last_rated_at timestamptz, PRIMARY KEY (user_id, pool)
+);
+CREATE TABLE rating_changes (
+  game_id uuid, user_id uuid, pool text NOT NULL, algorithm text NOT NULL,
+  before_rating jsonb NOT NULL, after_rating jsonb NOT NULL,
+  PRIMARY KEY (game_id, user_id),
+  FOREIGN KEY (game_id, user_id) REFERENCES seats(game_id, user_id)
+);
+
+CREATE TABLE reports (
+  id uuid PRIMARY KEY, reporter_id uuid NOT NULL REFERENCES users,
+  target_id uuid NOT NULL REFERENCES users, game_id uuid REFERENCES games,
+  reason text NOT NULL CHECK (reason IN ('cheating','offensive_name','abuse','other')),
+  created_at timestamptz NOT NULL DEFAULT now(), handled_at timestamptz
+);
+CREATE TABLE moderation_log (
+  id bigserial PRIMARY KEY, target_id uuid NOT NULL REFERENCES users,
+  action text NOT NULL, reason text, by_admin uuid REFERENCES users,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+```
+
+## Annexe B. Ce que les relectures ont changé
+
+| Sujet | Version 1 | Version 2 |
+|---|---|---|
+| Pendules | compensation fondée sur le temps déclaré par le client | aucun temps déclaré ; pas de compensation au lancement ; plus tard un crédit borné par l'aller-retour mesuré |
+| Persistance | enregistrer chaque coup ; Redis possible | une transaction par commande (événements, état, reçu, résultat, classement), `ack` après COMMIT, commandes idempotentes |
+| Plusieurs machines | « remplacer le bus en mémoire par NATS » | contrats `Router` / `Store` / `Notifier`, propriété attribuée en base avec bail et génération |
+| Incidents | un seul cas « redémarrage » | déconnexion, arrêt planifié (pendules figées), panne (dernier point d'horloge sûr) |
+| Migrations | au démarrage | une fois, par le déploiement, en deux temps |
+| Préproduction | sur la machine de production possible | éphémère dans l'intégration continue |
+| Sécurité | — | Docker contourne ufw, sémaphore argon2id, jetons tous hachés, révocation, énumération, `X-Forwarded-For`, TLS client testé, sauvegardes sans droit d'effacer, pipeline verrouillé |
+| Mots de passe | 10 caractères | 15 (NIST) |
+| Identifiants | 8 caractères base62 | UUID v4 |
+| Capacités et coûts | paliers chiffrés | protocole d'essai de charge ; coûts à confirmer |
+| Déménagement | « moins d'une heure » | écritures fermées avant la bascule, durée mesurée |
+| Questions ouvertes | 9 | tranchées (section 2) |
