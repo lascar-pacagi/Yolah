@@ -16,6 +16,9 @@ Gravité utilisée dans les listes de contrôle : **bloquant** (avant le jalon i
   handicaps (pièces enfermées, points d'avance) et, quand il existera, le deck builder
   (section 18). Une partie est décrite par un **réglage** ; ajouter un mode ne change ni
   le protocole ni le stockage.
+- **Une application mobile** (Android, puis iOS) faite pour jouer sur le serveur :
+  la même base de code, sans les grandes IA ni la stratégie parfaite de Baby Yolah
+  (section 20).
 - **Une base de puzzles** sur le serveur, où le développeur dépose facilement de
   nouveaux puzzles depuis l'éditeur de l'application ou en ligne de commande ;
   l'application les télécharge (section 19).
@@ -48,7 +51,7 @@ deck builder (prévu dans la conception, ouvert quand ses règles seront fixées
 | Deck builder | Prévu dès maintenant dans le réglage, le protocole (actions) et le stockage ; ouvert quand ses règles et ses prix seront fixés (section 18.3) | développeur |
 | Puzzles | Base sur le serveur, dépôt par l'éditeur ou un outil en ligne de commande, résolus dans l'application (section 19) | développeur |
 | Connexion | **Email vérifié + mot de passe** seulement ; table de comptes extensible | les deux |
-| Plateformes | **Linux puis Windows** au lancement, macOS ensuite, mobiles après (trousseaux, suspensions réseau, exigences des boutiques) | les deux |
+| Plateformes | **Linux puis Windows** au lancement, macOS ensuite ; **application mobile** légère (Android puis iOS) dont le but est de jouer sur le serveur, préparée dès maintenant (section 20) | les deux, complété par le développeur |
 | Nom | « Yolah en ligne », sur un sous-domaine `play.` du domaine Yolah (HTTP et WSS au même endroit) | Astra |
 | Dépôt | `server/` dans le dépôt Yolah (tests C++ ↔ Go, protocole synchronisé). Secrets seulement dans l'environnement protégé de production ; si le dépôt est public, la configuration de production et les seuils anti-triche dans un petit dépôt privé | les deux |
 | Production | **Promotion manuelle** du digest testé ; automatique seulement après des exercices de retour arrière réussis | les deux |
@@ -575,7 +578,8 @@ partitionnement quand le volume l'impose.
 | Stockage S3 des sauvegardes | quelques €/mois au plus au début |
 | Domaine | ~10 €/an |
 | Emails transactionnels | offre gratuite aux premiers volumes |
-| GitHub Actions, ghcr.io, surveillance externe | gratuits à ce volume (selon forfait) |
+| GitHub Actions, ghcr.io, surveillance externe | gratuits à ce volume (selon forfait ; les machines macOS de GitHub Actions, pour construire l'application iOS, consomment plus vite les minutes gratuites) |
+| Boutiques (application mobile) | Google Play : 25 $ une fois ; Apple : 99 $ par an |
 
 Trafic, IPv4, conservation et coût d'une restauration à chiffrer au lancement.
 
@@ -600,6 +604,8 @@ Trafic, IPv4, conservation et coût d'une restauration à chiffrer au lancement.
    venir tôt : pas de temps réel).
 8. **Défis** : Baby Yolah et handicaps entre deux joueurs, non classés.
 9. **Deck builder** : quand ses règles et ses prix seront fixés (section 18.3).
+10. **Application mobile** : profil de construction mobile, interface tactile,
+    Android en test fermé, puis iOS (section 20).
 
 Reporté : autres cadences, variantes en file, mobiles, connexions tierces,
 correspondance, services séparés, haute disponibilité.
@@ -739,6 +745,69 @@ joueur, **pas à un classement compétitif** ; un classement des puzzles (comme 
 viendra seulement si l'on accepte cette limite. Limite de débit : 60 tentatives par
 heure et par compte.
 
+## 20. L'application mobile
+
+### 20.1 Le but et le contenu
+L'application mobile sert à **jouer sur le serveur** (file, défis, tous les modes de la
+section 18) et aux **puzzles** ; ce n'est pas le laboratoire d'IA de l'application de
+bureau. Même code C++/SDL3 (SDL3 vise Android et iOS), construit avec un **profil
+mobile** (option CMake `YOLAH_MOBILE`) :
+
+| Embarqué | Pas embarqué |
+|---|---|
+| le moteur et les règles ; le client réseau | libtorch, les joueurs ResNet (MCTS ResNet, ResNet intuitif, AlphaZero) |
+| **le joueur dev** (minimax NNUE, réseau quantifié de ~5 Mo), sur un ou deux threads, avec des niveaux de force par budget de nœuds : jouer hors ligne, et adversaire des puzzles | la stratégie parfaite de Baby Yolah (« Joueur parfait ») et ses tables |
+| **le solveur exact** de fin de partie (du code seul, sans données), adversaire des puzzles qui le désignent (vitesse à mesurer sur téléphone) | les autres IA du roster, l'éditeur de puzzles, les outils d'analyse et les visualisations de réseaux |
+
+Sur mobile, **seuls les puzzles dont l'adversaire est dev ou le solveur exact** sont
+proposés ; les autres sont masqués. Le champ `opponent` du fichier de l'éditeur suffit :
+l'application mobile filtre le catalogue (section 19.3).
+
+### 20.2 Ce qu'il faut adapter dans l'application
+- **Interface tactile** : l'interface actuelle suppose une souris ; les descriptions au
+  survol n'existent pas au doigt (appui long à la place), cibles plus grandes, format
+  portrait, zones sûres (encoche, barre de gestes), textes lisibles sur petit écran.
+  C'est le gros du travail.
+- **Poids des ressources** : 354 Mo aujourd'hui (illustrations 236 Mo, cartes 105 Mo).
+  Version mobile : images réduites à la taille d'affichage et compressées, seulement
+  les thèmes utiles ; objectif sous 150 Mo pour le premier téléchargement, le reste
+  téléchargé à la demande (packs de ressources des boutiques, ou depuis le serveur et
+  son CDN).
+- **Cycle de vie** : une application en arrière-plan perd sa connexion (iOS la
+  suspend en quelques secondes, Android en mode économie d'énergie). La pendule
+  continue (section 8.4) : l'application prévient avant de quitter une partie en cours,
+  et se reconnecte dès son retour au premier plan (`SDL_EVENT_WILL_ENTER_FOREGROUND`).
+- **Jeton** dans le trousseau du système : Keychain (iOS,
+  `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`), Android Keystore (et
+  `allowBackup` désactivé pour ce fichier).
+- **TLS** : vérification stricte avec le magasin de certificats du système ou un
+  bundle Mozilla embarqué et à jour ; le test de refus d'un certificat invalide
+  (section 10.2) tourne aussi sur les deux systèmes. Pas d'épinglage de certificat
+  (le renouvellement de Let's Encrypt le casserait).
+
+### 20.3 Ce que le mobile demande au serveur
+- **Plusieurs versions en circulation** : les boutiques retardent les mises à jour ;
+  le serveur accepte le protocole courant et le précédent (section 7.2), et `GET
+  /status` donne une version minimale **par plateforme** pour demander une mise à jour
+  sans couper les autres.
+- **Notifications** (plus tard : défi reçu, adversaire trouvé, et le jeu par
+  correspondance s'il vient) : un module `push` du serveur, qui écrit directement à
+  FCM (Android) et APNs (iOS), et une table des jetons d'appareil ; aucune donnée
+  personnelle dans le texte des notifications. Pas nécessaire pour jouer en file.
+- **Suppression du compte** : dans l'application (Apple, Google), et une **page web**
+  publique (Google) — déjà prévues (section 10.7).
+- Boutiques : étiquettes de confidentialité (Apple), formulaire Data Safety (Google),
+  classification d'âge (basse : ni discussion, ni achat, ni publicité).
+
+### 20.4 Construire et publier
+- **Android d'abord** : se construit sous Linux (NDK), se teste en dehors de la boutique
+  (APK envoyé aux testeurs), puis test fermé sur Google Play.
+- **iOS ensuite** : la construction et la signature demandent macOS ; une machine
+  macOS de GitHub Actions s'en charge (pas besoin d'un Mac à soi), avec envoi sur
+  TestFlight pour les tests.
+- Les deux dans l'intégration continue : construction à chaque push, publication sur
+  validation manuelle ; clés de signature dans les secrets de l'environnement protégé.
+
 ## Annexe A. Schéma SQL de départ
 
 Esquisse (Astra, complétée), non exécutée : à intégrer avec goose et à tester. Durées
@@ -871,6 +940,11 @@ CREATE TABLE decks (                  -- deck builder (plus tard) : les paquets 
   id uuid PRIMARY KEY, user_id uuid NOT NULL REFERENCES users, name text NOT NULL,
   card_set_version integer NOT NULL, cards integer[] NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE push_tokens (            -- application mobile (plus tard) : notifications
+  session_id uuid PRIMARY KEY REFERENCES sessions, platform text NOT NULL CHECK (platform IN ('android','ios')),
+  token text NOT NULL, updated_at timestamptz NOT NULL DEFAULT now()
 );
 
 CREATE TABLE reports (
