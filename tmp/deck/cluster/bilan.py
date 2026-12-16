@@ -63,6 +63,34 @@ if header("ar", "ar. Cartes seules, profondeur 3, selon la valeur d'une carte en
         cells = [f"{x[0]:+.2f} ({x[3]:.0f})" if x else "" for x in xs]
         print(f"| {nm(c)} | " + " | ".join(cells) + f" | {spread:.2f} |")
 
+if header("tp", "tp. Cartes jouables dès le premier coup : profils de timing (profondeur 3)"):
+    r = plan.results("tp")
+    ch = plan.chosen_profiles()
+    print("Profil r0:pente : ce que vaut pour l'IA la carte en main, max(0, r0 + pente × (cases libres − 20) / 36) points. "
+          "V % (demi-point par nul), gain entre parenthèses ; en gras le profil retenu (le commun 0.5:0 sauf écart apparié significatif).\n")
+    print("| Carte | " + " | ".join(f"{a}:{b}" for a, b in plan.PROFILES) + " |")
+    print("|---|" + "---|" * len(plan.PROFILES))
+    for c in plan.timed_cards():
+        cells = []
+        for prof in plan.PROFILES:
+            x = r.get(plan.tp_label(c, prof))
+            cell = f"{x[2]:.1f} ({x[0]:+.2f})" if x else ""
+            cells.append(f"**{cell}**" if cell and ch.get(c) == prof else cell)
+        if any(cells):
+            print(f"| {nm(c)} | " + " | ".join(cells) + " |")
+
+if header("tpb", "tpb. Profil retenu, profondeur 4, autres ouvertures"):
+    r, a = plan.results("tpb"), plan.results("a")
+    ch = plan.chosen_profiles()
+    print("Le gain qui fixe le prix. Pour comparaison, la phase a (profondeur 4, cartes jouables à 28 cases libres ou moins).\n")
+    print("| Carte | profil | gain | V% | jouée | phase a |")
+    print("|---|---|---|---|---|---|")
+    for c in sorted(ch, key=lambda c: -(r.get(f"tpb_{c}") or (-99,))[0]):
+        x, y = r.get(f"tpb_{c}"), a.get(f"solo_d4_{c}")
+        if x:
+            print(f"| {nm(c)} | {ch[c][0]}:{ch[c][1]} | {x[0]:+.2f} ± {x[1]:.2f} | {x[2]:.1f} | {x[3]:.0f} | "
+                  + (f"{y[0]:+.2f}" if y else "") + " |")
+
 if header("b", "b. Contres (profondeur 3)"):
     r = plan.results("b")
     print("Gain de la main du contre face à l'attaquant ; entre parenthèses, l'écart à la main vide.\n")

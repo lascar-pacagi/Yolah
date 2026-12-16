@@ -4,6 +4,8 @@
 
     python3 cluster/plan.py a        every card alone against an empty hand, depths 3 and 4
     python3 cluster/plan.py ar       the same at depth 3 with a card in hand worth 0 and 1 point
+    python3 cluster/plan.py tp       (cards from the first move) every card alone with six timing profiles, depth 3
+    python3 cluster/plan.py tpb      (after tp) the profile chosen for each card, on other openings, depth 4
     python3 cluster/plan.py b        the counters against the big cards
     python3 cluster/plan.py b2       the counters by category against their category
     python3 cluster/plan.py b3       the Blindages: a card and its Blindage against a counter (hidden hands)
@@ -122,21 +124,20 @@ def results(phase):
 
 
 def gains():
-    """The gain of each card alone: depth 4 if measured, else depth 3. The AI plays a card
-    sooner or later depending on the value it gives a card in hand (reserve); a player picks
-    the right moment, so the gain at depth 3 with the best reserve (phase ar) replaces the
-    one with 0.5 when higher, and the difference is added to the gain at depth 4."""
-    r, rr = results("a"), results("ar")
+    """The gain of each card alone. With cards playable from the first move: the gain of
+    phase tpb (its timing profile chosen in tp, measured on other openings at depth 4, so
+    that the choice does not inflate it). Otherwise the gain of phase a (depth 4 if measured,
+    else depth 3; the AI plays cards when at most 28 squares are free)."""
+    r, rb = results("a"), results("tpb")
     g = {}
     for c in cards():
+        if f"tpb_{c}" in rb:
+            g[c] = rb[f"tpb_{c}"][0]
+            continue
         for d in (4, 3):
             if f"solo_d{d}_{c}" in r:
                 g[c] = r[f"solo_d{d}_{c}"][0]
                 break
-        base = r.get(f"solo_d3_{c}")
-        best = max((rr[k][0] for k in (f"solo_d3_r{x}_{c}" for x in RESERVES) if k in rr), default=None)
-        if c in g and base and best is not None:
-            g[c] += max(0.0, best - base[0])
     return g
 
 
@@ -193,6 +194,93 @@ def phase_a():
 
 
 RESERVES = (0, 1)
+# Timing profiles (phase tp): r0 and slope of the value of the card in hand,
+# max(0, r0 + slope × (free squares − 20) / 36) points; (0.5, 0) is the common reserve.
+PROFILES = [(0, 0), (0.5, 0), (1, 0), (0.5, 2.5), (0.5, 5), (0.5, 10)]
+BASE_PROFILE = (0.5, 0)
+TIMED_COMMON = "--eval nnue --reserve 0.5 --bonus 2"   # no --threshold: cards from the first move
+N_TP, N_TPB = 200, 500
+PERMANENT = {70, 72, 74, 75, 86, 87, 88}               # objectives that never stay in hand
+
+
+def timed_cards():
+    """The cards a player keeps in hand and chooses when to play (not the counters, Jokers
+    and Blindages, whose moment is the opponent's card, nor the permanent objectives)."""
+    reactive = set(COUNTERS) | set(TARGETED) | set(SHIELDED) | {103}
+    return [c for c in sorted(cards()) if c not in reactive | PERMANENT]
+
+
+def tp_label(c, prof):
+    return f"tp_{c}_r{prof[0]}_s{prof[1]}"
+
+
+def timed_solo(label, c, prof, d, n, seed):
+    return (label, f"solo --cards {c} --n {n} --depth {d} --card-plies {d} --seed {seed} {TIMED_COMMON}"
+                   f" --profile {c}:{prof[0]}:{prof[1]}")
+
+
+def openings(phase, label):
+    """{seed: (gain, win)} of a task, from its --dump file (results/<phase>/<id>.tsv)."""
+    man = os.path.join(MAN, phase + ".tsv")
+    for line in open(man):
+        i, lab, _ = line.rstrip("\n").split("\t")
+        if lab == label:
+            f = os.path.join(RES, phase, f"{i}.tsv")
+            if not os.path.exists(f):
+                return {}
+            out = {}
+            for l in open(f):
+                sd, g, w, _ = l.split("\t")
+                out[int(sd)] = (float(g), float(w))
+            return out
+    return {}
+
+
+def paired(x, y, k):
+    """Mean and 95 % half-width of x − y over the openings of both (k: 0 gain, 1 win)."""
+    seeds = sorted(set(x) & set(y))
+    if len(seeds) < 2:
+        return None
+    d = [x[s][k] - y[s][k] for s in seeds]
+    m = sum(d) / len(d)
+    v = sum((a - m) ** 2 for a in d) / (len(d) - 1)
+    return m, 1.96 * (v / len(d)) ** 0.5
+
+
+def chosen_profiles():
+    """{card: profile}. The profile with the best wins (a draw half a win), the gain breaking
+    ties; it replaces the common one only if its paired difference with it is significant
+    (on the wins, or on the gain when both win nearly always), else the common one stays."""
+    out = {}
+    for c in timed_cards():
+        runs = {prof: openings("tp", tp_label(c, prof)) for prof in PROFILES}
+        if any(not r for r in runs.values()):
+            continue
+        mean = lambda r, k: sum(v[k] for v in r.values()) / len(r)
+        best = max(PROFILES, key=lambda p: (round(mean(runs[p], 1), 3), mean(runs[p], 0)))
+        base = runs[BASE_PROFILE]
+        choice = BASE_PROFILE
+        if best != BASE_PROFILE:
+            k = 0 if mean(base, 1) > 0.95 and mean(runs[best], 1) > 0.95 else 1
+            m, h = paired(runs[best], base, k)
+            if m - h > 0:
+                choice = best
+        out[c] = choice
+    return out
+
+
+def phase_tp():
+    """Cards from the first move: every card kept in hand, alone against an empty hand, with
+    each timing profile, depth 3, the same openings (seed 101) for all."""
+    write("tp", [timed_solo(tp_label(c, prof), c, prof, 3, N_TP, 101) for prof in PROFILES for c in timed_cards()])
+
+
+def phase_tpb():
+    """The profile chosen for each card in tp, at depth 4, on other openings (seed 5001)."""
+    ch = chosen_profiles()
+    if len(ch) < len(timed_cards()) // 2:
+        sys.exit("phase tp not finished enough")
+    write("tpb", [timed_solo(f"tpb_{c}", c, ch[c], 4, N_TPB, 5001) for c in sorted(ch)])
 
 
 def phase_ar():
@@ -310,7 +398,7 @@ if __name__ == "__main__":
             for c in sorted(p):
                 f.write(f"{c}\t{names[c]}\t{p[c]}\n")
         print(open(os.path.join(HERE, "prices.tsv")).read())
-    elif what in ("a", "ar", "b", "b2", "b3", "c", "d"):
+    elif what in ("a", "ar", "tp", "tpb", "b", "b2", "b3", "c", "d"):
         globals()["phase_" + what]()
     else:
         print(__doc__)

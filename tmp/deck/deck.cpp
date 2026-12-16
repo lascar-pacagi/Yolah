@@ -231,8 +231,12 @@ struct Child {
 };
 
 struct Rules {
-    int threshold = 28;   // the cards are allowed when at most this many squares are free
+    int threshold = 64;   // the AI plays cards only when at most this many squares are free (64: always)
     int reserve = 500;    // the value of a card still in hand for the AI (1000 = a point)
+    // The value of card c in hand, per card (--profile): max(0, r0 + slope × (free − 20) / 36),
+    // r0 = reserve and slope = 0 unless given. A positive slope keeps the card for the end.
+    int r0[NB_CARDS], slope[NB_CARDS];
+    bool profiled = false;
     int card_plies = 2;   // the AI searches the cards in the first plies only
     int bonus = 2;        // points of an objective reached
     int eval = 0;         // 0: the minimax heuristic, 1: the network of dev
@@ -342,6 +346,7 @@ void check_objectives(St& c, int side) {
     c.reached[side] |= c.p.bitboard(uint8_t(side)) & c.targets[side];
     for (int o = 1; o < 256; o <<= 1) {
         if (!(c.obj[side] & o) || (c.obj_done[side] & o) || o == O_DERNIER) continue;
+        if (c.blind == side && (c.perm[side] & o)) continue;   // unknown to the searching side
         if (!reached(c, side, uint8_t(o))) continue;
         c.obj_done[side] |= uint8_t(o);
         Raw r(c.p);
@@ -444,6 +449,14 @@ int position_value(const Yolah& y, int side) {
         float v = NET->value(acc, y);
         return int(NET_SCALE * (y.current_player() == side ? v : -v));
     }
+    // The heuristic lists the moves of both sides in the engine's MoveList (MAX_NB_MOVES); a
+    // card can make more (pieces moved to the open centre early): the mobility instead.
+    Raw r(y);
+    uint64_t occ = r.occ(), fr = r.free();
+    int mob[2] = {0, 0};
+    for (int t = 0; t < 2; t++)
+        for (uint64_t b = r.pc[t]; b; b &= b - 1) mob[t] += std::popcount(attacks_bb(Square(std::countr_zero(b)), occ) & fr);
+    if (std::max(mob[0], mob[1]) >= Yolah::MAX_NB_MOVES) return 100 * (mob[side] - mob[1 - side]);
     return heuristic::evaluation(uint8_t(side), y);
 }
 // Static value for `side`: the position plus the score (a point = 1000).
@@ -452,8 +465,19 @@ inline int stat(const Yolah& y, int side) {
 }
 // The same with the cards still in hand (RULES.reserve each) and the progress towards the
 // objectives.
+// The cards in hand of side t; those of a hand the searching side does not see count
+// RULES.reserve each.
+int hand_value(const St& s, int t) {
+    if (!RULES.profiled || s.blind == t) return RULES.reserve * hpop(s.hand[t]);
+    int f = free_count(s), v = 0;
+    for (Hand h = s.hand[t]; h; h &= h - 1) {
+        int c = hctz(h);
+        v += std::max(0, RULES.r0[c] + RULES.slope[c] * (f - 20) / 36);
+    }
+    return v;
+}
 inline int stat(const St& s, int side) {
-    return stat(s.p, side) + RULES.reserve * (hpop(s.hand[side]) - hpop(s.hand[1 - side]))
+    return stat(s.p, side) + hand_value(s, side) - hand_value(s, 1 - side)
          + progress(s, side) - progress(s, 1 - side);
 }
 
@@ -1519,11 +1543,13 @@ void children(const St& s, const Hist& h, bool cards, std::vector<Child>& out) {
         return;
     }
     g.normal();
+    bool slides = !out.empty();
     bool may = !s.rest[side] && free_count(s) <= RULES.threshold && !(s.emb_turns[side] && s.emb_kind[side] == 1);
     if (cards && may && side != s.blind)
         for (Hand hand = s.hand[side]; hand; hand &= hand - 1) g.card(uint8_t(hctz(hand)));
-    if (out.empty()) {
-        // No action: a pass. It counts for the end unless the side only waited for its rest.
+    if (!slides) {
+        // No slide: a pass, also with cards (they are optional). It counts for the end unless
+        // the side only waited for its rest.
         Child c; c.s = s;
         c.s.p.play(Move::none());
         // Nor does the pass of a side whose slides are restricted for a while.
@@ -1679,6 +1705,8 @@ struct Stat {
     double wci() const { double m = wmean(); return 1.96 * std::sqrt(std::max(0.0, wins2 / n - m * m) / n); }
 };
 
+std::string DUMP;   // --dump: a file where each opening of a duel adds "seed gain win used"
+
 // Hand a against hand b over n openings, each played with both colours.
 // gain = (a's score − b's), averaged over the two games of an opening.
 Stat duel(Hand a, Hand b, int n, uint64_t seed0, int depth, int opening) {
@@ -1695,6 +1723,16 @@ Stat duel(Hand a, Hand b, int n, uint64_t seed0, int depth, int opening) {
         double u = ((rb[i].used[0] > 0) + (rw[i].used[1] > 0)) / 2.0;
         st.add(g, w, u);
     }
+    if (!DUMP.empty())
+        if (FILE* f = fopen(DUMP.c_str(), "a")) {
+            for (int i = 0; i < n; i++) {
+                double g = (rb[i].diff - rw[i].diff) / 2.0;
+                double w = ((rb[i].diff > 0) + 0.5 * (rb[i].diff == 0) + (rw[i].diff < 0) + 0.5 * (rw[i].diff == 0)) / 2.0;
+                double u = ((rb[i].used[0] > 0) + (rw[i].used[1] > 0)) / 2.0;
+                fprintf(f, "%llu\t%.1f\t%.2f\t%.1f\n", (unsigned long long)(seed0 + i), g, w, u);
+            }
+            fclose(f);
+        }
     return st;
 }
 
@@ -1729,8 +1767,18 @@ int main(int argc, char** argv) {
     };
     int n = int(opt("--n", 200)), depth = int(opt("--depth", 3)), opening = int(opt("--opening", 4));
     uint64_t seed = uint64_t(opt("--seed", 1));
-    RULES.threshold = int(opt("--threshold", 28));
+    RULES.threshold = int(opt("--threshold", 64));
     RULES.reserve = int(1000 * opt("--reserve", 0.5));
+    for (int c = 0; c < NB_CARDS; c++) RULES.r0[c] = RULES.reserve, RULES.slope[c] = 0;
+    // --profile "c:r0:slope,...": the value of these cards in hand, in points
+    for (std::string pr = sopt("--profile", ""); !pr.empty();) {
+        size_t j = pr.find(','); std::string tok = pr.substr(0, j);
+        int c; double r0, sl;
+        if (sscanf(tok.c_str(), "%d:%lf:%lf", &c, &r0, &sl) == 3 && c > 0 && c < NB_CARDS)
+            RULES.r0[c] = int(1000 * r0), RULES.slope[c] = int(1000 * sl), RULES.profiled = true;
+        pr = j == std::string::npos ? "" : pr.substr(j + 1);
+    }
+    DUMP = sopt("--dump", "");
     RULES.card_plies = int(opt("--card-plies", 2));
     RULES.bonus = int(opt("--bonus", 2));
     RULES.eval = sopt("--eval", "heur") == "nnue";
@@ -1856,6 +1904,7 @@ int main(int argc, char** argv) {
         }
     } else {
         printf("deck list | check | game --black 1,10 --white 19 | solo [--cards 1,2] | duel --a 1,2 --b 3 | tournament --decks \"A:1,2,3;B:4,5,6\"\n"
-               "options: --n openings, --depth plies, --card-plies plies, --threshold free squares, --reserve pts, --opening plies, --seed, --threads\n");
+               "options: --n openings, --depth plies, --card-plies plies, --threshold free squares, --reserve pts,\n"
+               "  --profile c:r0:slope,..., --opening plies, --seed, --threads, --dump file\n");
     }
 }

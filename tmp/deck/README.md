@@ -31,10 +31,14 @@ Run the commands from `tmp/deck`.
 The AI is an alpha-beta search at fixed depth. Its leaves are valued with:
 - with `--eval nnue`, dev's network: a value in [−1, 1], counted as 4 points per unit (it does not see the score); otherwise, the minimax heuristic;
 - 1 point = 1000;
-- 0.5 point for each card in hand;
+- the cards in hand: 0.5 point each (`--reserve`), or per card with `--profile c:r0:slope,...`: max(0, r0 + slope × (free squares − 20) / 36) points, so that a positive slope keeps the card for the end of the game. The cards of a hidden hand count `--reserve` each;
 - the progress towards the objectives.
 
 At equal depth, the network wins 97 % of its games against the heuristic (`evalduel`, 200 games, depths 2 and 3).
+
+The cards can be played from the first move; choosing the moment is part of the player's skill. `--threshold N` only limits the AI: it plays cards when at most N squares are free (28 in phases a to b3). A side with no slide may pass even with cards in hand. In a search with hidden hands, the permanent objectives of the opponent give no points until they are revealed. `--dump file` adds a line per opening of a duel (seed, gain, win, card played) for paired comparisons.
+
+The engine's move list holds at most 75 moves; a card played early can give a side more. The heuristic, which lists them, is then replaced by the mobility difference (the network does not list moves).
 
 ## The new rules
 
@@ -113,6 +117,9 @@ On the cluster, `git pull` the repository. Then, from a login node, in `tmp/deck
 
     bash cluster/run.sh submit a       # 216 tasks: each card alone (not the Blindages), depths 3 and 4, 1000 openings × 2 colours
     bash cluster/run.sh submit ar      # 216 tasks: the same at depth 3, a card in hand worth 0 and 1 point to the AI
+    bash cluster/run.sh submit tp      # 498 tasks, cards from the first move: 83 cards × 6 timing profiles, depth 3,
+                                       # 200 openings (seed 101), a few minutes each
+    bash cluster/run.sh submit tpb     # (after tp) 83 tasks: the profile chosen for each card, depth 4, 500 other openings
     bash cluster/run.sh submit b       # 78 tasks: 10 counters, 2 Jokers and the empty hand against 6 big cards, depth 3
     bash cluster/run.sh submit b2      # 66 tasks: each counter by category against its category and one card outside it,
                                        # the empty hand and Annulation against the same cards
@@ -126,9 +133,11 @@ Cards added later: `python3 cluster/plan.py <phase>` appends their tasks after t
 
 The AI values a card still in hand at 0.5 point (`--reserve`), which decides when it plays it. The best moment differs from card to card: measured locally (500 openings, depth 3), Météores gains +4.0 with a reserve of 0 and +3.3 with 1, Percée +2.8 and +3.6. Phase ar measures every card with 0 and 1.
 
+**Timing.** The rules let a card be played from the first move; choosing the moment is the player's skill, so a card is priced on its value when played at a good moment. Phases a to b3 let the AI play cards only when at most 28 squares are free, which undervalues the cards of the opening (Sillage +0.43 at 28, +0.99 at 40) and hides the AI's timing mistakes (allowed from the start, Pont falls to +1.4 because it is spent at once). Phase tp gives each card kept in hand six timing profiles, the value of the card in hand being max(0, r0 + slope × (free squares − 20) / 36) points: (r0, slope) = (0, 0), (0.5, 0), (1, 0), (0.5, 2.5), (0.5, 5), (0.5, 10). Locally (200 openings, depth 3), the slope 5 brings Pont from +1.36 to +3.06 and Saut libre from +2.73 to +3.92. The profile with the best wins is kept if its paired difference with the common one (0.5, 0) is significant over the openings (each task writes them in `results/<phase>/<id>.tsv`), else the common one. Phase tpb then measures that profile at depth 4 on other openings, so that the choice does not inflate the gain that sets the price. The counters, Jokers and Blindages (their moment is the opponent's card) and the permanent objectives (never in hand) are not timed.
+
 Once a and b are done:
 
-    python3 cluster/plan.py prices     # price = 2 × gain at depth 4, at least 1, plus what the best reserve (ar) adds at depth 3;
+    python3 cluster/plan.py prices     # price = 2 × gain at depth 4 (tpb if measured, else a), at least 1;
                                        # counters: their gain in b;
                                        # Blindage: a quarter of its gain against the counter (a category: an eighth)
     bash cluster/run.sh submit c       # pairs (interactions), small cards against a big one at equal price

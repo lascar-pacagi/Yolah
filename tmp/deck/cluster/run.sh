@@ -65,7 +65,7 @@ resubmit)
     q=$(queued "$phase")
     submit "$phase" "$(tasks_todo "$phase" | grep -vxF -f <(echo "$q") | ranges)" ;;
 status)
-    for phase in ${2:-a ar b b2 b3 c d}; do
+    for phase in ${2:-a ar tp tpb b b2 b3 c d}; do
         m="$HERE/manifests/$phase.tsv"
         [ -f "$m" ] || continue
         total=$(wc -l < "$m")
@@ -85,13 +85,14 @@ worker)
     Y="$YOLAH_DIR" ARCH=x86-64-v3 OUT="$tmp/deck" sh "$tmp/build.sh"
     mkdir -p "$HERE/results/$phase"
     out="$HERE/results/$phase/$id.txt"
+    rm -f "$HERE/results/$phase/$id.tsv"   # the result of each opening (--dump), for paired comparisons
     {
         echo "# $label"
         echo "# $args"
         echo "# node $(hostname), $(date -Is)"
         # shellcheck disable=SC2086
         start=$SECONDS
-        "$tmp/deck" $args --threads $CPUS --net "$YOLAH_DIR/models/nnue_persp_k8_them_g046_qat_ib4f_ref2u_az20_distill.quantized.txt" 2>&1
+        "$tmp/deck" $args --threads $CPUS --dump "$HERE/results/$phase/$id.tsv" --net "$YOLAH_DIR/models/nnue_persp_k8_them_g046_qat_ib4f_ref2u_az20_distill.quantized.txt" 2>&1
         echo "# $((SECONDS - start)) s"
         echo "# STATUS=OK"
     } > "$out.tmp"
