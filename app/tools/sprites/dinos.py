@@ -77,6 +77,50 @@ def sd_thin(rx, ry, rz):
     return lambda p: torch.maximum(f(p), torch.linalg.norm(p, dim=-1) - R)
 
 
+def sd_kite(t, hy, hz, r=0.0):
+    """A thin plate t thick along x, shaped in the yz plane as a rhombus of half-diagonals
+    hy, hz whose corners are rounded by r (in the plane: the plate stays thin); bounded
+    like sd_thin."""
+    L = math.hypot(hy, hz)
+    b = torch.tensor([hz - r * L / hy, hy - r * L / hz])   # the rhombus inset by r
+    bb = float(b @ b)
+
+    def f(p):
+        q = torch.stack((p[:, 2].abs(), p[:, 1].abs()), dim=-1)
+        h = torch.clamp(((b[0] - 2 * q[:, 0]) * b[0] - (b[1] - 2 * q[:, 1]) * b[1]) / bb, -1, 1)
+        c = 0.5 * torch.stack((b[0] * (1 - h), b[1] * (1 + h)), dim=-1)
+        d2 = torch.linalg.norm(q - c, dim=-1) * torch.sign(q[:, 0] * b[1] + q[:, 1] * b[0] - b[0] * b[1]) - r
+        w = torch.stack((d2, p[:, 0].abs() - t), dim=-1)
+        d = torch.clamp(w.max(dim=-1).values, max=0) + torch.linalg.norm(torch.clamp(w, min=0), dim=-1)
+        return torch.maximum(d, torch.linalg.norm(p, dim=-1) - max(hy, hz) - t)
+    return f
+
+
+def sd_leaf(t, H, r=0.004):
+    """A thin plate t thick along x, shaped in the yz plane like a leaf from y = 0 (its base)
+    to y = H (its tip): a broad round body and a tapered point, joined in the plane (no seam);
+    bounded like sd_thin."""
+    rc, cy = 0.33 * H, 0.38 * H                  # the round body
+    ty, hy, hz = 0.6 * H, 0.4 * H, 0.2 * H      # the point: a rhombus up to y = H
+    L = math.hypot(hy, hz)
+    b = torch.tensor([hz - r * L / hy, hy - r * L / hz])
+    bb = float(b @ b)
+    k = 0.12 * H
+
+    def f(p):
+        dc = torch.linalg.norm(torch.stack((p[:, 2], p[:, 1] - cy), dim=-1), dim=-1) - rc
+        q = torch.stack((p[:, 2].abs(), (p[:, 1] - ty).abs()), dim=-1)
+        h = torch.clamp(((b[0] - 2 * q[:, 0]) * b[0] - (b[1] - 2 * q[:, 1]) * b[1]) / bb, -1, 1)
+        c = 0.5 * torch.stack((b[0] * (1 - h), b[1] * (1 + h)), dim=-1)
+        dr = torch.linalg.norm(q - c, dim=-1) * torch.sign(q[:, 0] * b[1] + q[:, 1] * b[0] - b[0] * b[1]) - r
+        e = torch.clamp(0.5 + 0.5 * (dr - dc) / k, 0, 1)          # smooth union in the plane
+        d2 = dr * (1 - e) + dc * e - k * e * (1 - e)
+        w = torch.stack((d2, p[:, 0].abs() - t * (1.2 - 0.6 * torch.clamp(p[:, 1] / H, 0, 1))), dim=-1)
+        d = torch.clamp(w.max(dim=-1).values, max=0) + torch.linalg.norm(torch.clamp(w, min=0), dim=-1)
+        return torch.maximum(d, torch.sqrt(p[:, 0] ** 2 + (p[:, 1] - H / 2) ** 2 + p[:, 2] ** 2) - H / 2 - t)
+    return f
+
+
 def flat(c, rough=0.6):
     def pat(pl, pw, n):
         return {"albedo": srgb(c) * (0.85 + 0.25 * fbm(pw * 50, 2))[:, None]}
@@ -277,29 +321,37 @@ def stegosaurus(anim, t, side):
     sc = Scene()
     base(sc, side)
     m = skin("#6a7a48", "#d0c89a", 70, spots="#4a5a32")
-    root, hd, tp = quad(sc, anim, t, m, Lf=0.17, Lb=0.3, bw=0.13, bh=0.16, bl=0.26, leg_r=0.045,
-                        neck=((0, -0.02, 0.04), (0, -0.05, 0.1), (0, -0.07, 0.15)), neck_r=(0.07, 0.04),
-                        head_pitch=0.35 if anim != "win" else -0.2,
-                        tail=((0, 0, 0), (0, 0.06, -0.2), (0, 0.06, -0.38), (0, 0.04 + (0.1 if anim == "win" else 0), -0.55)), tail_r=0.09)
-    sc.add(sd_ellipsoid(0.034, 0.03, 0.06), m, hd)
-    sc.add(sd_ellipsoid(0.024, 0.02, 0.05), m, hd * T(0, -0.01, 0.05), blend=0.02)
+    # high hips, but the front legs long enough for the head to stay clear of the ground
+    root, hd, tp = quad(sc, anim, t, m, Lf=0.2, Lb=0.27, bw=0.13, bh=0.16, bl=0.26, leg_r=0.045,
+                        neck=((0, 0.0, 0.05), (0, -0.01, 0.11), (0, -0.01, 0.17)), neck_r=(0.075, 0.045),
+                        head_pitch=0.2 if anim != "win" else -0.25,
+                        tail=((0, 0, 0), (0, 0.04, -0.2), (0, 0.04, -0.38), (0, 0.02 + (0.1 if anim == "win" else 0), -0.55)), tail_r=0.09)
+    # the head: small for the body but long and low, a narrow snout ending in a beak
+    sc.add(sd_ellipsoid(0.046, 0.042, 0.065), m, hd * T(0, 0.006, 0.01), blend=0.02)
+    sc.add(sd_ellipsoid(0.032, 0.028, 0.06), m, hd * T(0, -0.006, 0.075), blend=0.025)
+    sc.add(sd_ellipsoid(0.022, 0.012, 0.03), Mat("#3a3428", rough=0.5), hd * T(0, -0.02, 0.115), blend=0.01)
+    sc.add(sd_ellipsoid(0.026, 0.008, 0.045), MOUTH, hd * T(0, -0.026, 0.07))
     for sgn in (-1, 1):
-        sc.add(sd_sphere(0.009), EYE, hd * T(0.026 * sgn, 0.012, 0.02))
-    # the plates: two alternating rows, the biggest above the hips
+        sc.add(sd_ellipsoid(0.012, 0.009, 0.013), m, hd * T(0.03 * sgn, 0.022, 0.025), blend=0.008)   # the brow
+        sc.add(sd_sphere(0.009), EYE, hd * T(0.033 * sgn, 0.012, 0.03))
+        sc.add(sd_sphere(0.0045), PUPIL, hd * T(0.0405 * sgn, 0.012, 0.033))
+    # the plates: two alternating rows of leaf-shaped plates, a broad round body and a point,
+    # leaning a little towards the tail, splayed outwards, the biggest above the hips
     def plate_mat():
         def pat(pl, pw, n):
-            e = torch.clamp(pl[:, 1] / 0.1, 0, 1)[:, None]
-            return {"albedo": srgb("#7a8a52") * (1 - e) + srgb("#c0582e") * e}
-        return Mat("#a05a2e", rough=0.55, pattern=pat)
+            e = torch.clamp((pl[:, 1] - 0.02) / 0.1, 0, 1)[:, None]
+            return {"albedo": srgb("#6e7c48") * (1 - e) + srgb("#c65a2c") * e}
+        return Mat("#a05a2e", rough=0.5, pattern=pat)
     pm = plate_mat()
-    for i in range(9):
-        u = i / 8
-        z = 0.26 * (1 - u) - 0.28 * u
-        h = 0.045 + 0.075 * math.sin(math.pi * (0.15 + 0.75 * u))
-        sx = 0.025 if i % 2 else -0.025
-        y = 0.14 + 0.03 * math.sin(math.pi * u) - 0.02 * u
-        sc.add(sd_thin(0.008, h, h * 0.8), pm, root * T(sx, y + h * 0.55, z) * RZ(-sx * 4))
-    # the thagomizer: four spikes at the end of the tail
+    n = 10
+    for i in range(n):
+        u = i / (n - 1)
+        z = 0.29 * (1 - u) - 0.29 * u
+        H = 0.09 + 0.1 * math.sin(math.pi * (0.12 + 0.78 * u))
+        sx = 1 if i % 2 else -1
+        y = 0.115 + 0.025 * math.sin(math.pi * u) - 0.015 * u
+        sc.add(sd_leaf(0.006, H), pm, root * T(0.022 * sx, y, z) * RZ(-sx * 0.12) * RX(0.22))
+    # the thagomizer: four spikes at the end of the tail, splayed outwards
     tip = tp[-2]
     for sx in (-1, 1):
         for dz in (0.0, 0.06):
