@@ -1,0 +1,129 @@
+#ifdef ENABLE_ONNX
+#include "resnet_onnx.h"
+#include <algorithm>
+#include <filesystem>
+#include <stdexcept>
+#include <unordered_map>
+
+namespace nn {
+
+namespace {
+    // The devices, best first, and their names in ONNX Runtime.
+    struct Device { const char *name, *provider; };
+    constexpr Device DEVICES[] = {
+        {"coreml", "CoreMLExecutionProvider"}, {"cuda", "CUDAExecutionProvider"},
+        {"directml", "DmlExecutionProvider"}, {"cpu", "CPUExecutionProvider"},
+    };
+
+    bool has_provider(const std::string& provider) {
+        const auto all = Ort::GetAvailableProviders();
+        return std::find(all.begin(), all.end(), provider) != all.end();
+    }
+}
+
+ResNetOnnx::ResNetOnnx(const std::string& filename, const std::string& device, size_t preferred_batch)
+    : env(ORT_LOGGING_LEVEL_ERROR, "yolah"), wanted(device), preferred_batch(std::max<size_t>(1, preferred_batch)) {
+    load(filename);
+}
+
+std::vector<ResNetOnnx::Net> ResNetOnnx::open(const std::string& file, const std::string& device) const {
+    std::vector<size_t> sizes{0};
+    if (device == "coreml") {
+        sizes = {1, 16, preferred_batch};
+        std::sort(sizes.begin(), sizes.end());
+        sizes.erase(std::unique(sizes.begin(), sizes.end()), sizes.end());
+        std::erase_if(sizes, [&](size_t n) { return n > preferred_batch; });
+    }
+    std::vector<Net> res;
+    for (size_t n : sizes) {
+        Ort::SessionOptions options;
+        options.SetGraphOptimizationLevel(ORT_ENABLE_ALL);
+        if (n) options.AddFreeDimensionOverrideByName("batch", int64_t(n));
+        if (device == "coreml") {
+            // The GPU: the Neural Engine is 18 times slower on this network (M5 Max, batch 64).
+            options.AppendExecutionProvider("CoreML", std::unordered_map<std::string, std::string>{
+                {"ModelFormat", "MLProgram"}, {"MLComputeUnits", "CPUAndGPU"}, {"RequireStaticInputShapes", "1"}});
+        } else if (device == "cuda") {
+            options.AppendExecutionProvider_CUDA(OrtCUDAProviderOptions{});
+        } else if (device == "directml") {
+            options.DisableMemPattern();              // required by DirectML, like
+            options.SetExecutionMode(ORT_SEQUENTIAL); // this mode
+            options.AppendExecutionProvider("DML", {});
+        }
+        const std::filesystem::path path(file);       // its c_str(): wide on Windows, as ONNX Runtime wants
+        res.push_back({n, Ort::Session(env, path.c_str(), options)});
+    }
+    return res;
+}
+
+void ResNetOnnx::load(const std::string& file) {
+    std::lock_guard lock(mutex);
+    if (!std::filesystem::exists(file)) throw std::runtime_error("ResNetOnnx: cannot open " + file);
+    std::string errors;
+    bool known = false;
+    for (const Device& d : DEVICES) {
+        if (wanted != "auto" && wanted != d.name) continue;
+        known = true;
+        if (!has_provider(d.provider)) { errors += std::string("\n  ") + d.name + ": not in this ONNX Runtime"; continue; }
+        try {
+            std::vector<Net> opened = open(file, d.name);
+            // Each session once: the compilation for the GPU, and a device that does not work is seen here.
+            const Yolah start;
+            const Move none = Move::none();
+            for (Net& net : opened) {
+                const std::vector<Request> in(std::max<size_t>(1, net.batch), Request{&start, &none, 1});
+                std::vector<Result> out(in.size());
+                run(net, in, out);
+            }
+            nets = std::move(opened);
+            dev = d.name;
+            filename = file;
+            return;
+        } catch (const Ort::Exception& e) {
+            errors += std::string("\n  ") + d.name + ": " + e.what();
+        }
+    }
+    if (!known) throw std::invalid_argument("ResNetOnnx: unknown device \"" + wanted + "\"");
+    throw std::runtime_error("ResNetOnnx: cannot run " + file + errors);
+}
+
+void ResNetOnnx::reload(const std::string& file) { load(file); }
+
+std::string ResNetOnnx::info() const { return "ResNetOnnx (" + filename + ", " + dev + ")"; }
+
+// in.size() ≤ net.batch (or any size when net.batch is 0); the rest of the batch is padding.
+void ResNetOnnx::run(Net& net, std::span<const Request> in, std::span<Result> out) {
+    const size_t n = std::max(in.size(), net.batch);
+    input.assign(n * INPUT_FLOATS, 0.0f);
+    for (size_t i = 0; i < in.size(); i++) encode_planes(*in[i].state, &input[i * INPUT_FLOATS]);
+    const int64_t shape[4] = {int64_t(n), PLANES, 8, 8};
+    static const Ort::MemoryInfo memory = Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault);
+    const Ort::Value x = Ort::Value::CreateTensor<float>(memory, input.data(), input.size(), shape, 4);
+    const char* in_names[] = {"planes"};
+    const char* out_names[] = {"value", "policy"};
+    const auto outputs = net.session.Run(Ort::RunOptions{nullptr}, in_names, &x, 1, out_names, 2);
+    const float* v = outputs[0].GetTensorData<float>();
+    const float* p = outputs[1].GetTensorData<float>();
+    for (size_t i = 0; i < in.size(); i++) {
+        out[i].value = v[i];
+        const float* row = p + i * NUM_ACTIONS;
+        for (uint16_t m = 0; m < in[i].nb_moves; m++) out[i].logits[m] = row[action_index(in[i].moves[m])];
+    }
+}
+
+void ResNetOnnx::evaluate(std::span<const Request> in, std::span<Result> out) {
+    if (out.size() < in.size()) throw std::invalid_argument("ResNetOnnx::evaluate: output span too small");
+    std::lock_guard lock(mutex);
+    while (!in.empty()) {
+        // the smallest batch that holds what is left, else the largest
+        auto net = std::find_if(nets.begin(), nets.end(), [&](const Net& s) { return s.batch == 0 || s.batch >= in.size(); });
+        if (net == nets.end()) --net;
+        const size_t n = net->batch ? std::min(in.size(), net->batch) : in.size();
+        run(*net, in.first(n), out.first(n));
+        in = in.subspan(n);
+        out = out.subspan(n);
+    }
+}
+
+} // namespace nn
+#endif // ENABLE_ONNX

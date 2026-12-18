@@ -24,6 +24,10 @@
 #                          use the CPU backend (the .bin weights of
 #                          nnue/resnet_export.py), much slower.
 #   -DYOLAH_APP_TORCH=OFF  never use libtorch.
+#   -DYOLAH_APP_ONNX=ON    (default) without libtorch, ONNX Runtime (downloaded)
+#                          runs these networks: CoreML on macOS, the CPU
+#                          elsewhere, or CUDA with -DYOLAH_ONNX_CUDA=ON. Their
+#                          .onnx weights: nnue/resnet_export.py --onnx.
 # ────────────────────────────────────────────────────────────────────────────
 cmake_minimum_required(VERSION 3.20)
 project(YolahApp CXX C)
@@ -36,6 +40,8 @@ if(NOT CMAKE_BUILD_TYPE)
 endif()
 
 option(YOLAH_APP_TORCH "libtorch (GPU) backend for the ResNet players" ON)
+option(YOLAH_APP_ONNX "ONNX Runtime backend for the ResNet players, when libtorch is not used" ON)
+option(YOLAH_ONNX_CUDA "ONNX Runtime with CUDA 13 (Linux, Windows; a large download)" OFF)
 option(YOLAH_FETCH_SDL3 "Download and build SDL3 instead of using an installed one" OFF)
 option(YOLAH_PORTABLE "A binary for other machines: no -march=native (x86: AVX2, FMA, BMI2)" OFF)
 set(YOLAH_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/.." CACHE PATH "The Yolah repository (engine and AI sources)")
@@ -88,6 +94,41 @@ if(YOLAH_APP_TORCH)
     endif()
 endif()
 
+# ONNX Runtime: the official binaries.
+set(YOLAH_ONNX_FOUND OFF)
+if(YOLAH_APP_ONNX AND NOT YOLAH_TORCH_FOUND)
+    set(_ort_version 1.32.0)
+    if(APPLE AND CMAKE_SYSTEM_PROCESSOR MATCHES "arm64")
+        set(_ort osx-arm64-${_ort_version}.tgz)
+        set(_ort_sha 8ddca23f532b9d4fbb279ba9b08dab6c0ac94fdc9aec2eb44a1db7049216c043)
+    elseif(WIN32 AND YOLAH_ONNX_CUDA)
+        set(_ort win-x64-gpu_cuda13-${_ort_version}.zip)
+        set(_ort_sha caa79b622b24861cfd8f0ad91d3e17eedad7dfc1bb9b23f6bdff70fa5a0f2351)
+    elseif(WIN32)
+        set(_ort win-x64-${_ort_version}.zip)
+        set(_ort_sha aaa1d04fcf86bd31e84b90bc0cbde80e632bd0720dcc5d8ba05c4fe45c09d127)
+    elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64" AND YOLAH_ONNX_CUDA)
+        set(_ort linux-x64-gpu_cuda13-${_ort_version}.tgz)
+        set(_ort_sha f7f4bdaa2db5edd0652e9c205f2cba18317f74af3bf2fdeefa34b5af160f10f0)
+    elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64")
+        set(_ort linux-x64-${_ort_version}.tgz)
+        set(_ort_sha bb169b7e374731730d2ae406fb39de7be4b315f413a9132efe896261c31bb503)
+    endif()
+    if(_ort)
+        include(FetchContent)
+        FetchContent_Declare(onnxruntime
+            URL https://github.com/microsoft/onnxruntime/releases/download/v${_ort_version}/onnxruntime-${_ort}
+            URL_HASH SHA256=${_ort_sha}
+            SOURCE_SUBDIR none)   # binaries: nothing to build
+        FetchContent_MakeAvailable(onnxruntime)
+        find_library(YOLAH_ONNX_LIB onnxruntime PATHS ${onnxruntime_SOURCE_DIR}/lib NO_DEFAULT_PATH REQUIRED)
+        set(YOLAH_ONNX_FOUND ON)
+        message(STATUS "ONNX Runtime: ${YOLAH_ONNX_LIB}")
+    else()
+        message(STATUS "ONNX Runtime: no binary for this system, the ResNet players will run on the CPU")
+    endif()
+endif()
+
 set(R "${YOLAH_ROOT}")
 set(ENGINE_SOURCES
     ${R}/game/game.cpp ${R}/game/magic.cpp ${R}/game/move.cpp ${R}/game/zobrist.cpp
@@ -109,6 +150,9 @@ set(ENGINE_SOURCES
 )
 if(YOLAH_TORCH_FOUND)
     list(APPEND ENGINE_SOURCES ${R}/nnue/resnet_torch.cpp)
+endif()
+if(YOLAH_ONNX_FOUND)
+    list(APPEND ENGINE_SOURCES ${R}/nnue/resnet_onnx.cpp)
 endif()
 add_library(yolah_engine STATIC ${ENGINE_SOURCES})
 target_include_directories(yolah_engine PUBLIC
@@ -136,6 +180,10 @@ else()
     target_include_directories(yolah_engine PUBLIC ${simde_SOURCE_DIR})
 endif()
 target_compile_options(yolah_engine PRIVATE ${YOLAH_ARCH_FLAGS} -ffast-math -funroll-loops -w)
+# clang takes -ffast-math at its word: a comparison with an infinity may give anything. GCC: unchanged.
+if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    target_compile_options(yolah_engine PRIVATE -fno-finite-math-only)
+endif()
 target_link_libraries(yolah_engine PUBLIC OpenMP::OpenMP_CXX Threads::Threads Boost::headers)
 if(TBB_FOUND)
     target_link_libraries(yolah_engine PUBLIC TBB::tbb)
@@ -144,6 +192,12 @@ if(YOLAH_TORCH_FOUND)
     target_compile_definitions(yolah_engine PUBLIC ENABLE_TORCH)
     target_include_directories(yolah_engine PUBLIC ${TORCH_INCLUDE_DIRS})
     target_link_libraries(yolah_engine PUBLIC ${TORCH_LIBRARIES})
+endif()
+
+if(YOLAH_ONNX_FOUND)
+    target_compile_definitions(yolah_engine PUBLIC ENABLE_ONNX)
+    target_include_directories(yolah_engine PUBLIC ${onnxruntime_SOURCE_DIR}/include)
+    target_link_libraries(yolah_engine PUBLIC ${YOLAH_ONNX_LIB})
 endif()
 
 # ── the application ─────────────────────────────────────────────────────────

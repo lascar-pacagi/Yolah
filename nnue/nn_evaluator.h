@@ -10,11 +10,13 @@
 //   • the raw policy logits of *exactly the legal moves*, in the order they
 //     were given. Softmax (with an optional temperature) is done by the search.
 //
-// Two backends implement this interface:
+// Three backends implement this interface:
 //   nnue/resnet.h        — pure C++ (Eigen + OpenMP), no external dependency,
 //                          loads the .bin written by nnue/resnet_export.py;
 //   nnue/resnet_torch.h  — libtorch/TorchScript, GPU capable, built only with
-//                          -DENABLE_TORCH=ON, loads the .ts from the same script.
+//                          -DENABLE_TORCH=ON, loads the .ts from the same script;
+//   nnue/resnet_onnx.h   — ONNX Runtime (CoreML, CUDA, DirectML, CPU), built only
+//                          with ENABLE_ONNX, loads the .onnx from the same script.
 // plus a wrapper:
 //   nnue/batched_evaluator.h — merges the requests of several search threads
 //                          into one large batch before calling a backend.
@@ -108,9 +110,10 @@ public:
 };
 
 // Build an evaluator from the player's JSON config:
-//   "backend"    : "cpu" (default) | "torch"
-//   "weights"    : path to the .bin (cpu) or .ts (torch) exported file
-//   "device"     : torch only — "cuda" (default if available) | "cpu"
+//   "backend"    : "cpu" (default) | "torch" | "onnx"
+//   "weights"    : path to the .bin (cpu), .ts (torch) or .onnx (onnx) exported file
+//   "device"     : torch — "cuda" (default if available) | "cpu"
+//                  onnx — "auto" (default) | "coreml" | "cuda" | "directml" | "cpu"
 //   "fp16"       : torch only — run the network in half precision (default true on cuda)
 //   "nb eval threads" : cpu only — OpenMP threads used inside one evaluate() (0 = all)
 //   "batch size" : preferred batch size reported to the search (default backend specific)

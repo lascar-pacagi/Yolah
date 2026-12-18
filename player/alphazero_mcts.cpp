@@ -403,7 +403,7 @@ uint32_t Search::select_child(const Node& node, bool is_root) const {
     const float forced_scale = forced ? prm.forced_playouts_k * total_child_weight : 0.0f;
 
     uint32_t best = 0;
-    float best_score = -std::numeric_limits<float>::infinity();
+    float best_score = std::numeric_limits<float>::lowest();   // not −∞: -ffast-math excludes it, and clang then always returned child 0
     for (uint32_t i = 0; i < nb; i++) {
         const Edge& e = children[i];
         const uint32_t n = e.n.load(std::memory_order_relaxed);
@@ -435,7 +435,7 @@ uint32_t Search::select_child(const Node& node, bool is_root) const {
 
 void Search::priors_from_logits(const nn::Result& result, size_t nb_moves, float* priors) const {
     // Softmax over the legal moves only, with the policy temperature.
-    float max_logit = -std::numeric_limits<float>::infinity();
+    float max_logit = std::numeric_limits<float>::lowest();
     for (size_t m = 0; m < nb_moves; m++) max_logit = std::max(max_logit, result.logits[m]);
     float sum = 0.0f;
     const float inv_t = 1.0f / prm.policy_temperature;

@@ -555,7 +555,8 @@ bool is_baby(const Yolah& start) { return (start.empty_bitboard() & BABY_RING) =
 // assets/ai_roster.json lists the AIs, weakest first: an id, a name, an
 // indicative Elo, a sprite, the engine configuration (a .cfg of config/, the
 // same files as the tournaments) and optional overrides of that
-// configuration ("overrides"; "torch overrides" with YOLAH_APP_TORCH).
+// configuration ("overrides"; "torch overrides" with YOLAH_APP_TORCH,
+// "onnx overrides" with ENABLE_ONNX when their .onnx weights are there).
 // Relative weight paths: "../x" is relative to config/ (the convention of the
 // .cfg files), anything else to the repository.
 // An AI setting the player can change before a game (the "Régler" box of the
@@ -750,7 +751,16 @@ std::vector<AiSpec> load_roster(const fs::path& file) {
 #ifdef YOLAH_APP_TORCH
         apply("torch overrides");
 #else
-        if (e.value("torch only", false)) {   // a network the CPU backend cannot run (the from-to policy head)
+        bool onnx = false;
+#ifdef ENABLE_ONNX
+        // Without its .onnx file: the CPU backend and its .bin, as before.
+        if (e.contains("onnx overrides") && e["onnx overrides"].is_object()
+            && (e.value("torch only", false) || fs::exists(resolve_engine_path(jstr(e["onnx overrides"], "weights"))))) {
+            apply("onnx overrides");
+            onnx = true;
+        }
+#endif
+        if (!onnx && e.value("torch only", false)) {   // a network the CPU backend cannot run (the from-to policy head)
             s.reason = tr("demande la version de l'application avec libtorch (GPU)");
             list.push_back(s);
             continue;

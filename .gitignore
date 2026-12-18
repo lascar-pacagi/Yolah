@@ -13,6 +13,8 @@ build-torch
 # nnue/cnn_resnet_256x30_value_policy.pt (regenerable with nnue/resnet_export.py)
 nnue/cnn_resnet_256x30_value_policy.bin
 nnue/cnn_resnet_256x30_value_policy.ts
+nnue/cnn_resnet_256x30_value_policy.onnx
+models/*.onnx
 # Intermediate PDFs of the TikZ figures (doc/figs/build.sh; the PNGs are kept)
 doc/figs/*.pdf
 models/cnn_resnet_256x30_value_policy.bin

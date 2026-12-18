@@ -52,18 +52,49 @@ cmake --build app/build
   SDOT (`yolah_sdot`, `misc/simd.h`) replaces the emulation of `maddubs` + `madd` in
   `nnue_persp.cpp`, `nnue_quantized.cpp` and `sparse_matvec.h`. It is exact only because the
   activations are in [0, 64]: not to be used in `ffnn.h`, whose inputs go up to 255.
-- The AIs of the roster, 4 moves each: legal moves for all but two. `resnet` was not tested: its
-  weights (`nnue/cnn_resnet_256x30_value_policy.bin`) are exported from a `.pt` kept in Git LFS,
-  not downloaded on this Mac. `intuitive` needs libtorch.
+- The AIs of the roster, 4 moves each: legal moves for all but `intuitive` (below).
+
+## The GPU without libtorch (done on the Mac)
+
+`nnue/resnet_onnx.h`: the backend `"onnx"` (ONNX Runtime 1.32, official binaries downloaded by
+CMake; `-DYOLAH_APP_ONNX=OFF` to do without). Used when libtorch is not. Device `"auto"`: CoreML,
+CUDA, DirectML, else the CPU. Roster: `"onnx overrides"`, applied to the ResNet only if its
+`.onnx` file exists (otherwise the CPU backend and its `.bin`).
+
+The weights are not in the repository (`git lfs pull` for the `.pt`, then, with the Python packages
+torch, numpy, tqdm and onnx):
+
+```
+cd nnue && python3 resnet_export.py --no-ts --onnx        # also rewrites the tracked .test.bin
+python3 resnet_export.py ../models/resnet_ft_512.ts        # a .ts (torch 2.8; torch 2.16 no longer reads them)
+```
+
+Measured on the M5 Max, ResNet 256x30, against the PyTorch vectors of the repository
+(`.test.bin`: value within 1e-6, logits within 2e-5, the same best moves):
+
+| | positions/s, batch 64 |
+|---|---|
+| CoreML, GPU | 4 386 |
+| CoreML, Neural Engine | 246 |
+| ONNX Runtime, CPU | 166 |
+| `ResNetCPU` (Eigen) | 204 |
+
+The MCTS makes about 4 300 simulations/s (2 threads, batch 64).
+
+**A bug found on the way**: `select_child` (`player/alphazero_mcts.cpp`) started from −∞, which
+`-ffast-math` excludes. Compiled by clang, the search then followed the same path for the whole
+batch and played badly, with no error. Now `lowest()`, and `-fno-finite-math-only` with clang.
 
 ## To do
 
 1. On Linux: build again and compare the games (the files changed on the Mac were only checked to
    compile for x86-64-v3 with clang, not run).
-2. On the Mac: the ResNet, with its weights (`git lfs pull`, then `nnue/resnet_export.py`).
-3. The GPU (ONNX Runtime: CoreML on macOS, DirectML on Windows, CUDA on Linux, the CPU otherwise,
-   instead of libtorch).
+2. CUDA (`-DYOLAH_APP_TORCH=OFF -DYOLAH_ONNX_CUDA=ON`, CUDA 13) and DirectML: written, never run.
+   The Windows binaries downloaded have no DirectML: another package is needed. The network is
+   in fp32 there (libtorch: fp16).
+3. `intuitive`: its network (`resnet_ft_512.ts`, 567 MB) is not in the repository: copy it, export
+   it as above, then test it.
 4. The packages (`.dmg`, Windows installer, AppImage) built by GitHub Actions. For the `.dmg`:
-   `libomp.dylib` (Homebrew) and `libSDL3` must go into the bundle, and the assets, `config/` and
+   `libomp.dylib` (Homebrew), `libSDL3` and `libonnxruntime` must go into the bundle, and the assets, `config/` and
    the networks too (today their paths are those of the repository).
 5. The site (GitHub Pages: the book with Quarto, the application, donations).

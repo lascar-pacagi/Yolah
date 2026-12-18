@@ -2,7 +2,7 @@
 resnet_export.py — export the trained two-headed ResNet (cnn_resnet_256x30_
 value_policy.pt) for C++ inference by the AlphaZero-style MCTS player.
 
-Three artefacts are produced next to the checkpoint:
+Up to four artefacts are produced next to the checkpoint:
 
   1. <name>.bin  — a flat little-endian float32 dump with every BatchNorm
                    folded into the adjacent conv / affine op. This is what the
@@ -11,13 +11,18 @@ Three artefacts are produced next to the checkpoint:
   2. <name>.ts   — a TorchScript module (traced in eval mode) for the optional
                    libtorch backend (nnue/resnet_torch.h, built with
                    -DENABLE_TORCH=ON). This one runs on the GPU.
-  3. <name>.test.bin — a handful of random positions with the exact PyTorch
+  3. <name>.onnx — the same network for ONNX Runtime (nnue/resnet_onnx.h): CoreML
+                   on macOS, CUDA, DirectML on Windows, or the CPU. Its batch
+                   dimension is free, named "batch". With --onnx (needs the
+                   onnx package); from a <name>.ts given instead of the
+                   checkpoint, only this file is written.
+  4. <name>.test.bin — a handful of random positions with the exact PyTorch
                    outputs (value + 4096 policy logits) so the C++ backends can
                    self-check bit-for-bit-ish (see test/alphazero_mcts_check.cpp).
 
 Usage (from the nnue/ directory, the module imports ../server/yolah.py):
 
-    python3 resnet_export.py [checkpoint.pt] [--no-ts] [--nb-test 32]
+    python3 resnet_export.py [checkpoint.pt] [--no-ts] [--onnx] [--nb-test 32]
 
 Binary layout of <name>.bin (all little-endian; float32 unless stated)
 ──────────────────────────────────────────────────────────────────────
@@ -168,6 +173,14 @@ def export_torchscript(net, path):
     print(f"wrote {path} ({os.path.getsize(path) / 1e6:.1f} MB)")
 
 
+def export_onnx(net, path):
+    """The network for ONNX Runtime: input "planes" (batch, 4, 8, 8), outputs "value" (batch), "policy" (batch, 4096)."""
+    torch.onnx.export(net, (torch.zeros(2, 4, 8, 8),), path, dynamo=False, opset_version=17,
+                      input_names=["planes"], output_names=["value", "policy"],
+                      dynamic_axes={n: {0: "batch"} for n in ("planes", "value", "policy")})
+    print(f"wrote {path} ({os.path.getsize(path) / 1e6:.1f} MB)")
+
+
 def random_position(rng, max_plies=60):
     """Play a random game for a random number of plies; return the Yolah state."""
     y = Yolah()
@@ -212,8 +225,14 @@ def main():
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("checkpoint", nargs="?", default="cnn_resnet_256x30_value_policy.pt")
     ap.add_argument("--no-ts", action="store_true", help="skip the TorchScript export")
+    ap.add_argument("--onnx", action="store_true", help="also write the ONNX network")
     ap.add_argument("--nb-test", type=int, default=32, help="number of test vectors")
     args = ap.parse_args()
+
+    if args.checkpoint.endswith(".ts"):   # an exported TorchScript network, of any architecture: its ONNX version only
+        export_onnx(torch.jit.load(args.checkpoint, map_location="cpu").float().eval(),
+                    os.path.splitext(args.checkpoint)[0] + ".onnx")
+        return
 
     sd = torch.load(args.checkpoint, map_location="cpu")
     # Tolerate a DDP-wrapped checkpoint ("module." prefix).
@@ -230,6 +249,8 @@ def main():
         export_bin(net, sd, base + ".bin")
     if not args.no_ts:
         export_torchscript(net, base + ".ts")
+    if args.onnx:
+        export_onnx(net, base + ".onnx")
     if not net.global_pool:
         export_test_vectors(net, base + ".test.bin", args.nb_test)
 

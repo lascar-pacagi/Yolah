@@ -4,6 +4,9 @@
 #ifdef ENABLE_TORCH
 #include "resnet_torch.h"
 #endif
+#ifdef ENABLE_ONNX
+#include "resnet_onnx.h"
+#endif
 #include <stdexcept>
 #include <thread>
 
@@ -28,7 +31,14 @@ std::unique_ptr<Evaluator> make_evaluator(const json& j) {
         throw std::invalid_argument("backend \"torch\" requires a build with -DENABLE_TORCH=ON");
 #endif
     }
-    throw std::invalid_argument("unknown backend \"" + backend + "\" (expected \"cpu\" or \"torch\")");
+    if (backend == "onnx") {
+#ifdef ENABLE_ONNX
+        return std::make_unique<ResNetOnnx>(weights, j.value("device", std::string("auto")), j.value("batch size", size_t(64)));
+#else
+        throw std::invalid_argument("backend \"onnx\" requires a build with ENABLE_ONNX (app/CMakeLists.txt: YOLAH_APP_ONNX)");
+#endif
+    }
+    throw std::invalid_argument("unknown backend \"" + backend + "\" (expected \"cpu\", \"torch\" or \"onnx\")");
 }
 
 } // namespace nn
