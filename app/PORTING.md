@@ -103,11 +103,36 @@ changes, except the files modified since. Tested with the repository and Homebre
 
 ## To do
 
-1. On Linux: build again and compare the games (the files changed on the Mac were only checked to
-   compile for x86-64-v3 with clang, not run).
-2. CUDA (`-DYOLAH_APP_TORCH=OFF -DYOLAH_ONNX_CUDA=ON`, CUDA 13) and DirectML: written, never run.
-   The Windows binaries downloaded have no DirectML: another package is needed. The network is
-   in fp32 there (libtorch: fp16).
+1. ~~On Linux: build again and compare the games.~~ Done (WSL2, GCC, after the Mac's commits):
+   - the deck prototype, `-march=native` and `-march=x86-64-v3`: the same 100 games as the
+     reference (columns 1 to 11; 17 970 200 nodes, as on the Mac);
+   - the application with libtorch (CUDA): builds; full games dev against resnet, mcts_nnue
+     against intuitive (ResNet 512 on the GPU), nnue193 against features (`--scene game
+     --screenshot`);
+   - the application with `-DYOLAH_APP_TORCH=OFF -DYOLAH_PORTABLE=ON`: ONNX Runtime downloaded
+     and linked; a full game dev against resnet (no `.onnx` exported here: the CPU backend).
+   - after 1d8f8cf: both builds again, and every AI of the roster plays a few legal moves (random,
+     beginner, monte_carlo, basic_minmax, mcts, minmax, features, mcts_nnue, intuitive, nnue193,
+     dev, solver, resnet, baby).
+2. CUDA (`-DYOLAH_APP_TORCH=OFF -DYOLAH_ONNX_CUDA=ON`): run on Linux (WSL2, RTX 3080, driver 610).
+   The CUDA 13 libraries from pip (`nvidia-cuda-runtime`, `nvidia-cublas`, `nvidia-cudnn-cu13`,
+   `nvidia-cufft`, `nvidia-curand`) on `LD_LIBRARY_PATH`. ResNet 256x30 against its `.test.bin`:
+
+   | | value error | logit error | best moves | positions/s, batch 64 | batch 256 |
+   |---|---|---|---|---|---|
+   | CUDA (TF32, the default) | 6e-3 | 2e-2 | same | 3 713 | 4 423 |
+   | CUDA, `NVIDIA_TF32_OVERRIDE=0` | 3e-6 | 2e-5 | same | 2 697 | 3 495 |
+   | ONNX Runtime, CPU | 4e-7 | 1e-5 | same | 17 | |
+
+   On Ampere and later, cuDNN computes the convolutions in TF32 by default: errors of the order
+   of libtorch's fp16, within 2e-3 only without it (`use_tf32 = 0` in the CUDA provider's options
+   would make it exact; the speed is that of the M5 Max either way). A full game in the
+   application, dev against resnet, with the `.onnx` next to the weights.
+   On WSL, libraries of a Linux driver (580) in `/lib/x86_64-linux-gnu` made the PTX JIT crash at
+   the first `cudaMalloc`; the WSL driver's folder (`/usr/lib/wsl/drivers/nv_dispig...`) first on
+   `LD_LIBRARY_PATH` avoids them. The packaged application should not depend on that.
+   DirectML: written, never run; the Windows binaries downloaded have no DirectML, another
+   package is needed.
 3. The other packages (Windows installer, AppImage), and all of them built by GitHub Actions.
    For a `.dmg` given to others: Homebrew's `libomp` requires the macOS it was built for (26), so
    build it for an older one; an Apple Developer identity and a notarization, or the user must
