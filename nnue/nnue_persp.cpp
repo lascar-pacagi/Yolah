@@ -39,6 +39,8 @@ static inline __m256i m256_haddx8(__m256i sum0, __m256i sum1, __m256i sum2, __m2
 static inline void dot_accumulate(__m256i& acc, __m256i a, __m256i b) {
 #if defined (USE_VNNI)
     acc = _mm256_dpbusd_epi32(acc, a, b);
+#elif defined (YOLAH_SDOT)
+    acc = yolah_sdot(acc, a, b);
 #else
     __m256i product0 = _mm256_maddubs_epi16(a, b);
     product0 = _mm256_madd_epi16(product0, _mm256_set1_epi16(1));

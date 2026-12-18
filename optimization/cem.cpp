@@ -3,7 +3,7 @@
 #include <random>
 #include <chrono>
 #include <algorithm>
-#include <execution>
+#include "../misc/parallel.h"
 #include <iterator>
 #include <iostream>
 #include "indicators.h"
@@ -109,7 +109,7 @@ void NoisyCrossEntropyMethod::run() {
                 population[i][j] = transform(j, distributions[j](generator));
             }
         }
-        std::for_each(std::execution::par_unseq, begin(fitness_index), end(fitness_index), [&](pair<double, size_t>& p) {
+        parallel_for_each(begin(fitness_index), end(fitness_index), [&](pair<double, size_t>& p) {
             auto i = std::distance(&fitness_index.data()[0], &p);
             p.first = fitness(population[i], population);
         });

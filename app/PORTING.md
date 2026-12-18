@@ -20,20 +20,50 @@ code compiled is the same as before.
     with NEON it is vectorised.
   - the application builds with `-DYOLAH_PORTABLE=ON -DYOLAH_APP_TORCH=OFF`.
 
-## To do on the Mac (Apple Silicon)
+## Done on the Mac (Apple Silicon, M5 Max, Apple clang)
 
-1. Dependencies: `brew install cmake ninja libomp boost`. Apple clang has no OpenMP of its own;
-   CMake may need `-DOpenMP_ROOT=$(brew --prefix libomp)`.
-2. Build:
-   ```
-   cmake -S app -B app/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DYOLAH_APP_TORCH=OFF
-   cmake --build app/build
-   ./app/build/yolah_app
-   ```
-3. Fix what does not compile with clang/libc++ on macOS (GCC-only builtins or headers,
-   `malloc.h` is already behind `__linux__`).
-4. Check the NNUE with NEON against x86: the same games (the deck prototype's
-   `duel --games`, see `tmp/deck/README.md`, compared with a file made on Linux), and the speed.
-5. Then: the GPU (ONNX Runtime: CoreML on macOS, DirectML on Windows, CUDA on Linux, the CPU
-   otherwise, instead of libtorch), the packages (`.dmg`, Windows installer, AppImage) built by
-   GitHub Actions, and the site (GitHub Pages: the book with Quarto, the application, donations).
+Build (`libomp` is found through `brew --prefix`, no option needed):
+
+```
+brew install cmake ninja libomp boost
+cmake -S app -B app/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DYOLAH_APP_TORCH=OFF
+cmake --build app/build
+./app/build/yolah_app
+```
+
+- Fixed for clang/libc++:
+  - `std::execution::par_unseq` (absent from libc++): `misc/parallel.h`, an OpenMP loop there, the
+    same call as before with libstdc++;
+  - `_pext_u64` (BMI2, not in SIMDe): a loop in `misc/simd.h`;
+  - the denormals flags of `nnue/resnet.cpp`: the FZ bit of FPCR on ARM;
+  - `--screenshot`: SDL's `dummy` video driver (`offscreen` wants EGL on macOS).
+- NNUE with NEON against x86: the same 100 games as the file made on Linux (moves, cards, nodes;
+  17 970 200 nodes), with Apple clang and with GCC 16. From `tmp/deck`:
+  `deck duel --a 11 --b 28 --n 50 --seed 101 --depth 3 --card-plies 3 --eval nnue --games out.g`,
+  then compare columns 1 to 11 (the 12th is the time).
+- Speed of these games, per thread (6 threads here; the thread count of the Linux file is not known):
+
+  | | thousands of nodes/s |
+  |---|---|
+  | Linux file, AVX2 | 119 |
+  | Mac, SIMDe alone | 61 |
+  | Mac, SIMDe and SDOT | 145 |
+
+  SDOT (`yolah_sdot`, `misc/simd.h`) replaces the emulation of `maddubs` + `madd` in
+  `nnue_persp.cpp`, `nnue_quantized.cpp` and `sparse_matvec.h`. It is exact only because the
+  activations are in [0, 64]: not to be used in `ffnn.h`, whose inputs go up to 255.
+- The AIs of the roster, 4 moves each: legal moves for all but two. `resnet` was not tested: its
+  weights (`nnue/cnn_resnet_256x30_value_policy.bin`) are exported from a `.pt` kept in Git LFS,
+  not downloaded on this Mac. `intuitive` needs libtorch.
+
+## To do
+
+1. On Linux: build again and compare the games (the files changed on the Mac were only checked to
+   compile for x86-64-v3 with clang, not run).
+2. On the Mac: the ResNet, with its weights (`git lfs pull`, then `nnue/resnet_export.py`).
+3. The GPU (ONNX Runtime: CoreML on macOS, DirectML on Windows, CUDA on Linux, the CPU otherwise,
+   instead of libtorch).
+4. The packages (`.dmg`, Windows installer, AppImage) built by GitHub Actions. For the `.dmg`:
+   `libomp.dylib` (Homebrew) and `libSDL3` must go into the bundle, and the assets, `config/` and
+   the networks too (today their paths are those of the repository).
+5. The site (GitHub Pages: the book with Quarto, the application, donations).

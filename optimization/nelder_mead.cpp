@@ -2,7 +2,7 @@
 #include <random>
 #include <chrono>
 #include "misc.h"
-#include <execution>
+#include "../misc/parallel.h"
 #include <iterator>
 #include <sstream>
 #include <iomanip>
@@ -106,7 +106,7 @@ void NelderMead::run() {
         }
         vector<double> fitnesses(NB_POINTS);    
         auto compute_fitnesses = [&]{
-            std::for_each(std::execution::par_unseq, begin(weights), end(weights), [&](vector<double>& w) {
+            parallel_for_each(begin(weights), end(weights), [&](vector<double>& w) {
                 auto i = std::distance(&weights.data()[0], &w);
                 fitnesses[i] = fitness(w);
             });
@@ -206,7 +206,7 @@ void NelderMead::run() {
             sort();
         }
     };
-    std::for_each(std::execution::par_unseq, begin(starting_points_ids), end(starting_points_ids), [&](size_t id) {
+    parallel_for_each(begin(starting_points_ids), end(starting_points_ids), [&](size_t id) {
         one_path(id);        
     });
 }

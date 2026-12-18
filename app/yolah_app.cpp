@@ -2770,7 +2770,7 @@ bool pump_arts(double budget) {
             }
             if (!cur.second || !cur.second->lazy) {   // failed, or a workshop drawing (its texture at its first draw)
                 if (cur.second && !g_arts.count(cur.first)) g_arts[cur.first] = std::move(cur.second);
-                cur = {};
+                cur = decltype(cur){};
                 st.placed++;
                 continue;
             }
@@ -2802,7 +2802,7 @@ bool pump_arts(double budget) {
         art.dirty = false;
         if (!g_arts.count(cur.first)) g_arts[cur.first] = std::move(cur.second);
         else for (SDL_Texture* t : made) SDL_DestroyTexture(t);   // (the workshop made it meanwhile)
-        cur = {};
+        cur = decltype(cur){};
         st.placed++;
     }
     if (st.placed >= st.ids.size()) {
@@ -15231,7 +15231,11 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[]) {
     std::sscanf(size.c_str(), "%dx%d", &a->w, &a->h);
     if (!a->screenshot.empty()) {
         // Tests and documentation: no window on screen, software rendering.
+#ifdef __APPLE__
+        SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "dummy");   // macOS: "offscreen" wants OpenGL through EGL
+#else
         SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "offscreen");
+#endif
         SDL_SetHint(SDL_HINT_RENDER_DRIVER, "software");
         a->frames_left = std::stoi(arg_value(argc, argv, "--frames", "30"));
     }

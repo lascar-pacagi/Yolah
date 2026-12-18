@@ -49,6 +49,8 @@ inline constexpr Lut lut{};
 static inline void dot4(__m256i& acc, __m256i a, __m256i b) {
 #if defined (USE_VNNI)
     acc = _mm256_dpbusd_epi32(acc, a, b);
+#elif defined (YOLAH_SDOT)
+    acc = yolah_sdot(acc, a, b);
 #else
     __m256i p = _mm256_maddubs_epi16(a, b);
     p = _mm256_madd_epi16(p, _mm256_set1_epi16(1));
@@ -88,7 +90,7 @@ static inline void matvec(const int8_t* __restrict__ w, const int8_t* __restrict
         return _mm256_set1_epi32(four);
     };
     int i = 0;
-#if !defined (USE_VNNI)
+#if !defined (USE_VNNI) && !defined (YOLAH_SDOT)
     // Two groups at a time: their maddubs products are added in 16 bits before
     // the single madd (no saturation: |64 · 127 · 2| · 2 = 32512 < 32767).
     const __m256i one = _mm256_set1_epi16(1);

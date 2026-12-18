@@ -66,6 +66,8 @@ static inline __m256i m256_haddx8(__m256i sum0, __m256i sum1, __m256i sum2, __m2
 static inline void mm256_dpwssds_avx_epi32(__m256i& acc, __m256i a, __m256i b) {
 #if defined (USE_VNNI)
     acc = _mm256_dpbusd_epi32(acc, a, b);
+#elif defined (YOLAH_SDOT)
+    acc = yolah_sdot(acc, a, b);
 #else
     __m256i product0 = _mm256_maddubs_epi16(a, b);
     __m256i one = _mm256_set1_epi16(1);

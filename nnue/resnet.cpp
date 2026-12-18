@@ -9,8 +9,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <omp.h>
-#include <pmmintrin.h>
-#include <xmmintrin.h>
+#include "../misc/simd.h"   // <immintrin.h> on x86, SIMDe elsewhere
 
 namespace nn {
 
@@ -94,8 +93,14 @@ inline void im2col(const float* __restrict h, float* __restrict col, size_t n, i
 // crtfastmath.o, but only for the main thread and only if it is on the link
 // line — the CMake LTO link line does not have it).
 inline void flush_denormals() {
+#if defined(__aarch64__)
+    uint64_t fpcr;   // ARM: one flag (FZ, bit 24) for the inputs and the results
+    __asm__ volatile("mrs %0, fpcr" : "=r"(fpcr));
+    __asm__ volatile("msr fpcr, %0" : : "r"(fpcr | (uint64_t(1) << 24)));
+#else
     _MM_SET_FLUSH_ZERO_MODE(_MM_FLUSH_ZERO_ON);
     _MM_SET_DENORMALS_ZERO_MODE(_MM_DENORMALS_ZERO_ON);
+#endif
 }
 
 } // namespace
