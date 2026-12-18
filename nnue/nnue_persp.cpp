@@ -1,7 +1,7 @@
 #include "nnue_persp.h"
 #include <cmath>
 #include <fstream>
-#include <immintrin.h>
+#include "../misc/simd.h"   // <immintrin.h> on x86, SIMDe elsewhere
 #include <stdexcept>
 #include "sparse_matvec.h"
 #include "space_features.h"

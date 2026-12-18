@@ -37,6 +37,7 @@ endif()
 
 option(YOLAH_APP_TORCH "libtorch (GPU) backend for the ResNet players" ON)
 option(YOLAH_FETCH_SDL3 "Download and build SDL3 instead of using an installed one" OFF)
+option(YOLAH_PORTABLE "A binary for other machines: no -march=native (x86: AVX2, FMA, BMI2)" OFF)
 set(YOLAH_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/.." CACHE PATH "The Yolah repository (engine and AI sources)")
 
 # ── SDL3 ────────────────────────────────────────────────────────────────────
@@ -104,7 +105,29 @@ endif()
 add_library(yolah_engine STATIC ${ENGINE_SOURCES})
 target_include_directories(yolah_engine PUBLIC
     ${R}/game ${R}/misc ${R}/player ${R}/nnue ${R}/optimization ${R}/data ${R}/eigen ${R}/vcl)
-target_compile_options(yolah_engine PRIVATE -march=native -mavx2 -ffast-math -funroll-loops -w)
+# The processor: on x86 the networks use AVX2 (-march=native here, or the x86-64-v3 level for a
+# binary given to others: -DYOLAH_PORTABLE=ON); elsewhere (ARM: Apple Silicon...) SIMDe
+# implements the same intrinsics (misc/simd.h), downloaded like SDL3.
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64|amd64|i.86")
+    if(YOLAH_PORTABLE)
+        set(YOLAH_ARCH_FLAGS -march=x86-64-v3)
+    else()
+        set(YOLAH_ARCH_FLAGS -march=native -mavx2)
+    endif()
+else()
+    set(YOLAH_ARCH_FLAGS "")
+    if(NOT YOLAH_PORTABLE AND NOT APPLE)
+        set(YOLAH_ARCH_FLAGS -mcpu=native)
+    endif()
+    include(FetchContent)
+    FetchContent_Declare(simde
+        GIT_REPOSITORY https://github.com/simd-everywhere/simde.git
+        GIT_TAG v0.8.2
+        GIT_SHALLOW TRUE)
+    FetchContent_MakeAvailable(simde)
+    target_include_directories(yolah_engine PUBLIC ${simde_SOURCE_DIR})
+endif()
+target_compile_options(yolah_engine PRIVATE ${YOLAH_ARCH_FLAGS} -ffast-math -funroll-loops -w)
 target_link_libraries(yolah_engine PUBLIC OpenMP::OpenMP_CXX Threads::Threads)
 if(TBB_FOUND)
     target_link_libraries(yolah_engine PUBLIC TBB::tbb)
@@ -118,7 +141,7 @@ endif()
 # ── the application ─────────────────────────────────────────────────────────
 add_executable(yolah_app yolah_app.cpp)
 target_include_directories(yolah_app PRIVATE third_party)
-target_compile_options(yolah_app PRIVATE -march=native -Wall -Wno-unused-function)
+target_compile_options(yolah_app PRIVATE ${YOLAH_ARCH_FLAGS} -Wall -Wno-unused-function)
 target_compile_definitions(yolah_app PRIVATE
     YOLAH_APP_ASSETS="${CMAKE_CURRENT_SOURCE_DIR}/assets"
     YOLAH_APP_ROOT="${YOLAH_ROOT}")

@@ -4,7 +4,7 @@
 #include <cmath>
 #include <algorithm>
 #include <stdexcept>
-#include <immintrin.h>
+#include "../misc/simd.h"   // <immintrin.h> on x86, SIMDe elsewhere
 
 void Small_NNUE_Quantized::load(const std::string& filename) {
     std::ifstream ifs(filename);

@@ -1,7 +1,7 @@
 #ifndef FFNN_H
 #define FFNN_H
 
-#include <immintrin.h>
+#include "../misc/simd.h"   // <immintrin.h> on x86, SIMDe elsewhere
 #include <array>
 #include <cmath>
 #include <cstdint>

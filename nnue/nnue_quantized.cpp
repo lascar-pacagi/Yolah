@@ -15,7 +15,7 @@
 #include <stdlib.h>
 #include <bit>
 #include <algorithm>
-#include <immintrin.h>
+#include "../misc/simd.h"   // <immintrin.h> on x86, SIMDe elsewhere
 #include "sparse_matvec.h"
 
 static constexpr int16_t FACTOR = 64;

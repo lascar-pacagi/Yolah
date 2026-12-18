@@ -13,7 +13,7 @@
 #include <stdlib.h>
 #include <bit>
 #include <algorithm>
-#include <immintrin.h>
+#include "../misc/simd.h"   // <immintrin.h> on x86, SIMDe elsewhere
 #include <cmath>
 #include <stdexcept>
 

@@ -31,7 +31,7 @@
 #include <cmath>
 #include <cstdint>
 #include <fstream>
-#include <immintrin.h>
+#include "../misc/simd.h"   // <immintrin.h> on x86, SIMDe elsewhere
 #include <stdexcept>
 #include <string>
 

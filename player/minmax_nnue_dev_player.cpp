@@ -13,7 +13,7 @@
 #include <bit>
 #include <fstream>
 #include <iostream>
-#include <immintrin.h>
+#include "../misc/simd.h"   // <immintrin.h> on x86, SIMDe elsewhere
 #include "magic.h"
 
 using std::cout, std::endl;

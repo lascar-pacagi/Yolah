@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <cstring>
 #include <bit>
-#include <immintrin.h>
+#include "../misc/simd.h"   // <immintrin.h> on x86, SIMDe elsewhere
 
 // The sparse product of the first hidden layer (doc/nnue_roadmap.qmd, "Sauter
 // les zéros de l'accumulateur"). h1 = clamp(accumulator, 0, 64) is mostly zero

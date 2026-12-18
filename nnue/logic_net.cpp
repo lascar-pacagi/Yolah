@@ -1,7 +1,7 @@
 #include "logic_net.h"
 #include <chrono>
 #include <bit>
-#include <immintrin.h>
+#include "../misc/simd.h"   // <immintrin.h> on x86, SIMDe elsewhere
 #include <format>
 #include <sstream>
 #include <set>
