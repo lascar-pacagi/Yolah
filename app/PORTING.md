@@ -85,6 +85,22 @@ The MCTS makes about 4 300 simulations/s (2 threads, batch 64).
 `-ffast-math` excludes. Compiled by clang, the search then followed the same path for the whole
 batch and played badly, with no error. Now `lowest()`, and `-fno-finite-math-only` with clang.
 
+`intuitive` (ResNet 512x30, `models/resnet_ft_512.ts` in Git LFS, exported as above): same best
+moves as PyTorch on 32 positions (value within 3e-6, logits within 3e-4); 207 positions/s one by
+one, 1,269 in batches of 64; 4 s to load.
+
+The official binaries of ONNX Runtime send usage data to Microsoft by default: `resnet_onnx.cpp`
+sets `ORT_DISABLE_TELEMETRY` before `main`.
+
+## The macOS package (done)
+
+`app/package_macos.sh` writes `app/build/dist/Yolah.app` and its `.dmg`: the libraries in
+`Contents/Frameworks`, the assets (without `cards`), the configurations of the roster and their
+networks in `Contents/Resources`, an ad hoc signature. The icon: `app/packaging/icon.py`.
+The application writes into its assets (puzzles, themes...): packaged, it works on a copy in
+`~/Library/Application Support/Yolah/YolahApp/assets` (`user_assets`), updated when the package
+changes, except the files modified since. Tested with the repository and Homebrew unreadable.
+
 ## To do
 
 1. On Linux: build again and compare the games (the files changed on the Mac were only checked to
@@ -92,9 +108,8 @@ batch and played badly, with no error. Now `lowest()`, and `-fno-finite-math-onl
 2. CUDA (`-DYOLAH_APP_TORCH=OFF -DYOLAH_ONNX_CUDA=ON`, CUDA 13) and DirectML: written, never run.
    The Windows binaries downloaded have no DirectML: another package is needed. The network is
    in fp32 there (libtorch: fp16).
-3. `intuitive`: its network (`resnet_ft_512.ts`, 567 MB) is not in the repository: copy it, export
-   it as above, then test it.
-4. The packages (`.dmg`, Windows installer, AppImage) built by GitHub Actions. For the `.dmg`:
-   `libomp.dylib` (Homebrew), `libSDL3` and `libonnxruntime` must go into the bundle, and the assets, `config/` and
-   the networks too (today their paths are those of the repository).
-5. The site (GitHub Pages: the book with Quarto, the application, donations).
+3. The other packages (Windows installer, AppImage), and all of them built by GitHub Actions.
+   For a `.dmg` given to others: Homebrew's `libomp` requires the macOS it was built for (26), so
+   build it for an older one; an Apple Developer identity and a notarization, or the user must
+   allow the application by hand; perhaps without the 512 network (567 MB of the 828).
+4. The site (GitHub Pages: the book with Quarto, the application, donations).

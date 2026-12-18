@@ -99,6 +99,9 @@
 #ifdef __linux__
 #include <malloc.h>
 #endif
+#ifdef __APPLE__
+#include <copyfile.h>
+#endif
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 
@@ -176,20 +179,69 @@ struct Paths {
 };
 Paths g_paths;
 
-// The assets folder: next to the executable first (an installed or moved
-// application), then the one given at compile time (app/assets).
+// The application writes into its assets (puzzles, levels, themes, drawings, sprites), which a
+// packaged application must not do: it would break its signature, and its folder may be
+// read-only. It works on a copy in the user's folder, made at the first launch (instantly on
+// APFS: clones) and updated when the package changes, except the files modified since.
+// `package`: the folder holding assets/ and BUILD_ID. Empty if the copy failed.
+fs::path user_assets(const fs::path& package, const fs::path& prefs) {
+    auto text = [](const fs::path& p) {
+        std::ifstream f(p, std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>(f), {});
+    };
+    const fs::path from = package / "assets", to = prefs / "assets", stamp = prefs / "assets.build";
+    const std::string build = text(package / "BUILD_ID");
+    std::error_code ec;
+    const bool installed = fs::exists(stamp, ec);
+    if (installed && text(stamp) == build && fs::exists(to / "ai_roster.json", ec)) return to;
+    const fs::file_time_type since = installed ? fs::last_write_time(stamp, ec) : fs::file_time_type::max();
+    try {
+        for (const auto& e : fs::recursive_directory_iterator(from)) {
+            const fs::path dst = to / e.path().lexically_relative(from);
+            if (e.is_directory()) { fs::create_directories(dst); continue; }
+            if (fs::exists(dst) && fs::last_write_time(dst) > since) continue;   // the user's version
+            fs::path tmp = dst;
+            tmp += ".tmp";
+            fs::create_directories(dst.parent_path());
+            fs::remove(tmp);
+#ifdef __APPLE__
+            if (copyfile(e.path().c_str(), tmp.c_str(), nullptr, COPYFILE_CLONE) != 0)
+                throw std::runtime_error("cannot copy " + e.path().string());
+#else
+            fs::copy_file(e.path(), tmp);
+#endif
+            fs::permissions(tmp, fs::perms::owner_write, fs::perm_options::add);
+            fs::rename(tmp, dst);
+        }
+        std::ofstream f(stamp, std::ios::binary);
+        f << build;
+        f.close();
+        if (!f) throw std::runtime_error("cannot write " + stamp.string());
+    } catch (const std::exception& e) {
+        SDL_Log("assets: %s", e.what());
+        return {};
+    }
+    return to;
+}
+
+// Packaged (app/package_macos.sh): assets/, config/, models/ and nnue/ are next to the
+// executable (SDL_GetBasePath: Contents/Resources in a macOS bundle). Otherwise the paths
+// given at compile time, those of the repository; assets/ alone may be next to the executable.
 void init_paths() {
     const char* base = SDL_GetBasePath();
-    fs::path exe = base ? fs::path(base) : fs::path(".");
-    if (fs::exists(exe / "assets" / "ai_roster.json")) g_paths.assets = exe / "assets";
-    else g_paths.assets = YOLAH_APP_ASSETS;
-    g_paths.root = fs::weakly_canonical(fs::path(YOLAH_APP_ROOT));
+    const fs::path exe = base ? fs::path(base) : fs::path(".");
     if (char* pref = SDL_GetPrefPath("Yolah", "YolahApp")) {
         g_paths.prefs = pref;
         SDL_free(pref);
     } else {
         g_paths.prefs = ".";
     }
+    const bool assets_here = fs::exists(exe / "assets" / "ai_roster.json");
+    const bool packaged = assets_here && fs::exists(exe / "BUILD_ID");
+    g_paths.root = packaged ? exe : fs::weakly_canonical(fs::path(YOLAH_APP_ROOT));
+    g_paths.assets = assets_here ? exe / "assets" : fs::path(YOLAH_APP_ASSETS);
+    if (packaged)
+        if (fs::path mine = user_assets(exe, g_paths.prefs); !mine.empty()) g_paths.assets = mine;
 }
 
 // ─── @@UTIL ─────────────────────────────────────────────────────────────────

@@ -1,6 +1,7 @@
 #ifdef ENABLE_ONNX
 #include "resnet_onnx.h"
 #include <algorithm>
+#include <cstdlib>
 #include <filesystem>
 #include <stdexcept>
 #include <unordered_map>
@@ -8,6 +9,15 @@
 namespace nn {
 
 namespace {
+    // The official binaries of ONNX Runtime send usage data to Microsoft unless this variable is
+    // set before their initialization: here, before main (no other thread reads the environment).
+    [[maybe_unused]] const int no_telemetry =
+#ifdef _WIN32
+        _putenv_s("ORT_DISABLE_TELEMETRY", "1");
+#else
+        setenv("ORT_DISABLE_TELEMETRY", "1", 1);
+#endif
+
     // The devices, best first, and their names in ONNX Runtime.
     struct Device { const char *name, *provider; };
     constexpr Device DEVICES[] = {
