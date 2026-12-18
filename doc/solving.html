@@ -694,17 +694,142 @@ print(*sorted(open_tasks))                       # moved to the front of the que
 <div class="col">
 <p>The values of the 304 tasks give the value of the start and of each first move: an <strong>ultra-weak</strong> solution, plus the top of the strategy. To make it <strong>weak</strong>, the moves below the tasks are needed too. Two ways:</p>
 <ul>
-<li><strong>store the policy</strong>: write out how the side that gets the value plays, at its own positions one move, at the other side's every reply (the opponent's mistakes are in the tree). This is what each task does right after its solve, while the table still holds much of the proof (<code>results/policy_i.bin</code>): the winner's policy for a won task, <strong>both sides'</strong> for a drawn one (each side's way to hold the draw). The walk stops at <strong>16 free squares</strong>: below, the solver finds a move live in a fraction of a second. At each position of the policy's side the move is the table's (mapped back from the canonical frame), checked with a null window, else the next one, those leaving the fewest replies first. One record per such position, 28 bytes: the three bitboards (Black, White, holes), the side to move, the move's two squares, the value the side plays for. Positions where a side is blocked are not stored: the result is then decided whatever is played;</li>
+<li><strong>store the policy</strong>: write out how the side that gets the value plays: one move at its own positions, every reply at the other side's (the opponent's mistakes are in the tree). Each task does this right after its solve, while the table still holds much of the proof, into <code>results/policy_i.bin</code>. A won task stores the winner's policy; a drawn one stores <strong>both sides'</strong> (each side's way to hold the draw);</li>
 <li><strong>an oracle</strong>: store nothing, and recompute the prover's move whenever it is needed. At 26 free squares that takes hours, but each move makes the next position cheaper (×3.6 per free square), so playing out a whole game against any defence costs about as much as the first move.</li>
 </ul>
-<p><strong>Following the opponent's mistakes.</strong> In a drawn task, the side holding the draw plays for the draw all along: after a mistake of the opponent (a reply after which it can win) its stored moves still hold the draw, but nothing makes them win. With <code>--track 22</code>, after each opponent reply at 22 free squares or fewer, one null-window test asks whether the side now wins; if so, it plays for the win from there. In a won task it costs nothing (there is nothing above a win); in a drawn one it is dear: locally, on drawn positions of 20 and 22 free squares, the policy then costs about six solves of the position, against a fifth of a solve without it (the replies off the proof have never been searched; about half of them turn out to be mistakes). So the tasks write their policy without it, and only the tasks the program plays through are solved again with it (<code>sixsix_solve.sh track</code>, about 50 tasks, below). Above 22 free squares a mistake is not followed: the side keeps the value it had, and a game that left the draw there may still end in a draw.</p>
-<p><strong>Building the optimal strategy, case by case.</strong> At the top, two plies come from the tasks' values alone (<code>sixsix_solve --top</code>); below, the tasks' policies.</p>
+<p><strong>The policy walk.</strong> <code>Policy::walk(y, side, t)</code> goes down the task's tree for one side <code>S</code> (<code>side</code>), which plays for the value <code>t</code> (+1 a win, 0 a draw). The diagram follows a drawn task for Black:</p>
+</div>
+<div class="diagram wide" id="d-policy"></div>
+<div class="col">
 <ul>
-<li><strong>If the start is a draw.</strong> <em>Black's strategy</em>: a first move all of whose White replies are solved with a value of at least a draw for Black (none won by White); then, in each reply's task, Black's policy (Black's drawing policy in a drawn task, its winning policy in a task White's mistake made won). Among such first moves, the one that leaves White the most losing replies. <em>White's strategy</em>: for each of the 36 first moves, one reply whose task is a draw or a win for White (the one that leaves Black the fewest moves; the share of Black's mistakes there would need the values three plies deep, which no task computes), then White's policy in that task. Both strategies exist, so the program plays either colour, and never stands worse than a draw.</li>
+<li><strong>At S's positions</strong>, one move: <code>choose</code> tries the table's move first (the best move stored by the solve, mapped back from the canonical frame), then the others, those leaving the opponent the fewest replies first. Each candidate is checked with a null window: <code>at_least(c, 1 - t)</code> asks whether the opponent, after the move, gets more than <code>−t</code>; the first move where it does not is kept and written.</li>
+<li><strong>At the opponent's positions</strong>, every reply is walked: whatever the opponent plays, S's answer is in the file.</li>
+<li><strong>The walk stops</strong> at <strong>16 free squares</strong> (below, the solver finds a move live in a fraction of a second), when a side is blocked (the result is decided whatever is played: not stored), and at a position already walked (<code>seen</code>: the tree has transpositions).</li>
+</ul>
+</div>
+<script type="text/x-code" data-lang="cpp" data-title="test/sixsix_solve_main.cpp · Policy: run, walk, choose (comments added, move lists and counters shortened)">
+struct Policy {
+    NormalPlaySolver& solver;   // the task's solver: its table still holds much of the proof
+    int stop;                   // 16: the walk stops at 16 free squares
+    int track_max;              // the opponent's mistakes followed at this many free squares and fewer (0: never)
+    std::ofstream& out;         // policy_i.bin
+    std::unordered_set<uint64_t> seen;   // positions already walked (transpositions)
+
+    // y: the task, Black to move; v: its value for Black
+    bool run(const Yolah& y, int v) {
+        if (v == 1)  return walk(y, BLACK, 1);          // Black wins: Black's policy, for the win
+        if (v == -1) return walk(y, WHITE, 1);          // White wins: White's policy, for the win
+        if (!walk(y, BLACK, 0)) return false;           // a draw: Black's policy for the draw,
+        seen.clear();
+        return walk(y, WHITE, 0);                       //   then White's, in the same file
+    }
+
+    // side S plays for t (+1 a win, 0 a draw) from y; false: no move keeps t (a bug)
+    bool walk(const Yolah& y, int side, int t) {
+        if (end(y, stop)) return true;                  // ≤ 16 free squares, or a side blocked
+        if (!seen.insert(hash(y)).second) return true;  // already walked
+        Yolah::MoveList l;
+        y.moves(l);
+        if (y.current_player() == side) {               // S to move: ONE move
+            const Move m = choose(y, t);
+            if (m == Move::none()) return false;
+            write(y, m, t);                             // one 28-byte record
+            Yolah c = y; c.play(m);
+            return walk(c, side, t);
+        }
+        for (Move m : l) {                              // the opponent to move: EVERY reply
+            Yolah c = y; c.play(m);
+            int nt = t;
+            if (t < 1 && !end(c, stop) && popcount(c.free_squares()) <= track_max) {
+                tracks++;                               // was this reply a mistake?
+                if (solver.at_least(c, t + 1)) { nt = t + 1; raised++; }   // yes: S now plays for the win
+            }
+            if (!walk(c, side, nt)) return false;
+        }
+        return true;
+    }
+
+    // S's move at y: the table's first, then the fewest opponent replies first
+    Move choose(const Yolah& y, int t) {
+        std::vector<std::pair<int, Move>> cand;         // (rank, move)
+        const Move h = solver.hint(y);                  // the table's best move, back in y's frame
+        for (Move m : y.moves()) {
+            Yolah c = y; c.play(m);
+            cand.push_back({m == h ? -1 : replies(c), m});
+        }
+        std::stable_sort(cand.begin(), cand.end());     // by rank
+        for (auto& [r, m] : cand) {
+            Yolah c = y; c.play(m);
+            checks++;
+            if (!solver.at_least(c, 1 - t)) return m;   // the opponent gets at most −t: m keeps t
+        }
+        return Move::none();
+    }
+};
+</script>
+<div class="col">
+<p><strong>The file.</strong> One record per position of S, 28 bytes, little endian. The positions are the real ones of the task's tree (no symmetry applied). Both sides' records of a drawn task are in one file, told apart by the side to move.</p>
+</div>
+<div class="diagram wide" id="d-record"></div>
+<script type="text/x-code" data-lang="cpp" data-title="test/sixsix_solve_main.cpp · Policy::write: one record">
+void write(const Yolah& y, Move m, int t) {
+    const uint64_t bb[3] = {y.bitboard(BLACK), y.bitboard(WHITE), y.empty_bitboard()};   // a1 = bit 0
+    out.write(reinterpret_cast<const char*>(bb), sizeof bb);                           // bytes 0-23
+    const uint8_t b[4] = {uint8_t(y.current_player()),   // 24: the side to move (0 Black, 1 White)
+                          uint8_t(m.from_sq()),          // 25: the move's from square
+                          uint8_t(m.to_sq()),            // 26: its to square
+                          uint8_t(int8_t(t))};           // 27: the value S plays for (+1, 0)
+    out.write(reinterpret_cast<const char*>(b), 4);
+    records++;
+}
+</script>
+<div class="col">
+<p><strong>Following the opponent's mistakes.</strong> In a drawn task, the side holding the draw plays for the draw all along: after a mistake of the opponent (a reply after which it can win) its stored moves still hold the draw, but nothing makes them win. With <code>--track 22</code>, after each opponent reply at 22 free squares or fewer, one null-window test (<code>at_least(c, t + 1)</code> in <code>walk</code>) asks whether S now wins; if so, S plays for the win from there (<code>nt = t + 1</code>, the blue reply in the diagram). In a won task it costs nothing (<code>t &lt; 1</code> is false: there is nothing above a win). In a drawn one it is dear: locally, on drawn positions of 20 and 22 free squares, the policy then costs about six solves of the position, against a fifth of a solve without it (the replies off the proof have never been searched; about half of them turn out to be mistakes). So the tasks write their policy without it (<code>track_max = 0</code>), and only the tasks the program plays through are solved again with it (<code>sixsix_solve.sh track</code>, about 50 tasks, below). Above 22 free squares a mistake is not followed: the side keeps the value it had, and a game that left the draw there may still end in a draw.</p>
+<p><strong>Building the optimal strategy, case by case.</strong> At the top, two plies come from the tasks' values alone (<code>sixsix_solve --top</code>); below, the tasks' policies.</p>
+</div>
+<div class="diagram wide" id="d-strategy"></div>
+<div class="col">
+<ul>
+<li><strong>If the start is a draw.</strong> <em>Black's strategy</em> (left): a first move all of whose White replies are solved with a value of at least a draw for Black (none won by White); then, in each reply's task, Black's policy (Black's drawing policy in a drawn task, its winning policy in a task White's mistake made won). Among such first moves, the one that leaves White the most losing replies. <em>White's strategy</em> (right): for each of the 36 first moves, one reply whose task is a draw or a win for White (the one that leaves Black the fewest moves; the share of Black's mistakes there would need the values three plies deep, which no task computes), then White's policy in that task. Both strategies exist, so the program plays either colour, and never stands worse than a draw.</li>
 <li><strong>If Black wins.</strong> <em>Black's strategy</em>: a first move all of whose replies are won for Black, and Black's winning policy in each reply's task. <em>White has no strategy</em>: every line loses against perfect play. A program playing White can only make the win hard and punish a mistake: it answers each first move with a reply that leaves Black the least (a draw where one exists, after the first moves that do not win), follows White's policy wherever a task holds one (drawn tasks hold both sides', tasks won by White hold White's), and elsewhere plays the dev minimax until the solver can take over (§2.9).</li>
 </ul>
 <p>The tasks the program plays through, either way: the 31 to 35 replies to Black's first move, and White's reply to each of the 36 first moves (18 classes): about 50. <code>--top</code> lists them ("tasks played"), and <code>track</code> solves them again with the mistakes followed. The other tasks give the values that choose the first move.</p>
-<p>Either way the proof must be <strong>checked by a separate program</strong>: one that walks the stored tree, verifies that every White reply is present at White's nodes, that Black's move is legal, and that every leaf is a first block in Black's favour. The checker is simple; the solver, with its credit, canonical keys and table, is not. That is how checkers and Othello were certified.</p>
+</div>
+<script type="text/x-code" data-lang="cpp" data-title="test/sixsix_solve_main.cpp · --top: the two plies above the tasks (shortened: the printing)">
+// val[t]: task t's value for Black, read from DIR/task_*.txt
+std::vector<int> value(tree.black.size(), 2), mistakes(tree.black.size(), 0);
+std::vector<bool> known(tree.black.size(), true);   // every reply's task solved
+std::set<int> played;                               // the tasks the program's policies go through
+for (size_t b = 0; b < tree.black.size(); b++) {
+    for (int t : tree.task[b]) {                    // b's value for Black: White's best reply,
+        if (!val.count(t)) { known[b] = false; continue; }
+        value[b] = std::min(value[b], val[t]);      //   the one worst for Black
+    }
+    // White's reply: an optimal one (val[t] == value[b]), the one leaving Black the fewest moves
+    int reply = -1, fewest = 1 << 30;
+    for (size_t r = 0; r < tree.task[b].size(); r++) {
+        const int t = tree.task[b][r];
+        if (!val.count(t)) continue;
+        if (val[t] > value[b]) { mistakes[b]++; continue; }   // gives Black more: a White mistake
+        const int n = tree.tasks[t].moves().size();
+        if (n < fewest) { fewest = n; reply = int(r); }
+    }
+    if (reply >= 0 && value[b] <= 0)                // a draw or a White win: White's policy goes on there
+        played.insert(tree.task[b][reply]);
+}
+// Black's first move: among the known ones, the best value, then the largest share of White's
+// mistakes, then the most mistakes
+int best = -1;
+auto score = [&](size_t x) { return std::tuple{value[x], double(mistakes[x]) / tree.task[x].size(), mistakes[x]}; };
+for (size_t b = 0; b < tree.black.size(); b++)
+    if (known[b] && (best < 0 || score(b) > score(best))) best = int(b);
+if (best >= 0 && value[best] >= 0)                  // Black's policy goes on in every reply's task
+    played.insert(tree.task[best].begin(), tree.task[best].end());
+// printed: "tasks played: …", the list sixsix_solve.sh track solves again with --track 22
+</script>
+
+<div class="col">
+<p><strong>Checking the policy.</strong> The proof must be <strong>checked by a separate program</strong>: one that walks the stored tree, verifies that every opponent reply is present, that each stored move is legal, and that every leaf is in the prover's favour. The checker is simple; the solver, with its credit, canonical keys and table, is not. That is how checkers and Othello were certified. The general shape:</p>
 </div>
 <script type="text/x-code" data-lang="python" data-title="pseudo code · writing the proof out, and checking it">
 def proof(pos):                                  # pos: Black to move or White to move, Black wins
@@ -718,6 +843,31 @@ def check(node):                                 # independent of the solver
     if node is Leaf: return node.pos.side_to_move == WHITE and blocked(node.pos, WHITE)
     if node is Or:   return node.move in node.pos.moves() and check(node.child)
     return set(node.replies) == set(node.pos.moves()) and all(check(c) for c in node.children)
+</script>
+<div class="col">
+<p>What is checked today: <code>sixsix_solve --check-policy K SEED STOP</code> plays K random plies from the start, solves that smaller position, writes its policy down to STOP free squares, then reads the file back and checks every record with a <strong>fresh solver</strong> (a new, empty table): three counts that must all be zero. Run at 18 and 20 free squares, on drawn and won positions: ok.</p>
+</div>
+<div class="diagram wide" id="d-checkpol"></div>
+<script type="text/x-code" data-lang="cpp" data-title="test/sixsix_solve_main.cpp · --check-policy: each record checked by a fresh solver (shortened: reading the file, building the positions)">
+// rec: every record of the file, (black, white, holes, side to move) → (move, value S plays for)
+NormalPlaySolver fresh(o);                          // a new table: nothing shared with the walk
+int bad_value = 0, bad_move = 0, open_ends = 0;
+for (auto& [key, mv] : rec) {
+    const auto [m, val] = mv;
+    Yolah p = position(key);
+    const int exact = fresh.solve(p);
+    // 1. the value: exact where the mistakes are followed, at least the value above
+    if (popcount(p.free_squares()) <= track_max ? exact != val : exact < val) bad_value++;
+    // 2. the move keeps it: after m, the opponent gets at most −val
+    Yolah c = p; c.play(m);
+    if (-fresh.solve(c) < val) bad_move++;
+    // 3. closure: after m, every opponent reply reaches a record of the same side (or the end)
+    for (Move r : c.moves()) {
+        Yolah g = c; g.play(r);
+        if (!Policy::end(g, stop) && !rec.count({g.black, g.white, g.holes, key.side})) open_ends++;
+    }
+}
+printf("check: %zu positions, %d wrong values, %d moves below their value, %d open ends -> %s\n", …);
 </script>
 
 <h3 id="sw-play"><span class="num">2.9</span>Playing the solution: both colours, variety, and how much to store</h3>
@@ -1402,6 +1552,97 @@ const vtxt = v => v === "?" ? "?" : v > 0 ? "+1" : v < 0 ? "−1" : "0";
   s += T(370, 158, "minimax back up: each Black move, then the start", "dg-ret", "middle");
   s += T(370, 180, "a Black move is lost as soon as one reply wins for White · the start is won as soon as one Black move wins", "dg-s", "middle");
   svg("d-split", 735, 192, s, "the split of Baby Yolah into tasks");
+})();
+
+/* 2.8 the policy walk */
+(function () {
+  let s = "";
+  const node = (x, y, side, t, cls) => `<circle class="dg-box ${side === "B" ? "k-b" : "k-w"} ${cls || ""}" cx="${x}" cy="${y}" r="15"/>` + T(x, y + 4, side, "dg-t", "middle") + (t !== null ? T(x + 20, y + 4, "t=" + t, "dg-m") : "");
+  // Black to move: one move
+  s += `<path class="dg-a dash" style="marker-end:none;opacity:.5" d="M300,51 L120,89"/>`;
+  s += `<path class="dg-a dash" style="marker-end:none;opacity:.5" d="M300,51 L200,89"/>`;
+  s += `<circle class="dg-box k-dim" cx="120" cy="104" r="12"/><circle class="dg-box k-dim" cx="200" cy="104" r="12"/>`;
+  s += T(160, 132, "the other moves: not stored", "dg-s", "middle");
+  s += A(300, 51, 300, 87, "good");
+  s += node(300, 36, "B", 0);
+  s += T(430, 30, "Black to move (S): ONE move, choose(y, t)", "dg-lbl");
+  s += T(430, 46, "written: one 28-byte record", "dg-s");
+  // White to move: every reply
+  s += node(300, 104, "W", null);
+  s += T(430, 100, "White to move: EVERY reply walked", "dg-lbl");
+  s += T(430, 116, "after each one (--track, ≤ 22 free): at_least(c, t + 1)?", "dg-s");
+  const kids = [[66, "B", 0, "", ["holds the draw:", "walk on"]], [198, "B", 1, "acc", ["a mistake: Black", "now wins, t = 1"]],
+                [330, "B", 0, "", ["holds the draw:", "walk on"]]];
+  kids.forEach(([x, sd, t, c, lab]) => {
+    s += A(300, 119, x, 175, c === "acc" ? "acc" : "");
+    s += node(x, 190, sd, t, c === "acc" ? "k-acc" : "");
+    lab.forEach((l, i) => { s += T(x, 222 + i * 14, l, c === "acc" ? "dg-lbl" : "dg-s", "middle"); });
+  });
+  s += A(300, 119, 450, 172);
+  s += B(392, 172, 120, 40, "≤ 16 free squares", ["stop: solver live"], "k-dim");
+  s += A(300, 119, 600, 172);
+  s += B(540, 172, 130, 40, "a side blocked", ["decided: not stored"], "k-dim");
+  s += T(360, 268, "a drawn task, Black's walk (S = Black, t = 0); then White's walk, into the same file", "dg-ret", "middle");
+  svg("d-policy", 720, 278, s, "the policy walk");
+})();
+
+/* 2.8 a policy record */
+(function () {
+  let s = "";
+  const f = [["Black", "uint64, bytes 0–7", 150, "k-b"], ["White", "uint64, bytes 8–15", 150, "k-w"], ["holes", "uint64, bytes 16–23", 150, "k-dim"],
+             ["side", "24", 58, ""], ["from", "25", 58, ""], ["to", "26", 58, ""], ["t", "27: +1 / 0", 70, "k-acc"]];
+  let x = 10;
+  f.forEach(([n, sub, w, k]) => { s += B(x, 20, w - 4, 50, n, sub, k); x += w; });
+  s += T(10, 92, "one position of S: its three bitboards (a1 = bit 0), the side to move (0 Black, 1 White), S's move, the value S plays for", "dg-s");
+  svg("d-record", 720, 102, s, "a 28-byte policy record");
+})();
+
+/* 2.8 the strategy from the top */
+(function () {
+  let s = "";
+  s += `<path class="dg-a dash" style="marker-end:none" d="M362,8 L362,230"/>`;
+  // Black's strategy
+  s += T(180, 16, "Black's strategy (start drawn or won)", "dg-lbl", "middle");
+  [70, 130].forEach(x => { s += `<path class="dg-a dash" style="marker-end:none;opacity:.5" d="M180,58 L${x},91"/><circle class="dg-box k-dim" cx="${x}" cy="104" r="12"/>`; });
+  s += A(180, 58, 230, 89, "good");
+  s += `<circle class="dg-box k-b" cx="180" cy="44" r="15"/>` + T(180, 48, "B", "dg-t", "middle");
+  s += `<circle class="dg-box k-w k-good" cx="230" cy="104" r="15"/>` + T(230, 108, "W", "dg-t", "middle") + T(252, 108, "b*", "dg-lbl");
+  [60, 120, 180, 240, 300].forEach(x => { s += A(230, 119, x, 156, "good"); s += B(x - 26, 156, 52, 28, "task", null, "k-b"); });
+  s += T(180, 204, "every White reply (31 to 35): Black's policy in its task", "dg-ret", "middle");
+  s += T(180, 222, "b*: no reply wins for White; then the most White mistakes", "dg-s", "middle");
+  // White's strategy
+  s += T(545, 16, "White's strategy (start drawn)", "dg-lbl", "middle");
+  [395, 455, 515, 575, 635].forEach(x => {
+    s += A(545, 58, x, 89);
+    s += `<circle class="dg-box k-w" cx="${x}" cy="104" r="15"/>` + T(x, 108, "W", "dg-t", "middle");
+    s += `<path class="dg-a dash" style="marker-end:none;opacity:.5" d="M${x},119 L${x - 14},138"/><path class="dg-a dash" style="marker-end:none;opacity:.5" d="M${x},119 L${x + 14},138"/>`;
+    s += A(x, 119, x, 156, "good");
+    s += B(x - 26, 156, 52, 28, "task", null, "k-w");
+  });
+  s += T(682, 108, "… 36", "dg-s", "middle");
+  s += `<circle class="dg-box k-b" cx="545" cy="44" r="15"/>` + T(545, 48, "B", "dg-t", "middle");
+  s += T(545, 204, "every Black first move (36): one White reply, White's policy in its task", "dg-ret", "middle");
+  s += T(545, 222, "the reply: a draw or a White win, leaving Black the fewest moves", "dg-s", "middle");
+  s += T(360, 250, "the tasks reached here, both sides: the tasks played, about 50, solved again with --track 22", "dg-lbl", "middle");
+  svg("d-strategy", 720, 260, s, "the optimal strategy from the top");
+})();
+
+/* 2.8 checking a policy */
+(function () {
+  let s = "";
+  s += B(8, 44, 130, 44, "policy file", ["28-byte records"], "k-acc");
+  s += A(138, 66, 160, 66);
+  s += B(160, 44, 120, 44, "fresh solver", ["a new, empty table"], "");
+  const c = [["1. its value", "exact at ≤ 22 free, else ≥ t"], ["2. its move keeps it", "opponent ≤ −t after it"], ["3. closure", "every reply reaches a record"]];
+  c.forEach(([a, b], i) => {
+    const y = 6 + i * 42;
+    s += A(280, 66, 310, y + 18);
+    s += B(310, y, 250, 36, a, b, "");
+    s += A(560, y + 18, 586, 66);
+  });
+  s += B(586, 44, 126, 44, "0 · 0 · 0", ["→ ok"], "k-good");
+  s += T(360, 148, "sixsix_solve --check-policy K SEED STOP: K random plies from the start, solved, walked, read back", "dg-s", "middle");
+  svg("d-checkpol", 720, 158, s, "checking a policy");
 })();
 
 /* 2.8 the real proof */
