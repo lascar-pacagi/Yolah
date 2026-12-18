@@ -20,6 +20,8 @@
 #include <memory>
 #include <random>
 #include <string>
+#include <tuple>
+#include <unordered_map>
 #include <vector>
 
 // A hand: one bit per card (more than 64 cards).
@@ -229,7 +231,13 @@ struct Child {
     int8_t a = -1, b = -1, x = -1, y = -1;   // for the display
     uint8_t copy = NONE;                     // Joker: the card copied
     bool failed = false;                     // a counter stopped by a Blindage
+    bool lazy = false;                       // the MCTS: an effect before the move, its slides not yet generated
 };
+// The MCTS's generation of the cards played before the move (Météores, Glissement, Pont...):
+// lazy, one child per effect (x, y) with a slide after it, its slides generated once chosen;
+// or the slides of the one effect (G_FX, G_FY).
+thread_local bool G_LAZY = false;
+thread_local int G_FX = -99, G_FY = -99;
 
 struct Rules {
     int threshold = 64;   // the AI plays cards only when at most this many squares are free (64: always)
@@ -253,6 +261,11 @@ struct Rules {
     Hand prior = 0;       // the cards these hands are drawn from (public, never the real hand)
     int pimc_top = 8;     // the actions valued in the sampled hands: the best by static value
     int split_tie = 0;    // 1: the two colours of an opening break ties with different seeds
+    int mcts = 0;         // > 0: the AI is a MCTS with this many iterations a move (instead of the alpha-beta)
+    double mcts_c = 0.7;  // its exploration constant (values in [0, 1])
+    int mcts_mem = 512;   // MB of actions kept by a tree
+    int kc = 10, ke = 8;  // the actions kept per card, the effects kept before the slide (0: all)
+    int open_hist = 0;    // 1: the opening's plies are in the game's history (Annulation, Machine can go back into them)
 };
 Rules RULES;
 
@@ -577,7 +590,7 @@ struct Gen {
     std::vector<Child>& out;
     uint64_t forbid;   // the shield, Zone interdite and Cadrans against this side
     uint64_t off;      // Cadrans: the inactive squares, where this side's pieces cannot move
-    int KE = 8, KC = 10;
+    int KE = RULES.ke, KC = RULES.kc;   // 0: no limit
 
     Gen(const St& s_, const Hist& h_, std::vector<Child>& o) : s(s_), h(h_), out(o) {
         side = s.p.current_player(); opp = 1 - side;
@@ -666,7 +679,7 @@ struct Gen {
     }
     // The children of a card, the best KC kept (static value for side).
     void keep_best(size_t from) {
-        if (out.size() - from <= size_t(KC)) return;
+        if (KC <= 0 || out.size() - from <= size_t(KC)) return;
         std::vector<std::pair<int, size_t>> v;
         for (size_t i = from; i < out.size(); i++) v.push_back({-stat(out[i].s, side), i});
         std::partial_sort(v.begin(), v.begin() + KC, v.end());
@@ -679,7 +692,20 @@ struct Gen {
     // KE are kept, each followed by every ordinary slide.
     void before_move(uint8_t card, std::vector<std::pair<Raw, std::array<int8_t, 2>>>& eff) {
         if (eff.empty()) return;
-        if (int(eff.size()) > KE) {
+        if (G_FX != -99) {
+            std::erase_if(eff, [](const auto& e) { return e.second[0] != G_FX || e.second[1] != G_FY; });
+        } else if (G_LAZY) {
+            for (auto& [r, xy] : eff) {
+                bool any = false;
+                slides(r, [&](int, int, int) { any = true; });
+                if (!any) continue;
+                Child c;
+                c.s = s; c.card = card; c.x = xy[0]; c.y = xy[1]; c.lazy = true;
+                out.push_back(c);
+            }
+            return;
+        }
+        if (KE > 0 && int(eff.size()) > KE) {
             std::vector<std::pair<int, size_t>> v;
             Yolah y;
             for (size_t i = 0; i < eff.size(); i++) { eff[i].first.put(y); v.push_back({-stat(y, side), i}); }
@@ -1662,6 +1688,228 @@ bool reactive(Hand h) {
     return false;
 }
 
+// ─── the MCTS (--mcts N) ────────────────────────────────────────────────────
+// Information set MCTS with one tree for the side to move. Every iteration plays one possible
+// world (visible hands: the real ones; hidden hands: the opponent's hand drawn from RULES.prior,
+// of its public size, its permanent objectives unknown). Every legal action is in the tree (no
+// cap, no progressive widening), each split into successive decisions, so that a node has few
+// children even when a card has thousands of actions (Météores: the first hole, the second, then
+// the slide): the card (and the copy of a Joker), x, y, the square left, the square reached.
+// Going down, a decision among the values legal in that world: every value is tried once, then
+// UCB, `avail` counting how often each value was legal. A new action ends the descent; then
+// ordinary slides at random to the end (the effects in play and the Roi apply). A game is worth
+// 1, 0.5 or 0. The action played: the most visited value at each decision of the root.
+constexpr int MLEVELS = 5;
+struct MAct { int v[MLEVELS]; };
+MAct act_of(const Child& c) {
+    if (c.failed) return {{c.card * 256, -2, -2, -2, -2}};   // a counter stopped by a Blindage of that world
+    return {{c.card * 256 + c.copy, c.x, c.y, c.a, c.b}};
+}
+struct MNode {
+    int v = 0;            // the value of its decision
+    uint8_t side = 0;     // the side that decides
+    double w = 0;         // the sum of the results for `side`
+    int n = 0, avail = 0;
+    std::vector<int> kids;
+};
+double result_black(const St& s) {
+    int d = final_diff(s, Yolah::BLACK);
+    return d > 0 ? 1.0 : d < 0 ? 0.0 : 0.5;
+}
+// A random game from s with ordinary slides only: the result for Black.
+double playout(St s, std::mt19937_64& rng) {
+    static const Hist none;
+    std::vector<Child> ch;
+    std::vector<std::pair<int8_t, int8_t>> mv;
+    for (int k = 0; !terminal(s) && k < 200; k++) {
+        int side = s.p.current_player();
+        Gen g(s, none, ch);
+        Raw r(s.p);
+        mv.clear();
+        if (!(s.frozen & (1 << side)) && s.swap_vs != side)
+            g.slides(r, [&](int a, int b, int) { mv.push_back({int8_t(a), int8_t(b)}); });
+        if (mv.empty()) { children(s, none, false, ch); s = ch[rng() % ch.size()].s; continue; }
+        auto [a, b] = mv[rng() % mv.size()];
+        Raw q = r; q.slide(side, a, b);
+        s = g.make(q, NONE, 1, a, b).s;
+    }
+    return result_black(s);
+}
+// The actions of a node of the tree in one world, sorted (the actions sharing the values of the
+// decisions taken so far are then a range, its values at the next decision ascending).
+struct MEntry {
+    std::vector<Child> ch;
+    std::vector<MAct> acts;
+};
+void sort_entry(std::vector<Child>& ch, MEntry& e) {
+    std::vector<int> ord(ch.size());
+    std::vector<MAct> a(ch.size());
+    for (size_t i = 0; i < ch.size(); i++) { a[i] = act_of(ch[i]); ord[i] = int(i); }
+    std::sort(ord.begin(), ord.end(), [&](int x, int y) { return std::lexicographical_compare(a[x].v, a[x].v + MLEVELS, a[y].v, a[y].v + MLEVELS); });
+    e.ch.clear(); e.acts.clear();
+    e.ch.reserve(ch.size()); e.acts.reserve(ch.size());
+    for (int i : ord) { e.ch.push_back(ch[i]); e.acts.push_back(a[i]); }
+}
+void sorted_children(const St& s, const Hist& h, MEntry& e) {
+    std::vector<Child> ch;
+    G_LAZY = true;
+    children(s, h, true, ch);
+    G_LAZY = false;
+    sort_entry(ch, e);
+}
+// The slides after a lazy effect.
+void effect_children(const St& s, const Hist& h, const Child& lz, MEntry& e) {
+    std::vector<Child> ch;
+    Gen g(s, h, ch);
+    G_FX = lz.x; G_FY = lz.y;
+    g.card(lz.card);
+    G_FX = G_FY = -99;
+    std::erase_if(ch, [&](const Child& c) { return c.copy != lz.copy || c.x != lz.x || c.y != lz.y; });
+    sort_entry(ch, e);
+}
+// The action to play from `real`, in RULES.mcts iterations. `pub`: the state as the side to move
+// knows it (hidden hands: the opponent blind); the action returned is one of its children, so
+// that the game resolves a counter against a real Blindage. The actions of a node visited again
+// are kept (key: the node and both hands, which with the actions above it fix the state), up to
+// RULES.mcts_mem MB.
+Child mcts_search(const St& real, const St& pub, const Hist& game, std::mt19937_64& rng, long& nodes) {
+    int side = real.p.current_player(), opp = 1 - side;
+    std::vector<Child> root_ch;
+    children(pub, game, true, root_ch);
+    if (root_ch.size() == 1) return root_ch[0];
+    std::vector<int> pool;
+    for (Hand h = RULES.prior & ~real.played[opp]; h; h &= h - 1) pool.push_back(hctz(h));
+    int m = std::min<int>(hpop(real.hand[opp]), int(pool.size()));
+    std::vector<MNode> T(1);
+    struct KeyHash {
+        size_t operator()(const std::tuple<int, Hand, Hand>& k) const {
+            auto [n, a, b] = k;
+            return std::hash<uint64_t>()(uint64_t(n) * 0x9E3779B97F4A7C15ULL ^ uint64_t(a) * 31 ^ uint64_t(a >> 64) * 131 ^ uint64_t(b) * 7919 ^ uint64_t(b >> 64));
+        }
+    };
+    std::unordered_map<std::tuple<int, Hand, Hand>, int, KeyHash> cache_of;
+    std::vector<MEntry> cache;
+    size_t kept = 0, budget = size_t(RULES.mcts_mem) * 1000000 / sizeof(Child);
+    MEntry tmp, tmp2;
+    std::vector<int> path;
+    std::vector<std::array<int, 3>> vals;   // value, range begin, range end
+    Hist h;
+    for (int it = 0; it < RULES.mcts; it++) {
+        St s = real;
+        s.blind = 2;
+        if (RULES.hidden) {   // a possible world: the opponent's hand drawn among the public cards
+            Hand dh = 0;
+            std::vector<int> p = pool;
+            for (int i = 0; i < m; i++) { size_t j = i + rng() % (p.size() - i); std::swap(p[i], p[j]); dh |= hbit(p[i]); }
+            s.hand[opp] = dh;
+            s.obj[opp] &= uint8_t(~s.perm[opp]); s.perm[opp] = 0;
+        }
+        h = game;
+        path.assign(1, 0);
+        int cur = 0;
+        bool expanded = false;
+        while (!terminal(s) && !expanded) {
+            const MEntry* e;
+            auto key = std::make_tuple(cur, s.hand[0], s.hand[1]);
+            if (auto f = cache_of.find(key); f != cache_of.end()) e = &cache[f->second];
+            else {
+                sorted_children(s, h, tmp);
+                if (T[cur].n >= 1 && kept + tmp.ch.size() <= budget) {   // visited before: kept
+                    kept += tmp.ch.size();
+                    cache_of[key] = int(cache.size());
+                    cache.push_back(std::move(tmp));
+                    tmp = MEntry{};
+                    e = &cache.back();
+                } else e = &tmp;
+            }
+            int to_side = s.p.current_player();
+            int lo = 0, hi = int(e->acts.size());
+            for (int lv = 0; lv < MLEVELS; lv++) {   // one decision a level, within the range left
+                if (hi - lo == 1 && e->ch[lo].lazy) {   // an effect chosen: its slides
+                    auto k2 = std::make_tuple(cur, s.hand[0], s.hand[1]);
+                    if (auto f = cache_of.find(k2); f != cache_of.end()) e = &cache[f->second];
+                    else {
+                        MEntry& t2 = e == &tmp ? tmp2 : tmp;
+                        effect_children(s, h, e->ch[lo], t2);
+                        if (kept + t2.ch.size() <= budget) {
+                            kept += t2.ch.size();
+                            cache_of[k2] = int(cache.size());
+                            cache.push_back(std::move(t2));
+                            t2 = MEntry{};
+                            e = &cache.back();
+                        } else e = &t2;
+                    }
+                    lo = 0; hi = int(e->acts.size());
+                    if (!hi) break;   // (cannot happen: a lazy effect has a slide)
+                }
+                vals.clear();
+                for (int i = lo; i < hi;) {
+                    int v = e->acts[i].v[lv];
+                    int j = int(std::upper_bound(e->acts.begin() + i, e->acts.begin() + hi, v,
+                                                 [lv](int x, const MAct& a) { return x < a.v[lv]; }) - e->acts.begin());
+                    vals.push_back({v, i, j});
+                    i = j;
+                }
+                // the kids are sorted by value, as vals: a merge
+                std::vector<int>& kids = T[cur].kids;
+                int nfresh = 0, chosen = -1, chosen_val = 0;
+                double best = -1e18;
+                size_t k = 0;
+                for (size_t q = 0; q < vals.size(); q++) {
+                    int v = vals[q][0];
+                    while (k < kids.size() && T[kids[k]].v < v) k++;
+                    if (k < kids.size() && T[kids[k]].v == v) {
+                        MNode& x = T[kids[k]];
+                        x.avail++;
+                        if (!nfresh && !expanded) {
+                            double u = x.w / x.n + RULES.mcts_c * std::sqrt(std::log(double(x.avail)) / x.n);
+                            if (u > best) { best = u; chosen = int(q); }
+                        }
+                    } else if (++nfresh == 1 || rng() % nfresh == 0) chosen = int(q), chosen_val = 1;   // a fresh value, uniformly
+                }
+                if (expanded && !nfresh) chosen = int(rng() % vals.size());   // (below a new node every value is fresh)
+                (void)chosen_val;
+                int v = vals[chosen][0], nxt = -1;
+                auto pos = std::lower_bound(kids.begin(), kids.end(), v, [&](int x, int val) { return T[x].v < val; });
+                if (pos != kids.end() && T[*pos].v == v) nxt = *pos;
+                else {
+                    nxt = int(T.size());
+                    size_t at = size_t(pos - kids.begin());
+                    T.push_back(MNode{});
+                    T[nxt].v = v; T[nxt].side = uint8_t(to_side); T[nxt].avail = 1;
+                    T[cur].kids.insert(T[cur].kids.begin() + long(at), nxt);
+                    expanded = true;
+                }
+                lo = vals[chosen][1]; hi = vals[chosen][2];
+                cur = nxt;
+                path.push_back(cur);
+            }
+            if (lo >= int(e->ch.size())) break;
+            h.push_back(s);
+            s = e->ch[lo].s;
+        }
+        double r = terminal(s) ? result_black(s) : playout(s, rng);
+        for (size_t k = 1; k < path.size(); k++) { MNode& x = T[path[k]]; x.n++; x.w += x.side == Yolah::BLACK ? r : 1 - r; }
+        T[0].n++;
+        nodes++;
+    }
+    // the most visited value at each decision of the root
+    MAct best{};
+    int cur = 0;
+    for (int lv = 0; lv < MLEVELS; lv++) {
+        int b = -1;
+        for (int x : T[cur].kids) if (b < 0 || T[x].n > T[b].n) b = x;
+        if (b < 0) break;
+        best.v[lv] = T[b].v;
+        cur = b;
+    }
+    for (const Child& c : root_ch) {   // the same action in the state the side knows
+        MAct a = act_of(c);
+        if (std::equal(a.v, a.v + MLEVELS, best.v) || (best.v[1] == -2 && c.card * 256 == best.v[0])) return c;
+    }
+    return root_ch[0];
+}
+
 // ─── the AI ─────────────────────────────────────────────────────────────────
 struct AI {
     int depth = 3;
@@ -1721,7 +1969,8 @@ struct AI {
         int side = real.p.current_player();
         St s = real;
         if (RULES.hidden) s.blind = uint8_t(1 - side);
-        Child c = RULES.hidden && RULES.pimc > 0 && hpop(real.hand[1 - side]) > 0 ? search_pimc(s, game, rng) : search(s, game, rng);
+        Child c = RULES.mcts > 0 ? mcts_search(real, s, game, rng, nodes)
+                : RULES.hidden && RULES.pimc > 0 && hpop(real.hand[1 - side]) > 0 ? search_pimc(s, game, rng) : search(s, game, rng);
         c.s.blind = 2;
         if (RULES.hidden && (blindage_for(c.card, real.hand[1 - side]) || blindage_for(c.copy, real.hand[1 - side]))) {
             std::vector<Child> out;
@@ -1843,14 +2092,16 @@ Result play_game(Hand hb, Hand hw, uint64_t seed, int depth, int opening, bool v
     std::mt19937_64 rng(seed);
     St s;
     Yolah::MoveList ml;
+    Hist game;
+    if (RULES.open_hist) deal(s, hb, hw);   // the hands dealt first: the opening's plies go into the history
     for (int i = 0; i < opening; i++) {
         s.p.moves(ml);
+        if (RULES.open_hist) game.push_back(s);
         s.p.play(ml[rng() % ml.size()]);
     }
-    deal(s, hb, hw);
+    if (!RULES.open_hist) deal(s, hb, hw);
     AI ai; ai.depth = depth;
     int ev[2] = {ev_b < 0 ? RULES.eval : ev_b, ev_w < 0 ? RULES.eval : ev_w};
-    Hist game;
     std::mt19937_64 tie(seed * 7 + 1 + (RULES.split_tie ? uint64_t(salt) * 0x9E3779B97F4A7C15ULL : 0));
     int n = 0;
     std::string log;
@@ -1899,6 +2150,23 @@ std::string hand_str(Hand h) {
     return r.empty() ? "0" : r;
 }
 
+// --games: one line per game, "seed hand_a hand_b colour_of_a result_for_a diff_for_a end plies
+// cards nodes extended ms" (result 1 / 0.5 / 0; colour B or W; cards as in Result, "-" if none).
+void write_games(Hand a, Hand b, uint64_t seed0, int n, const std::vector<Result>& rb, const std::vector<Result>& rw) {
+    if (GAMES.empty()) return;
+    FILE* f = fopen(GAMES.c_str(), "a");
+    if (!f) return;
+    for (int i = 0; i < n; i++)
+        for (int col = 0; col < 2; col++) {
+            const Result& r = col ? rw[i] : rb[i];
+            int d = col ? -r.diff : r.diff;
+            fprintf(f, "%llu\t%s\t%s\t%c\t%.1f\t%d\t%d\t%d\t%s\t%ld\t%ld\t%.0f\n", (unsigned long long)(seed0 + i),
+                    hand_str(a).c_str(), hand_str(b).c_str(), col ? 'W' : 'B', d > 0 ? 1.0 : d == 0 ? 0.5 : 0.0, d,
+                    r.end, r.plies, r.cards.empty() ? "-" : r.cards.c_str(), r.nodes, r.ext, r.ms);
+        }
+    fclose(f);
+}
+
 // Hand a against hand b over n openings, each played with both colours.
 // gain = (a's score − b's), averaged over the two games of an opening.
 Stat duel(Hand a, Hand b, int n, uint64_t seed0, int depth, int opening) {
@@ -1908,20 +2176,7 @@ Stat duel(Hand a, Hand b, int n, uint64_t seed0, int depth, int opening) {
         rb[i] = play_game(a, b, seed0 + i, depth, opening, false, -1, -1, 0);
         rw[i] = play_game(b, a, seed0 + i, depth, opening, false, -1, -1, 1);
     }
-    // --games: one line per game, "seed hand_a hand_b colour_of_a result_for_a diff_for_a end plies
-    // cards nodes extended ms" (result 1 / 0.5 / 0; colour B or W; cards as in Result, "-" if none)
-    if (!GAMES.empty())
-        if (FILE* f = fopen(GAMES.c_str(), "a")) {
-            for (int i = 0; i < n; i++)
-                for (int col = 0; col < 2; col++) {
-                    const Result& r = col ? rw[i] : rb[i];
-                    int d = col ? -r.diff : r.diff;
-                    fprintf(f, "%llu\t%s\t%s\t%c\t%.1f\t%d\t%d\t%d\t%s\t%ld\t%ld\t%.0f\n", (unsigned long long)(seed0 + i),
-                            hand_str(a).c_str(), hand_str(b).c_str(), col ? 'W' : 'B', d > 0 ? 1.0 : d == 0 ? 0.5 : 0.0, d,
-                            r.end, r.plies, r.cards.empty() ? "-" : r.cards.c_str(), r.nodes, r.ext, r.ms);
-                }
-            fclose(f);
-        }
+    write_games(a, b, seed0, n, rb, rw);
     Stat st;
     for (int i = 0; i < n; i++) {
         double g = (rb[i].diff - rw[i].diff) / 2.0;
@@ -1995,6 +2250,12 @@ int main(int argc, char** argv) {
     RULES.pimc = int(opt("--pimc", 0));
     RULES.prior = parse_hand(sopt("--prior", ""));
     RULES.pimc_top = int(opt("--pimc-top", 8));
+    RULES.mcts = int(opt("--mcts", 0));
+    RULES.mcts_c = opt("--mcts-c", 0.7);
+    RULES.mcts_mem = int(opt("--mcts-mem", 512));
+    RULES.kc = int(opt("--kc", RULES.mcts ? 0 : 10));   // the MCTS: every action
+    RULES.ke = int(opt("--ke", RULES.mcts ? 0 : 8));
+    RULES.open_hist = int(opt("--open-hist", 0));
     RULES.split_tie = int(opt("--split-tie", 0));
     GAMES = sopt("--games", "");
     std::string net = sopt("--net", "../../models/nnue_persp_k8_them_g046_qat_ib4f_ref2u_az20_distill.quantized.txt");   // from tmp/deck
@@ -2069,6 +2330,62 @@ int main(int argc, char** argv) {
                 same += pick[0] == pick[1]; total++;
             }
             report("pimc: decision independent of the hidden card", same == total, std::to_string(same) + "/" + std::to_string(total));
+            RULES = keep;
+        }
+        { // 1b. hidden hands, --mcts: the decision does not depend on the opponent's hidden card
+            Rules keep = RULES;
+            RULES.hidden = 1; RULES.mcts = 400; RULES.kc = RULES.ke = 0; RULES.prior = parse_hand("28,41,98,100,103,105,26,10,11");
+            int same = 0, total = 0;
+            for (uint64_t sd = 1; sd <= 20; sd++) {
+                St base = position(sd);
+                if (base.p.game_over()) continue;
+                int side = base.p.current_player();
+                std::string pick[2];
+                for (int v = 0; v < 2; v++) {
+                    St s = base;
+                    s.hand[side] = hbit(sd % 2 ? 11 : 10);           // our card: Cage or Météores
+                    s.hand[1 - side] = hbit(v ? 100 : 28);           // the hidden card: Ancrage or Annulation
+                    St pub = s; pub.blind = uint8_t(1 - side);
+                    std::mt19937_64 rng(sd);
+                    long nodes = 0;
+                    pick[v] = describe(mcts_search(s, pub, Hist{}, rng, nodes));
+                }
+                same += pick[0] == pick[1]; total++;
+            }
+            report("mcts: decision independent of the hidden card", same == total, std::to_string(same) + "/" + std::to_string(total));
+            RULES = keep;
+        }
+        { // 1c. --mcts: the lazy effects and their slides are exactly the actions of the full generation
+            Rules keep = RULES;
+            RULES.kc = RULES.ke = 0;
+            int ok = 0, total = 0;
+            size_t acts = 0;
+            for (uint64_t sd = 1; sd <= 40; sd++) {
+                St s = position(sd + 100);
+                if (s.p.game_over()) continue;
+                int side = s.p.current_player();
+                const uint8_t cs[] = {METEORES, GLISSEMENT, PONT, CAGE, 0};
+                for (uint8_t c : cs) {
+                    if (!c) break;
+                    St t = s; t.hand[side] = hbit(c);
+                    std::vector<Child> full;
+                    children(t, Hist{}, true, full);
+                    MEntry lazy;
+                    sorted_children(t, Hist{}, lazy);
+                    auto hs = [](const St& z) { Raw r(z.p); return r.pc[0] * 0x9E3779B97F4A7C15ULL ^ r.pc[1] * 0xC2B2AE3D27D4EB4FULL ^ r.hole * 0x165667B19E3779F9ULL ^ (uint64_t(r.sc[0]) << 48) ^ (uint64_t(r.sc[1]) << 32) ^ z.frozen; };
+                    std::vector<std::pair<std::array<int, MLEVELS>, uint64_t>> SA, SB;
+                    for (const Child& x : full) SA.push_back({std::to_array(act_of(x).v), hs(x.s)});
+                    for (const Child& x : lazy.ch) {
+                        if (!x.lazy) { SB.push_back({std::to_array(act_of(x).v), hs(x.s)}); continue; }
+                        MEntry e;
+                        effect_children(t, Hist{}, x, e);
+                        for (const Child& y : e.ch) SB.push_back({std::to_array(act_of(y).v), hs(y.s)});
+                    }
+                    std::sort(SA.begin(), SA.end()); std::sort(SB.begin(), SB.end());
+                    ok += SA == SB; total++; acts += SA.size();
+                }
+            }
+            report("mcts: lazy generation == full generation", ok == total, std::to_string(ok) + "/" + std::to_string(total) + " (" + std::to_string(acts) + " actions)");
             RULES = keep;
         }
         { // 2. --react: extended leaves in visible hands, none in hidden hands
@@ -2197,6 +2514,68 @@ int main(int argc, char** argv) {
         double sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
         printf("gain %+.2f +- %.2f, V %.1f%% +- %.1f%%, cartes jouees %.1f%%   (%.1f s)\n",
                st.mean(), st.ci(), 100 * st.wmean(), 100 * st.wci(), 100 * st.used / st.n, sec);
+    } else if (mode == "count") {
+        // The actions of each card (all of them: --kc 0 --ke 0 to remove the caps) over --n
+        // positions of random games, with the time children() takes.
+        printf("sizeof(St) %zu, sizeof(Child) %zu\n", sizeof(St), sizeof(Child));
+        std::mt19937_64 rng(seed);
+        std::vector<St> pos;
+        for (int i = 0; i < n; i++) {
+            St s; Yolah::MoveList ml;
+            int k = int(rng() % 40);
+            for (int j = 0; j < k && !s.p.game_over(); j++) { s.p.moves(ml); s.p.play(ml[rng() % ml.size()]); }
+            if (!s.p.game_over()) pos.push_back(s);
+        }
+        static const Hist none;
+        std::vector<Child> ch;
+        for (int c = 0; c <= NB_CARDS - 1; c++) {
+            if (c && !std::string(CARD_NAME[c]).size()) continue;
+            double tot = 0, mx = 0, us = 0;
+            for (St s : pos) {
+                deal(s, c ? hbit(c) : Hand(0), 0);
+                auto t = std::chrono::steady_clock::now();
+                children(s, none, true, ch);
+                us += std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t).count();
+                tot += ch.size(); mx = std::max(mx, double(ch.size()));
+            }
+            printf("%3d %-26s %8.0f %8.0f %10.1f\n", c, CARD_NAME[c], tot / pos.size(), mx, us / pos.size());
+        }
+    } else if (mode == "pairs") {
+        // Many duels in one run, the games of all of them shared by the threads:
+        // --pairs "k:a-b,k:a-b,..." (k: the pair's number; a, b: one card each, 0 for an empty
+        // hand), --n openings each (seed + i, the same for every pair), both colours.
+        std::vector<std::tuple<int, Hand, Hand>> pairs;
+        std::string spec = sopt("--pairs", "");
+        for (size_t i = 0; i < spec.size();) {
+            size_t j = spec.find(',', i);
+            if (j == std::string::npos) j = spec.size();
+            int k, a, b;
+            if (sscanf(spec.substr(i, j - i).c_str(), "%d:%d-%d", &k, &a, &b) == 3)
+                pairs.push_back({k, a ? hbit(a) : Hand(0), b ? hbit(b) : Hand(0)});
+            i = j + 1;
+        }
+        size_t P = pairs.size();
+        std::vector<std::vector<Result>> rb(P, std::vector<Result>(n)), rw(P, std::vector<Result>(n));
+        auto t0 = std::chrono::steady_clock::now();
+#pragma omp parallel for schedule(dynamic)
+        for (long job = 0; job < long(P) * n * 2; job++) {
+            size_t p = size_t(job / (2 * n));
+            int i = int(job / 2 % n), col = int(job % 2);
+            auto [k, a, b] = pairs[p];
+            uint64_t sd = seed + uint64_t(i);   // the same openings for every pair
+            (void)k;
+            if (col == 0) rb[p][i] = play_game(a, b, sd, depth, opening, false, -1, -1, 0);
+            else rw[p][i] = play_game(b, a, sd, depth, opening, false, -1, -1, 1);
+        }
+        for (size_t p = 0; p < P; p++) {
+            auto [k, a, b] = pairs[p];
+            write_games(a, b, seed, n, rb[p], rw[p]);
+            double v = 0;
+            for (int i = 0; i < n; i++) v += (rb[p][i].diff > 0) + 0.5 * (rb[p][i].diff == 0) + (rw[p][i].diff < 0) + 0.5 * (rw[p][i].diff == 0);
+            printf("pair %d: %s vs %s, V %.1f%%\n", k, hand_str(a).c_str(), hand_str(b).c_str(), 100 * v / (2 * n));
+        }
+        printf("%zu pairs, %d openings x 2 colours, %.0f s\n", P, n,
+               std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
     } else if (mode == "tournament") {
         // Format: --decks "nom1:1,2,3;nom2:4,5,6;..."
         std::string spec = sopt("--decks", "");

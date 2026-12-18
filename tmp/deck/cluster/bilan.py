@@ -247,3 +247,66 @@ if header("pilot", "Pilote des duels (32 ouvertures × 2 couleurs par tâche)"):
                 dd = diff(y, x, "result")
                 print(f"| {k} | {d} | {summary(x)[0]:.1f} | {summary(y)[0]:.1f} | "
                       f"{f'{100 * dd[0]:+.1f} ± {100 * dd[1]:.1f}' if dd else ''} |")
+
+if header("m", "Duels avec le MCTS (une carte chacun, toutes les paires)"):
+    import glob as _glob, math as _math
+    names = plan.cards()
+    names[0] = "(main vide)"
+    keys = ["seed", "a", "b", "colour", "result", "diff", "end", "plies", "cards", "nodes", "ext", "ms"]
+    lab = {l.split("\t")[0]: l.split("\t")[1] for l in open(os.path.join(plan.MAN, "m.tsv"))}
+    G = {"v": [], "h": []}
+    for f in sorted(_glob.glob(os.path.join(plan.RES, "m", "*.games"))):
+        i = os.path.basename(f).split(".")[0]
+        if not os.path.exists(os.path.join(plan.RES, "m", i + ".txt")) or "# STATUS=OK" not in open(os.path.join(plan.RES, "m", i + ".txt")).read():
+            continue
+        mode = lab[i][1]
+        for l in open(f):
+            g = dict(zip(keys, l.rstrip("\n").split("\t")))
+            a = int(g["a"]) if g["a"] != "-" else 0
+            b = int(g["b"]) if g["b"] != "-" else 0
+            G[mode].append((a, b, float(g["result"]), g["colour"], g["cards"]))
+
+    def bt(games):
+        """Bradley-Terry strengths (draws as half wins), by minorisation-maximisation; Elo scale."""
+        ids = sorted({x for a, b, *_ in games for x in (a, b)})
+        w = {i: 0.0 for i in ids}
+        n = {}
+        for a, b, r, *_ in games:
+            w[a] += r; w[b] += 1 - r
+            n[(a, b)] = n.get((a, b), 0) + 1
+        p = {i: 1.0 for i in ids}
+        for _ in range(300):
+            q = {}
+            for i in ids:
+                den = 0.0
+                for (a, b), k in n.items():
+                    if a == i: den += k / (p[a] + p[b])
+                    elif b == i: den += k / (p[a] + p[b])
+                q[i] = (w[i] + 0.5) / (den + 1.0 / (p[i] + 1)) if den else p[i]   # a little prior toward 1
+            g = _math.exp(sum(_math.log(x) for x in q.values()) / len(q))
+            p = {i: x / g for i, x in q.items()}
+        base = p.get(0, 1.0)
+        return {i: 400 * _math.log10(p[i] / base) for i in ids}
+
+    def per_card(games):
+        s, k, used = {}, {}, {}
+        for a, b, r, col, cards in games:
+            for c, v, me in ((a, r, "0:" if col == "B" else "1:"), (b, 1 - r, "1:" if col == "B" else "0:")):
+                s[c] = s.get(c, 0) + v; k[c] = k.get(c, 0) + 1
+                used[c] = used.get(c, 0) + any(x.startswith(me) for x in cards.split(";"))
+        return s, k, used
+
+    print(f"\n{len(G['v'])} parties en visible, {len(G['h'])} en caché. Force : Bradley-Terry sur toutes les parties, "
+          "en points Elo au-dessus de la main vide (0). Score : points par partie contre toutes les autres cartes.\n")
+    R = {m: bt(G[m]) if G[m] else {} for m in "vh"}
+    S = {m: per_card(G[m]) for m in "vh"}
+    order = sorted(set(R["v"]) | set(R["h"]), key=lambda c: -R["v"].get(c, R["h"].get(c, 0)))
+    print("| Carte | Elo visible | score % | jouée % | Elo caché | score % | jouée % | caché − visible |")
+    print("|---|---|---|---|---|---|---|---|")
+    for c in order:
+        row = [f"{c} {names.get(c, '?')}"]
+        for m in "vh":
+            s, k, u = S[m]
+            row += [f"{R[m][c]:+.0f}", f"{100 * s[c] / k[c]:.1f}", f"{100 * u[c] / k[c]:.0f}"] if c in R[m] else ["", "", ""]
+        row.append(f"{R['h'][c] - R['v'][c]:+.0f}" if c in R["v"] and c in R["h"] else "")
+        print("| " + " | ".join(row) + " |")

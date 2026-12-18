@@ -13,6 +13,7 @@
     python3 cluster/plan.py d        (after a and b) tournaments of decks at three budgets
     python3 cluster/plan.py prices   (after a and b) the prices, cluster/prices.tsv
     python3 cluster/plan.py pilot    the pilot of the duels: each change of the AI alone, against the current AI
+    python3 cluster/plan.py m        duels with the MCTS: every pair of cards, one card each, visible and hidden hands
 
 All use the network of dev, the cards searched in the whole tree (card plies = depth),
 the same openings (seed 1) for the measures that are compared. Phases b3, c and d are
@@ -451,6 +452,39 @@ def games(phase, label):
     return []
 
 
+# ── duels with the MCTS (phase m) ──────────────────────────────────────────
+# Every pair of cards (and each card against an empty hand), one card each, both colours, on the
+# same openings for every pair, with visible hands (mv) and hidden ones (mh: the opponent's card
+# drawn among M_CARDS). The AI is the MCTS (--mcts, every action in its tree). Left out: the
+# Blindages (alone they protect nothing). A task plays M_CHUNK pairs (its games shared by 8 cores).
+M_ITER = 100000          # iterations a move
+M_N = 8                  # openings a pair (× 2 colours)
+M_CHUNK = 100
+M_SEED = 800001
+M_COMMON = f"--mcts {M_ITER} --split-tie 1 --mcts-mem 128"
+
+
+def m_cards():
+    return [c for c in sorted(cards()) if c < 103 or c > 109]
+
+
+def m_pairs():
+    cs = [0] + m_cards()
+    return [(a, b) for i, a in enumerate(cs) for b in cs[i + 1:]]
+
+
+def phase_m():
+    pairs = m_pairs()
+    prior = ",".join(map(str, m_cards()))
+    rows = []
+    for mode, extra in (("v", ""), ("h", f" --hidden 1 --prior {prior}")):
+        for c0 in range(0, len(pairs), M_CHUNK):
+            chunk = pairs[c0:c0 + M_CHUNK]
+            spec = ",".join(f"{c0 + i}:{a}-{b}" for i, (a, b) in enumerate(chunk))
+            rows.append((f"m{mode}_{c0 // M_CHUNK:03d}", f"pairs --pairs {spec} --n {M_N} --seed {M_SEED} {M_COMMON}{extra}"))
+    write("m", rows)
+
+
 if __name__ == "__main__":
     what = sys.argv[1] if len(sys.argv) > 1 else ""
     if what == "prices":
@@ -459,7 +493,7 @@ if __name__ == "__main__":
             for c in sorted(p):
                 f.write(f"{c}\t{names[c]}\t{p[c]}\n")
         print(open(os.path.join(HERE, "prices.tsv")).read())
-    elif what in ("a", "ar", "tp", "tpb", "b", "b2", "b3", "c", "d", "pilot"):
+    elif what in ("a", "ar", "tp", "tpb", "b", "b2", "b3", "c", "d", "pilot", "m"):
         globals()["phase_" + what]()
     else:
         print(__doc__)

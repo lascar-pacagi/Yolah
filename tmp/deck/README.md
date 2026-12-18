@@ -153,6 +153,19 @@ The AI values a card still in hand at 0.5 point (`--reserve`), which decides whe
 
 The Joker 94 reads the opponent's hand to choose its copy, even in hidden hands: its rule there is not fixed, and it is not in the pilot.
 
+**Duels with the MCTS (phase m).** With `--mcts N`, the AI is an information set MCTS (`mcts_search`): N iterations a move, each in one possible world (visible hands: the real ones; hidden hands: the opponent's hand drawn among `--prior`, minus the cards it has played, of its public size), then ordinary slides at random to the end; a game is worth 1, 0.5 or 0, and the most visited action is played. Every legal action is in the tree (no cap: `--kc` and `--ke` default to 0 with `--mcts`; no progressive widening). An action is split into successive decisions: the card (and a Joker's copy), x, y, the square left, the square reached. So a node has a few dozen children even when a card has thousands of actions (counted on random positions: Météores 9 100 on average, up to 78 500; Glissement 4 900; Pont 1 600; most cards fewer than 170). For the cards played before the move (Météores, Glissement, Pont, Cage...), the slides of an effect are generated only once the tree chooses it. The actions of a node visited again are kept (`--mcts-mem` MB a tree). Every card then costs the same: about 5 µs an iteration locally, so 100 000 iterations ≈ 0.55 s a move.
+
+`./deck selftest` also checks that the MCTS's decision in hidden hands does not depend on the hidden card, and that the lazy generation gives exactly the actions and positions of the full one.
+
+    python3 cluster/plan.py m          # 118 tasks: the 5 886 pairs of 108 cards and the empty hand (no Blindages),
+                                       # one card each, 8 openings × 2 colours (the same for every pair),
+                                       # visible (mv_*) and hidden (mh_*) hands, 100 pairs a task
+    bash cluster/run.sh submit m       # 16 GB a task (MEM_M), 24 h at most
+    python3 cluster/bilan.py           # section "Duels avec le MCTS": Bradley-Terry strength of each card
+                                       # (Elo above the empty hand), visible and hidden, and the score
+
+Mode `pairs` plays many duels in one run, all their games shared by the threads: `--pairs "k:a-b,..."` (a, b: one card each, 0 for an empty hand).
+
 Once a and b are done:
 
     python3 cluster/plan.py prices     # price = 2 × gain at depth 4 (tpb if measured, else a), at least 1;
