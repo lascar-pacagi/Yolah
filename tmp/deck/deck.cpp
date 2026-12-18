@@ -12,6 +12,7 @@
 #include <array>
 #include <bit>
 #include <chrono>
+#include <climits>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -241,6 +242,17 @@ struct Rules {
     int bonus = 2;        // points of an objective reached
     int eval = 0;         // 0: the minimax heuristic, 1: the network of dev
     int hidden = 0;       // 1: each side searches without seeing the opponent's hand
+    // The pilot of the duels (all off by default: the earlier phases are unchanged)
+    int king_eval = 0;    // Roi in the evaluation: 0 4000/liberties, 1 none, 2 bounded and scaled by the
+                          // turns left, 3 the same after the hunted piece's best escape when its side is to move
+    int seek = 0;         // a card's opportunity in hand, at most this many thousandths of a point (--seek pts)
+    int react = 0;        // 1: one more half-move at a leaf right after an opponent's card, if the side
+                          // to move holds a reactive card (a counter, Machine)
+    int pimc = 0;         // hidden hands: K hands sampled for the opponent, among `prior` (0: the
+                          // opponent plays no card in the search)
+    Hand prior = 0;       // the cards these hands are drawn from (public, never the real hand)
+    int pimc_top = 8;     // the actions valued in the sampled hands: the best by static value
+    int split_tie = 0;    // 1: the two colours of an opening break ties with different seeds
 };
 Rules RULES;
 
@@ -371,12 +383,27 @@ int final_diff(const St& s, int side) {
 }
 // How far `side` is from its objectives not reached, in thousandths of a point (it guides
 // the AI, which would only see an objective a few plies away).
-int progress(const St& c, int side) {
-    int hunt = 0;
-    if (c.king_turns[side] && c.king[side] < 64) {   // Roi: the fewer free neighbours, the closer the win
-        int lib = std::popcount(AROUND8[c.king[side]] & c.p.free_squares());
-        hunt = lib ? 4000 / lib : 0;
+// Roi: how close `side` is to enclosing the hunted piece (--king-eval).
+int hunt_value(const St& c, int side) {
+    if (!c.king_turns[side] || c.king[side] >= 64) return 0;
+    int k = c.king[side];
+    uint64_t fr = c.p.free_squares();
+    int lib = std::popcount(AROUND8[k] & fr);
+    if (RULES.king_eval == 0) return lib ? 4000 / lib : 0;   // the fewer free neighbours, the closer the win
+    if (RULES.king_eval == 1 || !lib) return 0;
+    int eff = lib;
+    if (RULES.king_eval == 3 && c.p.current_player() == 1 - side) {   // the hunted side to move: its best escape
+        Raw r(c.p);                                                   // (restrictions of movement ignored)
+        for (uint64_t b = attacks_bb(Square(k), r.occ()) & fr; b; b &= b - 1) {
+            int t = std::countr_zero(b);
+            eff = std::max(eff, std::popcount(AROUND8[t] & fr & ~bit(t)));
+        }
     }
+    static const int BONUS[9] = {0, 1400, 700, 350, 150, 50, 0, 0, 0};
+    return BONUS[eff] * std::min<int>(c.king_turns[side], 3) / 3;
+}
+int progress(const St& c, int side) {
+    int hunt = hunt_value(c, side);
     uint8_t todo = c.obj[side] & ~c.obj_done[side];
     if (c.blind == side) todo &= uint8_t(~c.perm[side]);
     if (!todo) return hunt;
@@ -388,6 +415,8 @@ int progress(const St& c, int side) {
         if (todo & o) {   // a group one piece short, not formed yet
             int g = largest_group(own);
             if (c.group[side] < frat_size(o) && g == frat_size(o) - 1) p += 0.3 * obj_bonus(o) / RULES.bonus;
+            if (RULES.seek && c.group[side] < frat_size(o) && g < frat_size(o))   // --seek: every step counts
+                p += RULES.seek / 1000.0 * (g - 1) / (frat_size(o) - 1) / RULES.bonus;
         }
     if (todo & O_TERRITOIRE) p += 0.5 * std::min(0.9, largest_own_region(own, other, fr) / double(TERRITORY));
     if (todo & O_CIBLES) {
@@ -467,12 +496,72 @@ inline int stat(const Yolah& y, int side) {
 // objectives.
 // The cards in hand of side t; those of a hand the searching side does not see count
 // RULES.reserve each.
+// --seek: the opportunity of card c for side t, from 0 to 1000: 1000 when it can be played with
+// its effect now, 500 when one slide of ours prepares it (restrictions of movement ignored).
+int opportunity(const St& s, int t, int c) {
+    Raw r(s.p);
+    uint64_t occ = r.occ(), fr = r.free(), own = r.pc[t], oth = r.pc[1 - t];
+    auto at = [](int q, int d, int k) { int f = fl(q) + k * DF[d], g = rk(q) + k * DR[d]; return on(f, g) ? sqr(f, g) : -1; };
+    auto reaches = [&](uint64_t target) {   // a slide of ours ends on one of these squares
+        for (uint64_t p = own; p; p &= p - 1)
+            if (attacks_bb(Square(std::countr_zero(p)), occ) & target) return true;
+        return false;
+    };
+    int best = 0;
+    switch (c) {
+    case REFOULEMENT:   // a slide in direction d ends right before an enemy piece o, o + d free
+        for (uint64_t b = oth; b; b &= b - 1) {
+            int o = std::countr_zero(b);
+            for (int d = 0; d < 8; d++) {
+                int behind = at(o, d, 1), before = at(o, d, -1);
+                if (behind < 0 || before < 0 || !(fr & bit(behind)) || !(fr & bit(before))) continue;
+                uint64_t ray = 0;
+                int k = 2, q;
+                while ((q = at(o, d, -k)) >= 0 && (fr & bit(q))) { ray |= bit(q); k++; }
+                if (q >= 0 && (own & bit(q))) return 1000;   // our piece on the line: playable now
+                if (reaches(ray)) best = 500;                 // one slide puts a piece on the line
+            }
+        }
+        return best;
+    case ASPIRATION:    // a slide from a in direction d, an enemy piece right behind a
+        for (uint64_t b = oth; b; b &= b - 1) {
+            int o = std::countr_zero(b);
+            for (int d = 0; d < 8; d++) {
+                int a = at(o, d, 1), n = at(o, d, 2);
+                if (a < 0 || n < 0 || !(fr & bit(n))) continue;
+                if (own & bit(a)) return 1000;
+                if ((fr & bit(a)) && reaches(bit(a))) best = 500;
+            }
+        }
+        return best;
+    case EXPLOSION: {   // a piece of ours with no piece around it, holes around it
+        uint64_t all = r.pc[0] | r.pc[1];
+        for (uint64_t b = own; b; b &= b - 1) {
+            int x = std::countr_zero(b);
+            if (!(AROUND8[x] & all)) best = std::max(best, std::min(1000, 250 * std::popcount(AROUND8[x] & r.hole)));
+            for (uint64_t m = attacks_bb(Square(x), occ) & fr; m; m &= m - 1) {   // after one slide of x
+                int y = std::countr_zero(m);
+                if (AROUND8[y] & (all & ~bit(x))) continue;
+                best = std::max(best, std::min(1000, 250 * std::popcount(AROUND8[y] & (r.hole | bit(x)))) / 2);
+            }
+        }
+        return best;
+    }
+    default: return 0;
+    }
+}
 int hand_value(const St& s, int t) {
-    if (!RULES.profiled || s.blind == t) return RULES.reserve * hpop(s.hand[t]);
+    if (!RULES.profiled || s.blind == t) {
+        int v = RULES.reserve * hpop(s.hand[t]);
+        if (RULES.seek && s.blind != t)
+            for (Hand h = s.hand[t]; h; h &= h - 1) v += RULES.seek * opportunity(s, t, hctz(h)) / 1000;
+        return v;
+    }
     int f = free_count(s), v = 0;
     for (Hand h = s.hand[t]; h; h &= h - 1) {
         int c = hctz(h);
         v += std::max(0, RULES.r0[c] + RULES.slope[c] * (f - 20) / 36);
+        if (RULES.seek) v += RULES.seek * opportunity(s, t, c) / 1000;
     }
     return v;
 }
@@ -1559,22 +1648,50 @@ void children(const St& s, const Hist& h, bool cards, std::vector<Child>& out) {
     }
 }
 bool terminal(const St& s) { return s.passes >= 2 || s.hunt_won >= 0; }
+// The value of a finished game for its side to move.
+int terminal_value(const St& s) {
+    int diff = final_diff(s, s.p.current_player());
+    return diff * 1000 + (diff > 0 ? 200000 : diff < 0 ? -200000 : 0);
+}
+// The cards whose value is an answer to the opponent's card (--react).
+bool reactive(Hand h) {
+    for (; h; h &= h - 1) {
+        int c = hctz(h);
+        if (is_counter(c) || c == MACHINE2 || c == MACHINE4) return true;
+    }
+    return false;
+}
 
 // ─── the AI ─────────────────────────────────────────────────────────────────
 struct AI {
     int depth = 3;
     long nodes = 0;
+    long ext = 0;          // --react: leaves extended
     std::vector<std::vector<Child>> buf;
     Hist hist;
 
     int value(const St& s, int d, int alpha, int beta, int ply) {
         nodes++;
         int side = s.p.current_player();
-        if (terminal(s)) {
-            int diff = final_diff(s, side);
-            return diff * 1000 + (diff > 0 ? 200000 : diff < 0 ? -200000 : 0);
+        if (terminal(s)) return terminal_value(s);
+        if (d == 0) {
+            // --react: right after an opponent's card, a side holding a reactive card gets one more
+            // half-move, every legal action (ordinary slides included), each child valued statically
+            if (!RULES.react || !s.lastcard[1 - side] || side == s.blind || s.rest[side] || !reactive(s.hand[side]))
+                return stat(s, side);
+            ext++;
+            if (int(buf.size()) <= ply) buf.resize(ply + 1);
+            auto& ch = buf[ply];
+            children(s, hist, true, ch);
+            int best = -1000000;
+            for (const Child& c : ch) {
+                int v = terminal(c.s) ? -terminal_value(c.s) : -stat(c.s, 1 - side);
+                if (v > best) best = v;
+                if (v > alpha) alpha = v;
+                if (alpha >= beta) break;
+            }
+            return best;
         }
-        if (d == 0) return stat(s, side);
         if (int(buf.size()) <= ply) buf.resize(ply + 1);
         auto& ch = buf[ply];
         children(s, hist, ply < RULES.card_plies, ch);
@@ -1604,7 +1721,7 @@ struct AI {
         int side = real.p.current_player();
         St s = real;
         if (RULES.hidden) s.blind = uint8_t(1 - side);
-        Child c = search(s, game, rng);
+        Child c = RULES.hidden && RULES.pimc > 0 && hpop(real.hand[1 - side]) > 0 ? search_pimc(s, game, rng) : search(s, game, rng);
         c.s.blind = 2;
         if (RULES.hidden && (blindage_for(c.card, real.hand[1 - side]) || blindage_for(c.copy, real.hand[1 - side]))) {
             std::vector<Child> out;
@@ -1614,6 +1731,60 @@ struct AI {
                 if (x.failed && x.copy == c.copy) return x;
         }
         return c;
+    }
+    // Hidden hands, --pimc K: K hands of the opponent's public size drawn from RULES.prior (minus the
+    // cards it has played), the same for every action; each action valued in each of them (the
+    // opponent playing its cards), the action with the best mean kept. Nothing depends on the real
+    // hidden hand but its size.
+    static bool same_action(const Child& a, const Child& b) {
+        if (a.card != b.card) return false;
+        if (b.failed) return true;   // the counter stopped by a Blindage of this hand
+        return a.a == b.a && a.b == b.b && a.x == b.x && a.y == b.y && a.copy == b.copy;
+    }
+    Child search_pimc(const St& s, const Hist& game, std::mt19937_64& rng) {
+        hist = game;
+        int side = s.p.current_player(), opp = 1 - side;
+        std::vector<Child> ch;
+        children(s, hist, true, ch);   // our actions, the opponent's hand unseen
+        if (ch.size() == 1) return ch[0];
+        if (int(ch.size()) > RULES.pimc_top) {   // the best by static value only
+            std::vector<std::pair<int, int>> ord;
+            for (size_t i = 0; i < ch.size(); i++) ord.push_back({-stat(ch[i].s, side), int(i)});
+            std::stable_sort(ord.begin(), ord.end());
+            std::vector<Child> top;
+            for (int i = 0; i < RULES.pimc_top; i++) top.push_back(ch[ord[i].second]);
+            ch.swap(top);
+        }
+        std::vector<int> pool;
+        for (Hand h = RULES.prior & ~s.played[opp]; h; h &= h - 1) pool.push_back(hctz(h));
+        int m = std::min<int>(hpop(s.hand[opp]), int(pool.size()));
+        std::vector<long> sum(ch.size(), 0);
+        std::vector<Child> chk;
+        for (int k = 0; k < RULES.pimc; k++) {
+            std::vector<int> p = pool;
+            Hand h = 0;
+            for (int i = 0; i < m; i++) { size_t j = i + rng() % (p.size() - i); std::swap(p[i], p[j]); h |= hbit(p[i]); }
+            St sk = s;
+            sk.blind = 2;
+            sk.hand[opp] = h;
+            sk.obj[opp] &= uint8_t(~sk.perm[opp]); sk.perm[opp] = 0;   // its permanent objectives stay unknown
+            children(sk, hist, true, chk);   // with this hand, a counter of ours may meet its Blindage
+            hist.push_back(sk);
+            for (size_t i = 0; i < ch.size(); i++) {
+                St c = ch[i].s;
+                c.blind = 2; c.hand[opp] = h; c.obj[opp] = sk.obj[opp]; c.perm[opp] = 0;
+                for (const Child& x : chk) if (same_action(ch[i], x)) { c = x.s; break; }
+                sum[i] += -value(c, depth - 1, -1000000, 1000000, 1);
+            }
+            hist.pop_back();
+        }
+        long best = LONG_MIN;
+        std::vector<int> bests;
+        for (size_t i = 0; i < ch.size(); i++) {
+            if (sum[i] > best) { best = sum[i]; bests = {int(i)}; }
+            else if (sum[i] == best) bests.push_back(int(i));
+        }
+        return ch[bests[rng() % bests.size()]];
     }
     Child search(const St& s, const Hist& game, std::mt19937_64& rng) {
         hist = game;
@@ -1638,7 +1809,13 @@ struct AI {
 };
 
 // ─── games ──────────────────────────────────────────────────────────────────
-struct Result { int diff; int used[2]; int plies; };
+struct Result {
+    int diff; int used[2]; int plies;
+    int end = 0;           // 0 no move left, 1 Roi, 2 cut at 200 actions
+    std::string cards;     // the cards played: "side:card@action", "!" when stopped by a Blindage
+    long nodes = 0, ext = 0;
+    double ms = 0;
+};
 
 std::string describe(const Child& c) {
     std::string s = c.card ? std::string(CARD_NAME[c.card]) + (c.copy ? std::string(" = ") + CARD_NAME[c.copy] : "") + ": " : "";
@@ -1660,7 +1837,9 @@ void deal(St& s, Hand hb, Hand hw) {
 }
 
 // ev: the evaluation of each side (-1: RULES.eval).
-Result play_game(Hand hb, Hand hw, uint64_t seed, int depth, int opening, bool verbose = false, int ev_b = -1, int ev_w = -1) {
+// salt: the colour of the hands in a duel (0 or 1); with --split-tie 1 the two colours break ties differently.
+Result play_game(Hand hb, Hand hw, uint64_t seed, int depth, int opening, bool verbose = false, int ev_b = -1, int ev_w = -1, int salt = 0) {
+    auto t0 = std::chrono::steady_clock::now();
     std::mt19937_64 rng(seed);
     St s;
     Yolah::MoveList ml;
@@ -1672,11 +1851,14 @@ Result play_game(Hand hb, Hand hw, uint64_t seed, int depth, int opening, bool v
     AI ai; ai.depth = depth;
     int ev[2] = {ev_b < 0 ? RULES.eval : ev_b, ev_w < 0 ? RULES.eval : ev_w};
     Hist game;
-    std::mt19937_64 tie(seed * 7 + 1);
+    std::mt19937_64 tie(seed * 7 + 1 + (RULES.split_tie ? uint64_t(salt) * 0x9E3779B97F4A7C15ULL : 0));
     int n = 0;
+    std::string log;
     while (!terminal(s) && n < 200) {
         g_eval = ev[s.p.current_player()];
         Child c = ai.choose(s, game, tie);
+        if (c.card != NONE)
+            log += (log.empty() ? "" : ";") + std::to_string(s.p.current_player()) + ":" + std::to_string(c.card) + "@" + std::to_string(n) + (c.failed ? "!" : "");
         if (verbose) printf("%3d %s %s\n", s.p.nb_plies(), s.p.current_player() ? "B" : "N", describe(c).c_str());
         game.push_back(s);
         s = c.s;
@@ -1688,6 +1870,10 @@ Result play_game(Hand hb, Hand hw, uint64_t seed, int depth, int opening, bool v
     r.used[0] = s.used[0] + std::popcount(s.obj_done[0]) + ((s.obj[0] & O_DERNIER) && s.last_actor == 0);
     r.used[1] = s.used[1] + std::popcount(s.obj_done[1]) + ((s.obj[1] & O_DERNIER) && s.last_actor == 1);
     r.plies = n;
+    r.end = s.hunt_won >= 0 ? 1 : terminal(s) ? 0 : 2;
+    r.cards = log;
+    r.nodes = ai.nodes; r.ext = ai.ext;
+    r.ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     return r;
 }
 
@@ -1706,6 +1892,12 @@ struct Stat {
 };
 
 std::string DUMP;   // --dump: a file where each opening of a duel adds "seed gain win used"
+std::string GAMES;  // --games: a file where each game adds one line (see duel)
+std::string hand_str(Hand h) {
+    std::string r;
+    for (; h; h &= h - 1) r += (r.empty() ? "" : ",") + std::to_string(hctz(h));
+    return r.empty() ? "0" : r;
+}
 
 // Hand a against hand b over n openings, each played with both colours.
 // gain = (a's score − b's), averaged over the two games of an opening.
@@ -1713,9 +1905,23 @@ Stat duel(Hand a, Hand b, int n, uint64_t seed0, int depth, int opening) {
     std::vector<Result> rb(n), rw(n);
 #pragma omp parallel for schedule(dynamic)
     for (int i = 0; i < n; i++) {
-        rb[i] = play_game(a, b, seed0 + i, depth, opening);
-        rw[i] = play_game(b, a, seed0 + i, depth, opening);
+        rb[i] = play_game(a, b, seed0 + i, depth, opening, false, -1, -1, 0);
+        rw[i] = play_game(b, a, seed0 + i, depth, opening, false, -1, -1, 1);
     }
+    // --games: one line per game, "seed hand_a hand_b colour_of_a result_for_a diff_for_a end plies
+    // cards nodes extended ms" (result 1 / 0.5 / 0; colour B or W; cards as in Result, "-" if none)
+    if (!GAMES.empty())
+        if (FILE* f = fopen(GAMES.c_str(), "a")) {
+            for (int i = 0; i < n; i++)
+                for (int col = 0; col < 2; col++) {
+                    const Result& r = col ? rw[i] : rb[i];
+                    int d = col ? -r.diff : r.diff;
+                    fprintf(f, "%llu\t%s\t%s\t%c\t%.1f\t%d\t%d\t%d\t%s\t%ld\t%ld\t%.0f\n", (unsigned long long)(seed0 + i),
+                            hand_str(a).c_str(), hand_str(b).c_str(), col ? 'W' : 'B', d > 0 ? 1.0 : d == 0 ? 0.5 : 0.0, d,
+                            r.end, r.plies, r.cards.empty() ? "-" : r.cards.c_str(), r.nodes, r.ext, r.ms);
+                }
+            fclose(f);
+        }
     Stat st;
     for (int i = 0; i < n; i++) {
         double g = (rb[i].diff - rw[i].diff) / 2.0;
@@ -1783,6 +1989,14 @@ int main(int argc, char** argv) {
     RULES.bonus = int(opt("--bonus", 2));
     RULES.eval = sopt("--eval", "heur") == "nnue";
     RULES.hidden = int(opt("--hidden", 0));
+    RULES.king_eval = int(opt("--king-eval", 0));
+    RULES.seek = int(1000 * opt("--seek", 0));
+    RULES.react = int(opt("--react", 0));
+    RULES.pimc = int(opt("--pimc", 0));
+    RULES.prior = parse_hand(sopt("--prior", ""));
+    RULES.pimc_top = int(opt("--pimc-top", 8));
+    RULES.split_tie = int(opt("--split-tie", 0));
+    GAMES = sopt("--games", "");
     std::string net = sopt("--net", "../../models/nnue_persp_k8_them_g046_qat_ib4f_ref2u_az20_distill.quantized.txt");   // from tmp/deck
     if (RULES.eval || mode == "evalduel") NET = std::make_unique<NNUE_Persp>(net);
     omp_set_num_threads(int(opt("--threads", 8)));
@@ -1816,6 +2030,127 @@ int main(int argc, char** argv) {
             longest = std::max(longest, plies);
         }
         printf("%d random games: %ld actions, %ld with a card, at most %d actions per game: ok\n", n, actions, cards, longest);
+    } else if (mode == "selftest") {
+        // Deterministic checks of the pilot's options (heuristic evaluation, small depths).
+        RULES.eval = 0; g_eval = 0;
+        int fails = 0;
+        auto report = [&](const char* name, bool ok, const std::string& info) {
+            printf("%-58s %s  %s\n", name, ok ? "ok" : "FAILED", info.c_str());
+            fails += !ok;
+        };
+        // random positions without cards: a random opening of 4 to 24 plies
+        auto position = [&](uint64_t sd) {
+            std::mt19937_64 rng(sd);
+            St s;
+            Yolah::MoveList ml;
+            int k = 4 + int(rng() % 21);
+            for (int i = 0; i < k && !s.p.game_over(); i++) { s.p.moves(ml); s.p.play(ml[rng() % ml.size()]); }
+            return s;
+        };
+        { // 1. hidden hands, --pimc: the decision does not depend on the opponent's hidden card
+            Rules keep = RULES;
+            RULES.hidden = 1; RULES.pimc = 3; RULES.card_plies = 2; RULES.prior = parse_hand("28,41,98,100,103,105,26");
+            int same = 0, total = 0;
+            for (uint64_t sd = 1; sd <= 30; sd++) {
+                St base = position(sd);
+                if (base.p.game_over()) continue;
+                int side = base.p.current_player();
+                std::string pick[2];
+                for (int v = 0; v < 2; v++) {
+                    St s = base;
+                    s.hand[side] = hbit(sd % 2 ? 11 : 98);            // our card: Cage, or Maçon (a counter)
+                    s.hand[1 - side] = hbit(v ? 100 : 98);            // the hidden card: Ancrage or Maçon...
+                    if (sd % 2 == 0) s.hand[1 - side] = hbit(v ? 105 : 103);   // ...or two different Blindages
+                    s.blind = uint8_t(1 - side);
+                    AI ai; ai.depth = 2;
+                    std::mt19937_64 tie(sd);
+                    pick[v] = describe(ai.search_pimc(s, Hist{}, tie));
+                }
+                same += pick[0] == pick[1]; total++;
+            }
+            report("pimc: decision independent of the hidden card", same == total, std::to_string(same) + "/" + std::to_string(total));
+            RULES = keep;
+        }
+        { // 2. --react: extended leaves in visible hands, none in hidden hands
+            Rules keep = RULES;
+            RULES.react = 1; RULES.card_plies = 2;
+            long ext[2];
+            for (int h = 0; h < 2; h++) {
+                RULES.hidden = h;
+                ext[h] = 0;
+                for (uint64_t sd = 1; sd <= 4; sd++) ext[h] += play_game(hbit(10), hbit(28), sd, 2, 4).ext + play_game(hbit(28), hbit(10), sd, 2, 4).ext;
+            }
+            report("react: visible extends, hidden never", ext[0] > 0 && ext[1] == 0,
+                   "visible " + std::to_string(ext[0]) + ", hidden " + std::to_string(ext[1]));
+            RULES = keep;
+        }
+        { // 3. after a card, the next own turn has no card
+            bool ok = true;
+            int tried = 0;
+            for (uint64_t sd = 1; sd <= 20; sd++) {
+                St s = position(sd);
+                if (s.p.game_over()) continue;
+                int side = s.p.current_player();
+                s.hand[side] = hbit(1) | hbit(10);
+                std::vector<Child> ch, ch2, ch3;
+                children(s, Hist{}, true, ch);
+                for (const Child& c : ch) {
+                    if (c.card == NONE || terminal(c.s)) continue;
+                    children(c.s, Hist{s}, true, ch2);
+                    for (const Child& c2 : ch2) {
+                        if (c2.card != NONE || terminal(c2.s) || c2.s.p.current_player() != side) continue;
+                        children(c2.s, Hist{s, c.s}, true, ch3);
+                        for (const Child& c3 : ch3) ok &= c3.card == NONE;
+                        tried++;
+                        break;
+                    }
+                    break;
+                }
+            }
+            report("rest: no card on the turn after a card", ok && tried > 0, std::to_string(tried) + " positions");
+        }
+        { // 4. --seek: "playable now" (1000) exactly when the generator has the card
+            int agree[2] = {0, 0}, total = 0, ready[2] = {0, 0};
+            for (uint64_t sd = 1; sd <= 400; sd++) {
+                St s = position(sd * 31);
+                if (s.p.game_over()) continue;
+                int side = s.p.current_player();
+                total++;
+                int k = 0;
+                for (int c : {int(REFOULEMENT), int(ASPIRATION)}) {
+                    St t = s; t.hand[side] = hbit(c);
+                    std::vector<Child> out;
+                    Gen g(t, Hist{}, out);
+                    g.card(uint8_t(c));
+                    bool gen = !out.empty(), opp = opportunity(t, side, c) == 1000;
+                    agree[k] += gen == opp; ready[k] += gen;
+                    k++;
+                }
+            }
+            report("seek: Refoulement ready == generator", agree[0] == total, std::to_string(agree[0]) + "/" + std::to_string(total) + ", playable in " + std::to_string(ready[0]));
+            report("seek: Aspiration ready == generator", agree[1] == total, std::to_string(agree[1]) + "/" + std::to_string(total) + ", playable in " + std::to_string(ready[1]));
+        }
+        { // 5. --king-eval 3 never above 2 (the escape can only add liberties), sometimes below
+            Rules keep = RULES;
+            int below = 0, above = 0, total = 0;
+            for (uint64_t sd = 1; sd <= 300; sd++) {
+                St s = position(sd * 17);
+                if (s.p.game_over()) continue;
+                int hunter = 1 - s.p.current_player();   // the hunted side is to move
+                Raw r(s.p);
+                for (uint64_t b = r.pc[1 - hunter]; b; b &= b - 1) {
+                    St t = s; t.king[hunter] = uint8_t(std::countr_zero(b)); t.king_turns[hunter] = 3;
+                    RULES.king_eval = 2; int v2 = hunt_value(t, hunter);
+                    RULES.king_eval = 3; int v3 = hunt_value(t, hunter);
+                    below += v3 < v2; above += v3 > v2; total++;
+                }
+            }
+            report("king-eval: 3 <= 2, the escape seen", above == 0 && below > 0,
+                   std::to_string(below) + " lower of " + std::to_string(total));
+            RULES = keep;
+        }
+        printf(fails ? "%d FAILED\n" : "all ok\n", fails);
+        return fails ? 1 : 0;
     } else if (mode == "evalduel") {
         // No card: the network (Black, then White) against the heuristic, at the same depth.
         std::vector<Result> rb(n), rw(n);

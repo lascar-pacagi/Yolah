@@ -1,0 +1,100 @@
+1	pR_78_vs_0_k0_d3	duel --a 78 --n 32 --depth 3 --card-plies 3 --seed 700001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --hidden 1 --king-eval 0
+2	pR_78_vs_0_k1_d3	duel --a 78 --n 32 --depth 3 --card-plies 3 --seed 700001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --hidden 1 --king-eval 1
+3	pR_78_vs_0_k2_d3	duel --a 78 --n 32 --depth 3 --card-plies 3 --seed 700001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --hidden 1 --king-eval 2
+4	pR_78_vs_0_k3_d3	duel --a 78 --n 32 --depth 3 --card-plies 3 --seed 700001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --hidden 1 --king-eval 3
+5	pR_80_vs_0_k0_d3	duel --a 80 --n 32 --depth 3 --card-plies 3 --seed 700001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --hidden 1 --king-eval 0
+6	pR_80_vs_0_k1_d3	duel --a 80 --n 32 --depth 3 --card-plies 3 --seed 700001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --hidden 1 --king-eval 1
+7	pR_80_vs_0_k2_d3	duel --a 80 --n 32 --depth 3 --card-plies 3 --seed 700001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --hidden 1 --king-eval 2
+8	pR_80_vs_0_k3_d3	duel --a 80 --n 32 --depth 3 --card-plies 3 --seed 700001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --hidden 1 --king-eval 3
+9	pR_78_vs_101_k0_d3	duel --a 78 --b 101 --n 32 --depth 3 --card-plies 3 --seed 700001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --hidden 1 --king-eval 0
+10	pR_78_vs_101_k1_d3	duel --a 78 --b 101 --n 32 --depth 3 --card-plies 3 --seed 700001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --hidden 1 --king-eval 1
+11	pR_78_vs_101_k2_d3	duel --a 78 --b 101 --n 32 --depth 3 --card-plies 3 --seed 700001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --hidden 1 --king-eval 2
+12	pR_78_vs_101_k3_d3	duel --a 78 --b 101 --n 32 --depth 3 --card-plies 3 --seed 700001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --hidden 1 --king-eval 3
+13	pS_17_w0_d3	duel --a 17 --n 32 --depth 3 --card-plies 3 --seed 710001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --hidden 1 --seek 0
+14	pS_17_w0.5_d3	duel --a 17 --n 32 --depth 3 --card-plies 3 --seed 710001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --hidden 1 --seek 0.5
+15	pS_17_w1_d3	duel --a 17 --n 32 --depth 3 --card-plies 3 --seed 710001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --hidden 1 --seek 1
+16	pS_18_w0_d3	duel --a 18 --n 32 --depth 3 --card-plies 3 --seed 710001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --hidden 1 --seek 0
+17	pS_18_w0.5_d3	duel --a 18 --n 32 --depth 3 --card-plies 3 --seed 710001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --hidden 1 --seek 0.5
+18	pS_18_w1_d3	duel --a 18 --n 32 --depth 3 --card-plies 3 --seed 710001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --hidden 1 --seek 1
+19	pS_88_w0_d3	duel --a 88 --n 32 --depth 3 --card-plies 3 --seed 710001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --hidden 1 --seek 0
+20	pS_88_w0.5_d3	duel --a 88 --n 32 --depth 3 --card-plies 3 --seed 710001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --hidden 1 --seek 0.5
+21	pS_88_w1_d3	duel --a 88 --n 32 --depth 3 --card-plies 3 --seed 710001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --hidden 1 --seek 1
+22	pS_115_w0_d3	duel --a 115 --n 32 --depth 3 --card-plies 3 --seed 710001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --hidden 1 --seek 0
+23	pS_115_w0.5_d3	duel --a 115 --n 32 --depth 3 --card-plies 3 --seed 710001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --hidden 1 --seek 0.5
+24	pS_115_w1_d3	duel --a 115 --n 32 --depth 3 --card-plies 3 --seed 710001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --hidden 1 --seek 1
+25	pS_1_w0_d3	duel --a 1 --n 32 --depth 3 --card-plies 3 --seed 710001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --hidden 1 --seek 0
+26	pS_1_w0.5_d3	duel --a 1 --n 32 --depth 3 --card-plies 3 --seed 710001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --hidden 1 --seek 0.5
+27	pS_1_w1_d3	duel --a 1 --n 32 --depth 3 --card-plies 3 --seed 710001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --hidden 1 --seek 1
+28	pS_11_w0_d3	duel --a 11 --n 32 --depth 3 --card-plies 3 --seed 710001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --hidden 1 --seek 0
+29	pS_11_w0.5_d3	duel --a 11 --n 32 --depth 3 --card-plies 3 --seed 710001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --hidden 1 --seek 0.5
+30	pS_11_w1_d3	duel --a 11 --n 32 --depth 3 --card-plies 3 --seed 710001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --hidden 1 --seek 1
+31	pX_11_vs_28_r0_d3	duel --a 11 --b 28 --n 32 --depth 3 --card-plies 3 --seed 720001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --react 0
+32	pX_11_vs_28_r1_d3	duel --a 11 --b 28 --n 32 --depth 3 --card-plies 3 --seed 720001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --react 1
+33	pP_11_vs_28_k0_d3	duel --a 11 --b 28 --n 32 --depth 3 --card-plies 3 --seed 720001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --hidden 1 --pimc 0 --prior 1,10,11,17,26,28,41,92,98,101,105
+34	pP_11_vs_28_k4_d3	duel --a 11 --b 28 --n 32 --depth 3 --card-plies 3 --seed 720001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --hidden 1 --pimc 4 --prior 1,10,11,17,26,28,41,92,98,101,105
+35	pX_10_vs_41_r0_d3	duel --a 10 --b 41 --n 32 --depth 3 --card-plies 3 --seed 720001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --react 0
+36	pX_10_vs_41_r1_d3	duel --a 10 --b 41 --n 32 --depth 3 --card-plies 3 --seed 720001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --react 1
+37	pP_10_vs_41_k0_d3	duel --a 10 --b 41 --n 32 --depth 3 --card-plies 3 --seed 720001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --hidden 1 --pimc 0 --prior 1,10,11,17,26,28,41,92,98,101,105
+38	pP_10_vs_41_k4_d3	duel --a 10 --b 41 --n 32 --depth 3 --card-plies 3 --seed 720001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --hidden 1 --pimc 4 --prior 1,10,11,17,26,28,41,92,98,101,105
+39	pX_11_vs_26_r0_d3	duel --a 11 --b 26 --n 32 --depth 3 --card-plies 3 --seed 720001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --react 0
+40	pX_11_vs_26_r1_d3	duel --a 11 --b 26 --n 32 --depth 3 --card-plies 3 --seed 720001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --react 1
+41	pP_11_vs_26_k0_d3	duel --a 11 --b 26 --n 32 --depth 3 --card-plies 3 --seed 720001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --hidden 1 --pimc 0 --prior 1,10,11,17,26,28,41,92,98,101,105
+42	pP_11_vs_26_k4_d3	duel --a 11 --b 26 --n 32 --depth 3 --card-plies 3 --seed 720001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --hidden 1 --pimc 4 --prior 1,10,11,17,26,28,41,92,98,101,105
+43	pX_92_vs_101_r0_d3	duel --a 92 --b 101 --n 32 --depth 3 --card-plies 3 --seed 720001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --react 0
+44	pX_92_vs_101_r1_d3	duel --a 92 --b 101 --n 32 --depth 3 --card-plies 3 --seed 720001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --react 1
+45	pP_92_vs_101_k0_d3	duel --a 92 --b 101 --n 32 --depth 3 --card-plies 3 --seed 720001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --hidden 1 --pimc 0 --prior 1,10,11,17,26,28,41,92,98,101,105
+46	pP_92_vs_101_k4_d3	duel --a 92 --b 101 --n 32 --depth 3 --card-plies 3 --seed 720001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --hidden 1 --pimc 4 --prior 1,10,11,17,26,28,41,92,98,101,105
+47	pX_11_105_vs_98_r0_d3	duel --a 11,105 --b 98 --n 32 --depth 3 --card-plies 3 --seed 720001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --react 0
+48	pX_11_105_vs_98_r1_d3	duel --a 11,105 --b 98 --n 32 --depth 3 --card-plies 3 --seed 720001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --react 1
+49	pP_11_105_vs_98_k0_d3	duel --a 11,105 --b 98 --n 32 --depth 3 --card-plies 3 --seed 720001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --hidden 1 --pimc 0 --prior 1,10,11,17,26,28,41,92,98,101,105
+50	pP_11_105_vs_98_k4_d3	duel --a 11,105 --b 98 --n 32 --depth 3 --card-plies 3 --seed 720001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --hidden 1 --pimc 4 --prior 1,10,11,17,26,28,41,92,98,101,105
+51	pR_78_vs_0_k0_d4	duel --a 78 --n 32 --depth 4 --card-plies 4 --seed 700001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --hidden 1 --king-eval 0
+52	pR_78_vs_0_k1_d4	duel --a 78 --n 32 --depth 4 --card-plies 4 --seed 700001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --hidden 1 --king-eval 1
+53	pR_78_vs_0_k2_d4	duel --a 78 --n 32 --depth 4 --card-plies 4 --seed 700001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --hidden 1 --king-eval 2
+54	pR_78_vs_0_k3_d4	duel --a 78 --n 32 --depth 4 --card-plies 4 --seed 700001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --hidden 1 --king-eval 3
+55	pR_80_vs_0_k0_d4	duel --a 80 --n 32 --depth 4 --card-plies 4 --seed 700001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --hidden 1 --king-eval 0
+56	pR_80_vs_0_k1_d4	duel --a 80 --n 32 --depth 4 --card-plies 4 --seed 700001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --hidden 1 --king-eval 1
+57	pR_80_vs_0_k2_d4	duel --a 80 --n 32 --depth 4 --card-plies 4 --seed 700001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --hidden 1 --king-eval 2
+58	pR_80_vs_0_k3_d4	duel --a 80 --n 32 --depth 4 --card-plies 4 --seed 700001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --hidden 1 --king-eval 3
+59	pR_78_vs_101_k0_d4	duel --a 78 --b 101 --n 32 --depth 4 --card-plies 4 --seed 700001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --hidden 1 --king-eval 0
+60	pR_78_vs_101_k1_d4	duel --a 78 --b 101 --n 32 --depth 4 --card-plies 4 --seed 700001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --hidden 1 --king-eval 1
+61	pR_78_vs_101_k2_d4	duel --a 78 --b 101 --n 32 --depth 4 --card-plies 4 --seed 700001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --hidden 1 --king-eval 2
+62	pR_78_vs_101_k3_d4	duel --a 78 --b 101 --n 32 --depth 4 --card-plies 4 --seed 700001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --hidden 1 --king-eval 3
+63	pS_17_w0_d4	duel --a 17 --n 32 --depth 4 --card-plies 4 --seed 710001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --hidden 1 --seek 0
+64	pS_17_w0.5_d4	duel --a 17 --n 32 --depth 4 --card-plies 4 --seed 710001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --hidden 1 --seek 0.5
+65	pS_17_w1_d4	duel --a 17 --n 32 --depth 4 --card-plies 4 --seed 710001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --hidden 1 --seek 1
+66	pS_18_w0_d4	duel --a 18 --n 32 --depth 4 --card-plies 4 --seed 710001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --hidden 1 --seek 0
+67	pS_18_w0.5_d4	duel --a 18 --n 32 --depth 4 --card-plies 4 --seed 710001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --hidden 1 --seek 0.5
+68	pS_18_w1_d4	duel --a 18 --n 32 --depth 4 --card-plies 4 --seed 710001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --hidden 1 --seek 1
+69	pS_88_w0_d4	duel --a 88 --n 32 --depth 4 --card-plies 4 --seed 710001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --hidden 1 --seek 0
+70	pS_88_w0.5_d4	duel --a 88 --n 32 --depth 4 --card-plies 4 --seed 710001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --hidden 1 --seek 0.5
+71	pS_88_w1_d4	duel --a 88 --n 32 --depth 4 --card-plies 4 --seed 710001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --hidden 1 --seek 1
+72	pS_115_w0_d4	duel --a 115 --n 32 --depth 4 --card-plies 4 --seed 710001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --hidden 1 --seek 0
+73	pS_115_w0.5_d4	duel --a 115 --n 32 --depth 4 --card-plies 4 --seed 710001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --hidden 1 --seek 0.5
+74	pS_115_w1_d4	duel --a 115 --n 32 --depth 4 --card-plies 4 --seed 710001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --hidden 1 --seek 1
+75	pS_1_w0_d4	duel --a 1 --n 32 --depth 4 --card-plies 4 --seed 710001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --hidden 1 --seek 0
+76	pS_1_w0.5_d4	duel --a 1 --n 32 --depth 4 --card-plies 4 --seed 710001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --hidden 1 --seek 0.5
+77	pS_1_w1_d4	duel --a 1 --n 32 --depth 4 --card-plies 4 --seed 710001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --hidden 1 --seek 1
+78	pS_11_w0_d4	duel --a 11 --n 32 --depth 4 --card-plies 4 --seed 710001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --hidden 1 --seek 0
+79	pS_11_w0.5_d4	duel --a 11 --n 32 --depth 4 --card-plies 4 --seed 710001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --hidden 1 --seek 0.5
+80	pS_11_w1_d4	duel --a 11 --n 32 --depth 4 --card-plies 4 --seed 710001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --hidden 1 --seek 1
+81	pX_11_vs_28_r0_d4	duel --a 11 --b 28 --n 32 --depth 4 --card-plies 4 --seed 720001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --react 0
+82	pX_11_vs_28_r1_d4	duel --a 11 --b 28 --n 32 --depth 4 --card-plies 4 --seed 720001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --react 1
+83	pP_11_vs_28_k0_d4	duel --a 11 --b 28 --n 32 --depth 4 --card-plies 4 --seed 720001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --hidden 1 --pimc 0 --prior 1,10,11,17,26,28,41,92,98,101,105
+84	pP_11_vs_28_k4_d4	duel --a 11 --b 28 --n 32 --depth 4 --card-plies 4 --seed 720001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --hidden 1 --pimc 4 --prior 1,10,11,17,26,28,41,92,98,101,105
+85	pX_10_vs_41_r0_d4	duel --a 10 --b 41 --n 32 --depth 4 --card-plies 4 --seed 720001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --react 0
+86	pX_10_vs_41_r1_d4	duel --a 10 --b 41 --n 32 --depth 4 --card-plies 4 --seed 720001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --react 1
+87	pP_10_vs_41_k0_d4	duel --a 10 --b 41 --n 32 --depth 4 --card-plies 4 --seed 720001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --hidden 1 --pimc 0 --prior 1,10,11,17,26,28,41,92,98,101,105
+88	pP_10_vs_41_k4_d4	duel --a 10 --b 41 --n 32 --depth 4 --card-plies 4 --seed 720001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --hidden 1 --pimc 4 --prior 1,10,11,17,26,28,41,92,98,101,105
+89	pX_11_vs_26_r0_d4	duel --a 11 --b 26 --n 32 --depth 4 --card-plies 4 --seed 720001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --react 0
+90	pX_11_vs_26_r1_d4	duel --a 11 --b 26 --n 32 --depth 4 --card-plies 4 --seed 720001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --react 1
+91	pP_11_vs_26_k0_d4	duel --a 11 --b 26 --n 32 --depth 4 --card-plies 4 --seed 720001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --hidden 1 --pimc 0 --prior 1,10,11,17,26,28,41,92,98,101,105
+92	pP_11_vs_26_k4_d4	duel --a 11 --b 26 --n 32 --depth 4 --card-plies 4 --seed 720001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --hidden 1 --pimc 4 --prior 1,10,11,17,26,28,41,92,98,101,105
+93	pX_92_vs_101_r0_d4	duel --a 92 --b 101 --n 32 --depth 4 --card-plies 4 --seed 720001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --react 0
+94	pX_92_vs_101_r1_d4	duel --a 92 --b 101 --n 32 --depth 4 --card-plies 4 --seed 720001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --react 1
+95	pP_92_vs_101_k0_d4	duel --a 92 --b 101 --n 32 --depth 4 --card-plies 4 --seed 720001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --hidden 1 --pimc 0 --prior 1,10,11,17,26,28,41,92,98,101,105
+96	pP_92_vs_101_k4_d4	duel --a 92 --b 101 --n 32 --depth 4 --card-plies 4 --seed 720001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --hidden 1 --pimc 4 --prior 1,10,11,17,26,28,41,92,98,101,105
+97	pX_11_105_vs_98_r0_d4	duel --a 11,105 --b 98 --n 32 --depth 4 --card-plies 4 --seed 720001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --react 0
+98	pX_11_105_vs_98_r1_d4	duel --a 11,105 --b 98 --n 32 --depth 4 --card-plies 4 --seed 720001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --react 1
+99	pP_11_105_vs_98_k0_d4	duel --a 11,105 --b 98 --n 32 --depth 4 --card-plies 4 --seed 720001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --hidden 1 --pimc 0 --prior 1,10,11,17,26,28,41,92,98,101,105
+100	pP_11_105_vs_98_k4_d4	duel --a 11,105 --b 98 --n 32 --depth 4 --card-plies 4 --seed 720001 --eval nnue --reserve 0.5 --bonus 2 --split-tie 1 --hidden 1 --pimc 4 --prior 1,10,11,17,26,28,41,92,98,101,105

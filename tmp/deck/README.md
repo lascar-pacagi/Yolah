@@ -135,6 +135,24 @@ The AI values a card still in hand at 0.5 point (`--reserve`), which decides whe
 
 **Timing.** The rules let a card be played from the first move; choosing the moment is the player's skill, so a card is priced on its value when played at a good moment. Phases a to b3 let the AI play cards only when at most 28 squares are free, which undervalues the cards of the opening (Sillage +0.43 at 28, +0.99 at 40) and hides the AI's timing mistakes (allowed from the start, Pont falls to +1.4 because it is spent at once). Phase tp gives each card kept in hand six timing profiles, the value of the card in hand being max(0, r0 + slope × (free squares − 20) / 36) points: (r0, slope) = (0, 0), (0.5, 0), (1, 0), (0.5, 2.5), (0.5, 5), (0.5, 10). Locally (200 openings, depth 3), the slope 5 brings Pont from +1.36 to +3.06 and Saut libre from +2.73 to +3.92. The profile with the best wins is kept if its paired difference with the common one (0.5, 0) is significant over the openings (each task writes them in `results/<phase>/<id>.tsv`), else the common one. Phase tpb then measures that profile at depth 4 on other openings, so that the choice does not inflate the gain that sets the price. The counters, Jokers and Blindages (their moment is the opponent's card) and the permanent objectives (never in hand) are not timed.
 
+**The pilot of the duels.** Before a campaign of duels (a card against a card, then hands of several cards), each change of the AI is measured alone against the current AI. Options (off by default: the earlier phases are unchanged):
+- `--king-eval 0..3`: Roi in the evaluation; 0 the current 4000/liberties, 1 none, 2 bounded (1.4 points at 1 liberty) and scaled by the turns left, 3 the same with the liberties after the hunted piece's best escape when its side is to move;
+- `--seek pts`: a card in hand is worth up to `pts` more when it can be played with its effect now (half when one slide prepares it), for Refoulement, Aspiration and Explosion; Fraternité gains a step per piece added to the group;
+- `--react 1`: at a leaf right after an opponent's card, a side holding a counter or Machine gets one more half-move (every legal action, each valued statically); it never fires in hidden hands, where the opponent plays no card in the search;
+- `--pimc K --prior list`: hidden hands, K hands of the opponent's public size drawn from `list` (minus the cards it has played), the same for every action; the 8 best actions by static value (`--pimc-top`) valued in each, the opponent playing its cards; the best mean is played. Nothing depends on the real hidden hand but its size;
+- `--split-tie 1`: the two colours of an opening break ties with different seeds (a hand against itself no longer replays one game twice);
+- `--games file`: one line per game (seed, hands, colour, result, margin, end, actions, cards played with their action, nodes, extended leaves, ms); `run.sh` writes `results/<phase>/<id>.games`.
+
+`./deck selftest` checks them: the hidden-hand decision does not depend on the hidden card, `--react` fires in visible hands only, no card on the turn after a card, "playable now" for Refoulement and Aspiration equals the generator, `--king-eval 3` never above 2.
+
+    python3 cluster/plan.py pilot      # 100 tasks, 32 openings × 2 colours, depths 3 and 4:
+                                       # R Roi (4 settings), S --seek (0, 0.5, 1) on 6 cards,
+                                       # X --react (0, 1) and P --pimc (0, 4) on 5 pairs, the same openings
+    bash cluster/run.sh submit pilot
+    python3 cluster/bilan.py           # section "Pilote": paired differences with each baseline, visible against hidden
+
+The Joker 94 reads the opponent's hand to choose its copy, even in hidden hands: its rule there is not fixed, and it is not in the pilot.
+
 Once a and b are done:
 
     python3 cluster/plan.py prices     # price = 2 × gain at depth 4 (tpb if measured, else a), at least 1;

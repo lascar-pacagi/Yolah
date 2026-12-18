@@ -179,3 +179,71 @@ if header("d", "d. Tournois de paquets (profondeur 3)"):
             hand, price = decks[d]
             v = f"{sum(pts[d]) / len(pts[d]):.1f}" if pts[d] else ""
             print(f"| {d} | {', '.join(nm(int(c)) for c in hand.split(','))} | {price} | {v} | {len(pts[d])} |")
+
+if header("pilot", "Pilote des duels (32 ouvertures × 2 couleurs par tâche)"):
+    import re as _re
+    man = [l.rstrip("\n").split("\t") for l in open(os.path.join(plan.MAN, "pilot.tsv"))]
+    G = {lab: plan.games("pilot", lab) for _, lab, _ in man}
+
+    def per_opening(gs, key):
+        """{seed: mean over the two colours of key, for hand a}"""
+        acc = {}
+        for g in gs:
+            acc.setdefault(g["seed"], []).append(g[key])
+        return {s: sum(v) / len(v) for s, v in acc.items() if len(v) == 2}
+
+    def summary(gs):
+        if not gs:
+            return None
+        n = len(gs)
+        v = 100 * sum(g["result"] for g in gs) / n
+        gain = sum(g["diff"] for g in gs) / n
+        used = 100 * sum(1 for g in gs if any(x.startswith(("0:" if g["colour"] == "B" else "1:")) for x in g["cards"].split(";"))) / n
+        return v, gain, used, sum(g["ext"] for g in gs) / n, sum(g["ms"] for g in gs) / n / 1000, sum(g["end"] == 1 for g in gs)
+
+    def diff(gs, base, key):
+        x, y = per_opening(gs, key), per_opening(base, key)
+        d = plan.paired({s: (v, v) for s, v in x.items()}, {s: (v, v) for s, v in y.items()}, 0)
+        return d
+
+    blocks = [("R", "Roi dans l'évaluation (--king-eval ; témoin k0, mains cachées)", r"pR_(.+)_k(\d)_d(\d)", "0"),
+              ("S", "Opportunité d'une carte en main (--seek ; témoin w0, contre une main vide)", r"pS_(.+)_w([\d.]+)_d(\d)", "0"),
+              ("X", "Extension réactive, mains visibles (--react ; témoin r0)", r"pX_(.+)_r(\d)_d(\d)", "0"),
+              ("P", "Mains cachées échantillonnées (--pimc ; témoin k0 = l'IA aveugle actuelle)", r"pP_(.+)_k(\d)_d(\d)", "0")]
+    for code, title, rx, base_v in blocks:
+        print(f"\n### {code}. {title}\n")
+        print("V % et gain pour la main a ; Δ V et Δ gain : écart apparié au témoin, sur les mêmes ouvertures (± IC 95 %). "
+              "ext : feuilles prolongées par partie ; s : secondes par partie (8 fils) ; Roi : victoires par enfermement.\n")
+        print("| Duel | réglage | p | V % | gain | jouée % | Δ V (pts de %) | Δ gain | ext | s | Roi |")
+        print("|---|---|---|---|---|---|---|---|---|---|---|")
+        for _, lab, _ in man:
+            m = _re.fullmatch(rx, lab)
+            if not m:
+                continue
+            duel_, v, d = m.groups()
+            gs = G[lab]
+            st = summary(gs)
+            if not st:
+                print(f"| {duel_} | {v} | {d} | | | | | | | | |")
+                continue
+            base = G.get(_re.sub(r"_(k|w|r)[\d.]+_d", lambda mm: f"_{mm.group(1)}{base_v}_d", lab))
+            dv = dg = ""
+            if base and lab != _re.sub(r"_(k|w|r)[\d.]+_d", lambda mm: f"_{mm.group(1)}{base_v}_d", lab):
+                a, b = diff(gs, base, "result"), diff(gs, base, "diff")
+                if a:
+                    dv = f"{100 * a[0]:+.1f} ± {100 * a[1]:.1f}"
+                if b:
+                    dg = f"{b[0]:+.2f} ± {b[1]:.2f}"
+            print(f"| {duel_} | {v} | {d} | {st[0]:.1f} | {st[1]:+.2f} | {st[2]:.0f} | {dv} | {dg} | {st[3]:.0f} | {st[4]:.1f} | {st[5]} |")
+    # the two modes on the same pairs and openings: X r0 (visible) against P k0 (hidden, blind AI)
+    print("\n### Visible contre caché (mêmes paires, mêmes ouvertures, IA actuelle)\n")
+    print("| Duel | p | V % visible | V % caché | Δ V caché − visible |")
+    print("|---|---|---|---|---|")
+    for a, b in plan.PILOT_PAIRS:
+        for d in (3, 4):
+            k = f"{plan.hlabel(a)}_vs_{plan.hlabel(b)}"
+            x, y = G.get(f"pX_{k}_r0_d{d}"), G.get(f"pP_{k}_k0_d{d}")
+            if x and y:
+                dd = diff(y, x, "result")
+                print(f"| {k} | {d} | {summary(x)[0]:.1f} | {summary(y)[0]:.1f} | "
+                      f"{f'{100 * dd[0]:+.1f} ± {100 * dd[1]:.1f}' if dd else ''} |")

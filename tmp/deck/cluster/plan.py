@@ -12,6 +12,7 @@
     python3 cluster/plan.py c        (after a) pairs of cards, and small cards against a big one
     python3 cluster/plan.py d        (after a and b) tournaments of decks at three budgets
     python3 cluster/plan.py prices   (after a and b) the prices, cluster/prices.tsv
+    python3 cluster/plan.py pilot    the pilot of the duels: each change of the AI alone, against the current AI
 
 All use the network of dev, the cards searched in the whole tree (card plies = depth),
 the same openings (seed 1) for the measures that are compared. Phases b3, c and d are
@@ -390,6 +391,66 @@ def phase_d():
     write("d", rows)
 
 
+# ── the pilot of the duels ─────────────────────────────────────────────────
+# Each change of the AI measured alone against the current AI, on the same openings, both
+# colours, depths 3 and 4, 32 openings a task (one line per game in results/pilot/<id>.games):
+#   R  Roi in the evaluation (--king-eval 0 current, 1 none, 2 bounded with the turns left, 3 + escape)
+#   S  a card's opportunity in hand (--seek 0, 0.5, 1 point): Refoulement, Aspiration, Fraternité 4,
+#      Explosion, and two strong cards that must not lose
+#   X  visible hands: one more half-move after an opponent's card for a reactive card (--react 0, 1)
+#   P  hidden hands: the opponent's hand sampled K times among PILOT_PRIOR (--pimc 0, 4)
+# X and P play the same pairs on the same openings: their baselines compare the two modes.
+# The cards in hand are worth 0.5 point (no timing profile), so that only the change differs.
+PILOT_COMMON = "--eval nnue --reserve 0.5 --bonus 2 --split-tie 1"
+N_PILOT = 32
+PILOT_PAIRS = [((11,), (28,)), ((10,), (41,)), ((11,), (26,)), ((92,), (101,)), ((11, 105), (98,))]
+PILOT_PRIOR = [1, 10, 11, 17, 26, 28, 41, 92, 98, 101, 105]
+
+
+def pilot_task(label, a, b, d, seed, extra):
+    hands = "".join(f" --{k} {','.join(map(str, h))}" for k, h in (("a", a), ("b", b)) if h)
+    return (label, f"duel{hands} --n {N_PILOT} --depth {d} --card-plies {d} --seed {seed} {PILOT_COMMON} {extra}")
+
+
+def phase_pilot():
+    rows = []
+    for d in (3, 4):
+        for a, b in [((78,), ()), ((80,), ()), ((78,), (101,))]:
+            for k in (0, 1, 2, 3):
+                rows.append(pilot_task(f"pR_{hlabel(a)}_vs_{hlabel(b)}_k{k}_d{d}", a, b, d, 700001, f"--hidden 1 --king-eval {k}"))
+        for c in (17, 18, 88, 115, 1, 11):
+            for w in (0, 0.5, 1):
+                rows.append(pilot_task(f"pS_{c}_w{w}_d{d}", (c,), (), d, 710001, f"--hidden 1 --seek {w}"))
+        for a, b in PILOT_PAIRS:
+            for r in (0, 1):
+                rows.append(pilot_task(f"pX_{hlabel(a)}_vs_{hlabel(b)}_r{r}_d{d}", a, b, d, 720001, f"--react {r}"))
+            for k in (0, 4):
+                prior = ",".join(map(str, PILOT_PRIOR))
+                rows.append(pilot_task(f"pP_{hlabel(a)}_vs_{hlabel(b)}_k{k}_d{d}", a, b, d, 720001,
+                                       f"--hidden 1 --pimc {k} --prior {prior}"))
+    write("pilot", rows)
+
+
+def games(phase, label):
+    """The games of a task (results/<phase>/<id>.games): a list of dicts, two per opening."""
+    for line in open(os.path.join(MAN, phase + ".tsv")):
+        i, lab, _ = line.rstrip("\n").split("\t")
+        if lab == label:
+            f = os.path.join(RES, phase, f"{i}.games")
+            if not os.path.exists(f) or not os.path.exists(os.path.join(RES, phase, f"{i}.txt")):
+                return []
+            keys = ["seed", "a", "b", "colour", "result", "diff", "end", "plies", "cards", "nodes", "ext", "ms"]
+            out = []
+            for l in open(f):
+                g = dict(zip(keys, l.rstrip("\n").split("\t")))
+                for k in ("seed", "diff", "end", "plies", "nodes", "ext"):
+                    g[k] = int(g[k])
+                g["result"], g["ms"] = float(g["result"]), float(g["ms"])
+                out.append(g)
+            return out
+    return []
+
+
 if __name__ == "__main__":
     what = sys.argv[1] if len(sys.argv) > 1 else ""
     if what == "prices":
@@ -398,7 +459,7 @@ if __name__ == "__main__":
             for c in sorted(p):
                 f.write(f"{c}\t{names[c]}\t{p[c]}\n")
         print(open(os.path.join(HERE, "prices.tsv")).read())
-    elif what in ("a", "ar", "tp", "tpb", "b", "b2", "b3", "c", "d"):
+    elif what in ("a", "ar", "tp", "tpb", "b", "b2", "b3", "c", "d", "pilot"):
         globals()["phase_" + what]()
     else:
         print(__doc__)
