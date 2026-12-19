@@ -126,7 +126,27 @@ iscc /DVersion=0.1 /DSource=C:\Yolah\app\build\dist\Yolah app\packaging\yolah.is
 
 `app/package_linux.sh` (podman or docker; `JOBS=2` by default) builds in AlmaLinux 9 and writes
 `app/build-linux/dist/Yolah-<version>-x86_64.AppImage`: glibc 2.34 or later, AVX2. Tried in a bare
-Debian 12, without a GPU.
+Debian 12, without a GPU, and on Linux Mint 21.1 with a GPU (below).
+
+- The three networks must exist before (`nnue/cnn_resnet_256x30_value_policy.{bin,onnx}`,
+  `models/resnet_ft_512.onnx`): otherwise `package_content.py` stops with `missing:`, but only
+  after the whole build (the build stays in `app/build-linux`, the next run is incremental).
+  On a Linux without git-lfs nor torch (about 2 minutes, besides the downloads):
+
+  ```
+  # git-lfs: the binary of its GitHub release in ~/.local/bin, then
+  git lfs install --local
+  git lfs pull --include="nnue/cnn_resnet_256x30_value_policy.pt,models/resnet_ft_512.ts"
+  python3 -m venv VENV && VENV/bin/pip install --index-url https://download.pytorch.org/whl/cpu torch==2.8.0
+  VENV/bin/pip install onnx numpy tqdm
+  cd nnue && VENV/bin/python resnet_export.py --no-ts --onnx && VENV/bin/python resnet_export.py ../models/resnet_ft_512.ts
+  ```
+
+  torch 2.8 because of the `.ts` (above); the CPU build is enough. The `.test.bin` written again is
+  the same as the tracked one.
+- With docker (not rootless podman), `app/build-linux` belongs to root: `sudo` to delete it.
+- The AppImage: 938 MB, plus its `Yolah.AppDir` next to it (about 2 GB on the disk in all).
+- `--screenshot` writes a BMP whatever the extension (`SDL_SaveBMP`).
 
 ## The GPU on Windows and Linux: WebGPU
 
@@ -141,7 +161,13 @@ Direct3D 12 or Vulkan, any GPU. `onnx_check NETWORK.onnx DEVICE [VECTORS.test.bi
 
 Without a GPU, the ResNet keeps its `.bin` (`nn::onnx_gpu`). ONNX Runtime 1.27 and later have no
 CUDA 12 build, and CUDA 13 no longer supports Pascal (Quadro P4200): hence WebGPU, not CUDA, in the
-packages. To try: the GPU under Linux (Quadro P4200, driver 580; Core Ultra 7 268V, Arc 140V).
+packages.
+
+Linux, Vulkan: the AppImage on Linux Mint 21.1, Quadro P4200 (Pascal), NVIDIA driver 580.196.
+Full games dev against resnet and intuitive against mcts_nnue (`--scene game --screenshot`): the
+ResNet on the GPU (583 MiB used by the process, MCTS ResNet 0.3 s a move). Dawn prints twice
+`max...BuffersPerPipelineLayout artificially reduced from 1000000 to 16`: harmless.
+To try: the Core Ultra 7 268V (Arc 140V).
 
 ## To do
 
