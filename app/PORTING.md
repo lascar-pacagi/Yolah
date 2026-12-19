@@ -285,6 +285,10 @@ MIT or Apache 2.0). The kernel and the firmware are the system's.
    list the GPU. Intel's 26.44.40734.8 (GitHub) works; **Debian's 26.27.39122.14-1 aborts the
    process** at `clGetPlatformIDs`, before any exception can be caught, whatever the device asked for:
    hence the trial in another process, and our own drivers.
-6. The AppImage with OpenVINO (1 158 MB) on a real Linux machine with an NVIDIA card: only simulated so far;
-   the Quadro P4200 ran the one before (938 MB). To check: `resnet` and `intuitive` as fast as before, and no
-   `~/.cache/yolah/openvino-trials` (OpenVINO not tried).
+6. ~~The AppImage with OpenVINO (1 158 MB) on a real Linux machine with an NVIDIA card.~~ Done: Linux Mint
+   21.1, Quadro P4200 alone on the PCI bus, driver 580.196. Under `strace` (through `Yolah.AppDir/AppRun`:
+   the AppImage itself cannot be mounted under `strace`, `fusermount` losing its setuid), no file of
+   `openvino/` opened, no trial process, no `~/.cache/yolah/openvino-trials`; the WebGPU plugin and NVIDIA's
+   Vulkan. The `intel` files that are opened are the system's Vulkan ICDs, listed by the loader. Full game
+   intuitive against mcts_nnue: 583 MiB on the GPU, as with the AppImage before; dev against resnet: legal
+   moves up to the 26th (600 frames under `strace`).
