@@ -230,7 +230,8 @@ target_include_directories(yolah_app PRIVATE third_party)
 if(WIN32)
     target_compile_options(yolah_app PRIVATE ${YOLAH_ARCH_FLAGS} /clang:-O3 /utf-8 /bigobj -Wno-unused-function)
     # The paths and the texts are UTF-8 everywhere: the manifest makes it the code page of the process.
-    target_sources(yolah_app PRIVATE packaging/yolah.manifest)
+    target_sources(yolah_app PRIVATE packaging/yolah.manifest packaging/yolah.rc)
+    set_target_properties(yolah_app PROPERTIES WIN32_EXECUTABLE ON)   # no console window
 else()
     target_compile_options(yolah_app PRIVATE ${YOLAH_ARCH_FLAGS} -Wall -Wno-unused-function)
 endif()
