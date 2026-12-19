@@ -240,7 +240,8 @@ MIT or Apache 2.0). The kernel and the firmware are the system's.
 3. The packages built by GitHub Actions, into a Release. The two `.onnx` and the ResNet's `.bin` are
    not in git (850 MB; `resnet_export.py` writes them): the jobs must get them from somewhere, for
    instance a Release of their own. A file of a Release: 2 GB at most (the packages: 0.95 GB).
-   The macOS package after the WebGPU commit: to be built and checked.
+   The macOS package after the WebGPU and OpenVINO commits: built and checked on the Mac (the 100 games, both
+   ResNets against PyTorch, every AI, a game with the repository and Homebrew unreadable).
    For a `.dmg` given to others: Homebrew's `libomp` requires the macOS it was built for (26), so
    build it for an older one; an Apple Developer identity and a notarization, or the user must
    allow the application by hand; perhaps without the 512 network (567 MB of the 828).
