@@ -5,6 +5,9 @@
 #include <filesystem>
 #include <stdexcept>
 #include <unordered_map>
+#ifdef _WIN32
+#include <windows.h>
+#endif
 
 namespace nn {
 
@@ -22,17 +25,67 @@ namespace {
     struct Device { const char *name, *provider; };
     constexpr Device DEVICES[] = {
         {"coreml", "CoreMLExecutionProvider"}, {"cuda", "CUDAExecutionProvider"},
-        {"directml", "DmlExecutionProvider"}, {"cpu", "CPUExecutionProvider"},
+        {"directml", "DmlExecutionProvider"}, {"webgpu", "WebGpuExecutionProvider"}, {"cpu", "CPUExecutionProvider"},
     };
 
+    std::filesystem::path executable_folder() {
+#ifdef _WIN32
+        wchar_t path[32768];
+        const DWORD n = GetModuleFileNameW(nullptr, path, DWORD(std::size(path)));
+        return std::filesystem::path(path, path + n).parent_path();
+#else
+        std::error_code ec;   // no /proc on macOS: an empty path, and no plugin
+        return std::filesystem::read_symlink("/proc/self/exe", ec).parent_path();
+#endif
+    }
+
+    // One for the process, never destroyed: a plugin is registered once, and its threads may
+    // outlive main.
+    Ort::Env& environment() {
+        static Ort::Env& env = *[] {
+            auto* e = new Ort::Env(ORT_LOGGING_LEVEL_ERROR, "yolah");
+#ifdef _WIN32
+            const auto plugin = executable_folder() / "onnxruntime_providers_webgpu.dll";
+#else
+            const auto plugin = executable_folder() / "libonnxruntime_providers_webgpu.so";
+#endif
+            if (std::filesystem::exists(plugin)) {
+                try {
+                    e->RegisterExecutionProviderLibrary("webgpu", plugin.native());
+                } catch (const Ort::Exception&) {}   // no Vulkan on this machine: the other devices
+            }
+            return e;
+        }();
+        return env;
+    }
+
+    // The GPU of a plugin: the discrete one where there are two (laptops). Empty without a GPU.
+    std::vector<Ort::ConstEpDevice> plugin_gpu(const std::string& provider) {
+        std::vector<Ort::ConstEpDevice> res;
+        for (const Ort::ConstEpDevice& d : environment().GetEpDevices()) {
+            if (provider != d.EpName() || d.Device().Type() != OrtHardwareDeviceType_GPU) continue;
+            const char* discrete = d.Device().Metadata().GetValue("Discrete");
+            if (res.empty()) res.push_back(d);
+            else if (discrete && std::string(discrete) == "1") res.front() = d;
+        }
+        return res;
+    }
+
     bool has_provider(const std::string& provider) {
+        if (!plugin_gpu(provider).empty()) return true;
         const auto all = Ort::GetAvailableProviders();
         return std::find(all.begin(), all.end(), provider) != all.end();
     }
 }
 
+bool onnx_gpu() {
+    return std::any_of(std::begin(DEVICES), std::end(DEVICES), [](const Device& d) {
+        return std::string(d.name) != "cpu" && has_provider(d.provider);
+    });
+}
+
 ResNetOnnx::ResNetOnnx(const std::string& filename, const std::string& device, size_t preferred_batch)
-    : env(ORT_LOGGING_LEVEL_ERROR, "yolah"), wanted(device), preferred_batch(std::max<size_t>(1, preferred_batch)) {
+    : wanted(device), preferred_batch(std::max<size_t>(1, preferred_batch)) {
     load(filename);
 }
 
@@ -48,6 +101,10 @@ std::vector<ResNetOnnx::Net> ResNetOnnx::open(const std::string& file, const std
     for (size_t n : sizes) {
         Ort::SessionOptions options;
         options.SetGraphOptimizationLevel(ORT_ENABLE_ALL);
+        // On the processor, the denormal activations of this network slow it down (see resnet.cpp).
+        options.AddConfigEntry("session.set_denormal_as_zero", "1");
+        // Its threads sleep between two calls: spinning, they take the processor from the other AI.
+        options.AddConfigEntry("session.intra_op.allow_spinning", "0");
         if (n) options.AddFreeDimensionOverrideByName("batch", int64_t(n));
         if (device == "coreml") {
             // The GPU: the Neural Engine is 18 times slower on this network (M5 Max, batch 64).
@@ -59,9 +116,12 @@ std::vector<ResNetOnnx::Net> ResNetOnnx::open(const std::string& file, const std
             options.DisableMemPattern();              // required by DirectML, like
             options.SetExecutionMode(ORT_SEQUENTIAL); // this mode
             options.AppendExecutionProvider("DML", {});
+        } else if (device == "webgpu") {
+            options.AppendExecutionProvider_V2(environment(), plugin_gpu("WebGpuExecutionProvider"),
+                                               std::unordered_map<std::string, std::string>{});
         }
         const std::filesystem::path path(file);       // its c_str(): wide on Windows, as ONNX Runtime wants
-        res.push_back({n, Ort::Session(env, path.c_str(), options)});
+        res.push_back({n, Ort::Session(environment(), path.c_str(), options)});
     }
     return res;
 }

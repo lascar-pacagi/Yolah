@@ -5,6 +5,8 @@
 //   "coreml"   macOS (Apple's GPU, through Metal);
 //   "cuda"     Linux, Windows (NVIDIA; the GPU package of ONNX Runtime);
 //   "directml" Windows (any GPU; an ONNX Runtime built with DirectML);
+//   "webgpu"   Linux (Vulkan), Windows (Direct3D 12): any GPU, with Microsoft's plugin, a
+//              library next to the executable;
 //   "cpu"      everywhere;
 //   "auto"     the first of these the library has and that starts.
 //
@@ -19,6 +21,9 @@
 #include <vector>
 
 namespace nn {
+
+// Whether one of the devices other than the processor is there.
+bool onnx_gpu();
 
 class ResNetOnnx final : public Evaluator {
 public:
@@ -39,7 +44,6 @@ private:
     std::vector<Net> open(const std::string& filename, const std::string& device) const;
     void run(Net& net, std::span<const Request> in, std::span<Result> out);
 
-    Ort::Env env;
     std::string filename, wanted, dev;
     size_t preferred_batch;
     std::vector<Net> nets;       // by increasing batch

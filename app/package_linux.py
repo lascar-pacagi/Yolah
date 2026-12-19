@@ -3,12 +3,10 @@
 everything inside (libraries, assets, configurations and networks). From the repository, once the
 application is built:
 
-  python3 app/package_linux.py BUILD --appimagetool FILE --runtime FILE [--no-onnx]
+  python3 app/package_linux.py BUILD --appimagetool FILE --runtime FILE
 
 A binary runs on the systems whose glibc is at least as recent as that of the system that built it:
 app/package_linux.sh builds in a container of AlmaLinux 9 (glibc 2.34).
---no-onnx: without the .onnx networks (700 MB): the AI "intuitive" is then unavailable, and the
-ResNet runs on the processor.
 """
 import argparse
 import os
@@ -48,7 +46,6 @@ def main():
     parser.add_argument("build", type=Path)
     parser.add_argument("--appimagetool", type=Path, required=True)
     parser.add_argument("--runtime", type=Path, required=True)
-    parser.add_argument("--no-onnx", action="store_true")
     parser.add_argument("--jobs", type=int, default=2, help="threads of the compression")
     args = parser.parse_args()
 
@@ -65,7 +62,8 @@ def main():
         print(f"  {name}")
     subprocess.run(["patchelf", "--set-rpath", "$ORIGIN", exe], check=True)
     subprocess.run(["strip", exe], check=True)
-    copy_content(out, args.build, not args.no_onnx)
+    shutil.copy2(args.build / "libonnxruntime_providers_webgpu.so", out)   # loaded at run time
+    copy_content(out, args.build)
 
     (app / "AppRun").symlink_to("yolah/Yolah")
     (app / "yolah.desktop").write_text(DESKTOP)

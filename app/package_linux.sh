@@ -1,7 +1,7 @@
 #!/bin/bash
 # The AppImage, built in a container (podman or docker). From the repository:
 #
-#   app/package_linux.sh [--no-onnx]        JOBS=2: the number of processors used
+#   app/package_linux.sh        JOBS=2: the number of processors used
 #
 # Writes app/build-linux/dist/Yolah-<version>-x86_64.AppImage.
 set -euo pipefail
@@ -13,5 +13,5 @@ ENGINE=$(command -v podman || command -v docker)
     cmake -S app -B app/build-linux -G Ninja -Wno-dev -DCMAKE_BUILD_TYPE=Release \
         -DYOLAH_APP_TORCH=OFF -DYOLAH_PORTABLE=ON -DYOLAH_FETCH_SDL3=ON
     cmake --build app/build-linux -j "$JOBS"
-    python3.11 -B app/package_linux.py app/build-linux --appimagetool /opt/appimagetool --runtime /opt/runtime --jobs "$JOBS" "$@"
-' bash "$@"
+    python3.11 -B app/package_linux.py app/build-linux --appimagetool /opt/appimagetool --runtime /opt/runtime --jobs "$JOBS"
+'

@@ -3,13 +3,11 @@
 networks), which runs without any installation, and its .zip. From the repository, once the
 application is built (app/PORTING.md):
 
-  python app/package_windows.py BUILD [--crt FOLDER] [--no-onnx] [--zip]
+  python app/package_windows.py BUILD [--crt FOLDER] [--zip]
 
 Writes BUILD/dist/Yolah and, with --zip, BUILD/dist/Yolah-<version>-windows.zip.
 --crt: the folder of Microsoft's runtime (VC/Redist/MSVC/<version>/x64/Microsoft.VC143.CRT in
 Visual Studio); by default, found through VCToolsRedistDir (the "x64 Native Tools" prompt).
---no-onnx: without the .onnx networks (700 MB): the AI "intuitive" is then unavailable, and the
-ResNet runs on the processor.
 """
 import argparse
 import os
@@ -25,7 +23,6 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("build", type=Path)
     parser.add_argument("--crt", type=Path)
-    parser.add_argument("--no-onnx", action="store_true")
     parser.add_argument("--zip", action="store_true")
     args = parser.parse_args()
 
@@ -45,7 +42,8 @@ def main():
     shutil.copy2(args.build / "yolah_app.exe", out / "Yolah.exe")
     for dll in [*args.build.glob("*.dll"), *crt.glob("*.dll")]:
         shutil.copy2(dll, out)
-    copy_content(out, args.build, not args.no_onnx)
+    shutil.copytree(args.build / "D3D12", out / "D3D12")   # Microsoft's Direct3D 12, for WebGPU
+    copy_content(out, args.build)
 
     content = [p for p in out.rglob("*") if p.is_file()]
     print(f"{out}: {len(content)} files, {sum(p.stat().st_size for p in content) / 1e6:.0f} MB")

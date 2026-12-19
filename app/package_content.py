@@ -17,7 +17,7 @@ def load(path):
     return json.loads(re.sub(r"^\s*//.*$", "", text, flags=re.M))
 
 
-def roster_files(with_onnx):
+def roster_files():
     """The configurations of the roster and the networks they name, relative to the repository."""
     files = []
 
@@ -36,13 +36,10 @@ def roster_files(with_onnx):
     for ai in roster["ais"] + [roster["analysis"]]:
         add("config/" + ai["config"])
         config = load("config/" + ai["config"]) | ai.get("overrides", {})
-        onnx = ai.get("onnx overrides", {})
-        if "weights" in onnx and not with_onnx:
-            print(f"  without {onnx['weights']} ({ai['id']})")
-            if config["weights"].endswith(".ts"):   # read by libtorch only
-                continue
-        else:
-            config |= onnx
+        # Both networks of the ResNet: the .bin for the processor, the .onnx for a GPU.
+        weights(ai.get("onnx overrides", {}))
+        if str(config.get("weights", "")).endswith(".ts"):   # read by libtorch only
+            continue
         weights(config)
         if isinstance(config.get("fallback"), str):
             add("config/" + config["fallback"])
@@ -54,9 +51,9 @@ def version():
     return re.search(r'APP_VERSION = "(.*?)"', (ROOT / "app/yolah_app.cpp").read_text(encoding="utf-8")).group(1)
 
 
-def copy_content(out, build, with_onnx):
-    """Into out, the folder of the executable. with_onnx: with the .onnx networks."""
-    files = roster_files(with_onnx)
+def copy_content(out, build):
+    """Into out, the folder of the executable."""
+    files = roster_files()
     # The cards are the deck builder's: the application does not read them.
     shutil.copytree(ROOT / "app/assets", out / "assets", ignore=shutil.ignore_patterns("cards", ".DS_Store"))
     for path in files:
@@ -67,6 +64,7 @@ def copy_content(out, build, with_onnx):
     licenses.mkdir()
     for source, name in [("onnxruntime-src/LICENSE", "onnxruntime.txt"),
                          ("onnxruntime-src/ThirdPartyNotices.txt", "onnxruntime-third-party.txt"),
+                         ("webgpu-src/onnxruntime_ep_webgpu-0.6.0.dist-info/licenses/ThirdPartyNotices.txt", "onnxruntime-webgpu-third-party.txt"),
                          ("sdl3-src/LICENSE.txt", "SDL3.txt")]:
         shutil.copy2(build / "_deps" / source, licenses / name)
     commit = subprocess.run(["git", "-C", ROOT, "rev-parse", "--short", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()

@@ -118,6 +118,9 @@
 #include "player.h"
 #include "minmax_nnue_dev_player.h"
 #include "policy_player.h"
+#ifdef ENABLE_ONNX
+#include "resnet_onnx.h"
+#endif
 #include "target_rules.h"
 #include "solver_player.h"
 #include "endgame_solver.h"
@@ -608,7 +611,8 @@ bool is_baby(const Yolah& start) { return (start.empty_bitboard() & BABY_RING) =
 // indicative Elo, a sprite, the engine configuration (a .cfg of config/, the
 // same files as the tournaments) and optional overrides of that
 // configuration ("overrides"; "torch overrides" with YOLAH_APP_TORCH,
-// "onnx overrides" with ENABLE_ONNX when their .onnx weights are there).
+// "onnx overrides" with ENABLE_ONNX when their .onnx weights are there, and a GPU: on the
+// processor, the ResNet's own backend is faster).
 // Relative weight paths: "../x" is relative to config/ (the convention of the
 // .cfg files), anything else to the repository.
 // An AI setting the player can change before a game (the "Régler" box of the
@@ -807,7 +811,7 @@ std::vector<AiSpec> load_roster(const fs::path& file) {
 #ifdef ENABLE_ONNX
         // Without its .onnx file: the CPU backend and its .bin, as before.
         if (e.contains("onnx overrides") && e["onnx overrides"].is_object()
-            && (e.value("torch only", false) || fs::exists(resolve_engine_path(jstr(e["onnx overrides"], "weights"))))) {
+            && (e.value("torch only", false) || (fs::exists(resolve_engine_path(jstr(e["onnx overrides"], "weights"))) && nn::onnx_gpu()))) {
             apply("onnx overrides");
             onnx = true;
         }
