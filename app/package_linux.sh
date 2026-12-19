@@ -11,7 +11,7 @@ ENGINE=$(command -v podman || command -v docker)
 "$ENGINE" run --rm --cpus "${JOBS:-2}" -v "$PWD:/yolah" -w /yolah -e JOBS="${JOBS:-2}" yolah-linux bash -euc '
     git config --global --add safe.directory /yolah
     cmake -S app -B app/build-linux -G Ninja -Wno-dev -DCMAKE_BUILD_TYPE=Release \
-        -DYOLAH_APP_TORCH=OFF -DYOLAH_PORTABLE=ON -DYOLAH_FETCH_SDL3=ON
+        -DYOLAH_APP_TORCH=OFF -DYOLAH_PORTABLE=ON -DYOLAH_FETCH_SDL3=ON -DYOLAH_OPENVINO=ON
     cmake --build app/build-linux -j "$JOBS"
     python3.11 -B app/package_linux.py app/build-linux --appimagetool /opt/appimagetool --runtime /opt/runtime --jobs "$JOBS"
 '

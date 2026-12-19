@@ -5,12 +5,13 @@
 //   "coreml"   macOS (Apple's GPU, through Metal);
 //   "cuda"     Linux, Windows (NVIDIA; the GPU package of ONNX Runtime);
 //   "directml" Windows (any GPU; an ONNX Runtime built with DirectML);
+//   "openvino-gpu", "openvino-npu"  Linux, machines whose only GPU is Intel's (openvino.h);
 //   "webgpu"   Linux (Vulkan), Windows (Direct3D 12): any GPU, with Microsoft's plugin, a
 //              library next to the executable;
 //   "cpu"      everywhere;
 //   "auto"     the first of these the library has and that starts.
 //
-// CoreML compiles the network for one batch size and is slow on any other: one
+// CoreML and OpenVINO compile the network for one batch size: one
 // session per size (1, 16 and the preferred batch), a batch being cut or
 // padded to fit. The other devices take any size: one session.
 #ifdef ENABLE_ONNX

@@ -1,5 +1,6 @@
 #ifdef ENABLE_ONNX
 #include "resnet_onnx.h"
+#include "openvino.h"
 #include <algorithm>
 #include <cstdlib>
 #include <filesystem>
@@ -25,7 +26,9 @@ namespace {
     struct Device { const char *name, *provider; };
     constexpr Device DEVICES[] = {
         {"coreml", "CoreMLExecutionProvider"}, {"cuda", "CUDAExecutionProvider"},
-        {"directml", "DmlExecutionProvider"}, {"webgpu", "WebGpuExecutionProvider"}, {"cpu", "CPUExecutionProvider"},
+        {"directml", "DmlExecutionProvider"},
+        {"openvino-gpu", "OpenVINOExecutionProvider"}, {"openvino-npu", "OpenVINOExecutionProvider"},   // openvino.h
+        {"webgpu", "WebGpuExecutionProvider"}, {"cpu", "CPUExecutionProvider"},
     };
 
     std::filesystem::path executable_folder() {
@@ -71,7 +74,28 @@ namespace {
         return res;
     }
 
+    // OpenVINO's "GPU" or "NPU": its plugin is loaded at the first call, only after a trial
+    // (openvino.h) or in the process of a trial.
+    std::vector<Ort::ConstEpDevice> openvino_device(const std::string& type) {
+        static std::once_flag once;
+        std::call_once(once, [] {
+            if (openvino_plugin().empty()) return;
+            openvino_load_drivers();
+            try {
+                environment().RegisterExecutionProviderLibrary("openvino", openvino_plugin().native());
+            } catch (const Ort::Exception&) {}
+        });
+        for (const Ort::ConstEpDevice& d : environment().GetEpDevices()) {
+            const char* name = d.EpMetadata().GetValue("ov_device");   // "GPU.0" where there are two
+            if (std::string("OpenVINOExecutionProvider") == d.EpName() && name && std::string(name).starts_with(type)) return {d};
+        }
+        return {};
+    }
+
+    bool is_openvino(const std::string& device) { return device.starts_with("openvino-"); }
+
     bool has_provider(const std::string& provider) {
+        if (provider == "OpenVINOExecutionProvider") return !openvino_plugin().empty();
         if (!plugin_gpu(provider).empty()) return true;
         const auto all = Ort::GetAvailableProviders();
         return std::find(all.begin(), all.end(), provider) != all.end();
@@ -91,7 +115,9 @@ ResNetOnnx::ResNetOnnx(const std::string& filename, const std::string& device, s
 
 std::vector<ResNetOnnx::Net> ResNetOnnx::open(const std::string& file, const std::string& device) const {
     std::vector<size_t> sizes{0};
-    if (device == "coreml") {
+    if (device == "openvino-npu") {
+        sizes = {1};   // as fast as larger ones, long to compile; those of 2, 4 and 8 gave wrong results
+    } else if (device == "coreml" || device == "openvino-gpu") {
         sizes = {1, 16, preferred_batch};
         std::sort(sizes.begin(), sizes.end());
         sizes.erase(std::unique(sizes.begin(), sizes.end()), sizes.end());
@@ -116,6 +142,11 @@ std::vector<ResNetOnnx::Net> ResNetOnnx::open(const std::string& file, const std
             options.DisableMemPattern();              // required by DirectML, like
             options.SetExecutionMode(ORT_SEQUENTIAL); // this mode
             options.AppendExecutionProvider("DML", {});
+        } else if (is_openvino(device)) {
+            const auto found = openvino_device(device == "openvino-npu" ? "NPU" : "GPU");
+            if (found.empty()) throw Ort::Exception("no such device", ORT_FAIL);
+            options.AddConfigEntry("session.disable_cpu_ep_fallback", "1");
+            options.AppendExecutionProvider_V2(environment(), found, std::unordered_map<std::string, std::string>{});
         } else if (device == "webgpu") {
             options.AppendExecutionProvider_V2(environment(), plugin_gpu("WebGpuExecutionProvider"),
                                                std::unordered_map<std::string, std::string>{});
@@ -135,6 +166,11 @@ void ResNetOnnx::load(const std::string& file) {
         if (wanted != "auto" && wanted != d.name) continue;
         known = true;
         if (!has_provider(d.provider)) { errors += std::string("\n  ") + d.name + ": not in this ONNX Runtime"; continue; }
+        // "auto": the trial. A device asked for by its name is not tried (the trial itself does so).
+        if (is_openvino(d.name) && wanted == "auto" && !openvino_works(file, d.name)) {
+            errors += std::string("\n  ") + d.name + ": failed its trial";
+            continue;
+        }
         try {
             std::vector<Net> opened = open(file, d.name);
             // Each session once: the compilation for the GPU, and a device that does not work is seen here.

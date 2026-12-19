@@ -119,6 +119,7 @@
 #include "minmax_nnue_dev_player.h"
 #include "policy_player.h"
 #ifdef ENABLE_ONNX
+#include "openvino.h"
 #include "resnet_onnx.h"
 #endif
 #include "target_rules.h"
@@ -15289,6 +15290,9 @@ std::pair<std::vector<std::string>, std::vector<std::string>> art_priorities(con
 }
 
 SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[]) {
+#ifdef ENABLE_ONNX
+    if (nn::openvino_main(argc, argv)) return SDL_APP_FAILURE;   // a trial does not come back
+#endif
     App* a = new App();
     *appstate = a;
     g_app = a;

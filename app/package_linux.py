@@ -63,6 +63,8 @@ def main():
     subprocess.run(["patchelf", "--set-rpath", "$ORIGIN", exe], check=True)
     subprocess.run(["strip", exe], check=True)
     shutil.copy2(args.build / "libonnxruntime_providers_webgpu.so", out)   # loaded at run time
+    if (args.build / "openvino").is_dir():   # Intel's GPUs and NPUs (app/openvino.cmake)
+        shutil.copytree(args.build / "openvino", out / "openvino")
     copy_content(out, args.build)
 
     (app / "AppRun").symlink_to("yolah/Yolah")

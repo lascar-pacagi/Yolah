@@ -113,7 +113,8 @@ public:
 //   "backend"    : "cpu" (default) | "torch" | "onnx"
 //   "weights"    : path to the .bin (cpu), .ts (torch) or .onnx (onnx) exported file
 //   "device"     : torch — "cuda" (default if available) | "cpu"
-//                  onnx — "auto" (default) | "coreml" | "cuda" | "directml" | "cpu"
+//                  onnx — "auto" (default) | "coreml" | "cuda" | "directml" |
+//                  "openvino-gpu" | "openvino-npu" | "webgpu" | "cpu"
 //   "fp16"       : torch only — run the network in half precision (default true on cuda)
 //   "nb eval threads" : cpu only — OpenMP threads used inside one evaluate() (0 = all)
 //   "batch size" : preferred batch size reported to the search (default backend specific)
