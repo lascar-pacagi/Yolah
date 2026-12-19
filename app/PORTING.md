@@ -101,6 +101,48 @@ The application writes into its assets (puzzles, themes...): packaged, it works 
 `~/Library/Application Support/Yolah/YolahApp/assets` (`user_assets`), updated when the package
 changes, except the files modified since. Tested with the repository and Homebrew unreadable.
 
+## Windows (done)
+
+Visual Studio 2022 with its "C++ Clang tools for Windows" (clang-cl), vcpkg's Boost
+(`x64-windows-static-md`). From the "x64 Native Tools" prompt:
+
+```
+cmake -S app -B app/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang-cl ^
+  -DCMAKE_CXX_COMPILER=clang-cl -DCMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake ^
+  -DVCPKG_TARGET_TRIPLET=x64-windows-static-md -DYOLAH_APP_TORCH=OFF -DYOLAH_PORTABLE=ON
+cmake --build app/build
+python app/package_windows.py app/build
+iscc /DVersion=0.1 /DSource=C:\Yolah\app\build\dist\Yolah app\packaging\yolah.iss
+```
+
+- The folder `app/build/dist/Yolah` runs without installation; `Yolah-<version>-Setup.exe` (Inno
+  Setup 6) installs it for the current user. No signature: SmartScreen warns.
+- Found on the way: `std::aligned_alloc` absent (`misc/aligned.h`); `tellg` wrong in text mode (the
+  networks are read in binary); Visual Studio's `libomp140` not redistributable (LLVM's instead).
+- Checked: the deck prototype gives the 100 games of Linux; the AIs of the roster play a few moves,
+  a whole game (random, nnue193); the silent installation and removal.
+
+## Linux (AppImage, done)
+
+`app/package_linux.sh` (podman or docker; `JOBS=2` by default) builds in AlmaLinux 9 and writes
+`app/build-linux/dist/Yolah-<version>-x86_64.AppImage`: glibc 2.34 or later, AVX2. Tried in a bare
+Debian 12, without a GPU.
+
+## The GPU on Windows and Linux: WebGPU
+
+ONNX Runtime's WebGPU plugin (Microsoft, 7 to 18 MB, downloaded by CMake) next to the executable:
+Direct3D 12 or Vulkan, any GPU. `onnx_check NETWORK.onnx DEVICE [VECTORS.test.bin]` (target
+`onnx_check`) measures a device. RTX 3080, Windows, two efficiency cores:
+
+| | 1 | 16 | 64 | against PyTorch |
+|---|---|---|---|---|
+| ResNet 256x30, positions/s by batch | 88 | 1 089 | 1 671 | same best moves, logits within 2e-5 |
+| ResNet 512x30 (`intuitive`) | 47 | 406 | 457 | |
+
+Without a GPU, the ResNet keeps its `.bin` (`nn::onnx_gpu`). ONNX Runtime 1.27 and later have no
+CUDA 12 build, and CUDA 13 no longer supports Pascal (Quadro P4200): hence WebGPU, not CUDA, in the
+packages. To try: the GPU under Linux (Quadro P4200, driver 580; Core Ultra 7 268V, Arc 140V).
+
 ## To do
 
 1. ~~On Linux: build again and compare the games.~~ Done (WSL2, GCC, after the Mac's commits):
@@ -131,10 +173,13 @@ changes, except the files modified since. Tested with the repository and Homebre
    On WSL, libraries of a Linux driver (580) in `/lib/x86_64-linux-gnu` made the PTX JIT crash at
    the first `cudaMalloc`; the WSL driver's folder (`/usr/lib/wsl/drivers/nv_dispig...`) first on
    `LD_LIBRARY_PATH` avoids them. The packaged application should not depend on that.
-   DirectML: written, never run; the Windows binaries downloaded have no DirectML, another
-   package is needed.
-3. The other packages (Windows installer, AppImage), and all of them built by GitHub Actions.
+   DirectML: written, never run; WebGPU replaces it.
+3. The packages built by GitHub Actions, into a Release. The two `.onnx` and the ResNet's `.bin` are
+   not in git (850 MB; `resnet_export.py` writes them): the jobs must get them from somewhere, for
+   instance a Release of their own. A file of a Release: 2 GB at most (the packages: 0.95 GB).
+   The macOS package after the WebGPU commit: to be built and checked.
    For a `.dmg` given to others: Homebrew's `libomp` requires the macOS it was built for (26), so
    build it for an older one; an Apple Developer identity and a notarization, or the user must
    allow the application by hand; perhaps without the 512 network (567 MB of the 828).
 4. The site (GitHub Pages: the book with Quarto, the application, donations).
+5. The NPU of the Core Ultra (Intel's OpenVINO plugin, `onnxruntime-ep-openvino`), against its GPU.
