@@ -391,3 +391,18 @@ endif()
 if(ENABLE_TORCH)
     target_link_libraries(program_search_dump PRIVATE ${TORCH_LIBRARIES})
 endif()
+
+# One game of a player against itself, to run under a profiler
+# (test/profile_game_main.cpp):
+#   perf record -g ./profile_game --player ../config/search_study/dev_final.cfg
+add_executable(profile_game test/profile_game_main.cpp)
+target_compile_options(profile_game PRIVATE -Wall -march=native -mavx2 -ffast-math -funroll-loops -fopenmp)
+target_link_options(profile_game PRIVATE -march=native -mavx2 -ffast-math -fopenmp)
+target_link_libraries(profile_game PRIVATE game misc test player ui optimization data nnue
+    ${Boost_LIBRARIES} TBB::tbb Threads::Threads)
+if(OpenMP_CXX_FOUND)
+    target_link_libraries(profile_game PRIVATE OpenMP::OpenMP_CXX)
+endif()
+if(ENABLE_TORCH)
+    target_link_libraries(profile_game PRIVATE ${TORCH_LIBRARIES})
+endif()
