@@ -285,3 +285,6 @@ MIT or Apache 2.0). The kernel and the firmware are the system's.
    list the GPU. Intel's 26.44.40734.8 (GitHub) works; **Debian's 26.27.39122.14-1 aborts the
    process** at `clGetPlatformIDs`, before any exception can be caught, whatever the device asked for:
    hence the trial in another process, and our own drivers.
+6. The AppImage with OpenVINO (1 158 MB) on a real Linux machine with an NVIDIA card: only simulated so far;
+   the Quadro P4200 ran the one before (938 MB). To check: `resnet` and `intuitive` as fast as before, and no
+   `~/.cache/yolah/openvino-trials` (OpenVINO not tried).
