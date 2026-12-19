@@ -76,16 +76,16 @@ static inline void matvec(const int8_t* __restrict__ a, const int8_t* __restrict
 template<typename T>
 static T* aligned_array(size_t n) {
     const size_t bytes = ((n * sizeof(T) + 63) / 64) * 64;
-    T* p = (T*)aligned_alloc(64, bytes);
+    T* p = (T*)yolah_aligned_alloc(64, bytes);
     if (!p) throw std::bad_alloc();
     memset(p, 0, bytes);
     return p;
 }
 
 NNUE_Persp::~NNUE_Persp() {
-    free(input_to_h1); free(h1_bias);
-    free(h1_to_h2); free(h1_to_h2_sparse); free(h2_bias); free(h2_to_h3); free(h3_bias); free(value_weight); free(value_bias);
-    free(direct);
+    yolah_aligned_free(input_to_h1); yolah_aligned_free(h1_bias);
+    yolah_aligned_free(h1_to_h2); yolah_aligned_free(h1_to_h2_sparse); yolah_aligned_free(h2_bias); yolah_aligned_free(h2_to_h3); yolah_aligned_free(h3_bias); yolah_aligned_free(value_weight); yolah_aligned_free(value_bias);
+    yolah_aligned_free(direct);
 }
 
 bool NNUE_Persp::is_persp_file(const std::string& filename) {
@@ -157,7 +157,7 @@ void NNUE_Persp::load(const std::string& filename) {
                 || m / h1_size < 1 || m / h1_size > MAX_FC1_BUCKETS)
             throw std::runtime_error("NNUE_Persp: bad matrix fc1 in " + filename);
         fc1_buckets = m / h1_size;
-        free(input_to_h1); free(h1_bias);
+        yolah_aligned_free(input_to_h1); yolah_aligned_free(h1_bias);
         input_to_h1 = aligned_array<int8_t>(size_t(fc1_buckets) * INPUT_SIZE * h1_size);
         h1_bias = aligned_array<int16_t>(size_t(fc1_buckets) * h1_size);
         for (int i = 0; i < m; i++) {
@@ -195,7 +195,7 @@ void NNUE_Persp::load(const std::string& filename) {
     read_matrix(ifs, k, H3_SIZE, value_weight, false, "w4");
     read_bias(ifs, k, value_bias, "b4");
     if (!ifs) throw std::runtime_error("NNUE_Persp: cannot read " + filename);
-    free(direct);
+    yolah_aligned_free(direct);
     direct = nullptr;
     if (std::string section; ifs >> section) {      // optional sections after the value heads
         if (section != "DIRECT" || n_space == 0)
@@ -414,7 +414,7 @@ float NNUE_Persp::value(const int16_t* acc, const Yolah& yolah) const {
 
 // ── NNUE_PolicyHead ─────────────────────────────────────────────────────────
 
-NNUE_PolicyHead::~NNUE_PolicyHead() { free(w1); free(b1); free(w2); }
+NNUE_PolicyHead::~NNUE_PolicyHead() { yolah_aligned_free(w1); yolah_aligned_free(b1); yolah_aligned_free(w2); }
 
 void NNUE_PolicyHead::load(const std::string& filename) {
     std::ifstream ifs(filename);
@@ -424,7 +424,7 @@ void NNUE_PolicyHead::load(const std::string& filename) {
     if ((l1 != NNUE_Persp::H1_SIZE && l1 != NNUE_Persp::H1_SMALL) || (hidden != 32 && hidden != 64 && hidden != 128))
         throw std::runtime_error("NNUE_PolicyHead: unsupported sizes in " + filename);
     inputs = l1 * (them ? 2 : 1);
-    free(w1); free(b1); free(w2);
+    yolah_aligned_free(w1); yolah_aligned_free(b1); yolah_aligned_free(w2);
     w1 = aligned_array<int8_t>(size_t(hidden) * inputs);
     b1 = aligned_array<int16_t>(hidden);
     w2 = aligned_array<float>(size_t(128) * hidden);

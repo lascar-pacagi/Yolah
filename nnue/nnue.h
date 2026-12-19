@@ -8,6 +8,7 @@
 #include <string>
 #include <iomanip>
 #include "Eigen/Dense"
+#include "../misc/aligned.h"
 
 struct NNUE {
     // black positions + white positions + empty positions + turn
@@ -28,11 +29,11 @@ struct NNUE {
     struct Accumulator {
         float* acc;
         Accumulator() {
-            acc = (float*)aligned_alloc(64, 4 * H1_SIZE);
+            acc = (float*)yolah_aligned_alloc(64, 4 * H1_SIZE);
             memset(acc, 0, 4 * H1_SIZE);
         }
         ~Accumulator() {
-            free(acc);
+            yolah_aligned_free(acc);
         }
     };    
     float* weights_and_biases;

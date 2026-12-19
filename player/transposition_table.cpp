@@ -1,5 +1,6 @@
 #include "transposition_table.h"
 #include <thread>
+#include "../misc/aligned.h"
 
 void TranspositionTableEntry::save(uint64_t k, int16_t v, Bound b, uint8_t d, Move m, uint8_t generation) {
     uint32_t key32 = uint32_t(k);
@@ -24,7 +25,7 @@ TranspositionTable::TranspositionTable(size_t mb_size, size_t thread_count) {
 }
 
 TranspositionTable::~TranspositionTable() {
-    std::free(table);
+    yolah_aligned_free(table);
 }
 
 void TranspositionTable::new_search() {
@@ -67,7 +68,7 @@ void TranspositionTable::set_move(uint64_t key, Move m) {
 }
 
 void TranspositionTable::resize(size_t mb_size, size_t thread_count) {
-    std::free(table);
+    yolah_aligned_free(table);
     cluster_count = mb_size * 1024 * 1024 / sizeof(Cluster);
     //std::cout << "cluster count: " << cluster_count << std::endl;
     table = static_cast<Cluster*>(aligned_pages_alloc(cluster_count * sizeof(Cluster)));

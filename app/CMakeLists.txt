@@ -46,6 +46,16 @@ option(YOLAH_FETCH_SDL3 "Download and build SDL3 instead of using an installed o
 option(YOLAH_PORTABLE "A binary for other machines: no -march=native (x86: AVX2, FMA, BMI2)" OFF)
 set(YOLAH_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/.." CACHE PATH "The Yolah repository (engine and AI sources)")
 
+# Windows: clang-cl (the "C++ Clang tools for Windows" of Visual Studio), not cl: the engine uses
+# the builtins of GCC and clang. Built from the "x64 Native Tools" prompt, with vcpkg's Boost.
+if(WIN32)
+    if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+        message(FATAL_ERROR "On Windows, build with clang-cl: -DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl")
+    endif()
+    add_compile_definitions(NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0A00 _USE_MATH_DEFINES
+        _CRT_SECURE_NO_WARNINGS _CRT_NONSTDC_NO_WARNINGS)
+endif()
+
 # ── SDL3 ────────────────────────────────────────────────────────────────────
 if(NOT YOLAH_FETCH_SDL3)
     find_package(SDL3 CONFIG QUIET HINTS "$ENV{HOME}/opt/SDL3")
@@ -179,10 +189,19 @@ else()
     FetchContent_MakeAvailable(simde)
     target_include_directories(yolah_engine PUBLIC ${simde_SOURCE_DIR})
 endif()
-target_compile_options(yolah_engine PRIVATE ${YOLAH_ARCH_FLAGS} -ffast-math -funroll-loops -w)
+if(WIN32)   # clang-cl reads the options of clang behind /clang:
+    list(TRANSFORM YOLAH_ARCH_FLAGS PREPEND "/clang:")
+    target_compile_options(yolah_engine PRIVATE ${YOLAH_ARCH_FLAGS} /clang:-O3 /clang:-ffast-math /clang:-funroll-loops /utf-8 /bigobj -w)
+else()
+    target_compile_options(yolah_engine PRIVATE ${YOLAH_ARCH_FLAGS} -ffast-math -funroll-loops -w)
+endif()
 # clang takes -ffast-math at its word: a comparison with an infinity may give anything. GCC: unchanged.
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
-    target_compile_options(yolah_engine PRIVATE -fno-finite-math-only)
+    if(WIN32)
+        target_compile_options(yolah_engine PRIVATE /clang:-fno-finite-math-only)
+    else()
+        target_compile_options(yolah_engine PRIVATE -fno-finite-math-only)
+    endif()
 endif()
 target_link_libraries(yolah_engine PUBLIC OpenMP::OpenMP_CXX Threads::Threads Boost::headers)
 if(TBB_FOUND)
@@ -203,7 +222,13 @@ endif()
 # ── the application ─────────────────────────────────────────────────────────
 add_executable(yolah_app yolah_app.cpp)
 target_include_directories(yolah_app PRIVATE third_party)
-target_compile_options(yolah_app PRIVATE ${YOLAH_ARCH_FLAGS} -Wall -Wno-unused-function)
+if(WIN32)
+    target_compile_options(yolah_app PRIVATE ${YOLAH_ARCH_FLAGS} /clang:-O3 /utf-8 /bigobj -Wno-unused-function)
+    # The paths and the texts are UTF-8 everywhere: the manifest makes it the code page of the process.
+    target_sources(yolah_app PRIVATE packaging/yolah.manifest)
+else()
+    target_compile_options(yolah_app PRIVATE ${YOLAH_ARCH_FLAGS} -Wall -Wno-unused-function)
+endif()
 target_compile_definitions(yolah_app PRIVATE
     YOLAH_APP_ASSETS="${CMAKE_CURRENT_SOURCE_DIR}/assets"
     YOLAH_APP_ROOT="${YOLAH_ROOT}")
@@ -211,3 +236,20 @@ if(YOLAH_TORCH_FOUND)
     target_compile_definitions(yolah_app PRIVATE YOLAH_APP_TORCH)
 endif()
 target_link_libraries(yolah_app PRIVATE yolah_engine SDL3::SDL3)
+
+# Windows looks for the libraries next to the executable first (System32 has an old onnxruntime.dll).
+if(WIN32)
+    set(YOLAH_DLLS $<TARGET_RUNTIME_DLLS:yolah_app>)
+    if(YOLAH_ONNX_FOUND)
+        file(GLOB _ort_dlls "${onnxruntime_SOURCE_DIR}/lib/*.dll")
+        list(APPEND YOLAH_DLLS ${_ort_dlls})
+    endif()
+    get_filename_component(_llvm_bin "${CMAKE_CXX_COMPILER}" DIRECTORY)
+    find_file(YOLAH_OMP_DLL NAMES libomp.dll PATHS "${_llvm_bin}" NO_DEFAULT_PATH)
+    if(YOLAH_OMP_DLL)
+        list(APPEND YOLAH_DLLS "${YOLAH_OMP_DLL}")
+    endif()
+    add_custom_command(TARGET yolah_app POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${YOLAH_DLLS} $<TARGET_FILE_DIR:yolah_app>
+        COMMAND_EXPAND_LISTS)
+endif()

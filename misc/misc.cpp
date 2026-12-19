@@ -2,6 +2,7 @@
 #include <boost/asio/connect.hpp>
 #include <iostream>
 #include <cstdlib>
+#include "../misc/aligned.h"
 
 SocketServerSync::SocketServerSync(const std::string& host, uint16_t port) : socket(ioc) {
     try {
@@ -81,6 +82,6 @@ std::unique_ptr<WebsocketClientSync> WebsocketClientSync::create(const std::stri
 void* aligned_pages_alloc(size_t alloc_size) {
     constexpr size_t alignment = 4096;
     size_t size = ((alloc_size + alignment - 1) / alignment) * alignment;
-    void*  mem  = std::aligned_alloc(alignment, size);
+    void*  mem  = yolah_aligned_alloc(alignment, size);
     return mem;
 }

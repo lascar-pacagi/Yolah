@@ -8,6 +8,7 @@
 #include <string>
 #include "game.h"
 #include "move.h"
+#include "../misc/aligned.h"
 
 // The NNUE seen from the side to move, with one head per game phase (step 1 of
 // doc/nnue_roadmap.qmd; trained by nnue/nnue_persp_distill.py, exported by
@@ -96,10 +97,10 @@ struct NNUE_Persp {
         int16_t* acc;
         static constexpr size_t BYTES = ACC_SIZE * sizeof(int16_t) + 64;   // + the position (3 uint64_t)
         Accumulator() {
-            acc = (int16_t*)aligned_alloc(64, BYTES);
+            acc = (int16_t*)yolah_aligned_alloc(64, BYTES);
             memset(acc, 0, BYTES);
         }
-        ~Accumulator() { free(acc); }
+        ~Accumulator() { yolah_aligned_free(acc); }
         Accumulator(const Accumulator&) = delete;
         Accumulator& operator=(const Accumulator&) = delete;
     };

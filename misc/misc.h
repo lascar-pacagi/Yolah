@@ -8,6 +8,17 @@
 #include <optional>
 #include <numeric>
 #include <algorithm>
+#ifdef _WIN32   // <windows.h>, through Boost.Asio, defines these names of the engine as macros: free them
+#undef near
+#undef far
+#undef NEAR
+#undef FAR
+#define NEAR
+#define FAR
+#undef PLANES
+#undef INFINITE
+#undef MAX_PATH
+#endif
 
 // xorshift64star Pseudo-Random Number Generator
 // This class is based on original code written and dedicated

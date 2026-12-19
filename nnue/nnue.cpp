@@ -19,11 +19,11 @@
 
 NNUE::NNUE() {
     constexpr int n = 1 + H1_SIZE + INPUT_SIZE * H1_SIZE + H2_SIZE + H1_SIZE * H2_SIZE + H3_SIZE + H2_SIZE * H3_SIZE + OUTPUT_SIZE + H3_SIZE * OUTPUT_SIZE;
-    weights_and_biases = (float*)aligned_alloc(64, 4 * 32 * (n + 31) / 32);    
+    weights_and_biases = (float*)yolah_aligned_alloc(64, 4 * 32 * (n + 31) / 32);    
 }
 
 NNUE::~NNUE() {
-    free(weights_and_biases);
+    yolah_aligned_free(weights_and_biases);
 }
 
 NNUE::Accumulator NNUE::make_accumulator() const {

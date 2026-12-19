@@ -8,6 +8,7 @@
 #include <fstream>
 #include <string>
 #include <iomanip>
+#include "../misc/aligned.h"
 
 struct NNUE_Quantized {  
     // black positions + white positions + empty positions + turn 
@@ -41,11 +42,11 @@ struct NNUE_Quantized {
     struct Accumulator {
         int16_t* acc;
         Accumulator() {
-            acc = (int16_t*)aligned_alloc(64, 2 * H1_SIZE);
+            acc = (int16_t*)yolah_aligned_alloc(64, 2 * H1_SIZE);
             memset(acc, 0, 2 * H1_SIZE);
         }
         ~Accumulator() {
-            free(acc);
+            yolah_aligned_free(acc);
         }
         // Owns its buffer: movable, not copyable (a copy would free it twice).
         Accumulator(const Accumulator&) = delete;

@@ -4,11 +4,12 @@
 #include <cstdlib>
 #include <cstring>
 #include <iostream>
+#include "../misc/aligned.h"
 
 SearchTable::SearchTable(size_t mb_size) {
     // The largest power of two of clusters that fits in mb_size.
     const size_t n = std::bit_floor(std::max<size_t>(1, mb_size * 1024 * 1024 / sizeof(Cluster)));
-    clusters = static_cast<Cluster*>(std::aligned_alloc(64, n * sizeof(Cluster)));
+    clusters = static_cast<Cluster*>(yolah_aligned_alloc(64, n * sizeof(Cluster)));
     if (!clusters) {
         std::cerr << "Failed to allocate " << mb_size << " MB for the search table\n";
         std::exit(EXIT_FAILURE);
@@ -18,7 +19,7 @@ SearchTable::SearchTable(size_t mb_size) {
 }
 
 SearchTable::~SearchTable() {
-    std::free(clusters);
+    yolah_aligned_free(clusters);
 }
 
 void SearchTable::clear() {
