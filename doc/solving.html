@@ -694,18 +694,27 @@ print(*sorted(open_tasks))                       # moved to the front of the que
 <div class="col">
 <p>The values of the 304 tasks give the value of the start and of each first move: an <strong>ultra-weak</strong> solution, plus the top of the strategy. To make it <strong>weak</strong>, the moves below the tasks are needed too. Two ways:</p>
 <ul>
-<li><strong>store the policy</strong>: write out how the side that gets the value plays: one move at its own positions, every reply at the other side's (the opponent's mistakes are in the tree). Each task does this right after its solve, while the table still holds much of the proof, into <code>results/policy_i.bin</code>. A won task stores the winner's policy; a drawn one stores <strong>both sides'</strong> (each side's way to hold the draw);</li>
+<li><strong>store the policy</strong>: write out how the side that gets the value plays: one move at its own positions, every reply at the other side's (the opponent's mistakes are in the tree). Each task does this right after its solve, while the table still holds much of the proof, into <code>results/policy_i.bin</code>. A won task stores the winner's policy; a drawn one stores <strong>both sides'</strong> (each side's way to hold the draw). The table only saves time: the opponent's replies come from the move generator, and each move of S, the side whose policy is written, is checked by a search, which recomputes whatever was evicted. A lost entry costs time, never a missing reply;</li>
 <li><strong>an oracle</strong>: store nothing, and recompute the prover's move whenever it is needed. At 26 free squares that takes hours, but each move makes the next position cheaper (×3.6 per free square), so playing out a whole game against any defence costs about as much as the first move.</li>
 </ul>
-<p><strong>The policy walk.</strong> <code>Policy::walk(y, side, t)</code> goes down the task's tree for one side <code>S</code> (<code>side</code>), which plays for the value <code>t</code> (+1 a win, 0 a draw). The diagram follows a drawn task for Black:</p>
+<p><strong>The policy walk.</strong> The solve has just given the value of the task, so the walk has nothing left to discover: it only looks for moves that <em>keep</em> a value already known. <code>Policy::walk(y, side, t)</code> writes the policy of one side, called S (<code>side</code> in the code), and <code>t</code> is the value S must keep: +1 if S wins, 0 if S holds a draw. The diagram follows a drawn task for Black (S is Black, <code>t</code> = 0):</p>
 </div>
 <div class="diagram wide" id="d-policy"></div>
 <div class="col">
 <ul>
-<li><strong>At S's positions</strong>, one move: <code>choose</code> tries the table's move first (the best move stored by the solve, mapped back from the canonical frame), then the others, those leaving the opponent the fewest replies first. Each candidate is checked with a null window: <code>at_least(c, 1 - t)</code> asks whether the opponent, after the move, gets more than <code>−t</code>; the first move where it does not is kept and written.</li>
+<li><strong>At S's positions</strong>, one move is enough: the first one that keeps <code>t</code>. <code>choose</code> tries the candidates one by one: first the move the table remembers, if it is still there, then the others, those leaving the opponent the fewest replies first. Each candidate gets the yes/no test explained below, and the first to pass is written. “Fewest replies” is there for the cost (a smaller tree to walk, a smaller file), not to set traps: the move that gives the opponent the most chances to go wrong is the one with the largest share of <em>losing</em> replies, and finding it needs the value of every reply (§2.9).</li>
 <li><strong>At the opponent's positions</strong>, every reply is walked: whatever the opponent plays, S's answer is in the file.</li>
 <li><strong>The walk stops</strong> at <strong>16 free squares</strong> (below, the solver finds a move live in a fraction of a second), when a side is blocked (the result is decided whatever is played: not stored), and at a position already walked (<code>seen</code>: the tree has transpositions).</li>
 </ul>
+<p><strong>The test: does this move keep the value?</strong> <code>at_least(c, v)</code> answers one question about a position <code>c</code>: does the side to move get <em>at least</em> <code>v</code>? It is a null-window search (§2.4), so it answers yes or no, never the exact value, which is cheaper. After S has played a candidate move, the side to move in <code>c</code> is the <strong>opponent</strong>. S keeps <code>t</code> when the opponent gets at most <code>−t</code>, that is, when it does <em>not</em> get at least <code>−t + 1</code>. Hence the call <code>at_least(c, 1 - t)</code>, where the answer S wants is <strong>no</strong>:</p>
+</div>
+<div class="tbl"><table>
+<tr><th>S must keep</th><th>the call</th><th>the question, after S's move</th><th>no</th><th>yes</th></tr>
+<tr><td>a draw, <code>t</code> = 0</td><td><code>at_least(c, 1)</code></td><td>can the opponent win?</td><td>the draw is held: the move is written</td><td>the move loses: next candidate</td></tr>
+<tr><td>a win, <code>t</code> = 1</td><td><code>at_least(c, 0)</code></td><td>can the opponent get a draw or better?</td><td>S still wins: the move is written</td><td>the win is gone: next candidate</td></tr>
+</table></div>
+<div class="col">
+<p>The search starts from the table. If the answer is still there, it comes back at once; if it was evicted, the search computes it again and stores it. Since <code>t</code> is proven, at least one move passes the test.</p>
 </div>
 <script type="text/x-code" data-lang="cpp" data-title="test/sixsix_solve_main.cpp · Policy: run, walk, choose (comments added, move lists and counters shortened)">
 struct Policy {
