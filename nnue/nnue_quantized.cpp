@@ -248,7 +248,8 @@ void read_bias(std::ifstream& ifs, T* weights) {
 }
 
 void NNUE_Quantized::load(const std::string& filename) {
-    std::ifstream ifs(filename, std::ifstream::in);
+    // binary: on Windows, in text mode, tellg is wrong in a file whose lines end with \n alone.
+    std::ifstream ifs(filename, std::ifstream::binary);
     read_matrix<int8_t, H1_SIZE, INPUT_SIZE, TRANSPOSE>(ifs, input_to_h1);
     read_bias<int16_t, H1_SIZE>(ifs, h1_bias);
     read_matrix<int8_t, H2_SIZE, H1_SIZE>(ifs, h1_to_h2);

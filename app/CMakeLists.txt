@@ -54,6 +54,11 @@ if(WIN32)
     endif()
     add_compile_definitions(NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0A00 _USE_MATH_DEFINES
         _CRT_SECURE_NO_WARNINGS _CRT_NONSTDC_NO_WARNINGS)
+    # OpenMP: LLVM's own library. Otherwise find_package takes the libomp.lib of Visual Studio's
+    # folders, whose libomp140.x86_64.dll may not be redistributed.
+    get_filename_component(YOLAH_LLVM_BIN "${CMAKE_CXX_COMPILER}" DIRECTORY)
+    find_library(OpenMP_libomp_LIBRARY NAMES libomp PATHS "${YOLAH_LLVM_BIN}/../lib" NO_DEFAULT_PATH REQUIRED)
+    find_file(YOLAH_OMP_DLL NAMES libomp.dll PATHS "${YOLAH_LLVM_BIN}" NO_DEFAULT_PATH REQUIRED)
 endif()
 
 # ── SDL3 ────────────────────────────────────────────────────────────────────
@@ -239,15 +244,10 @@ target_link_libraries(yolah_app PRIVATE yolah_engine SDL3::SDL3)
 
 # Windows looks for the libraries next to the executable first (System32 has an old onnxruntime.dll).
 if(WIN32)
-    set(YOLAH_DLLS $<TARGET_RUNTIME_DLLS:yolah_app>)
+    set(YOLAH_DLLS $<TARGET_RUNTIME_DLLS:yolah_app> "${YOLAH_OMP_DLL}")
     if(YOLAH_ONNX_FOUND)
         file(GLOB _ort_dlls "${onnxruntime_SOURCE_DIR}/lib/*.dll")
         list(APPEND YOLAH_DLLS ${_ort_dlls})
-    endif()
-    get_filename_component(_llvm_bin "${CMAKE_CXX_COMPILER}" DIRECTORY)
-    find_file(YOLAH_OMP_DLL NAMES libomp.dll PATHS "${_llvm_bin}" NO_DEFAULT_PATH)
-    if(YOLAH_OMP_DLL)
-        list(APPEND YOLAH_DLLS "${YOLAH_OMP_DLL}")
     endif()
     add_custom_command(TARGET yolah_app POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different ${YOLAH_DLLS} $<TARGET_FILE_DIR:yolah_app>
