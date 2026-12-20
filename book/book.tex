@@ -308,9 +308,11 @@
 % CHAPTER 1: INTRODUCTION
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
+% \chapter{Introduction}
 \chapter{Introduction}
 \label{ch:introduction}
 
+% \section{Le jeu Yolah}
 \section{The Yolah Game}
 
 % Nous avons créé le jeu Yolah dans le but d'illustrer des techniques efficaces d'implémentation de jeux de plateaux
@@ -330,13 +332,14 @@ and artificial players for our students. You can see the Pingouins game box in F
 \begin{importantbox}
 % Nous avons fait de notre mieux avec nos connaissances actuelles (\emph{ars longa, vita brevis}) pour implémenter notre jeu et les IA associées. Mais comme tout bon scientifique, il faudra regarder notre travail avec un œil critique.
 We have done our best with our current knowledge (\emph{ars longa, vita brevis}) to implement our game and the associated artificial players. But like any good scientist, you should look at our work with a critical eye.
-% Nous avons écrit le livre en français (plus facile pour nous) et nous avons demandé à un assistant (Claude) de le traduire pour nous.
+% Nous avons écrit le livre en français (plus facile pour nous) et nous avons demandé à un assistant (Claude~\cite{anthropic2025claude}) de le traduire en anglais pour nous.
 We wrote the book in French (easier for us) and asked an AI assistant (Claude~\cite{anthropic2025claude}) to translate it for us.
 \end{importantbox}
 
 % Nous allons maintenant décrire les règles du jeu, puis nous expliquerons pourquoi nous avons choisi ces règles, nous donnerons un exemple de partie entre deux IA et nous présenterons la suite du livre.
 We now describe the rules of the game, then explain why we chose these rules, give an example of a game between two artificial players and then present the rest of the book.
 
+% \subsection{Les règles du jeu}
 \subsection{Game Rules}
 
 \begin{figure}[htpb]
@@ -362,7 +365,7 @@ chooses to move their piece located at {\ttfamily d5}, the squares where it can 
 \begin{figure}[htpb]
 \centering
 \includegraphics[width=0.67\textwidth]{yolah_moves1.pdf}
-% \caption{Mouvements possibles (petites croix noires) pour le pion noir situé sur la case {\ttfamily d5})}
+% \caption{Mouvements possibles (petites croix noires) pour le pion noir situé sur la case {\ttfamily d5}}
 \caption{Possible moves (black crosses) for the black piece located on square {\ttfamily d5}}
 \label{fig:yolah_moves1}
 \end{figure}
@@ -392,7 +395,7 @@ The possible moves for this white piece are shown in Figure~\ref{fig:yolah_moves
 \begin{figure}[htpb]
 \centering
 \includegraphics[width=0.67\textwidth]{yolah_moves3.pdf}
-% \caption{Mouvements possibles (petites croix blanches) pour le pion blanc situé sur la case {\ttfamily e5})}
+% \caption{Mouvements possibles (petites croix blanches) pour le pion blanc situé sur la case {\ttfamily e5}}
 \caption{Possible moves (white crosses) for the white piece located on square {\ttfamily e5}}
 \label{fig:yolah_moves3}
 \end{figure}
@@ -444,10 +447,10 @@ As in the Pingouins game, there are no cycles in the game, so there is no need f
 The number of moves available to each player is quite large at the start of the game (larger than for the Pingouins game), yet reasonable \footnote{56 possible moves for the black player at the start of the game.}, but it gradually decreases as holes appear \footnote{The number of possible moves does not necessarily decrease after each move; there are configurations where a player has more than 56 moves available.}. This allows artificial players to look ahead a fairly large number of moves.
 Compared to the Pingouins game, we removed the varying point values of tiles and defined a fixed starting configuration to simplify the game and make it symmetric. 
 
-% Nous avons choisi les règles précédentes pour Yolah, d'une part parce que nous aimions bien la dynamique du jeu des Pingouins, mais aussi parce qu'il n'y a pas de cycle dans le jeu, il n'y a donc pas besoin de règles spéciales pour éviter qu'une partie ne se termine pas. Le nombre de coups à disposition de chacun des joueurs est assez important au début (mais raisonnable) \footnote{56 coups possibles pour le joueur noir en début de partie.}, mais il va diminuer petit à petit avec l'apparition des trous \footnote{Le nombre de coups possibles ne diminue pas forcément après chaque coup, il existe des configurations où le joueur a plus de 56 coups à sa disposition.}. Cela permet aux IA de pouvoir regarder un nombre assez important de coups à l'avance.
+%% Nous avons choisi les règles précédentes pour Yolah, d'une part parce que nous aimions bien la dynamique du jeu des Pingouins, mais aussi parce qu'il n'y a pas de cycle dans le jeu, il n'y a donc pas besoin de règles spéciales pour éviter qu'une partie ne se termine pas. Le nombre de coups à disposition de chacun des joueurs est assez important au début (mais raisonnable) \footnote{56 coups possibles pour le joueur noir en début de partie.}, mais il va diminuer petit à petit avec l'apparition des trous \footnote{Le nombre de coups possibles ne diminue pas forcément après chaque coup, il existe des configurations où le joueur a plus de 56 coups à sa disposition.}. Cela permet aux IA de pouvoir regarder un nombre assez important de coups à l'avance.
 
 
-%  Nous voulions aussi pouvoir réutiliser des concepts utilisés pour l'implémentation efficace du jeu d'échecs, et la taille du plateau et le déplacement des pions (même façon de se déplacer qu'une Dame aux échecs) nous permettent de faire cela.
+%% Nous voulions aussi pouvoir réutiliser des concepts utilisés pour l'implémentation efficace du jeu d'échecs, et la taille du plateau et le déplacement des pions (même façon de se déplacer qu'une Dame aux échecs) nous permettent de faire cela.
 
 
 % \subsection{Exemple de partie}
@@ -636,7 +639,7 @@ The game is won by the white player 32 to 24, which is a very good score because
     \label{fig:game_example_move19}
 \end{subfigure}
 
-% \caption{Example de partie entre deux IA - coups 1 à 19}
+% \caption{Exemple de partie entre deux IA - coups 1 à 19}
 \caption{Game example between two AIs - moves 1 to 19}
 \label{fig:game_example_opening}
 \end{figure}
@@ -804,7 +807,7 @@ The game is won by the white player 32 to 24, which is a very good score because
     \label{fig:game_example_move39}
 \end{subfigure}\\
 
-% \caption{Example de partie entre deux IA - coups 20 à 39}
+% \caption{Exemple de partie entre deux IA - coups 20 à 39}
 \caption{Game example between two AIs - moves 20 to 39}
 \label{fig:game_example_middle}
 \end{figure}
@@ -950,25 +953,27 @@ The game is won by the white player 32 to 24, which is a very good score because
 \end{subfigure}
 \hfill
 
-% \caption{Example de partie entre deux IA - coups 39 à 56. Blanc gagne 32 à 24}
+% \caption{Exemple de partie entre deux IA - coups 39 à 56. Blanc gagne 32 à 24}
 \caption{Example game between two artificial players -- moves 40 to 56. White wins 32 to 24}
 \label{fig:game_example_end}
 \end{figure}
 
-% \subsection{La suite}
+% \section{La suite}
 \section{What's Next}
 
-% Dans le prochain chapitre, nous allons étudier l'implémentation du jeu Yolah en C++ \cite{cppreference}, cette implémentation se veut efficace car il sera important pour les IA de pouvoir jouer beaucoup de parties à la seconde~; leur niveau de jeu va en dépendre.
+% Dans le prochain chapitre, nous allons étudier l'implémentation du jeu Yolah en C++ \cite{cppreference}, cette implémentation se veut efficace car il sera important pour les IA de pouvoir jouer beaucoup de parties à la seconde~; leur niveau de jeu va en dépendre. Nous développons sous le système d'exploitation Linux, et nous utilisons parfois des instructions spécifiques à l'architecture x86-64.
 
 In the next chapter, we study the implementation of the Yolah game in C++ \cite{cppreference}. This implementation is designed to be efficient because it is important for the artificial players to be able to play many games per second; their level of play depends on it. We develop on a Linux operating system, and occasionally use instructions specific to the x86-64 architecture.\\
 
-% Le chapitre \ref{ch:ai} décrit l'interface commune de nos différentes IA, le chapitre \ref{ch:monte_carlo} présente une IA très simple basée sur une recherche Monte-Carlo. L'IA suivante, décrite au chapitre \ref{fig:mcts}, est une évolution de la précédente et permettra, contrairement à l'IA Monte-Carlo, de développer un arbre de jeu. Notons que ces deux IA ne nécessiteront pas d'heuristiques apportées par l'humain et n'ont besoin que des règles du jeu. Le chapitre \ref{ch:minmax} présente une IA basée sur une recherche arborescente minmax avec des heuristiques fournies par l'humain. L'heuristique utilisée par l'IA est une combinaison linéaire des heuristiques fournies par l'humain~; les pondérations de chacune des heuristiques dans cette combinaison linéaire sont apprises grâce à un algorithme génétique. Notre dernière, et plus forte IA, est présentée au chapitre \ref{ch:nnue}. Un réseau de neurones est utilisé à la place des heuristiques. Ce réseau de neurones est entraîné sur un ensemble de parties jouées par l'IA précédente.
+%% Le chapitre \ref{ch:ai} décrit l'interface commune de nos différentes IA, le chapitre \ref{ch:monte_carlo} présente une IA très simple basée sur une recherche Monte-Carlo. L'IA suivante, décrite au chapitre \ref{fig:mcts}, est une évolution de la précédente et permettra, contrairement à l'IA Monte-Carlo, de développer un arbre de jeu. Notons que ces deux IA ne nécessiteront pas d'heuristiques apportées par l'humain et n'ont besoin que des règles du jeu. Le chapitre \ref{ch:minmax} présente une IA basée sur une recherche arborescente minmax avec des heuristiques fournies par l'humain. L'heuristique utilisée par l'IA est une combinaison linéaire des heuristiques fournies par l'humain~; les pondérations de chacune des heuristiques dans cette combinaison linéaire sont apprises grâce à un algorithme génétique. Notre dernière, et plus forte IA, est présentée au chapitre \ref{ch:nnue}. Un réseau de neurones est utilisé à la place des heuristiques. Ce réseau de neurones est entraîné sur un ensemble de parties jouées par l'IA précédente.
 
-% The chapters announced below without a number are commented out for now: put their \ref back with them.
+%% The chapters announced below without a number are commented out for now: put their \ref back with them.
+% Le chapitre~\ref{ch:ai} décrit l'interface commune de nos différentes IA. Les chapitres sur les joueurs eux-mêmes sont encore à venir. Le premier présentera une IA très simple basée sur une recherche Monte-Carlo. L'IA suivante, basée sur la recherche arborescente Monte-Carlo (MCTS), est une évolution de la précédente et permettra, contrairement à l'IA Monte-Carlo, de développer un arbre de jeu. Notons que ces deux IA ne nécessiteront pas d'heuristiques apportées par l'humain et n'ont besoin que des règles du jeu. Un autre chapitre présentera une IA basée sur une recherche arborescente minmax avec des heuristiques fournies par l'humain. L'heuristique utilisée par l'IA est une combinaison linéaire des heuristiques fournies par l'humain~; les pondérations de chacune des heuristiques dans cette combinaison linéaire sont apprises grâce à un algorithme génétique. Notre dernière, et plus forte IA, utilisera un réseau de neurones à la place des heuristiques. Ce réseau de neurones sera entraîné sur un ensemble de parties jouées par l'IA précédente.
 Chapter~\ref{ch:ai} describes the common interface for our different AIs. The chapters on the players themselves are still to come. The first one will present a very simple AI based on Monte Carlo search. The next AI, based on Monte Carlo Tree Search (MCTS), is an evolution of the previous one and, unlike the Monte Carlo AI, allows the development of a game tree. Note that these two artificial players do not require human-provided heuristics and only need the rules of the game. Another chapter will present an AI based on minimax tree search with heuristics provided by humans. The heuristic used by the artificial player is a linear combination of the heuristics provided by humans; the weights of each heuristic in this linear combination are learned using a genetic algorithm. Our last and strongest AI will use a neural network instead of heuristics. This neural network will be trained on a set of games played by the previous artificial player.\\
 
-% Le chapitre \ref{ch:tournament} évalue alors toutes ces IA, en les faisant se rencontrer dans un tournoi. Nous conclurons ensuite et proposerons différentes directions pour créer d'autres joueurs artificiels.
+%% Le chapitre \ref{ch:tournament} évalue alors toutes ces IA, en les faisant se rencontrer dans un tournoi. Nous conclurons ensuite et proposerons différentes directions pour créer d'autres joueurs artificiels.
 
+% Un tournoi final évaluera alors toutes ces IA, en les faisant se rencontrer. Nous conclurons ensuite et proposerons différentes directions pour créer d'autres joueurs artificiels.
 A final tournament will then evaluate all these AIs by having them compete against each other. We will then conclude and propose various directions for creating other artificial players.\\
 
 % Bonne lecture~!
@@ -1035,22 +1040,24 @@ Happy reading!
 
 % Each chapter builds upon previous concepts, with complete code examples and performance analysis.
 
+% \chapter{Moteur du jeu}
 \chapter{Game Engine}
 \label{ch:engine}
 
 % Nous allons implémenter la gestion du jeu en C++ en essayant de créer une implémentation efficace pour pouvoir réaliser un maximum de parties à la seconde, ce qui sera important pour obtenir des IA de bons niveaux. Nous testerons notre implémentation en générant un maximum de parties aléatoires en un temps donné à la fin de ce chapitre.
-% Nous allons nous inspirer de l'excellent moteur de jeu d'échecs Stockfish pour les structures de données de Yolah.
+% Nous allons nous inspirer de l'excellent moteur de jeu d'échecs Stockfish \cite{stockfish2025} pour les structures de données de Yolah.
 In this chapter, we implement game management in C++, striving to create an efficient implementation capable of running as many games per second as possible—this is crucial for developing high-level AIs. We test our implementation by generating as many random games as possible within a given time, at the end of this chapter.
 We draw inspiration from the excellent Stockfish chess engine \cite{stockfish2025} for Yolah's data structures.
 
+% \section{Structures de données}
 \section{Data Structures}
 
-% Nous allons représenter la position des noirs, des blancs et des cases détruites par des des entiers non signés sur 64 bits : uint64_t. Nous appelerons bitboard ces entiers. Nous prenons des uint64_t car le plateau de Yolah contient 64 cases, nous avons donc un bit par case. La table donne la position de chaque cases du plateau dans le bitboard. Cette information est représentée dans le code par l'énumération du listing.
+% Nous allons représenter la position des noirs, des blancs et des cases détruites par des entiers non signés sur $64$ bits~: \mintinline{c++}{uint64_t}. Nous appellerons bitboards ces entiers. Nous prenons des \mintinline{c++}{uint64_t} car le plateau de Yolah contient $64$ cases, nous avons donc un bit par case. La table \ref{tab:bitboard_indices} donne la position de chaque case du plateau dans le bitboard. Cette information est représentée dans le code par l'énumération du listing \ref{lst:squares}\footnote{Par défaut, l'énumération commence à la valeur 0, donc \mintinline{c++}{SQ_A1} vaut 0, \mintinline{c++}{SQ_B1} vaut 1, \ldots}.
 We represent the positions of black pieces, white pieces, and destroyed squares using $64$-bit unsigned integers: \mintinline{c++}{uint64_t}. We call these integers bitboards. We use \mintinline{c++}{uint64_t} because the Yolah board contains $64$ squares, giving us one bit per square. Table \ref{tab:bitboard_indices} shows the position of each board square in the bitboard. This information is represented in code by the enumeration in Listing \ref{lst:squares}\footnote{By default, the enumeration starts at value 0, so \mintinline{c++}{SQ_A1} equals 0, \mintinline{c++}{SQ_B1} equals 1, \ldots}.\\
 
 \begin{table}[htpb]
 \centering
-% \caption{Positions de chaque cases du plateau dans le bitboard}
+% \caption{Position de chaque case du plateau dans le bitboard}
 \caption{Position of each board square in the bitboard}
 \label{tab:bitboard_indices}
 \begin{tabular}{|c|c|c|c|c|c|c|c|c|}
@@ -1094,15 +1101,15 @@ enum Square : int8_t {
 \begin{figure}[htpb]
 \centering
 \includegraphics[width=0.5\textwidth]{yolah_game_example_move21.png}
-% \caption{Configuration du plateau de jeu correspondant au coup 21 de la partie donnée en example dans le chapitre précédent (figure \ref{fig:game_example_move21})}
+% \caption{Configuration du plateau de jeu correspondant au coup 21 de la partie donnée en exemple dans le chapitre précédent (figure \ref{fig:game_example_move21})}
 \caption{Board configuration corresponding to move 21 of the game given as an example in the previous chapter (Figure \ref{fig:game_example_move21})}
 \label{fig:yolah_game_engine1}
 \end{figure}
 
-% Prenons comme exemple le plateau représenté dans la figure.
+% Prenons comme exemple le plateau représenté dans la figure \ref{fig:yolah_game_engine1}.
 Let us take as an example the board shown in Figure \ref{fig:yolah_game_engine1}.
 \begin{itemize}
-% \item Les positions des pièces noires sur le plateau sont représentées par le bitboard :
+% \item Les positions des pièces noires sur le plateau (table \ref{tab:black_positions_game_example_move21}) sont représentées par le bitboard~:\\
 \item The positions of black pieces on the board (Table \ref{tab:black_positions_game_example_move21}) are represented by the bitboard:
 \mintinline{c++}{0b00000010'10000000'00000001'00000000'00100000'00000000'00000000'00000000}.\\
 
@@ -1127,7 +1134,7 @@ Let us take as an example the board shown in Figure \ref{fig:yolah_game_engine1}
 \end{table}
 
 
-% \item Les positions des pièces blanches sur le plateau sont représentées par le bitboard :
+% \item Les positions des pièces blanches sur le plateau (table \ref{tab:white_positions_game_example_move21}) sont représentées par le bitboard~:\\
 \item The positions of white pieces on the board (Table \ref{tab:white_positions_game_example_move21}) are represented by the bitboard:
 \mintinline{c++}{0b00000000'00100000'00000100'00000000'00000000'00000000'00101000'00000000}.\\
 
@@ -1151,7 +1158,7 @@ Let us take as an example the board shown in Figure \ref{fig:yolah_game_engine1}
 \end{tabular}
 \end{table}
 
-% \item Les positions des trous sont représentées par le bitboard :
+% \item Les positions des trous (table \ref{tab:empty_positions_game_example_move21}) sont représentées par le bitboard~:\\
 \item The positions of holes (Table \ref{tab:empty_positions_game_example_move21}) are represented by the bitboard:\\
 \mintinline{c++}{0b10010001'00000000'00111000'11111000'01011000'00100001'00000011'11000001}.\\
 
@@ -1178,10 +1185,10 @@ Let us take as an example the board shown in Figure \ref{fig:yolah_game_engine1}
 \end{itemize}
 
 
-% Les bitboards vont nous permettre une manipulation efficace du plateau, en utilisant des opérations bits à bits, et nécessiterons peu de place mémoire pour représenter celui-ci.
+% Les bitboards vont nous permettre une manipulation efficace du plateau, en utilisant des opérations bit à bit, et nécessiteront peu de place mémoire pour représenter celui-ci.
 Bitboards allow us to efficiently manipulate the board using bitwise operations while requiring minimal memory to represent it.\\
 
-% Nous représentons le plateau de jeu par la classe Yolah dont un extrait est donné dans le listing.
+% Nous représentons le plateau de jeu par la classe \mintinline{c++}{Yolah} dont un extrait est donné dans le listing \ref{lst:yolah_class_attributes}.
 We represent the game board with the \mintinline{c++}{Yolah} class, an excerpt of which is given in Listing \ref{lst:yolah_class_attributes}.
 
 \begin{mdframed}[skipabove=\baselineskip,hidealllines=true]
@@ -1207,24 +1214,24 @@ public:
 \label{lst:yolah_class_attributes}
 \end{mdframed}
 
-% Les attributs de la classe Yolah sont :
+% Les attributs de la classe \mintinline{c++}{Yolah} sont~:
 The attributes of the \mintinline{c++}{Yolah} class are:
 \begin{itemize}
-% \item Ligne 6, black : le bitboard pour les pièces noires.
+% \item Ligne 6, \mintinline{c++}{black}~: le bitboard pour les pièces noires.
 \item Line 6, \mintinline{c++}{black}: the bitboard for black pieces.
-% \item Ligne 7, white : le bitboard pour les pièces blanches.
+% \item Ligne 7, \mintinline{c++}{white}~: le bitboard pour les pièces blanches.
 \item Line 7, \mintinline{c++}{white}: the bitboard for white pieces.
-% \item Ligne 8, holes : le bitboard pour les trous (les cases détruites).
+% \item Ligne 8, \mintinline{c++}{holes}~: le bitboard pour les trous (les cases détruites).
 \item Line 8, \mintinline{c++}{holes}: the bitboard for holes (destroyed squares).
-% \item Ligne 9, black_score : le score, ou le nombre de déplacements, du joueur noir.
+% \item Ligne 9, \mintinline{c++}{black_score}~: le score, ou le nombre de déplacements, du joueur noir.
 \item Line 9, \mintinline{c++}{black_score}: the score, or number of moves, of the black player.
-% \item Ligne 10, white_score : le score, ou le nombre de déplacements, du joueur blanc.
+% \item Ligne 10, \mintinline{c++}{white_score}~: le score, ou le nombre de déplacements, du joueur blanc.
 \item Line 10, \mintinline{c++}{white_score}: the score, or number of moves, of the white player.
-% \item Ligne 11, ply : le nombre de coups joués par les deux joueurs depuis le début de la partie.
+% \item Ligne 11, \mintinline{c++}{ply}~: le nombre de coups joués par les deux joueurs depuis le début de la partie.\\
 \item Line 11, \mintinline{c++}{ply}: the number of moves played by both players since the start of the game.\\
 \end{itemize}
 
-% Un objet de type Yolah prendra en mémoire sizeof(Yolah) == 32 octets. Notons qu'avec le padding, il n'aurait pas été judicieux d'écrire, par exemple,
+% Un objet de type \mintinline{c++}{Yolah} prendra en mémoire \mintinline{c++}{sizeof(Yolah) == 32} octets. Notons qu'avec le padding\footnote{\url{https://en.wikipedia.org/wiki/Data_structure_alignment}.}, il n'aurait pas été judicieux d'écrire, par exemple,
 A \mintinline{c++}{Yolah} object occupies \mintinline{c++}{sizeof(Yolah) == 32} bytes in memory. Note that due to padding\footnote{\url{https://en.wikipedia.org/wiki/Data_structure_alignment}.}, it would not have been wise to write, for example,
 
 \begin{minted}[linenos,breaklines,fontsize=\small]{cpp}
@@ -1240,10 +1247,10 @@ public:
 };
 \end{minted}
 
-% car avec cette implémentation, nous aurions eu sizeof(Yolah) == 48 octets.
+% car avec cette implémentation, nous aurions eu \mintinline{c++}{sizeof(Yolah) == 48} octets.\\
 because with this implementation, we would have \mintinline{c++}{sizeof(Yolah) == 48} bytes.\\
 
-% La représentation en bitboard permet d'obtenir efficacement des informations sur le jeu. Par exemple pour voir les cases occupées par les pièces noires et les pièces blanches, il suffit d'effectuer : black | white. Pour les positions des tables, on obtiendrait en une seule opération très efficace les positions des pièces noires et blanches. En notation binaire, on obtient :
+% La représentation en bitboard permet d'obtenir efficacement des informations sur le jeu. Par exemple pour voir les cases occupées par les pièces noires et les pièces blanches, il suffit d'effectuer~: \mintinline{c++}{black | white}. Pour les positions des tables \ref{tab:black_positions_game_example_move21} et \ref{tab:white_positions_game_example_move21}, on obtiendrait en une seule opération très efficace\footnote{Vous pouvez trouver des informations sur la latence et le débit des instructions de différents processeurs à l'adresse~: \url{https://agner.org/optimize/instruction_tables.pdf}} les positions des pièces noires et blanches données dans la table \ref{tab:black_white_positions_game_example_move21}. En notation binaire, on obtient~:
 The bitboard representation allows for efficiently obtaining game information. For example, to see the squares occupied by black and white pieces, simply perform: \mintinline{c++}{black | white}. For the positions in Tables \ref{tab:black_positions_game_example_move21} and \ref{tab:white_positions_game_example_move21}, we would obtain in a single highly efficient operation\footnote{You can find information on instruction latency and throughput for various processors at: \url{https://agner.org/optimize/instruction_tables.pdf}} the black and white piece positions shown in Table \ref{tab:black_white_positions_game_example_move21}. In binary notation, we get:
 \begin{minted}[breaklines,fontsize=\small,frame=none]{cpp}
 black | white
@@ -1256,7 +1263,7 @@ black | white
 
 \begin{table}[H]
 \centering
-% \caption{Positions des pièces noires et blanches que l'on obtient en faisant : black | white}
+% \caption{Positions des pièces noires et blanches que l'on obtient en faisant~: \mintinline{c++}{black | white}}
 \caption{Black and white piece positions obtained by computing: \mintinline{c++}{black | white}}
 \label{tab:black_white_positions_game_example_move21}
 \begin{tabular}{|c|c|c|c|c|c|c|c|c|}
@@ -1274,16 +1281,17 @@ black | white
 \end{tabular}
 \end{table}
 
-% Nous allons continuer d'utiliser des opérations bits-à-bits dans la suite de ce chapitre, pour tester notamment la fin d'une partie et la génération des coups possibles.
+% Nous allons continuer d'utiliser des opérations bit à bit dans la suite de ce chapitre, pour tester notamment la fin d'une partie et la génération des coups possibles.
 We continue using bitwise operations throughout this chapter, particularly for testing game over conditions and generating possible moves.
 
+% \section{Test de fin de partie}
 \section{Game Over Test}
 
-% Pour tester la fin de partie nous allons avoir besoin de quelques énumérations et constantes et de la fonction shift. La constante NORTH de l'énumération Direction est égale à 8. Pourquoi avoir choisi cette valeur ? Reprenons ci-dessous la table vue au chapitre précédent représentant la position de chaque bit d'un bitboard dans le plateau. On peut voir que si l'on ajoute 8 au numéro de bit contenu dans une des cases, on obtient le numéro de bit de la case au nord de cette dernière (sauf si l'on sort du plateau de jeu). Il en va de même pour les autres valeurs des constantes de l'énumération Direction.
+% Pour tester la fin de partie nous allons avoir besoin de quelques énumérations et constantes (listings \ref{lst:directions} et \ref{lst:files_and_ranks}) et de la fonction \mintinline{c++}{shift} (listing \ref{lst:shift}). La constante \mintinline{c++}{NORTH} de l'énumération \mintinline{c++}{Direction} (listing \ref{lst:directions}) est égale à $8$. Pourquoi avoir choisi cette valeur~? Reprenons ci-dessous, dans la table \ref{tab:bitboard_indices2}, la table vue dans la section précédente représentant la position de chaque bit d'un bitboard dans le plateau. On peut voir que si l'on ajoute $8$ au numéro de bit contenu dans une des cases, on obtient le numéro de bit de la case au nord de cette dernière (sauf si l'on sort du plateau de jeu). Il en va de même pour les autres valeurs des constantes de l'énumération \mintinline{c++}{Direction} (listing \ref{lst:directions}).
 To test for game over, we need some enumerations and constants (Listings \ref{lst:directions} and \ref{lst:files_and_ranks}) and the \mintinline{c++}{shift} function (Listing \ref{lst:shift}). The \mintinline{c++}{NORTH} constant in the \mintinline{c++}{Direction} enumeration (Listing \ref{lst:directions}) equals $8$. Why this value? Let us revisit below, see Table \ref{tab:bitboard_indices2}, the table from the previous section showing the position of each bit in a bitboard on the board. We can see that adding $8$ to the bit number in any square gives us the bit number of the square to the north (unless we exit the board). The same applies to the other constant values in the \mintinline{c++}{Direction} enumeration (Listing \ref{lst:directions}). 
 \begin{table}[htpb]
 \centering
-% \caption{Positions de chaque cases du plateau dans le bitboard. Remarquons que pour une case qui ne se trouve pas dans la rangée 8, bit$_{i+8}$ est le bit correspondant à la case au nord de la case du bit$_i$}
+% \caption{Position de chaque case du plateau dans le bitboard. Remarquons que pour une case qui ne se trouve pas dans la rangée 8, bit$_{i+8}$ est le bit correspondant à la case au nord de la case du bit$_i$}
 \caption{Position of each board square in the bitboard. Note that for a square not in rank 8, bit$_{i+8}$ corresponds to the square north of bit$_i$}
 \label{tab:bitboard_indices2}
 \begin{tabular}{|c|c|c|c|c|c|c|c|c|}
@@ -1314,6 +1322,7 @@ enum Direction : int8_t {
     NORTH_WEST = NORTH + WEST
 };
 \end{minted}
+% \captionof{listing}{Directions}
 \captionof{listing}{Directions}
 \label{lst:directions}
 \end{mdframed}
@@ -1347,25 +1356,26 @@ constexpr uint64_t shift(uint64_t b) {
 \end{mdframed}
 
 
-% La fonction shift(uint64_t b) donnée dans le listing nous permet de décaler tous les bits à 1 du bitboard en paramètre dans la direction D. Grâce aux if constexpr, lorsque l'on effectuera shift<NORTH>(b) par exemple, le compilateur transformera le code en : return b << NORTH;.
+% La fonction \mintinline{c++}{shift(uint64_t b)} donnée dans le listing \ref{lst:shift} nous permet de décaler tous les bits à $1$ du bitboard en paramètre dans la direction \mintinline{c++}{D}\footnote{Grâce aux \mintinline{c++}{if constexpr}, lorsque l'on effectuera \mintinline{c++}{shift<NORTH>(b)} par exemple, le compilateur transformera le code en~: \mintinline{c++}{return b << NORTH;}.}. Soit
 The \mintinline{c++}{shift(uint64_t b)} function given in Listing \ref{lst:shift} shifts all set bits in the bitboard parameter in direction \mintinline{c++}{D}\footnote{Thanks to \mintinline{c++}{if constexpr}, when we call \mintinline{c++}{shift<NORTH>(b)} for example, the compiler will transform the code to: \mintinline{c++}{return b << NORTH;}.}. Given
 \begin{minted}[breaklines,fontsize=\small,frame=none]{cpp}
 black 
 == 
 10000000'00000000'00000000'00001000'00100000'00000000'00000000'00000001
 \end{minted}
-% le bitboard représenté dans la table. Pour décaler les pièces noires d'une case vers le nord, on effectue : shift<NORTH>(black). On obtient alors le bitboard représenté dans la table. Notons que la pièce en h8 n'est plus sur le plateau.
+% le bitboard représenté dans la table \ref{tab:shift_north_before}. Pour décaler les pièces noires d'une case vers le nord, on effectue~: \mintinline{c++}{shift<NORTH>(black)}. On obtient alors le bitboard
 the bitboard shown in Table \ref{tab:shift_north_before}. To shift the black pieces one square north, we perform: \mintinline{c++}{shift<NORTH>(black)}. We then get the bitboard
   \begin{minted}[breaklines,fontsize=\small,frame=none]{cpp}
 00000000'00000000'00001000'00100000'00000000'00000000'00000001'00000000
 \end{minted}
+% représenté dans la table \ref{tab:shift_north_after}. Notons que la pièce en {\ttfamily h8} n'est plus sur le plateau.\\
 shown in Table \ref{tab:shift_north_after}. Note that the piece on {\ttfamily h8} is no longer on the board.\\
 
 \begin{table}[H]
 \centering
 \begin{minipage}{0.45\textwidth}
 \centering
-% \caption{Plateau de jeu avant d'effectuer shift<NORTH>}
+% \caption{Plateau de jeu avant d'effectuer \mintinline{c++}{shift<NORTH>}}
 \caption{Game board before applying \mintinline{c++}{shift<NORTH>}}
 \label{tab:shift_north_before}
 \begin{tabular}{|c|c|c|c|c|c|c|c|c|}
@@ -1385,7 +1395,7 @@ shown in Table \ref{tab:shift_north_after}. Note that the piece on {\ttfamily h8
 \hfill
 \begin{minipage}{0.45\textwidth}
 \centering
-% \caption{Plateau de jeu après avoir effectué shift<NORTH>}
+% \caption{Plateau de jeu après avoir effectué \mintinline{c++}{shift<NORTH>}}
 \caption{Game board after applying \mintinline{c++}{shift<NORTH>}}
 \label{tab:shift_north_after}
 \begin{tabular}{|c|c|c|c|c|c|c|c|c|}
@@ -1404,7 +1414,7 @@ shown in Table \ref{tab:shift_north_after}. Note that the piece on {\ttfamily h8
 \end{minipage}
 \end{table}
 
-% On peut ainsi facilement obtenir toutes les cases directement au contact des pièces d'un plateau donné board, en effectuant l'opération suivante :
+% On peut ainsi facilement obtenir toutes les cases directement au contact des pièces d'un plateau donné \mintinline{c++}{board}, en effectuant l'opération suivante~:
 We can thus easily obtain all squares directly adjacent to the pieces on a given \mintinline{c++}{board} by performing the following operation:
 
 \begin{minted}[linenos,breaklines,fontsize=\small]{cpp}
@@ -1413,7 +1423,7 @@ shift<WEST>(board) | shift<NORTH_EAST>(board) | shift<NORTH_WEST>(board)
 | shift<SOUTH_EAST>(board) | shift<SOUTH_WEST>(board)
 \end{minted}
 
-% Pour le plateau de la table on obtient les positions représentées par des étoiles dans la table.
+% Pour le plateau de la table \ref{tab:before_all_shift}, on obtient les positions représentées par des étoiles dans la table \ref{tab:after_all_shift}.\\
 For the board in Table \ref{tab:before_all_shift}, we get the positions represented by stars in Table \ref{tab:after_all_shift}.\\
 
 \begin{table}[H]
@@ -1460,7 +1470,7 @@ For the board in Table \ref{tab:before_all_shift}, we get the positions represen
 \end{table}
 
 
-% Dans le code de la fonction shift on peut voir l'utilisation des constantes FileHBB et FileABB (BB pour bitboard). Ces constantes vont nous permettre de masquer certains bits qui se retrouveraient après décalage dans une position incorrecte. Par exemple, si nous décalons dans la direction EAST le bitboard représenté dans la table, le pion blanc en h1 se retrouverait en a2. Pour éviter cela, avant le décalage, on élimine les éléments de la colonne h pour qu'ils ne se retrouvent pas dans la colonne a. Les constantes FileABB et FileHBB ainsi que les énumérations pour les rangées et colonnes sont définies dans le listing.
+% Dans le code de la fonction \mintinline{c++}{shift} (listing \ref{lst:shift}), on peut voir l'utilisation des constantes \mintinline{c++}{FileHBB} et \mintinline{c++}{FileABB} ({\ttfamily BB} pour bitboard). Ces constantes vont nous permettre de masquer certains bits qui se retrouveraient après décalage dans une position incorrecte. Par exemple, si nous décalons dans la direction \mintinline{c++}{EAST} le bitboard représenté dans la table \ref{tab:before_all_shift}, le pion blanc en {\ttfamily h1} se retrouverait en {\ttfamily a2}. Pour éviter cela, avant le décalage, on élimine les éléments de la colonne {\ttfamily h} pour qu'ils ne se retrouvent pas dans la colonne {\ttfamily a} (ligne 8 du listing \ref{lst:shift}). Les constantes \mintinline{c++}{FileABB} et \mintinline{c++}{FileHBB} ainsi que les énumérations pour les rangées et colonnes sont définies dans le listing \ref{lst:files_and_ranks}.
 In the \mintinline{c++}{shift} function code (Listing \ref{lst:shift}), we can see the use of constants \mintinline{c++}{FileHBB} and \mintinline{c++}{FileABB} ({\ttfamily BB} for bitboard). These constants allow us to mask certain bits that would end up in incorrect positions after shifting. For example, if we shift the bitboard shown in Table \ref{tab:before_all_shift} in the \mintinline{c++}{EAST} direction, the white pawn on {\ttfamily h1} would end up on {\ttfamily a2}. To avoid this, before shifting, we eliminate elements from column {\ttfamily h} so they don't end up in column {\ttfamily a} (line 8 of Listing \ref{lst:shift}). The constants \mintinline{c++}{FileABB} and \mintinline{c++}{FileHBB} along with the rank and file enumerations are defined in Listing \ref{lst:files_and_ranks}.    
 
 \begin{mdframed}[skipabove=\baselineskip,hidealllines=true]
@@ -1488,21 +1498,21 @@ constexpr uint64_t FileHBB = FileABB << 7;
 \label{lst:files_and_ranks}
 \end{mdframed}
 
-% La fonction qui teste la fin de partie s'appelle game_over et elle est décrite dans le listing. Son implémentation est assez simple,
+% La fonction qui teste la fin de partie s'appelle \mintinline{c++}{game_over} et elle est décrite dans le listing \ref{lst:game_over}. Son implémentation est assez simple~:
 The function that tests for game over is called \mintinline{c++}{game_over} and is described in Listing \ref{lst:game_over}. Its implementation is straightforward:
 
 \begin{itemize}
 
-% \item À la ligne 2, on récupère dans possible le bitboard où il y a des 1 dans les positions libres.
+% \item À la ligne 2, on récupère dans \mintinline{c++}{possible} le bitboard où il y a des $1$ dans les positions libres.
 \item On line 2, we retrieve in \mintinline{c++}{possible} the bitboard with bits set at free positions.
 
-% \item À la ligne 3, on crée le bitboard players qui contient des 1 dans les positions occupées par l'un des joueurs.
+% \item À la ligne 3, on crée le bitboard \mintinline{c++}{players} qui contient des $1$ dans les positions occupées par l'un des joueurs.
 \item On line 3, we create the \mintinline{c++}{players} bitboard with bits set at positions occupied by either player.
 
-% \item Les lignes 4 à 8 permettent de créer le bitboard around_players qui contient des 1 aux positions autour de chacune des pièces des joueurs.
+% \item Les lignes 4 à 8 permettent de créer le bitboard \mintinline{c++}{around_players} qui contient des $1$ aux positions autour de chacune des pièces des joueurs.
 \item Lines 4 to 8 create the \mintinline{c++}{around_players} bitboard with bits set at positions around each player's pieces.
 
-% \item Enfin, à la ligne 8, on teste s'il n'existe aucune position libre à côté d'un des joueurs. En effet, le et bit-à-bit ne gardera un 1 dans un bit du résultat, que si et seulement s'il y a un 1 à cette position dans le bitboard possible et dans le bitboard around_players. Donc que la case correspondante est libre et accessible par le joueur. Si le résultat de around_players \& possible vaut 0, cela veut dire qu'aucune position n'est à la fois à côté d'un des joueurs et libre.
+% \item Enfin, à la ligne 9, on teste s'il n'existe aucune position libre à côté d'un des joueurs. En effet, le et bit à bit ne gardera un $1$ dans un bit du résultat que si et seulement s'il y a un $1$ à cette position dans le bitboard \mintinline{c++}{possible} et dans le bitboard \mintinline{c++}{around_players}, donc que la case correspondante est libre et accessible par le joueur. Si le résultat de \mintinline{c++}{around_players & possible} vaut $0$, cela veut dire qu'aucune position n'est à la fois à côté d'un des joueurs et libre.
 \item Finally, on line 9, we test whether no free position exists adjacent to either player. The bitwise AND keeps a bit set in the result if and only if the corresponding bit is set in both the \mintinline{c++}{possible} and \mintinline{c++}{around_players} bitboards—meaning the corresponding square is both free and accessible by a player. If \mintinline{c++}{around_players & possible} equals $0$, it means no position is both adjacent to a player and free.
 
 \end{itemize}
@@ -1528,15 +1538,18 @@ constexpr bool Yolah::game_over() const {
 % Maintenant que nous savons tester la fin d'une partie, nous allons étudier comment générer efficacement les coups possibles dans une position donnée.
 Now that we know how to test for game over, let us now study how to efficiently generate possible moves in a given position.
 
+% \section{Génération des coups possibles des pièces}
 \section{Generating Possible Piece Moves}
 
-% La génération des coups possibles va utiliser une technique appelée les magic bitboard. Pour comprendre cette technique nous allons tout d'abord présenter sur un exemple simple le hachage parfait magique. Nous nous sommes inspirés de l'article pour cet exemple.
-Move generation uses a technique called \emph{magic bitboards}, which is a perfect hash function that maps blocker occupancy patterns to unique lookup table indices without collisions % (nous allons voir tout cela en détail dans la suite de ce chapitre)
+% La génération des coups possibles va utiliser une technique appelée les \emph{magic bitboards}, qui est une fonction de hachage parfait faisant correspondre à chaque configuration d'obstacles un indice unique dans une table, sans collision
+% (nous allons voir tout cela en détail dans la suite de ce chapitre). Pour comprendre cette technique nous allons tout d'abord présenter sur un exemple simple le hachage parfait. Dans ce chapitre, nous utilisons indifféremment les termes \emph{hachage parfait} et \emph{magic bitboards}, car ils désignent ici la même technique. Nous nous sommes inspirés de \cite{kannan2008magicbitboards} pour cet exemple.
+Move generation uses a technique called \emph{magic bitboards}, which is a perfect hash function that maps blocker occupancy patterns to unique lookup table indices without collisions
 (we shall see all this in detail later in this chapter). To understand this technique, we first present perfect hashing through a simple example. Throughout this chapter, we use the terms \emph{perfect hashing} and \emph{magic bitboards} interchangeably, as they refer to the same technique in this context. We draw inspiration from \cite{kannan2008magicbitboards} for this example.
 
+% \subsection{Fonction de hachage parfait magique}
 \subsection{Magic Perfect Hashing Function}
 
-% Supposons que nous devions trouver la position du seul bit à 1 dans un entier long non-signé (uint64_t). Par exemple, si nous appelons position la fonction permettant de calculer cette position, nous obtenons les résultats suivants :
+% Supposons que nous devions trouver la position du seul bit à $1$ dans un entier long non signé (\mintinline{c++}{uint64_t}). Par exemple, si nous appelons \mintinline{c++}{position} la fonction permettant de calculer cette position, nous obtenons les résultats suivants~:
 Suppose we need to find the position of the only set bit in an unsigned long integer (\mintinline{c++}{uint64_t}). For example, if we call \mintinline{c++}{position} the function that calculates this position, we get the following results:
 
 \begin{minted}[breaklines,fontsize=\small,frame=none]{cpp}
@@ -1546,14 +1559,14 @@ Suppose we need to find the position of the only set bit in an unsigned long int
     position(0x8000000000000000) == 63
 \end{minted}
 
-% Notons que les processeurs possèdent des instructions permettant de calculer efficacement cette fonction, et le compilateur gcc permet de calculer efficacement cette position avec la fonction __builtin_ctzll(unsigned long long x), par exemple,
+% Notons que les processeurs possèdent des instructions permettant de calculer efficacement cette fonction\footnote{\mintinline{asm}{tzcnt} sur Intel.}, et en C++ on peut calculer efficacement cette position avec la fonction \mintinline{c++}{std::countr_zero(unsigned long long x)}\footnote{Rend le nombre de bits à 0 en queue de x, en partant du bit de poids faible.}, par exemple,
 Note that processors have instructions to efficiently compute this function\footnote{\mintinline{asm}{tzcnt} on Intel.}, and in C++ we can efficiently compute this position with the function \mintinline{c++}{std::countr_zero(un}\\\mintinline{c++}{signed long long x)}\footnote{Returns the number of trailing 0-bits in x, starting at the least significant bit position.}, for example,
 
 \begin{minted}[breaklines,fontsize=\small,frame=none]{cpp}
     position(0b1000) == std::countr_zero(0b1000)
 \end{minted}
 
-% Mais nous allons coder cette fonction position en utilisant une fonction magique de hachage parfait. Cette fonction nous servira pour la génération des coups possibles par la suite. En utilisant une table de hachage classique, nous pouvons tout d'abord remplir celle-ci avec les 64 valeurs et simplement consulter cette table par la suite, comme dans le code suivant :
+% Mais nous allons coder cette fonction \mintinline{c++}{position} en utilisant une fonction magique de hachage parfait. Ce genre de fonction nous servira pour la génération des coups possibles par la suite. En utilisant une table de hachage classique, nous pouvons tout d'abord remplir celle-ci avec les $64$ valeurs et simplement consulter cette table par la suite, comme dans le code suivant~:
 However, we code this \mintinline{c++}{position} function using a magic perfect hashing function. This kind of function is useful for move generation later. Using a standard hash table, we could first fill it with 64 values and then simply look up this table, as in the following code:
 
 \begin{minted}[linenos, breaklines,fontsize=\small]{cpp}
@@ -1565,11 +1578,11 @@ int position(uint64_t x) {
 }
 \end{minted}
 
-% La consultation de cette table de hachage est bien plus coûteuse que l'indexation d'un simple tableau. Mais on ne peut pas directement utiliser un tableau, car les valeurs pour indexer celui-ci sont dans une plage de valeurs trop grande. L'idée c'est de trouver une fonction de hachage efficace pour transformer chacune des 64 valeurs, que nous allons appeler clés, dans la plage [0, 63].
+% La consultation de cette table de hachage est bien plus coûteuse que l'indexation d'un simple tableau\footnote{Nous mesurons à la fin de cette section le gain du hachage parfait magique par rapport à une table de hachage classique.}. Mais on ne peut pas directement utiliser un tableau, car les valeurs pour indexer celui-ci sont dans une plage de valeurs trop grande, par exemple la valeur \mintinline{c++}{0x8000000000000000} ($9\,223\,372\,036\,854\,775\,808$)~! L'idée est de trouver une fonction de hachage efficace pour transformer chacune des $64$ valeurs\footnote{\mintinline{c++}{1, 0b10, 0b100, 0b1000, 0b10000, ...}.}, que nous appelons bitboards, dans la plage $[0, 2^6 - 1 = 63]$.
 Looking up values in this hash table is far more costly than indexing a simple array\footnote{We measure the performance gain from magic perfect hashing compared to using a standard hash table at the end of this section.}. However, we cannot directly use an array because the indexing values span too large a range—for example, the value \mintinline{c++}{0x8000000000000000} ($9,223,372,036,854,775,808$)! The idea is to find an efficient hash function that transforms each of the $64$ values\footnote{\mintinline{c++}{1, 0b10, 0b100, 0b1000, 0b10000, ...}.}—which we call bitboards—into the range $[0, 2^6 - 1 = 63]$.
-% De plus on veut qu'il n'y ait aucune collision, on parle alors d'un hachage parfait. S'il y a des collisions des positions seraient erronées. Par exemple, si les clés 0b100 et 0b1000000 étaient transformées en l'indice 42, on devrait mettre dans table[42] la valeur 2 ou 6, mais on ne peut pas stocker plus d'une valeur au même emplacement.
+% De plus on veut qu'il n'y ait aucune collision, on parle alors d'un hachage parfait. S'il y avait des collisions, des positions seraient erronées. Par exemple, si les clés \mintinline{c++}{0b100} et \mintinline{c++}{0b1000000} étaient transformées en l'indice $42$, on devrait mettre dans \mintinline{c++}{table[42]} les valeurs $2$ et $6$, mais on ne peut pas stocker plus d'une valeur au même emplacement.\\
 Moreover, we want no collisions—this is called perfect hashing. If there were collisions, positions would be incorrect. For example, if keys \mintinline{c++}{0b100} and \mintinline{c++}{0b1000000} were both transformed to index $42$, we would need to store values $2$ and $6$ in \mintinline{c++}{table[42]}, but we cannot store more than one value at the same location.\\
-% La fonction de hachage parfait magique va avoir la forme suivante :
+% La fonction de hachage parfait magique va avoir la forme suivante (listing \ref{lst:magic_perfect_hashing})~:
 The magic perfect hashing function has the following form (listing \ref{lst:magic_perfect_hashing}):
 
 \begin{mdframed}[skipabove=\baselineskip,hidealllines=true]
@@ -1581,6 +1594,7 @@ int magic_perfect_hashing(uint64_t bitboard) {
 }
 \end{minted}
 \vspace{-0.5em}
+% \captionof{listing}{Hachage parfait des magic bitboards}
 \captionof{listing}{Magic bitboard perfect hashing}
 \label{lst:magic_perfect_hashing}
 \end{mdframed}
@@ -1590,15 +1604,15 @@ In this function:
 
 \begin{itemize}
 
-% \item À la ligne 2, la constante K donne le nombre de bits pour notre index. Ici avec K == 6, cela nous donne un maximum de 2^K = 2^6 = 64 valeurs possibles dans la table.
+% \item À la ligne 2, la constante \mintinline{c++}{K} donne le nombre de bits pour notre index. Ici avec \mintinline{c++}{K == 6}, cela nous donne un maximum de $2^K = 2^6 = 64$ valeurs possibles dans la table.
 \item On line 2, the constant \mintinline{c++}{K} gives the number of bits for our index. Here with \mintinline{c++}{K == 6}, this gives us a maximum of $2^K = 2^6 = 64$ possible values in the table.
 
-% \item À la ligne 4, on peut voir la formule pour calculer l'index dans la table selon la clé uint64_t key donnée en paramètre. On multiplie la clé par la constante MAGIC et ensuite on décale vers la droite pour ne garder que les K bits de poids forts du résultat. Cette opération est très peu coûteuse, mais comment trouver cette constante magique ?
+% \item À la ligne 4, on peut voir la formule pour calculer l'index dans la table selon la clé \mintinline{c++}{uint64_t key} donnée en paramètre. On multiplie la clé par la constante \mintinline{c++}{MAGIC} et ensuite on décale vers la droite pour ne garder que les \mintinline{c++}{K} bits de poids forts du résultat. Cette opération est très peu coûteuse, mais comment trouver cette constante magique~?\\
 \item On line 4, we see the formula for calculating the table index from the \mintinline{c++}{uint64_t key} parameter. We multiply the key by the \mintinline{c++}{MAGIC} constant and then right-shift to keep only the \mintinline{c++}{K} most significant bits of the result. This operation is very inexpensive, but how do we find this magic constant?\\
 
 \end{itemize}
 
-% Une méthode simple pour essayer de trouver la constante MAGIC est de la générer au hasard jusqu'à trouver une valeur qui ne crée aucune collision ! Ce genre d'approche est utilisée dans Stockfish pour générer les magic bitboard. Le listing montre cette approche.
+% Une méthode simple pour essayer de trouver la constante \mintinline{c++}{MAGIC} est de la générer au hasard jusqu'à trouver une valeur qui ne crée aucune collision~! Ce genre d'approche est utilisé dans Stockfish \cite{stockfish2025} pour générer les magic bitboards. Le listing \ref{lst:random_magic} montre cette approche.
 A simple method to find the \mintinline{c++}{MAGIC} constant is to generate it randomly until we find a value that produces no collisions! This approach is used in Stockfish \cite{stockfish2025} to generate magic bitboards. Listing \ref{lst:random_magic} shows this approach.
 
 \begin{mdframed}[skipabove=\baselineskip,hidealllines=true]
@@ -1649,38 +1663,38 @@ int main() {
     }
 }
 \end{minted}
-% \captionof{listing}{Recherche aléatoire de la constante MAGIC}
+% \captionof{listing}{Recherche aléatoire de la constante \mintinline{c++}{MAGIC}}
 \captionof{listing}{Random search for the \mintinline{c++}{MAGIC} constant}
 \label{lst:random_magic}
 \end{mdframed}
 
 \begin{itemize}
 
-% \item Aux lignes 6 à 8, nous mettons en place un générateur aléatoire pour générer aléatoirement des uint64_t.
+% \item Aux lignes 6 à 8, nous mettons en place un générateur aléatoire pour générer aléatoirement des \mintinline{c++}{uint64_t}.
 \item On lines 6 to 8, we set up a random generator to randomly generate \mintinline{c++}{uint64_t} values.
 
-% \item À la ligne 9, la table de correspondance positions va associer à un entier long ne contenant qu'un seul bit à 1, la position de ce dernier. Cette table est initialisée aux lignes 10 à 12.
+% \item À la ligne 9, la table de correspondance \mintinline{c++}{positions} va associer à un entier long ne contenant qu'un seul bit à $1$, la position de ce dernier. Cette table est initialisée aux lignes 10 à 12.
 \item On line 9, the lookup table \mintinline{c++}{positions} associates each long integer containing only one set bit with its position. This table is initialized on lines 10 to 12.
 
-% \item À la ligne 13, la constante K est le nombre de bits de notre clé obtenue par hachage parfait magique. Il faut que K permette de représenter toutes les valeurs que l'on doit couvrir. Par exemple, ici nous avons 64 valeurs possibles, car nous avons 64 positions possibles pour le bit à 1 dans un entier long sur 64 bits. Avec K == 7, on peut couvrir 2^7, soit 128 valeurs différentes. Notons que c'est plus que les 64 valeurs dont nous avons besoin et que K == 6 suffirait (K == 5 serait trop petit). Mais en essayant de trouver la constante MAGIC au hasard pour K == 6, ce programme ne trouvait pas en un temps raisonnable (nous verrons après une autre façon de faire pour réussir pour K == 6).
+% \item À la ligne 13, la constante \mintinline{c++}{K} est le nombre de bits de notre clé obtenue par hachage parfait magique. Il faut que \mintinline{c++}{K} permette de représenter toutes les valeurs que l'on doit couvrir. Par exemple, ici nous avons $64$ valeurs possibles, car nous avons $64$ positions possibles pour le bit à $1$ dans un entier long sur $64$ bits. Avec \mintinline{c++}{K == 7}, on peut couvrir $2^7 = 128$ valeurs différentes. Notons que c'est plus que les $64$ valeurs dont nous avons besoin et que \mintinline{c++}{K == 6} suffirait (\mintinline{c++}{K == 5} serait trop petit). Mais en essayant de trouver la constante \mintinline{c++}{MAGIC} au hasard pour \mintinline{c++}{K == 6}, ce programme ne trouvait pas en un temps raisonnable (nous verrons plus loin dans ce chapitre une autre façon de faire pour réussir avec \mintinline{c++}{K == 6}).
 \item On line 13, the constant \mintinline{c++}{K} is the number of bits in our key obtained by magic perfect hashing. \mintinline{c++}{K} must be large enough to represent all values we need to cover. For example, here we have $64$ possible values since we have $64$ possible positions for the set bit in a $64$-bit long integer. With \mintinline{c++}{K == 7}, we can cover $2^7 = 128$ different values. Note that this is more than the $64$ values we need, and \mintinline{c++}{K == 6} would suffice (\mintinline{c++}{K == 5} would be too small). However, when trying to find the \mintinline{c++}{MAGIC} constant randomly for \mintinline{c++}{K == 6}, this program could not find one in reasonable time (we shall see another approach to succeed with \mintinline{c++}{K == 6} later in this chapter).
 
-% \item Aux lignes 14 à 16, la fonction index calcule l'index de clé bitboard (ce bitboard contient un seul bit à 1) en utilisant la formule pour notre hachage parfait magique.
+% \item Aux lignes 14 à 16, la fonction \mintinline{c++}{index} calcule l'index de la clé \mintinline{c++}{bitboard} (ce bitboard contient un seul bit à $1$) en utilisant la formule de notre hachage parfait magique.
 \item On lines 14 to 16, the \mintinline{c++}{index} function calculates the index for key \mintinline{c++}{bitboard} (this bitboard contains only one set bit) using the magic perfect hashing formula.
 
-% \item La boucle while, lignes 17 à 43, va boucler jusqu'à trouver la constante MAGIC qui permet de réaliser un hachage parfait magique (du coup cette boucle peut être infinie).
+% \item La boucle \mintinline{c++}{while}, lignes 17 à 44, va boucler jusqu'à trouver une constante \mintinline{c++}{MAGIC} qui permet de réaliser un hachage parfait magique (du coup cette boucle peut être infinie).
 \item The \mintinline{c++}{while} loop, lines 17 to 44, loops until it finds a \mintinline{c++}{MAGIC} constant that achieves magic perfect hashing (this loop could potentially run forever).
 
-% \item À la ligne 18, on crée la valeur MAGIC au hasard.
+% \item À la ligne 18, on crée la valeur \mintinline{c++}{MAGIC} au hasard.
 \item On line 18, we create the \mintinline{c++}{MAGIC} value randomly.
 
-% \item Le set<uint64_t> de la ligne 20 va nous permettre de mémoriser les index (obtenues grâce à la fonction index) que nous avons déjà utilisés pour vérifier que nous n'avons pas de collisions.
+% \item Le \mintinline{c++}{set<uint64_t>} de la ligne 20 va nous permettre de mémoriser les index (obtenus grâce à la fonction \mintinline{c++}{index}) que nous avons déjà utilisés pour vérifier que nous n'avons pas de collisions.
 \item The \mintinline{c++}{set<uint64_t>} on line 20 allows us to remember the indices (obtained via the \mintinline{c++}{index} function) we have already used, to verify we have no collisions.
 
-% \item Aux lignes 21 à 28, la boucle for va tester tous les bitboards, trouver l'index de chacun d'entre eux grâce au hachage (fonction index) et vérifier que nous n'avons pas de collision (ligne 23) avec les index obtenus pour les bitboard précédents.
+% \item Aux lignes 21 à 28, la boucle \mintinline{c++}{for} va tester tous les bitboards, trouver l'index de chacun d'entre eux grâce au hachage (fonction \mintinline{c++}{index}) et vérifier que nous n'avons pas de collision (ligne 23) avec les index obtenus pour les bitboards précédents.
 \item On lines 21 to 28, the \mintinline{c++}{for} loop tests all bitboards, finds the index for each using the hash (\mintinline{c++}{index} function), and verifies there are no collisions (line 23) with indices obtained for previous bitboards.
 
-% \item Enfin, aux lignes 29 à 42, si nous avons trouvé une constante MAGIC qui permet de créer le hachage parfait magique, nous affichons celle-ci puis nous affichons un tableau en C++ qui contient la position du bit à 1 pour chacun des bitboard. La sortie de ce programme, pour une exécution donnée, est donnée ci-dessous.
+% \item Enfin, aux lignes 29 à 43, si nous avons trouvé une constante \mintinline{c++}{MAGIC} qui permet de créer le hachage parfait magique, nous affichons celle-ci puis nous affichons un tableau en C++ qui contient la position du bit à $1$ pour chacun des bitboards. La sortie de ce programme, pour une exécution donnée, est donnée ci-dessous.
 \item Finally, on lines 29 to 43, if we found a \mintinline{c++}{MAGIC} constant that creates magic perfect hashing, we display it and then display a C++ array containing the position of the set bit for each bitboard. The output of this program for a given execution is shown below. 
 
 \begin{mdframed}[skipabove=\baselineskip,skipbelow=0pt,hidealllines=true,backgroundcolor=black!3,innerleftmargin=10pt,innerrightmargin=5pt,innertopmargin=0pt,innerbottommargin=5pt]
@@ -1702,7 +1716,7 @@ uint8_t positions[128] = {
 \end{minted}
 \end{mdframed}
 
-% Pour obtenir la position du bit à 1 pour le bitboard 0b1000 par exemple, il faut donc consulter la valeur suivante :
+% Pour obtenir la position du bit à $1$ pour le bitboard \mintinline{c++}{0b1000} par exemple, il faut donc consulter la valeur suivante~:
 To get the position of the set bit for bitboard \mintinline{c++}{0b1000} for example, we need to look up the following value:
 
 \begin{minted}[breaklines,fontsize=\small]{cpp}
@@ -1713,15 +1727,15 @@ To get the position of the set bit for bitboard \mintinline{c++}{0b1000} for exa
 == 3
 \end{minted}
 
-% On remarque qu'il y a des places vacantes dans le tableau positions, celles contenant la valeur -1, donc on a perdu de la place. Nous n'aurions gaspillé aucune place si nous avions trouvé une constante MAGIC pour K == 6. Mais est-ce possible ?
+% On remarque qu'il y a des places vacantes dans le tableau \mintinline{c++}{positions}, celles contenant la valeur $-1$, donc on a perdu de la place. Nous n'aurions gaspillé aucune place si nous avions trouvé une constante \mintinline{c++}{MAGIC} pour \mintinline{c++}{K == 6}. Mais est-ce possible~?
 Notice that there are vacant slots in the \mintinline{c++}{positions} array—those containing $-1$—so we wasted space. We would not have wasted any space if we had found a \mintinline{c++}{MAGIC} constant for \mintinline{c++}{K == 6}. But is this possible?
 
 \end{itemize}
 
-% Pour répondre à cette question nous allons procéder d'une autre manière. Nous ne voulons pas, bien entendu, balayer les 2^64 valeurs possibles puis à chaque fois tester si la valeur permet le hachage parfait magique. Nous allons utiliser un solveur SMT qui va nous permettre de fixer des contraintes avant de balayer tout l'espace de recherche. Le fait de fixer tout d'abord des contraintes va permettre d'élaguer l'espace de recherche. Notons que nous n'avons pas la garantie que la recherche soit rapide, mais pour ce problème, l'obtention d'une constante MAGIC pour K == 6 sera très rapide. Si vous êtes intéressé par le fonctionnement d'un solveur SMT vous pouvez consulter les références.
+% Pour répondre à cette question nous allons procéder d'une autre manière. Nous ne voulons pas, bien entendu, balayer les $2^{64}$ ($18\,446\,744\,073\,709\,551\,616$) valeurs possibles et à chaque fois tester si la valeur permet le hachage parfait magique. Nous allons utiliser un solveur \gls{smt} qui va nous permettre de fixer des contraintes avant de balayer tout l'espace de recherche. Le fait de fixer tout d'abord des contraintes va permettre d'élaguer l'espace de recherche. Notons que nous n'avons pas la garantie que la recherche soit rapide, mais pour ce problème, l'obtention d'une constante \mintinline{c++}{MAGIC} pour \mintinline{c++}{K == 6} sera très rapide. Si vous êtes intéressé par le fonctionnement d'un solveur \gls{smt}, vous pouvez consulter \cite{kroening2016decision} et \cite{biere2021handbook}.\\
 To answer this question, we proceed differently. Obviously, we do not want to scan through all $2^{64}$ ($9, 223, 372, 036, 854, 775, 808$) possible values and test each one for magic perfect hashing. We use an \gls{smt} solver that allows us to set constraints before searching the entire space. Setting constraints first prunes the search space. Note that we have no guarantee the search is fast, but for this problem, finding a \mintinline{c++}{MAGIC} constant for \mintinline{c++}{K == 6} is very quick. If you are interested in how an \gls{smt} solver works, you can consult \cite{kroening2016decision} and \cite{biere2021handbook}.\\
 
-% Le code du listing décrit l'approche utilisant le solveur Z3.
+% Le code du listing \ref{lst:z3_magic} décrit l'approche utilisant le solveur \gls{z3} \cite{moura2008z3}.
 The code in Listing \ref{lst:z3_magic} describes the approach using the \gls{z3} solver \cite{moura2008z3}.
 
 \begin{mdframed}[skipabove=\baselineskip,hidealllines=true]
@@ -1759,32 +1773,32 @@ if solver.check() == sat:
         print(f'{table[i]},', end='')
     print('\n};')
 \end{minted}
-% \captionof{listing}{Recherche avec un solveur SMT de la constante MAGIC}
+% \captionof{listing}{Recherche de la constante \mintinline{c++}{MAGIC} avec un solveur \gls{smt}}
 \captionof{listing}{Searching for the \mintinline{c++}{MAGIC} constant with an \gls{smt} solver}
 \label{lst:z3_magic}
 \end{mdframed}
 
 \begin{itemize}
 
-% \item Les lignes 3 à 5 permettent de faire correspondre à un bitboard donné ne contenant qu'un bit à 1, la position correspondante de ce bit. On utilise pour ce faire le dictionnaire positions (ligne 3).
+% \item Les lignes 3 à 5 permettent de faire correspondre à un bitboard donné ne contenant qu'un bit à $1$, la position correspondante de ce bit. On utilise pour ce faire le dictionnaire \mintinline{python}{positions} (ligne 3).
 \item Lines 3 to 5 associate each bitboard containing only one set bit with the corresponding position of that bit. We use the \mintinline{python}{positions} dictionary (line 3) for this.
 
-% \item À la ligne 7, on instantie le solveur Z3.
+% \item À la ligne 7, on instancie le solveur \gls{z3}.
 \item On line 7, we instantiate the \gls{z3} solver.
 
-% \item À la ligne 8, on déclare que la constante MAGIC est du type z3.BitVec qui est un type proposé par le solveur Z3 qui permet de représenter des vecteurs de bits, ici nous utilisons un vecteur de 64 bits.
+% \item À la ligne 8, on déclare que la constante \mintinline{python}{MAGIC} est du type \mintinline{python}{z3.BitVec}, un type proposé par le solveur \gls{z3} qui permet de représenter des vecteurs de bits, ici nous utilisons un vecteur de $64$ bits.
 \item On line 8, we declare that the \mintinline{python}{MAGIC} constant is of type \mintinline{python}{z3.BitVec}, a type provided by the \gls{z3} solver for representing bit vectors—here we use a $64$-bit vector.
 
-% \item La fonction index définie aux lignes 12 et 13 permet de calculer le hachage en fonction de la constante MAGIC et de K.
+% \item La fonction \mintinline{python}{index} définie aux lignes 12 et 13 permet de calculer le hachage en fonction de la constante \mintinline{python}{MAGIC} et de \mintinline{python}{K}.
 \item The \mintinline{python}{index} function defined on lines 12 and 13 calculates the hash based on the \mintinline{python}{MAGIC} constant and \mintinline{python}{K}.
 
-% \item Aux lignes 15 à 19 on donne au solver les contraintes que les valeurs hachées par la fonction index de deux bitboards différents ne doivent pas se retrouver au même emplacement. Cette contrainte permet d'assurer que le hachage est parfait.
+% \item Aux lignes 15 à 19, on donne au solveur les contraintes que les valeurs hachées par la fonction \mintinline{python}{index} de deux bitboards différents ne doivent pas se retrouver au même emplacement. Cette contrainte permet d'assurer que le hachage est parfait.
 \item On lines 15 to 19, we give the solver the constraints that hashed values from the \mintinline{python}{index} function for two different bitboards must not map to the same location. This constraint ensures perfect hashing.
 
-% \item À la ligne 21 on execute le solveur et il nous indique par la valeur sat s'il a trouvé une valeur pour MAGIC qui satisfait les contraintes. Notons que si le solveur répond unsat à la place de sat, cela veut dire qu'il n'existe aucun entier sur 64 bits qui permette le hachage parfait. Même si l'espace de recherche est très grand, sur ma machine, l'obtention d'une solution se fait en moins d'une seconde !
+% \item À la ligne 21, on exécute le solveur et il nous indique par la valeur \mintinline{python}{sat} s'il a trouvé une valeur pour \mintinline{python}{MAGIC} qui satisfait les contraintes. Notons que si le solveur répond \mintinline{python}{unsat} à la place de \mintinline{python}{sat}, cela veut dire qu'il n'existe aucun entier sur $64$ bits qui permette le hachage parfait. Même si l'espace de recherche est très grand, sur ma machine, l'obtention d'une solution se fait en moins d'une seconde~!
 \item On line 21, we run the solver, which returns \mintinline{python}{sat} if it found a \mintinline{python}{MAGIC} value satisfying the constraints. Note that if the solver returns \mintinline{python}{unsat} instead of \mintinline{python}{sat}, it means no $64$-bit integer allows perfect hashing. Even though the search space is very large, on my machine, finding a solution takes less than a second!
 
-% \item Les lignes 22 à 32 permettent d'afficher sur la sortie standard la valeur MAGIC ainsi que le tableau C++ des valeurs obtenues. Ce tableau est donné ci-dessous.
+% \item Les lignes 22 à 32 permettent d'afficher sur la sortie standard la valeur \mintinline{python}{MAGIC} ainsi que le tableau C++ des valeurs obtenues. Ce tableau est donné ci-dessous.
 \item Lines 22 to 32 print to standard output the \mintinline{python}{MAGIC} value and the C++ array of obtained values. This array is shown below. 
 
 \begin{mdframed}[skipabove=\baselineskip,skipbelow=0pt,hidealllines=true,backgroundcolor=black!3,innerleftmargin=10pt,innerrightmargin=5pt,innertopmargin=0pt,innerbottommargin=5pt]
@@ -1801,7 +1815,7 @@ constexpr uint8_t positions[64] = {
 \end{mdframed}
 
 
-% Notons qu'en Python il était important d'effectuer l'opération index(m, K, bitboard) & size - 1 à la ligne 28 car les nombres entiers ont une précision arbitraire et par exemple nous avons
+% Notons qu'en \emph{Python} il était important d'effectuer l'opération \mintinline{python}{index(m, K, bitboard) & (size - 1)} à la ligne 28 car les nombres entiers ont une précision arbitraire. Par exemple, nous avons~:
 Note that in \emph{Python} it was important to perform the operation \mintinline{python}{index(m, K, bitboard) & (size - 1)} on line 28 because Python integers have arbitrary precision. For example, we have:
 
 \begin{minted}[breaklines,fontsize=\small]{python}
@@ -1821,12 +1835,12 @@ In C++ we would have:
 == 32
 \end{minted}
 
-% Remarquons que nous n'avons pas le même problème à la ligne 18 car MAGIC est de type BitVec(64).
+% Remarquons que nous n'avons pas le même problème à la ligne 18 car \mintinline{python}{MAGIC} est de type \mintinline{python}{BitVec(64)}.\\
 Note that we don't have the same problem on line 18 because \mintinline{python}{MAGIC} is of type \mintinline{python}{BitVec(64)}.\\
 
 \end{itemize}
 
-% Pour tester l'efficacité de notre technique de hachage parfait magique, nous allons mettre en place le micro-benchmark donné dans le listing. Nous utilisons la librairie google benchmark pour effectuer ces mesures. Le résultat de l'exécution de ce benchmark est donné dans la figure. La fonction BM_magic_positions utilisant le hachage parfait magique est bien plus rapide que la fonction BM_unordered_map_positions utilisant une table de hachage classique. Bien entendu, la fonction BM_builtin_ctz_positions utilisant une instruction dédiée est la plus efficace (mais ne sera d'aucune utilité pour la génération des coups possibles).
+% Pour tester l'efficacité de notre technique de hachage parfait magique, nous allons mettre en place le micro-benchmark donné dans le listing \ref{lst:compare_hashmap_magic}. Nous utilisons la bibliothèque \emph{Google Benchmark} pour effectuer ces mesures \cite{googlebenchmark2025}. Le résultat de l'exécution de ce benchmark est donné dans le listing \ref{lst:result_compare_hashmap_magic}. La fonction \mintinline{c++}{BM_magic_positions} utilisant le hachage parfait magique est bien plus rapide que la fonction \mintinline{c++}{BM_unordered_map_positions} utilisant une table de hachage classique. Bien entendu, la fonction \mintinline{c++}{BM_countr_zero_positions} utilisant une instruction dédiée est la plus efficace (mais ne sera d'aucune utilité pour la génération des coups possibles).\\
 To test the efficiency of our magic perfect hashing technique, we set up the micro-benchmark shown in Listing \ref{lst:compare_hashmap_magic}. We use the \emph{Google Benchmark} library for these measurements \cite{googlebenchmark2025}. The benchmark execution results are shown in Listing \ref{lst:result_compare_hashmap_magic}. The \mintinline{c++}{BM_magic_positions} function using magic perfect hashing is much faster than the \mintinline{c++}{BM_unordered_map_positions} function using a standard hash table. Of course, the \mintinline{c++}{BM_countr_zero_positions} function using a dedicated instruction is the most efficient (but is of no use for move generation).\\
 
 \begin{mdframed}[skipabove=\baselineskip,hidealllines=true]
@@ -1913,7 +1927,7 @@ BM_countr_zero_positions     0.491 ns   0.491 ns      1000000000
 \end{minted}
 \end{mdframed}
 \begin{mdframed}[skipabove=0pt,skipbelow=\baselineskip,hidealllines=true,innerleftmargin=10pt,innerrightmargin=5pt,innertopmargin=3pt,innerbottommargin=3pt]
-% \captionof{listing}{Résultats de l'exécution du micro-benchmark du listing}
+% \captionof{listing}{Résultats de l'exécution du micro-benchmark du listing \ref{lst:compare_hashmap_magic}}
 \captionof{listing}{Micro-benchmark execution results from Listing \ref{lst:compare_hashmap_magic}}
 \label{lst:result_compare_hashmap_magic}
 \end{mdframed}
@@ -1921,6 +1935,7 @@ BM_countr_zero_positions     0.491 ns   0.491 ns      1000000000
 % Maintenant que nous avons vu sur un exemple simple comment marche la technique du hachage parfait magique, nous allons pouvoir étudier la génération des mouvements possibles des pièces en utilisant cette technique.
 Now that we have seen how the magic perfect hashing technique works through a simple example, we can study generating possible piece moves using this technique.
 
+% \subsection{Magic bitboards pour les coups des pièces}
 \subsection{Magic Bitboards for Piece Moves}
 
 % Pour chaque configuration du plateau de jeu, nous voulons pouvoir, pour une case donnée, donner la liste des coups possibles pour cette configuration de jeu. Par exemple, pour le plateau de la figure \ref{fig:move23_position} dont les coups possibles pour la pièce en {\ttfamily d3} sont représentées par des petites croix blanches dans la figure \ref{fig:move23_d3_moves}, on voudrait très efficacement pouvoir obtenir le bitboard de la table \ref{tab:bb_move23_d3_moves} indiquant les différents coups possibles.
@@ -1929,7 +1944,7 @@ For each board configuration, we want to be able to provide, for a given square,
 \begin{figure}[htpb]
 \centering
 \includegraphics[width=0.5\textwidth]{yolah_game_example_move23_no_arrow.png}
-% \caption{Position du plateau après le coup 23}
+% \caption{Exemple de position du plateau (après le coup 23 de la figure \ref{fig:game_example_middle})}
 \caption{Board position example (after move 23 in figure \ref{fig:game_example_middle})}
 \label{fig:move23_position}
 \end{figure}
@@ -1945,6 +1960,7 @@ For each board configuration, we want to be able to provide, for a given square,
 
 \begin{table}[htpb]
 \centering
+% \caption{Bitboard des coups possibles pour la pièce en d3 (voir figure \ref{fig:move23_d3_moves})}
 \caption{Bitboard of possible moves for the piece at d3 (see figure \ref{fig:move23_d3_moves})}
 \label{tab:bb_move23_d3_moves}
 \begin{tabular}{|c|*{8}{>{\centering\arraybackslash}p{0.5cm}|}}
@@ -1984,6 +2000,7 @@ For each board configuration, we want to be able to provide, for a given square,
 
 \begin{table}[htpb]
 \centering
+% \caption{Bitboard du plateau}
 \caption{Board bitboard}
 \label{tab:board_move23}
 \begin{tabular}{|c|*{8}{>{\centering\arraybackslash}p{0.5cm}|}}
@@ -2003,6 +2020,7 @@ For each board configuration, we want to be able to provide, for a given square,
 
 \begin{table}[htpb]
 \centering
+% \caption{Bitboard des obstacles (\mintinline{c++}{mask & board}) pour d3}
 \caption{Occupancies bitboard (\mintinline{c++}{mask & board}) for d3}
 \label{tab:occupancies_d3_move23}
 \begin{tabular}{|c|*{8}{>{\centering\arraybackslash}p{0.5cm}|}}
@@ -2046,6 +2064,7 @@ We would like to reduce this number of possible obstacle configurations on the p
 \multicolumn{1}{c|}{} & \scriptsize a & \scriptsize b & \scriptsize c & \scriptsize d & \scriptsize e & \scriptsize f & \scriptsize g & \scriptsize h \\
 \cline{2-9}
 \end{tabular}
+% \caption{Vide (0 bit)}
 \caption{Empty (0 bits)}
 \end{subfigure}
 \hfill
@@ -2064,6 +2083,7 @@ We would like to reduce this number of possible obstacle configurations on the p
 \multicolumn{1}{c|}{} & \scriptsize a & \scriptsize b & \scriptsize c & \scriptsize d & \scriptsize e & \scriptsize f & \scriptsize g & \scriptsize h \\
 \cline{2-9}
 \end{tabular}
+% \caption{1 bit à 1}
 \caption{1 bit set}
 \end{subfigure}
 
@@ -2084,6 +2104,7 @@ We would like to reduce this number of possible obstacle configurations on the p
 \multicolumn{1}{c|}{} & \scriptsize a & \scriptsize b & \scriptsize c & \scriptsize d & \scriptsize e & \scriptsize f & \scriptsize g & \scriptsize h \\
 \cline{2-9}
 \end{tabular}
+% \caption{2 bits à 1}
 \caption{2 bits set}
 \end{subfigure}
 \hfill
@@ -2102,6 +2123,7 @@ We would like to reduce this number of possible obstacle configurations on the p
 \multicolumn{1}{c|}{} & \scriptsize a & \scriptsize b & \scriptsize c & \scriptsize d & \scriptsize e & \scriptsize f & \scriptsize g & \scriptsize h \\
 \cline{2-9}
 \end{tabular}
+% \caption{3 bits à 1}
 \caption{3 bits set}
 \end{subfigure}
 
@@ -2122,6 +2144,7 @@ We would like to reduce this number of possible obstacle configurations on the p
 \multicolumn{1}{c|}{} & \scriptsize a & \scriptsize b & \scriptsize c & \scriptsize d & \scriptsize e & \scriptsize f & \scriptsize g & \scriptsize h \\
 \cline{2-9}
 \end{tabular}
+% \caption{9 bits à 1}
 \caption{9 bits set}
 \end{subfigure}
 \hfill
@@ -2140,9 +2163,11 @@ We would like to reduce this number of possible obstacle configurations on the p
 \multicolumn{1}{c|}{} & \scriptsize a & \scriptsize b & \scriptsize c & \scriptsize d & \scriptsize e & \scriptsize f & \scriptsize g & \scriptsize h \\
 \cline{2-9}
 \end{tabular}
+% \caption{25 bits à 1 (plein)}
 \caption{25 bits set (full)}
 \end{subfigure}
 
+% \caption{Six sous-ensembles du masque de d3 montrant différentes configurations d'obstacles (de 0 à 25 bits à 1) parmi les $2^{25}$ possibles}
 \caption{Six subsets of the mask for d3 showing different occupancy patterns (0 to 25 bits set) from the $2^{25}$ possible ones}
 \label{fig:subsets_for_d3}
 \end{figure}
@@ -2195,6 +2220,7 @@ For the orthogonal mask in figure \ref{fig:orthogonal_mask_d3}, we have $2^{10} 
 \multicolumn{1}{c|}{} & a & b & c & d & e & f & g & h \\
 \cline{2-9}
 \end{tabular}
+% \caption{Masque orthogonal}
 \caption{Orthogonal mask}
 \label{fig:orthogonal_mask_d3}
 \end{subfigure}
@@ -2215,10 +2241,12 @@ For the orthogonal mask in figure \ref{fig:orthogonal_mask_d3}, we have $2^{10} 
 \multicolumn{1}{c|}{} & a & b & c & d & e & f & g & h \\
 \cline{2-9}
 \end{tabular}
+% \caption{Masque diagonal}
 \caption{Diagonal mask}
 \label{fig:diagonal_mask_d3}
 \end{subfigure}
 
+% \caption{Masques orthogonal et diagonal pour d3 sans les cases des bords}
 \caption{Orthogonal and diagonal masks for d3 without edge squares}
 \label{fig:diagonal_orthogonal_masks_d3}
 \end{figure}
@@ -2364,7 +2392,7 @@ In listing \ref{lst:find_magic},
 \item On line 47, we test whether we go off the board or wrap around, for example, if we are at square \mintinline{c++}{SQ_A8} and the direction is \mintinline{c++}{EAST}, \mintinline{c++}{SQ_H8 + EAST == SQ_B1}, the test with Manhattan distance allows us to exclude this kind of case (see line 28 for the definition of Manhattan distance and listing \ref{lst:files_and_ranks} for the definitions of \mintinline{c++}{File} and \mintinline{c++}{Rank}).
 % \item À la ligne 48, on transforme la case de destination \mintinline{c++}{to} en un bitboard qui contient un seul $1$, sur le bit correspondant à la case.
 \item On line 48, we transform the destination square \mintinline{c++}{to} into a bitboard that contains a single $1$, on the bit corresponding to the square.
-% \item À la ligne 49, on test s'il n'y a pas un obstacle sur la case où l'on ve se rendre grâce au bitboard que l'on vient de créer et du bitboard \mintinline{c++}{occupied} contenant les obstacles du plateau.
+% \item À la ligne 49, on test s'il n'y a pas un obstacle sur la case où l'on veut se rendre grâce au bitboard que l'on vient de créer et du bitboard \mintinline{c++}{occupied} contenant les obstacles du plateau.
 \item On line 49, we test whether there is an obstacle on the square we want to move to using the bitboard we just created and the bitboard \mintinline{c++}{occupied} containing the obstacles on the board.
 % \item À la ligne 50, on ajoute la nouvelle case comme coup possible.
 \item On line 50, we add the new square as a possible move.
@@ -2396,6 +2424,7 @@ In listing \ref{lst:find_magic},
 \multicolumn{1}{c|}{} & a & b & c & d & e & f & g & h \\
 \cline{2-9}
 \end{tabular}
+% \caption{Masque des bords pour la case a1}
 \caption{Edge mask for square a1}
 \label{fig:edges_mask_a1}
 \end{subfigure}
@@ -2416,10 +2445,12 @@ In listing \ref{lst:find_magic},
 \multicolumn{1}{c|}{} & a & b & c & d & e & f & g & h \\
 \cline{2-9}
 \end{tabular}
+% \caption{Masque des bords pour la case c2}
 \caption{Edge mask for square c2}
 \label{fig:edges_mask_c2}
 \end{subfigure}
 
+% \caption{Masques des bords excluant la rangée et la colonne de la pièce}
 \caption{Edge masks excluding the rank and file of the piece}
 \label{fig:edge_masks}
 \end{figure}
@@ -2452,6 +2483,7 @@ In listing \ref{lst:find_magic},
 \multicolumn{1}{c|}{} & a & b & c & d & e & f & g & h \\
 \cline{2-9}
 \end{tabular}
+% \caption{Exemple de configuration d'obstacles}
 \caption{Occupancy configuration example}
 \label{fig:occupancy_d3_23}
 \end{subfigure}
@@ -2472,15 +2504,17 @@ In listing \ref{lst:find_magic},
 \multicolumn{1}{c|}{} & a & b & c & d & e & f & g & h \\
 \cline{2-9}
 \end{tabular}
+% \caption{Coups possibles pour cette configuration}
 \caption{Possible moves for this occupancy}
 \label{fig:possible_moves_d3_23}
 \end{subfigure}
 
+% \caption{Exemple de configuration d'obstacles et coups possibles correspondants}
 \caption{Example of occupancy configuration and corresponding possible moves}
 \label{fig:occupancy_example}
 \end{figure}
 
-% \item La boucle entre les lignes 66 et 71 va permettre d'énumérer tous les sous-ensembles du bitboard \mintinline{c++}{moves_bb}. On utilise pour se faire la technique appelée \emph{Carry-Rippler}\footnote{Si vous êtes intéressés par ce genre d'astuces de manipulation bit-à-bit, vous aimerez l'ouvrage \emph{Hacker's Delight}\cite{warren2012hackersdelight}.} à la ligne 70. Prenons un exemple fictif avec \mintinline{c++}{moves_bb = 0b1011}. On obtient alors
+% \item La boucle entre les lignes 66 et 71 va permettre d'énumérer tous les sous-ensembles du bitboard \mintinline{c++}{moves_bb}. On utilise pour ce faire la technique appelée \emph{Carry-Rippler}\footnote{Si vous êtes intéressés par ce genre d'astuces de manipulation bit-à-bit, vous aimerez l'ouvrage \emph{Hacker's Delight}\cite{warren2012hackersdelight}.} à la ligne 70. Prenons un exemple fictif avec \mintinline{c++}{moves_bb = 0b1011}. On obtient alors
 \item The loop between lines 66 and 71 allows us to enumerate all subsets of the bitboard \mintinline{c++}{moves_bb}. To do this, we use the technique called \emph{Carry-Rippler}\footnote{If you are interested in this kind of bit manipulation tricks, you will love the book \emph{Hacker's Delight}\cite{warren2012hackersdelight}.} on line 70. Let's take a fictitious example with \mintinline{c++}{moves_bb = 0b1011}. We then obtain
 \begin{minted}[linenos, breaklines,fontsize=\small]{c++}
 uint64_t b = 0;                 // b == 0
@@ -2526,7 +2560,7 @@ b = (0b1011 - 0b1011) & 0b1011; // b == 0
 % \item À la ligne 84, pour une configuration d'obstacles donnée, on calcule son indice \mintinline{c++}{index} grâce à la fonction de hachage parfait~: \mintinline{c++}{(magic * occ >> (64 - k))}.
 \item On line 84, for a given obstacle configuration, we calculate its index \mintinline{c++}{index} using the perfect hash function: \mintinline{c++}{(magic * occ >> (64 - k))}.
 
-% \item À la ligne 85, on test s'il y a une collision. On utilise une petite astuce classique pour ne pas avoir à réinitialiser \mintinline{c++}{seen} à zéro à chaque fois que l'on va tester un nouveau candidat \mintinline{c++}{magic}. La variable \mintinline{c++}{cnt} nous permet de savoir si la valeur contenue dans seen pour la case index est une valeur mise à jour pour un ancien candidat \mintinline{c++}{magic} ou est pour le candidat actuel. En effet, si \mintinline{c++}{seen[index]} est inférieur à \mintinline{c++}{cnt}, la valeur n'est plus d'actualité. Maintenant, la partie \mintinline{c++}{(moves[index] != possible_moves[j])} nous permet d'ignorer une collision qui produit les mêmes coups possibles.
+% \item À la ligne 85, on teste s'il y a une collision. On utilise une petite astuce classique pour ne pas avoir à réinitialiser \mintinline{c++}{seen} à zéro à chaque fois que l'on va tester un nouveau candidat \mintinline{c++}{magic}. La variable \mintinline{c++}{cnt} nous permet de savoir si la valeur contenue dans \mintinline{c++}{seen} pour la case \mintinline{c++}{index} est une valeur mise à jour pour un ancien candidat \mintinline{c++}{magic} ou pour le candidat actuel. En effet, si \mintinline{c++}{seen[index]} est inférieur à \mintinline{c++}{cnt}, la valeur n'est plus d'actualité. Maintenant, la partie \mintinline{c++}{(moves[index] != possible_moves[j])} nous permet d'ignorer une collision qui produit les mêmes coups possibles.
 \item On line 85, we test whether there is a collision. We use a classic little trick to avoid having to reinitialize \mintinline{c++}{seen} to zero each time we test a new \mintinline{c++}{magic} candidate. The variable \mintinline{c++}{cnt} allows us to know whether the value contained in \mintinline{c++}{seen} for position \mintinline{c++}{index} is a value updated for an old \mintinline{c++}{magic} candidate or is for the current candidate. Indeed, if \mintinline{c++}{seen[index]} is less than \mintinline{c++}{cnt}, the value is no longer current. Now, the part \mintinline{c++}{(moves[index] != possible_moves[j])} lets us ignore a collision that produces the same possible moves.
 
 \end{itemize}
@@ -2669,7 +2703,7 @@ struct Magic {
     }
 };
 \end{minted}
-% \captionof{listing}{Structure de donnée nous permettant de stocker les informations utiles pour trouver les coups possibles pour une case et une configuration d'obstacles données}
+% \captionof{listing}{Structure de données nous permettant de stocker les informations utiles pour trouver les coups possibles pour une case et une configuration d'obstacles données}
 \captionof{listing}{Data structure allowing us to store the useful information to find possible moves for a given square and obstacle configuration}
 \label{lst:magic_struct}
 \end{mdframed}
@@ -2703,7 +2737,7 @@ uint64_t moves_bb(Square sq, uint64_t occupied) {
             diagonalMagics[sq].moves[idx_dmoves];
 }
 \end{minted}
-% \captionof{listing}{La fonction \mintinline{c++}{moves_bb} utilisent les éléments des listings \ref{lst:magic_tables} et \ref{lst:magic_struct} pour calculer efficacement le bitboard des coups possibles pour une case et une configuration d'obstacles données}
+% \captionof{listing}{La fonction \mintinline{c++}{moves_bb} utilise les éléments des listings \ref{lst:magic_tables} et \ref{lst:magic_struct} pour calculer efficacement le bitboard des coups possibles pour une case et une configuration d'obstacles données}
 \captionof{listing}{The \mintinline{c++}{moves_bb} function uses the elements from listings \ref{lst:magic_tables} and \ref{lst:magic_struct} to efficiently compute the bitboard of possible moves for a given square and obstacle configuration}
 \label{lst:possible_moves}
 \end{mdframed}
@@ -2730,11 +2764,12 @@ void init_all_magics() {
     init_magics(DIAGONAL, diagonalTable, diagonalMagics);
 }
 \end{minted}
+% \captionof{listing}{Initialisation de tous les magic bitboards}
 \captionof{listing}{Initialisation of all the magic bitboards}
 \label{lst:magic_init}
 \end{mdframed}
 
-% La fonction \mintinline{c++}{void init()} du listing \ref{lst:magic_init} initialisera une fois pour toute, en début de programme, les différentes tables. On appelle juste aux lignes lignes 2 et 3 la fonction \mintinline{c++}{void init_magics(MoveType mt, uint64_t table[], Magic magics[])} décrite dans le listing \ref{lst:find_magics} pour les coups orthogonaux et diagonaux avec les tables associées.
+% La fonction \mintinline{c++}{void init_all_magics()} du listing \ref{lst:magic_init} initialisera une fois pour toutes, en début de programme, les différentes tables. On appelle juste aux lignes 2 et 3 la fonction \mintinline{c++}{void init_magics(MoveType mt, uint64_t table[], Magic magics[])} décrite dans le listing \ref{lst:find_magics} pour les coups orthogonaux et diagonaux avec les tables associées.
 The function \mintinline{c++}{void init_all_magics()} from listing \ref{lst:magic_init} initializes once and for all, at the beginning of the program, the different tables. We simply call on lines 2 and 3 the function \mintinline{c++}{void init_magics(MoveType mt, uint64_t table[], Magic magics[])} described in listing \ref{lst:find_magics} for orthogonal and diagonal moves with their associated tables.\\ 
 
 \begin{mdframed}[skipabove=\baselineskip,hidealllines=true]
@@ -2773,7 +2808,7 @@ void init_magics(MoveType mt, uint64_t table[], Magic magics[]) {
     }
 }
 \end{minted}
-% Initialisation des différentes tables permettant d'obtenir le bitboard des coups possibles en fonction de la configuration des obstacles.
+% \captionof{listing}{Initialisation des différentes tables permettant d'obtenir le bitboard des coups possibles en fonction de la configuration des obstacles}
 \captionof{listing}{Initialization of the various tables used to obtain the bitboard of possible moves based on the obstacle configuration}
 \label{lst:find_magics}
 \end{mdframed} 
@@ -2815,6 +2850,7 @@ The function \mintinline{c++}{void init_magics(MoveType mt,uint64_t table[],Magi
 % Maintenant que nous avons à notre disposition la fonction \mintinline{c++}{moves_bb} du listing \ref{lst:possible_moves} il va être assez facile de générer la liste des coups possible dans une position donnée du jeu. Mais avant de faire cela, nous allons tout d'abord décrire la façon de représenter un coup.
 Now that we have at our disposal the function \mintinline{c++}{moves_bb} from listing \ref{lst:possible_moves}, it is quite easy to generate the list of possible moves in a given position of the game. But before doing that, we first describe how to represent a move.
 
+% \subsection{Représentation d'un coup}
 \subsection{Move Representation}
 
 % Nous allons représenter un coup par une paire, dont le premier élément est la case de départ, et le deuxième élément est la case d'arrivée. Par exemple, la partie déroulée dans les figures \ref{fig:game_example_opening}, \ref{fig:game_example_middle} et \ref{fig:game_example_end} sera textuellement représentée par les coups suivants~:
@@ -2898,6 +2934,7 @@ The \mintinline{c++}{Move} class, presented in listing \ref{lst:move_struct}, re
 
 \end{itemize}
 
+% \subsection{Liste des coups pour une configuration donnée du plateau}
 \subsection{List of Moves for a Given Board Configuration}
 \label{subsection:list_of_moves}
 
@@ -3056,6 +3093,7 @@ void Yolah::moves(MoveList& moves) const {
 % La fonction \mintinline{c++}{uint8_t current_player()} positionnée à la ligne 35 du listing \ref{lst:get_moves} renvoie le joueur courant. Pour ce faire, elle teste si le nombre de coups joués depuis le début de la partie est pair ou impair. Le joueur noir joue dans les positions où \mintinline{c++}{ply} vaut 0, 2, 4, 6, \ldots, tandis que le joueur blanc joue dans les positions où \mintinline{c++}{ply} vaut 1, 3, 5, 7, \ldots. On teste la parité en regardant le bit de poids faible de \mintinline{c++}{ply} ; on obtient en faisant \mintinline{c++}{(ply & 1)}~: $0$ quand c'est pair (ce qui correspond bien à \mintinline{c++}{BLACK}) et $1$ quand c'est impair (ce qui correspond bien à \mintinline{c++}{WHITE}).
 The function \mintinline{c++}{uint8_t current_player()} on line 35 of listing \ref{lst:get_moves} returns the current player. To do this, it tests whether the number of moves played since the beginning of the game is even or odd. The black player plays in positions where \mintinline{c++}{ply} equals 0, 2, 4, 6, \ldots, while the white player plays in positions where \mintinline{c++}{ply} equals 1, 3, 5, 7, \ldots. We test parity by examining the least significant bit of \mintinline{c++}{ply}; using \mintinline{c++}{(ply & 1)} yields: $0$ when even (which corresponds to \mintinline{c++}{BLACK}) and $1$ when odd (which corresponds to \mintinline{c++}{WHITE}). 
 
+% \subsection{Jouer et déjouer les coups}
 \subsection{Making and Unmaking Moves}
 \label{subsection:making_and_unmaking_moves}
 
@@ -3275,6 +3313,7 @@ BM_recursive_with_restore/5       3492.00    130.8 M/s
 \label{lst:undo_vs_restore_bench_result}
 \end{mdframed}
 
+% \section{Tests avec des parties aléatoires}
 \section{Testing with Random Games}
 
 % Nous présentons deux manières de tester notre implémentation de Yolah. Ces deux façons de faire se basent sur le déroulement de parties aléatoires. Dans un premier temps nous inspectons visuellement si tout semble correct, et une fois les éventuels bugs "faciles" détectés, nous passons à une batterie de tests importante, toujours en générant des parties aléatoires, mais cette fois-ci en testant des propriétés du jeu qui devraient être respectées par notre implémentation et en comparant la génération des coups à base de magic bitboards avec une implémentation beaucoup plus simple (mais bien moins efficace) pour vérifier que les deux implémentations différentes donnent les mêmes résultats. Une fois cette batterie de tests passée avec succès, nous profilons le code en générant un ensemble de parties aléatoires, et en nous basant sur cette analyse, nous améliorons le temps d'exécution du programme.
@@ -3352,6 +3391,7 @@ int main() {
     play_random_games(42);
 }
 \end{minted}
+% \captionof{listing}{Parties aléatoires, avec l'affichage de la liste des coups et du plateau pour vérifier visuellement le moteur}
 \captionof{listing}{Playing random games, displaying the list of moves and the board to check the engine visually}
 \label{lst:random_games_testing}
 \end{mdframed}
@@ -3497,7 +3537,7 @@ The code in Listing~\ref{lst:random_games_property_based_testing} illustrates th
 % \item À la ligne 15, la fonction \mintinline{c++}{fail(string msg)} rend un \mintinline{c++}{TestResult} qui indique que le test a échoué avec le diagnostic d'erreur \mintinline{c++}{msg}.
 \item On line 15, the \mintinline{c++}{fail(string msg)} function returns a \mintinline{c++}{TestResult} indicating that the test failed with the error diagnostic \mintinline{c++}{msg}.
 
-% \item Aux lignes 17 à 44 est définie la fonction \mintinline{c++}{slow_moves_generation} qui permet d'obtenir la liste des coups possibles dans la configuration du jeu \mintinline{c++}{yolah} passée en paramètre (ligne 182). Cette fonction va nous permettre de faire les tests différentiels. Comme nous le disions, cette façon de générer les coups est bien plus simple que celle à base de bitboards magiques. Nous avons une grande confiance dans l'exactitude de \mintinline{c++}{slow_moves_generation}. Les boucles aux lignes 19 et 20, vont parcourir toutes les cases du plateau. On construit la case de départ du coup \mintinline{c++}{from} à la ligne 21, puis on vérifie à la ligne 22 que cette case contient un pion du joueur pour lequel on crée la liste de coups. Les fonctions \mintinline{c++}{square_of} et \mintinline{c++}{get} sont définies précisément dans le listing \ref{lst:chapter02}, mais \mintinline{c++}{Square square_of(int rank, int file)} va créer une case à partir des coordonnées \mintinline{c++}{(rank, file)} et \mintinline{c++}{uint8_t Yolah::get(Square sq)} retourne le type d'élément (un des joueurs, un trou ou un emplacement libre) sur la case \mintinline{c++}{sq}.
+% \item Aux lignes 17 à 44 est définie la fonction \mintinline{c++}{slow_moves_generation} qui permet d'obtenir la liste des coups possibles dans la configuration du jeu \mintinline{c++}{yolah} passée en paramètre (ligne 182). Cette fonction va nous permettre de faire les tests différentiels. Comme nous le disions, cette façon de générer les coups est bien plus simple que celle à base de bitboards magiques. Nous avons une grande confiance dans l'exactitude de \mintinline{c++}{slow_moves_generation}. Les boucles aux lignes 19 et 20, vont parcourir toutes les cases du plateau. On construit la case de départ du coup \mintinline{c++}{from} à la ligne 21, puis on vérifie à la ligne 22 que cette case contient un pion du joueur pour lequel on crée la liste de coups. Les fonctions \mintinline{c++}{square_of} et \mintinline{c++}{get} sont définies précisément dans les listings~\ref{lst:board_code_1}--\ref{lst:board_code_4}, mais \mintinline{c++}{Square square_of(int rank, int file)} va créer une case à partir des coordonnées \mintinline{c++}{(rank, file)} et \mintinline{c++}{uint8_t Yolah::get(Square sq)} retourne le type d'élément (un des joueurs, un trou ou un emplacement libre) sur la case \mintinline{c++}{sq}.
 % Les boucles aux lignes 23 et 24 vont parcourir toutes les directions possibles pour la pièce, on fait attention à filtrer le déplacement nul à la ligne 25. Enfin, la boucle de la ligne 28 à 37 va se déplacer dans la direction choisie \mintinline{c++}{(di, dj)} tant qu'on ne sort pas du plateau et qu'il n'y a pas d'obstacles. Si on sort du plateau à la ligne 29, ou qu'un obstacle est détecté à la ligne 33, on sort de la boucle pour essayer une nouvelle direction. On n'oublie pas à la ligne 42 d'ajouter le coup \mintinline{c++}{Move::none()} si aucun coup n'était possible. Cette façon de construire tous les coups possibles est très intuitive (mais inefficace).
 \item On lines 17 to 44, the \mintinline{c++}{slow_moves_generation} function is defined, which returns the list of possible moves in the game configuration \mintinline{c++}{yolah} passed as parameter (line 182). This function serves as the reference for the differential tests. As we mentioned, this way of generating moves is much simpler than the magic bitboard approach. We have high confidence in the correctness of \mintinline{c++}{slow_moves_generation}. The loops on lines 19 and 20 iterate over all squares on the board. We construct the move's source square \mintinline{c++}{from} on line 21, then check on line 22 that this square contains a piece belonging to the player for whom we are generating the move list. The functions \mintinline{c++}{square_of} and \mintinline{c++}{get} are defined precisely in Listings~\ref{lst:board_code_1}--\ref{lst:board_code_4}, but \mintinline{c++}{Square square_of(int rank, int file)} creates a square from coordinates \mintinline{c++}{(rank, file)} and \mintinline{c++}{uint8_t Yolah::get(Square sq)} returns the type of element (one of the players, a hole, or a free square) at square \mintinline{c++}{sq}.
 The loops on lines 23 and 24 iterate over all possible directions for the piece, taking care to filter out the null displacement on line 25. Finally, the loop from line 28 to 37 moves in the chosen direction \mintinline{c++}{(di, dj)} as long as we do not leave the board and there are no obstacles. If we leave the board on line 29, or an obstacle is detected on line 33, we break out of the loop to try a new direction. We do not forget on line 42 to add \mintinline{c++}{Move::none()} if no move was possible. This way of building all possible moves is very intuitive (but inefficient).
@@ -3526,8 +3566,7 @@ We verify that undoing a move works correctly by testing whether \mintinline{c++
 % \item Aux lignes 103 à 119, la fonction \mintinline{c++}{check_none_move_execution} va tester la propriété que le coup \mintinline{c++}{Move::none()} doit seulement incrémenter le nombre de coups dans la partie. Pour ce faire, la boucle à la ligne 106 va tester à la ligne 107, que le contenu de chaque case n'a pas changé après l'exécution du coup nul. Ensuite, à la ligne 115, on teste si le nombre de coups a bien été incrémenté.
 \item On lines 103 to 119, the \mintinline{c++}{check_none_move_execution} function tests the property that \mintinline{c++}{Move::none()} should only increment the move count in the game. To do this, the loop on line 106 checks on line 107 that the content of each square has not changed after executing the null move. Then, on line 115, we test whether the move count has been properly incremented.
 
-% \item Aux lignes 121 à 156, la fonction \mintinline{c++}{check_regular_move_execution} va tester les propriétés que doit vérifier un coup normal. Aux lignes 126 à 132, on vérifie que les cases qui ne sont pas concernées par le coup n'ont pas changé.
-% Aux lignes 133 à 137, on vérifie que le nombre de coups a été incrémenté, qu'un trou est apparu sur la case de départ du coup et enfin que la pièce se trouve maintenant sur la case d'arrivée du coup.
+% \item Aux lignes 121 à 156, la fonction \mintinline{c++}{check_regular_move_execution} va tester les propriétés que doit vérifier un coup normal. Aux lignes 126 à 132, on vérifie que les cases qui ne sont pas concernées par le coup n'ont pas changé. Aux lignes 133 à 137, on vérifie que le nombre de coups a été incrémenté, qu'un trou est apparu sur la case de départ du coup et enfin que la pièce se trouve maintenant sur la case d'arrivée du coup.
 \item On lines 121 to 156, the \mintinline{c++}{check_regular_move_execution} function tests the properties that a regular move must satisfy. On lines 126 to 132, we verify that the squares not involved in the move have not changed. On lines 133 to 137, we verify that the move count has been incremented, that a hole has appeared on the move's source square, and finally that the piece is now on the move's destination square.
 
 % \item Aux lignes 158 à 234, la fonction \mintinline{c++}{random_games} va lancer tous les tests sur \mintinline{c++}{nb_games} parties aléatoires aux lignes 178 à 219. Les lignes 221 à 233 affichent un résumé des tests.
@@ -3881,13 +3920,13 @@ int main() {
 % \centering
 % \includegraphics[width=0.4\textwidth]{chapter02_perf1.png}
 % \caption{Flame graph ...}
-% % \caption{La boîte du jeu des pingouins}
+%% % \caption{La boîte du jeu des pingouins}
 % \label{fig:chapter02_perf1}
 % \end{figure}
 
-% Nous utilisons \texttt{perf}~\cite{perf} pour collecter les données de performance et 
-% \texttt{stackcollapse-perf.pl}, issu du projet FlameGraph~\cite{flamegraph}, 
-% pour analyser les traces d'appels.
+%% Nous utilisons \texttt{perf}~\cite{perf} pour collecter les données de performance et
+%% \texttt{stackcollapse-perf.pl}, issu du projet FlameGraph~\cite{flamegraph},
+%% pour analyser les traces d'appels.
 
 % Nous allons d'abord analyser les traces d'appels des fonctions pour déterminer les parties du code les plus coûteuses en temps. Nous utilisons l'outil \texttt{perf}~\cite{perf} pour collecter les données de performance et \texttt{stackcollapse-perf.pl}, issu du projet \texttt{FlameGraph}~\cite{flamegraph}, pour analyser les traces d'appels. La commande que nous utilisons est la suivante.
 
@@ -3999,9 +4038,9 @@ The results are presented in Listing~\ref{lst:perf_chapter02_1}.
 \end{mdframed}
 
 \begin{itemize}
-% \item L'option \texttt{-r 10} de la commande \texttt{perf} ci-dessus permet de lancer le programme dix fois, pour faire la moyenne et calculer l'écart-type des résultats obtenus.
+% \item L'option \texttt{-r 10} de la commande \texttt{perf} ci-dessus permet de lancer le programme dix fois, pour faire la moyenne et calculer l'écart-type\footnote{Plus précisément, l'écart-type en pourcentage de la moyenne.} des résultats obtenus.
 \item The \texttt{-r 10} option of the \texttt{perf} command above runs the program ten times, to compute the average and the standard deviation\footnote{More precisely, the standard deviation as a percentage of the mean.} of the obtained results.
-% \item Le compteur \texttt{cycles} indique le nombre de cycles effectués par le processeur durant l'exécution de notre programme.
+% \item Le compteur \texttt{cycles} indique le nombre de cycles effectués par le processeur durant l'exécution de notre programme\footnote{En mode utilisateur et en mode noyau. Les compteurs sont actifs lorsqu'un processus est en cours d'exécution et désactivés lorsqu'il perd le processeur.}.
 \item The \texttt{cycles} counter indicates the number of cycles performed by the processor during our program's execution\footnote{In user mode and kernel mode. The counters are enabled when a process is running and disabled when it loses the CPU.}.
 % \item Le compteur \texttt{instructions} mesure le nombre d'instructions exécutées par notre programme. Le nombre d'instructions exécutées par cycle \gls{ipc} est de $1.38$. Les processeurs modernes sont super-scalaires, ils ont la capacité d'exécuter plusieurs instructions par cycle. Plus ce nombre est élevé, et plus les unités de calculs du processeur sont utilisées. Nous pourrons comparer cet \gls{ipc} avec celui des versions optimisées que nous développerons par la suite.
 \item The \texttt{instructions} counter measures the number of instructions executed by our program. The number of instructions executed per cycle, or \gls{ipc}, is $1.38$. Modern processors are superscalar: they have the ability to execute multiple instructions per cycle. The higher this number, the more the processor's execution units are utilized. We will compare this \gls{ipc} with that of the optimized versions we develop later.
@@ -4360,7 +4399,7 @@ However, the \mintinline{c++}{_pdep_u64} function (Parallel Bits Deposit), which
 % \item À la ligne 39, dans la fonction \mintinline{c++}{play_random_games_fast}, nous utilisons la fonction \mintinline{c++}{random_move} pour générer directement un coup aléatoire, au lieu de créer tout d'abord toute la liste des coups possibles puis d'en sélectionner un au hasard dans cette dernière.
 \item On line 39, in the \mintinline{c++}{play_random_games_fast} function, we use the \mintinline{c++}{random_move} function to directly generate a random move, instead of first creating the entire list of possible moves and then selecting one at random from it.
 
-% nous utilisons l'instruction \mintinline{c++}{_pdep_u64} (Parallel Bits Deposit) pour trouver la case d'arrivée. Cette instruction \gls{bmi2} permet de déposer le bit numéro \mintinline{c++}{bit} parmi les bits à 1 du bitboard \mintinline{c++}{bb}, puis \mintinline{c++}{countr_zero} nous donne la position de ce bit.
+%% nous utilisons l'instruction \mintinline{c++}{_pdep_u64} (Parallel Bits Deposit) pour trouver la case d'arrivée. Cette instruction \gls{bmi2} permet de déposer le bit numéro \mintinline{c++}{bit} parmi les bits à 1 du bitboard \mintinline{c++}{bb}, puis \mintinline{c++}{countr_zero} nous donne la position de ce bit.
 \end{itemize}
 
 % Nous testons de nouveau les caractéristiques de notre programme avec \texttt{perf}, les résultats sont donnés dans le listing \ref{lst:perf_chapter02_3}.
@@ -4557,15 +4596,17 @@ This last optimization cuts the execution time in half, going from $3.06$ to $1.
 % \label{lst:}
 % \end{mdframed}
 
+% \section{La suite}
 \section{What's Next}
 
 % Nous avons maintenant à notre disposition une implémentation de Yolah efficace, dont tout le code est donné dans la section suivante. Grâce à cette implémentation, nous allons pouvoir développer des joueurs artificiels de plus en plus compétents pour notre jeu dans la suite de l'ouvrage.
 
 We now have at our disposal an efficient implementation of Yolah, whose complete code is given in the following section. With this implementation, we will be able to develop increasingly capable artificial players for our game in the remainder of this book.
 
+% \section{Code complet du plateau de jeu}
 \section{Complete Board Game Code}
 
-% Original French (corrected): Le listing complet du code du plateau est donné dans les listings \ref{lst:board_code_1}, \ref{lst:board_code_2}, \ref{lst:board_code_3} et \ref{lst:board_code_4}. Le résultat de l'exécution du programme est donné dans le listing \ref{lst:chapter02_exec}. On peut voir que, sur un million de parties aléatoires, les noirs semblent avoir l'avantage. Notons que cela ne prouve pas que le jeu est gagnant pour les noirs.
+% Le listing complet du code du plateau est donné dans les listings \ref{lst:board_code_1}, \ref{lst:board_code_2}, \ref{lst:board_code_3} et \ref{lst:board_code_4}. Le résultat de l'exécution du programme est donné dans le listing \ref{lst:chapter02_exec}. On peut voir que, sur un million de parties aléatoires, les noirs semblent avoir l'avantage. Notons que cela ne prouve pas que le jeu est gagnant pour les noirs.
 
 The complete board code is given in listings \ref{lst:board_code_1}, \ref{lst:board_code_2}, \ref{lst:board_code_3}, and \ref{lst:board_code_4}. The program execution result is given in listing \ref{lst:chapter02_exec}. We can see that over one million random games, black appears to have the advantage. Note that this does not prove that the game is winning for black.
 \begin{mdframed}[skipabove=\baselineskip,topline=false,rightline=false,bottomline=false,leftline=false,linewidth=1pt,linecolor=gray!40,innerleftmargin=8pt]
@@ -4801,6 +4842,7 @@ constexpr uint64_t BLACK_INITIAL_POSITION =
 constexpr uint64_t WHITE_INITIAL_POSITION =
 0b00000001'00000000'00000000'00010000'00001000'00000000'00000000'10000000;
 \end{minted}
+% \captionof{listing}{Code complet du plateau de jeu (partie 1/4 -- types, constantes et bitboards)}
 \captionof{listing}{Complete game board code (part 1/4 -- types, constants and bitboards)}
 \label{lst:board_code_1}
 \end{mdframed}
@@ -5120,6 +5162,7 @@ void init_all_magics() {
     init_magics(DIAGONAL, diagonalTable, diagonalMagics);
 }
 \end{minted}
+% \captionof{listing}{Code complet du plateau de jeu (partie 2/4 -- fonctions utilitaires et magic bitboards)}
 \captionof{listing}{Complete game board code (part 2/4 -- utility functions and magic bitboards)}
 \label{lst:board_code_2}
 \end{mdframed}
@@ -5413,6 +5456,7 @@ public:
     }
 };
 \end{minted}
+% \captionof{listing}{Code complet du plateau de jeu (partie 3/4 -- classes Move, MoveList et Yolah)}
 \captionof{listing}{Complete game board code (part 3/4 -- Move, MoveList and Yolah classes)}
 \label{lst:board_code_3}
 \end{mdframed}
@@ -5854,7 +5898,7 @@ int main() {
     //play_random_games_fast(1000000, 42);
 }
 \end{minted}
-% \captionof{listing}{Génération d'un coup aléatoire sans générer auparavant toute la liste de coups.}
+% \captionof{listing}{Code complet du plateau de jeu (partie 4/4 -- affichage, parties aléatoires, tests et main)}
 \captionof{listing}{Complete game board code (part 4/4 -- display, random games, tests and main)}
 \label{lst:board_code_4}
 \label{lst:board_code}
@@ -5880,7 +5924,7 @@ sys     0m0,008s
 \end{mdframed}
 %\vspace{-0.5\baselineskip}
 \begin{mdframed}[skipabove=0pt,skipbelow=\baselineskip,hidealllines=true,innerleftmargin=10pt,innerrightmargin=5pt,innertopmargin=3pt,innerbottommargin=3pt]
-% Original French (corrected): Résultats de l'exécution du programme du plateau (listings \ref{lst:board_code_1}--\ref{lst:board_code_4}).
+% \captionof{listing}{Résultats de l'exécution du programme du plateau (listings~\ref{lst:board_code_1}--\ref{lst:board_code_4}).}
 \captionof{listing}{Results of executing the board code program (listings \ref{lst:board_code_1}--\ref{lst:board_code_4}).}
 \label{lst:chapter02_exec}
 \end{mdframed}
@@ -5940,6 +5984,7 @@ sys     0m0,008s
 % \end{resultbox}
 
 
+% \chapter{Joueurs artificiels}
 \chapter{Artificial Players}
 \label{ch:ai}
 

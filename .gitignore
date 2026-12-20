@@ -41,6 +41,8 @@ book/book.lot
 book/book.out
 book/book.run.xml
 book/book.toc
+book/book-fr.*
+!book/book-fr.pdf
 # Figures of book/generate_figures.py (not used in the book)
 book/figures/branching_factor.png
 book/figures/elo_progression.png

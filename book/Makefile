@@ -5,6 +5,7 @@
 #
 # Usage:
 #   make pdf        - Full build with bibliography
+#   make pdf-fr     - The same in French (book-fr.pdf, from the comments of book.tex)
 #   make quick      - Fast build without bibliography
 #   make view       - Open PDF in viewer
 #   make clean      - Remove build artifacts
@@ -70,6 +71,12 @@ pdf: figures
 	@$(LATEX) $(LATEX_FLAGS) $(MAIN_TEX)
 	@$(LATEX) $(LATEX_FLAGS) $(MAIN_TEX)
 	@echo "$(GREEN)Build complete: $(MAIN_PDF)$(NO_COLOR)"
+
+# The French version: french.py makes book-fr.tex from the French comments of book.tex
+.PHONY: pdf-fr
+pdf-fr:
+	@$(PYTHON) french.py --quiet
+	@$(MAKE) pdf MAIN=$(MAIN)-fr
 
 # Quick build without bibliography (faster)
 quick:
@@ -232,6 +239,7 @@ help:
 	@echo ""
 	@echo "$(GREEN)Main Targets:$(NO_COLOR)"
 	@echo "  make pdf          - Full build with bibliography (recommended)"
+	@echo "  make pdf-fr       - The French version, book-fr.pdf"
 	@echo "  make quick        - Fast build without bibliography"
 	@echo "  make view         - Open PDF in default viewer"
 	@echo "  make clean        - Remove build artifacts (keep PDF)"
