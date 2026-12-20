@@ -1,4 +1,4 @@
-# Campaign T2 (search, step T, the user's version): in each node, the 1 or 2 moves the players choose most often in
+# Campaign T2 (search, step T, the played-moves version): in each node, the 1 or 2 moves the players choose most often in
 # this phase (test/played_moves_main.cpp on data/games: 4.8 M games, rate chosen / available per phase, colour,
 # from, to → models/played_moves_prior.bin) ordered right after the special moves (table's move, killers,
 # countermove), before the history-ordered moves. search_bench depth 9: nodes top 1 −2.0 % (empty history) /

@@ -8,8 +8,8 @@
 //  À QUOI SERT CE FICHIER
 //  ----------------------
 //  Ce fichier (avec doc/final_baby.cpp) contient tout ce qu'il faut pour
-//  résoudre BABY YOLAH, le Yolah sur un plateau 6 × 6 (le nom vient de
-//  l'utilisateur, décembre 2026) : le solveur exact qui donne le RÉSULTAT d'une
+//  résoudre BABY YOLAH, le Yolah sur un plateau 6 × 6 (nom donné en
+//  décembre 2026) : le solveur exact qui donne le RÉSULTAT d'une
 //  position (gain, nul ou perte, sans le score), et le découpage du calcul en
 //  304 tâches pour le cluster, puis leur recombinaison, et la POLITIQUE (la
 //  façon de jouer la valeur, écrite par chaque tâche). Le vrai code est dans :
@@ -32,8 +32,8 @@
 //  ---------------------------------------------------------------------------
 //  Résoudre le Yolah 8 × 8 est hors de portée (doc/solving.html, sections 5 à
 //  8) : l'ouverture est trop large, avec ~33 coups blancs par tour pendant une
-//  dizaine de tours avant que le plateau ne se découpe. L'idée de
-//  l'utilisateur : garder le vrai plateau, le vrai code de jeu et les vraies
+//  dizaine de tours avant que le plateau ne se découpe. L'idée :
+//  garder le vrai plateau, le vrai code de jeu et les vraies
 //  IA, mais poser une COURONNE DE TROUS sur le pourtour (colonnes a et h,
 //  rangées 1 et 8) et reproduire la position de départ à l'intérieur :
 //

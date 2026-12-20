@@ -1,6 +1,6 @@
 """
 piece_order_study.py — which identity should a piece have in per-piece inputs?
-(the user's question: the 16 pair distances of connect_study.py name the pieces
+(the question: the 16 pair distances of connect_study.py name the pieces
 by their place in the view, which the network cannot follow.)
 
     ./territory_study ../data/games conn.bin --stride 20 --weights NNUE.quantized.txt

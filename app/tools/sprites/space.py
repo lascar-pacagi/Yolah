@@ -122,7 +122,7 @@ def plate_dark(S=128, frames=12):
     """A navy plate with a fine circuit texture (many thin traces, like a
     printed board seen from afar) that glows softly, all at once. (A light
     running along a diagonal, as before, made moving diagonals across the
-    whole board, every dark square being in step: the user found it
+    whole board, every dark square being in step: I found it
     disturbing.)"""
     out = []
     x, y = grid(S, S)

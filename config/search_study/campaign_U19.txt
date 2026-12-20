@@ -1,4 +1,4 @@
-# Campaign U19 (2026-11-19, user's idea): the coverage of our group (union of the free squares our pieces reach in
+# Campaign U19 (2026-11-19): the coverage of our group (union of the free squares our pieces reach in
 #   one queen move, each once, the opponent ignored); a move that enlarges it, above all without losing any covered
 #   square (the landing square aside), is ordered earlier. Tested before only: mobility with multiplicity minus the
 #   opponent's, INSTEAD of the influence (+12 vs +36). Nodes at depth 11, 60 bench positions: dev_u8 1102308;

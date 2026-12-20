@@ -13,7 +13,7 @@ piece: the board is a floe that gives way.
                                     the ice cracking and sinking (open)
   assets/art/banquise_cadre.*       the frame: blocks of ice, frost, snowflakes at the corners
 
-The squares are still (no wave running across the board: the user found that
+The squares are still (no wave running across the board: I found that
 disturbing on the space board); the life is in the scenery (aurora, snow: drawn
 by the application).
 

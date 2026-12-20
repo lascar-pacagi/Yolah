@@ -15,7 +15,7 @@ proportions (heroic.adult), from a goblin thief to an ancient dragon:
   resnet        Archimage elfe          white and gold robes, levitating, a staff of light, runes
   alphazero     Dragon ancien           wings spread, horns, fire in the throat
 
-The human is never part of a set: always the user's own figurine.
+The human is never part of a set: always the author's figurine.
 """
 import math
 import torch

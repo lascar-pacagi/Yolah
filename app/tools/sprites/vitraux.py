@@ -1,7 +1,7 @@
 """
 vitraux.py — the "Vitraux" set: the figures of a cathedral's stained glass, made
 of coloured glass set in lead and lit from within, from the weakest AI to the
-strongest (the user's choice, concept A "la cathédrale"):
+strongest (concept A "la cathédrale"):
 
   random        Bougie           a church candle in its holder, its flame
   beginner      Colombe          the dove of the Holy Spirit in a glory of rays

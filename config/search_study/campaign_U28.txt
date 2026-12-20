@@ -1,4 +1,4 @@
-# Campaign U28 (2026-11-25, user's question): the countermove when the opponent's last move is unknown.
+# Campaign U28 (2026-11-25): the countermove when the opponent's last move is unknown.
 #   After a pass, or at the root ("root context" off), the last move is Move::none(), which decodes to a1-a1:
 #   the countermove table's entry [0][0] is read and written by all those nodes (a shared "reply to a pass").
 #   u28_counter_known = dev_u9_spsa with "counter known" true: no countermove read or stored there.

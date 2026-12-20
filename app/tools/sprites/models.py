@@ -191,7 +191,7 @@ def sentinel(anim, t, side):
 
 
 # ─── the human: an expressive face (a bust) ─────────────────────────────────
-# A portrait of the user from their webcam photos (2026-11-14): the face's shape
+# A portrait of the author from webcam photos (2026-11-14): the face's shape
 # and skin come from a 3DMM fit (portrait.py → ref/human_face3d.npz: depth and
 # albedo over the face, the 68 keypoints); tousled salt-and-pepper hair of
 # medium length swept up and back, light grey-blue eyes, a grey stubble beard;

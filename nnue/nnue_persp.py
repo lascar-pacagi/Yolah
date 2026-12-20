@@ -79,7 +79,7 @@ product of two clipped ReLUs), and fc2 reads half as many inputs. In QAT a · b 
 floor(a · b · 64) / 64, the (a · b) >> 6 of the integers 0..64. Random start only, no
 C++ yet (export_value_nets.py refuses it).
 
-Threat inputs (threats=True, the user's idea, 2026-11-30): 128 more inputs per view,
+Threat inputs (threats=True, 2026-11-30): 128 more inputs per view,
 read by fc1 like the others (so they live in the accumulator):
     192–255  MY exits under threat: the free squares next to one of my pieces (8
              neighbours) that one of HIS pieces reaches in one move (it can fill them)

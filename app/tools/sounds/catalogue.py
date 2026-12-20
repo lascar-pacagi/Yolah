@@ -1,5 +1,5 @@
 """
-catalogue.py — the candidate sounds, to listen to and choose from (the user's choices then
+catalogue.py — the candidate sounds, to listen to and choose from (the choices then
 go into sounds.py, which writes the app's WAV files).
 
     python3 catalogue.py         writes catalogue/<id>.wav and catalogue/index.html
@@ -25,7 +25,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "catalogue")
 
 
-# ── round 3 (2026-12-04), after the user's second choices ─────────────────────
+# ── round 3 (2026-12-04), after the second choices ─────────────────────
 # Asked for: moves around "felted wood", the pass around the low bloop, something else for
 # the defeat, the common victory and the draw, the record around snare and fanfare, the
 # thunder between "close" and "distant rumble", the armour around the synth, no puzzle
@@ -125,7 +125,7 @@ def armour_synth_rise():
 
 def thunder_combined(strike, rumble_d, near_gain, seed):
     """The close strike (the physical model's crack and first second) and the long
-    rumble of the earlier model, which the user liked."""
+    rumble of the earlier model, which was preferred."""
     near = thunder_physical(strike, 3.0, seed=seed)
     t = T(3.0)
     near *= np.clip(1 - (t - 1.2) / 1.8, 0, 1)   # its own roll fades out under the long rumble

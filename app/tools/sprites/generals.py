@@ -3,7 +3,7 @@ generals.py — the "Généraux" set: the ten best generals of Ethan Arsht's
 statistical ranking (WAR, 3,580 battles, 2020; "all in good fun" in its
 author's words) and two great captains outside it (Genghis Khan, Vercingetorix,
 for the AIs added later), one per AI, the strongest AI the best general — Napoleon
-for AlphaZero — and the user as a marshal.
+for AlphaZero — and the author as a marshal.
 
 Likeness at the size of a square comes from silhouettes and attributes more
 than from faces: each one has the hat, the clothes, the beard and the object
@@ -824,7 +824,7 @@ G = {
 
 
 def marshal_user(anim, t, side):
-    """The user as a marshal: the buzz cut and the stubble of the portrait,
+    """The author as a marshal: the buzz cut and the stubble of the portrait,
     a black or white coat by side, gold epaulettes, a bicorne."""
     coat = "#1a1a20" if side == 0 else "#ece8e0"
     g = dict(name="Vous", hair="#3d342e", iris="#7f97a6",

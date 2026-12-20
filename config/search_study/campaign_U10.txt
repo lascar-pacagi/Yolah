@@ -1,5 +1,5 @@
 # Campaign U10 (2026-11-17): Astra's review, each point added to dev_u8 against dev_u8, 0.2 s, 2000 games.
-# Rule (the user): a point of Astra is kept only if it brings at least +10 Elo.
+# Rule: a point of Astra is kept only if it brings at least +10 Elo.
 # BOOK=/Yolah/config/openings/balanced.txt; exclude crn04,crn06,crn07,crn14,crn15
 u10_mkey dev_u8 200000 1000
 u10_from100 dev_u8 200000 1000

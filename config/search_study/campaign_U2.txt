@@ -1,4 +1,4 @@
-# Campaign U2 (2026-11-17): second round around the user's "extra power" idea (U1: the fly reply, all
+# Campaign U2 (2026-11-17): second round around the "extra power" idea (U1: the fly reply, all
 # negative, best ≈ −14). Seven pivots (player/minmax_nnue_dev_player.h, U), each against u_base (dev_final
 # without MPC and proxy cut) unless noted, 0.2 s, 2000 games.
 #   1 the RIGHT direction to prune: an optimistic bound (OUR next move may jump); m pruned if even so <= alpha

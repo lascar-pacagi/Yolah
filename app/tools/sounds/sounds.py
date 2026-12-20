@@ -10,9 +10,9 @@ to a 16-bit mono WAV at 44.1 kHz in app/assets/sounds/.
 The app plays them through App::audio (@@AUDIO in yolah_app.cpp), at a modest volume,
 and only when the sound is on (the speaker button next to Français / English).
 
-The sounds, kept few on purpose (the user's choice, 2026-12-04):
+The sounds, kept few on purpose (2026-12-04):
   move                     a piece put down: a small wooden piece on a felted board (one
-                           sound for both sides, the user's choice)
+                           sound for both sides)
   pass                     a side is blocked: a low "bloop"
   record                   a new best Exploit: a snare roll, a fanfare, a brass chord
   armour                   a new level of the campaign (its armour): a synth rise and a chord
@@ -22,8 +22,8 @@ The sounds, kept few on purpose (the user's choice, 2026-12-04):
   thunder                  the thunder armour won: a close strike, then a long rumble
   power_quake, power_leap, power_meteors, power_swap, power_freeze, power_prison
                            the six powers (@@POWERS), each timed on its animation
-The ones chosen among the candidates come from catalogue.py (CHOSEN), at the levels the
-user heard there.
+The ones chosen among the candidates come from catalogue.py (CHOSEN), at the levels
+heard there.
 """
 import os
 import sys

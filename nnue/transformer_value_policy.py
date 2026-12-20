@@ -234,7 +234,7 @@ class ResNetFromToCont(ResNetFromTo):
     """
     resnet_ft + the opponent's last move, in the POLICY HEAD only (2026-11-27, the
     idea of the NNUE's continuation history: "after a move that lands there, this
-    reply is good"; design: the user's). The input gets a 5th plane, the one-hot
+    reply is good"; my design). The input gets a 5th plane, the one-hot
     cell of the square where the opponent's last move landed (all zero: no last
     move, i.e. first position of the cache's game or after a pass). The trunk
     sees the 4 usual planes only, so the value does not depend on the last move.

@@ -12,7 +12,7 @@
 // 0.5 s on an i7-12700K), one thread per game. Each game writes, in one block:
 //
 // --random-plies A-B: game g gets A + g mod (B − A + 1) random plies (A-B = 0-9:
-// as many games with 0, 1, …, 9 random plies, the user's 2025 data).
+// as many games with 0, 1, …, 9 random plies, the 2025 data).
 // --node-jitter J: each search's node limit drawn in [N(1 − J), N(1 + J)] from
 // the game's seed, so that games from the same opening do not all repeat each
 // other move for move (a node limit makes the dev player deterministic).

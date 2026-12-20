@@ -9,7 +9,7 @@ each one bigger and more spectacular than the previous one:
   fire bird) · Ryū (a fighter at full power, an energy sphere in his hands) ·
   Tenryū (a celestial dragon god coiled around a pillar of light)
 
-and the user as a manga fighter. Power shows as size, gems on the base, an
+and the author as a manga fighter. Power shows as size, gems on the base, an
 aura, then lightning, floating rocks, a pillar of light. Rendered in the toon
 mode (render.py): flat bands and ink lines.
 """
@@ -416,7 +416,7 @@ def tenryu(anim, t, side):
     return sc
 
 
-# ─── the user, a fighter in a guard, an aura ────────────────────────────────
+# ─── the author, a fighter in a guard, an aura ────────────────────────────────
 def fighter_user(anim, t, side):
     sc = human_manga(anim, t, side)
     aura(sc, 0.4, "#9fdcff", t, RY(HEAD))

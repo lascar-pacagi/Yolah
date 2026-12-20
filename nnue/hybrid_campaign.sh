@@ -6,7 +6,7 @@
 #     bash ~/Yolah/nnue/hybrid_campaign.sh            # submit the jobs (login node)
 #     bash ~/Yolah/nnue/hybrid_campaign.sh status     # Elo of each hybrid against dev
 #
-# The user's idea (2026-11-22): the big network's judgement where the minimax
+# The idea (2026-11-22): the big network's judgement where the minimax
 # is shallow (many free squares), the minimax's speed and exact endgame later.
 # One job per switch ply, each a 2-player tournament (config/hybrid/players_K.txt):
 #   hybrid_K vs dev, K = 12, 18, 24, 30 (MCTS for plies < K; the balanced book

@@ -1,5 +1,5 @@
-// sixsix_solve_main.cpp — solving Baby Yolah, Yolah on the 6×6 board (the user's idea and
-// name, 2026-12-03): the 8×8 board with a ring of holes around b2-g7 and the start reproduced
+// sixsix_solve_main.cpp — solving Baby Yolah, Yolah on the 6×6 board (named
+// on 2026-12-03): the 8×8 board with a ring of holes around b2-g7 and the start reproduced
 // inside it, Black b2 g7 e4 d5, White b7 g2 d4 e5, Black to move: 28 free squares instead of
 // 56. The result is win,
 // draw or loss (player/normal_play_solver.h: who is blocked first decides).

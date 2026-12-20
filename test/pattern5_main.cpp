@@ -1,5 +1,5 @@
 // pattern5_main.cpp — the 5×5 patterns around a piece that go with won games
-// and with lost ones, found by a beam search (the user's pattern study, after
+// and with lost ones, found by a beam search (the pattern study, after
 // test/pattern_stats_main.cpp for 3×3).
 //
 //   ./pattern5 GAMES_DIR OUT_PREFIX --phase 0|1|2 [--target result|mobility]

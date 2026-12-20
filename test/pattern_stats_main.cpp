@@ -1,5 +1,5 @@
 // pattern_stats_main.cpp — which local patterns around a piece go with won
-// games, which with lost ones? (study of the user's idea: frequent patterns in
+// games, which with lost ones? (study of the idea: frequent patterns in
 // the positions of data/games)
 //
 //   ./pattern_stats GAMES_DIR OUT.bin [--stride 20] [--threads 16]

@@ -1,4 +1,4 @@
-// opening_filter_main.cpp — the user's idea for the weak solution (doc/solving.html): in the
+// opening_filter_main.cpp — an idea for the weak solution (doc/solving.html): in the
 // opening, the prover could restrict its moves with simple structural filters. Does a
 // player restricted that way for its first K moves keep its result against the same
 // player unrestricted? And how many of the moves does each filter keep (the prover's

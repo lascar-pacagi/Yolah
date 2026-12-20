@@ -1,6 +1,6 @@
 """
 recorded.py — a page to choose among recorded sounds (Kenney's CC0 packs: Music Jingles,
-Impact Sounds, Casino Audio), the user's choice after the synthesized candidates
+Impact Sounds, Casino Audio), chosen after the synthesized candidates
 (2026-12-04): a role for each jingle (victory, defeat, draw), a sound for the pieces.
 
     python3 recorded.py KENNEY_DIR     KENNEY_DIR holds the unpacked packs (music-jingles/,

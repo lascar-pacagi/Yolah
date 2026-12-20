@@ -1,6 +1,6 @@
 #!/bin/bash
 # ────────────────────────────────────────────────────────────────────────────
-# opening_filter.sh — the user's opening filters for the weak solution (doc/solving.html):
+# opening_filter.sh — the opening filters for the weak solution (doc/solving.html):
 # does the dev player, restricted for its first K moves to the moves passing a filter,
 # keep its result against itself unrestricted? One array task per (filter, K);
 # test/opening_filter_main.cpp. Filter "-": none (the control, expected 50 %). The letters:

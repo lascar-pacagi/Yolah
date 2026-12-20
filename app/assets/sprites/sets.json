@@ -4,7 +4,7 @@
   // "black" and "white" list the sprites of the four pieces of each side,
   // in order (a set's units; fewer than four: they repeat); "cast": one
   // figurine per AI (an AI outside the cast takes one of it, never a mix).
-  // The human player is always the user's own figurine, in every set. A board theme
+  // The human player is always the author's figurine, in every set. A board theme
   // names its set with "piece set"; the settings can force one for all boards.
   "sets": [
     {"id": "classique", "name": "Classique", "description": "Pions noirs et blancs.", "black": ["classic_go"], "white": ["classic_go"]},

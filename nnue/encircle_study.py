@@ -1,5 +1,5 @@
 """
-encircle_study.py — does the encirclement of a piece (the user: "several of our
+encircle_study.py — does the encirclement of a piece ("several of our
 pieces hinder the moves of one piece", surrounded or nearly) say something the
 network and the step-2 space features do not already give?
 

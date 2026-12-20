@@ -1,4 +1,4 @@
-# Campaign U1 (2026-11-17): the "fly reply" (user's idea, player/minmax_nnue_dev_player.h, U). At a
+# Campaign U1 (2026-11-17): the "fly reply" (player/minmax_nnue_dev_player.h, U). At a
 # non-PV node (null window, beta = alpha + 1), a move after the first is first searched at depth
 # − 1 − R (R = reduction + depth / div) against a STRONGER reply: the opponent's next move may also jump
 # over pieces and holes along a queen's line and land on a free square ("jumps 2": only the first free

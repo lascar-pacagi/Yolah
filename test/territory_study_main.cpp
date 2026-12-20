@@ -1,5 +1,5 @@
 // territory_study_main.cpp — which measure of space predicts the rest of the
-// game? (study of the user's two remarks: blocking the opponent's lines while
+// game? (study of two remarks: blocking the opponent's lines while
 // keeping one's own seems strong; a flood fill can be misleading when a piece
 // must choose between two blocks of free squares)
 //
@@ -26,7 +26,7 @@
 //   corrpriv  the same, counting only the blocks the other side cannot reach
 //   infl      the engine's influence (heuristic::influence, king-step Voronoi
 //             with neutral squares)
-// Queen distance (the user's idea: "I need fewer moves than him to cover as
+// Queen distance (the idea: "I need fewer moves than him to cover as
 // many squares"): for each free square, the minimum number of queen moves
 // (sliding through free squares; the holes the moves leave are ignored) to
 // reach it, for each side separately. Per side:
@@ -36,7 +36,7 @@
 // and qtie: free squares both sides reach in the same number of moves (the
 // races). Computed with an occluded fill (Kogge-Stone): a whole level slides
 // in each of the 8 directions at once, whatever its number of squares.
-// Per-piece zones (the user's "concentration of one's pieces relative to the
+// Per-piece zones (the "concentration of one's pieces relative to the
 // zone", which the eye sees on open boards too): the queen distance of EACH of
 // the 8 pieces separately; a free square belongs to the piece reaching it in
 // the fewest moves, if it is the only one (ties: nobody). Per side:
@@ -46,7 +46,7 @@
 //   under    my pieces owning fewer than 3 squares
 //   ownmin   the squares owned by my least-employed piece
 //   spread   most − fewest squares owned among my pieces
-// Coverage (the user: "I am late to come back into a zone; his pieces are well
+// Coverage ("I am late to come back into a zone; his pieces are well
 // spread, mine too concentrated, I do not cover the different zones"): per side,
 //   kmean    10 × mean king-step distance (through free squares) from the
 //            nearest piece to the free squares it can reach
@@ -57,7 +57,7 @@
 //            zone reached) — my zones lost to his speed
 //   late9    the same with 9 zones (3 × 3 grid: 3, 2, 3 files and ranks)
 //   geo      10 × mean Chebyshev distance between my pieces (no obstacles)
-// Connectivity (the user: "are my piece i and his piece j connected by a
+// Connectivity ("are my piece i and his piece j connected by a
 // path?", 4 × 4 pairs): the pieces of both sides in a fixed order, that of the
 // side to move's network view (rows 63 − sq, files mirrored a <-> h for White:
 // the piece nearest the top-left corner of the view first); pair p = 4 i + j,
@@ -68,7 +68,7 @@
 //   qh_p      queen moves for his piece j to land next to my piece i (0 = never)
 //   psq_k     square of piece k (my 4 then his 4, same order) in the view, 0..63
 //   pblk_k    free squares piece k reaches by king steps (its blocks)
-// Encirclement (the user: "several of our pieces hinder the moves of one
+// Encirclement ("several of our pieces hinder the moves of one
 // piece"), per piece k in the same order, the "other side" being the side
 // that does not own piece k:
 //   elib      liberties: free neighbours

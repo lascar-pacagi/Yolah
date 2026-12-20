@@ -1,6 +1,6 @@
 """
 manga.py — the "Manga" set: one original character per AI, from the weakest
-to the strongest, and the user drawn in the same style; rendered with the
+to the strongest, and the author drawn in the same style; rendered with the
 toon mode of render.py (flat bands, ink lines). Their power shows three ways:
 gems on the base (1 to 5), an aura of flames behind them (from the middle of
 the ladder on, growing), and hair that stands up more and more.
@@ -222,7 +222,7 @@ SPECS = {
                                                      for s_ in (-1, 1)])),
 }
 def buzz_extra(sc, x, r):
-    """The user's stubble: a flat darker zone on the jaw and the upper lip (inked)."""
+    """The author's stubble: a flat darker zone on the jaw and the upper lip (inked)."""
     beard = flat("#c99c86")
     sc.add(sd_plane_cut(sd_ellipsoid(r * 0.75, r * 0.55, r * 0.78), (0, 1, 0.35), -r * 0.18), beard, x * T(0, -r * 0.47, r * 0.2), blend=0.0)
     sc.add(sd_ellipsoid(r * 0.2, r * 0.05, r * 0.05), beard, x * T(0, -r * 0.45, r * 0.93))

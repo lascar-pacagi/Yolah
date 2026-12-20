@@ -1,4 +1,4 @@
-# Campaign U27 (2026-11-25, user's question): a move both countermove and killer.
+# Campaign U27 (2026-11-25): a move both countermove and killer.
 #   With "killer mode" 1 (U7, +17.7) a killer is an ordinary move with a bonus (hist + 4667), below the
 #   countermove (2^29 - 2); the killer test comes first, so a move that is both gets the lower score.
 #   48 % of the countermoves are also killers (bench, depth 11: 124 098 of 256 350).

@@ -1,4 +1,4 @@
-# Campaign U26 (2026-11-23, user's question): the proxy cut's "static_eval >= beta" condition measured alone.
+# Campaign U26 (2026-11-23): the proxy cut's "static_eval >= beta" condition measured alone.
 #   u26_proxy_nostatic = dev_u9_spsa with "proxy static" false: the proxy test (an ordinary move at reduced
 #   depth reaching beta) tried at every non-PV node of depth >= 4, not only where the static value is >= beta.
 #   Only measured before in Othello (Egaroucid stage A: +236.8 with, +230.2 without, no difference).

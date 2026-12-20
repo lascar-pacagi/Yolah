@@ -1,4 +1,4 @@
-# Campaign U18 (2026-11-19, user's idea): undoing our previous move (A -> B, A now a hole) is usually bad,
+# Campaign U18 (2026-11-19): undoing our previous move (A -> B, A now a hole) is usually bad,
 #   or we would not have moved: 'back' = the same piece goes back toward A on its line, 'near' = any piece lands
 #   next to A. Ordering malus (undo malus, default 3000) and optionally one more ply of LMR (undo lmr).
 #   Nodes at depth 11 on 60 bench positions: dev_u8 1102308, back 1068302 (-3.1 %), near 1291680, both 1196199, both+lmr 1075696, near m8k 1137331.

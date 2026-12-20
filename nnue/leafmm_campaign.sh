@@ -7,7 +7,7 @@
 #     bash ~/Yolah/nnue/leafmm_campaign.sh            # submit the jobs (login node)
 #     bash ~/Yolah/nnue/leafmm_campaign.sh status     # Elo of each variant against dev
 #
-# The user's idea (2026-11-23), after H1 (switching players for the whole
+# The idea (2026-11-23), after H1 (switching players for the whole
 # move: flat, ResNet alone ≈ dev): keep the MCTS and the ResNet's policy, but
 # from leaf ply P on, the value of a new leaf is a dev_u9_spsa search of N
 # nodes under it (with its exact endgame when it reaches it) instead of the
