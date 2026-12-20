@@ -14,19 +14,21 @@ local TEXT = {
 function Pandoc(doc)
   local path = quarto.doc.input_file:gsub("\\", "/")
   local file = path:match("([^/]+)$")
-  local lang = path:match("/fr/[^/]+$") and "fr" or "en"
+  local folder = path:match("/site/(.*)[^/]*$"):match("^(.*/)") or ""   -- "", "fr/", "book/" or "fr/book/"
+  local lang = folder:match("^fr/") and "fr" or "en"
+  local book = folder:match("book/$") and "book/" or ""
   local t, dir = TEXT[lang], lang == "fr" and "/fr/" or "/"
   local function row(links)
     local out = pandoc.Inlines{}
     for i, l in ipairs(links) do
       if i > 1 then out:extend{ pandoc.Str("\u{a0}·"), pandoc.Space() } end
-      out:insert(l[2] == file and pandoc.Strong(l[1]) or pandoc.Link(l[1], l[2]:match("^http") and l[2] or dir .. l[2]))
+      out:insert(l[2] == file and book == "" and pandoc.Strong(l[1]) or pandoc.Link(l[1], l[2]:match("^http") and l[2] or dir .. l[2]))
     end
     return out
   end
-  local home = file == "index.qmd"
+  local home = file == "index.qmd" and book == ""
   local name = home and pandoc.Header(1, "Yolah") or pandoc.Para{ pandoc.Link("Yolah", dir .. "index.qmd") }
-  local other = pandoc.Link(t.other, (lang == "fr" and "/" or "/fr/") .. file)
+  local other = pandoc.Link(t.other, (lang == "fr" and "/" or "/fr/") .. book .. file)
   local sponsor = pandoc.Link("♥ " .. t.sponsor, dir .. "support.qmd", "", { class = "sponsor" })
   local top = pandoc.Div({ pandoc.Div({ name }, { class = "site-name" }), pandoc.Div({ pandoc.Plain{ other, sponsor } }, { class = "corner" }), pandoc.Para{ pandoc.Emph(t.subtitle) },
     pandoc.Div({ pandoc.Plain(row(t.links)) }, { class = "links", role = "navigation" }) }, { class = "masthead" })
@@ -35,11 +37,11 @@ function Pandoc(doc)
   doc.blocks:insert(1, top)
   if not home then doc.blocks:insert(2, pandoc.Header(1, doc.meta.title)) end
   for _, l in ipairs(t.app) do   -- the pages about the application are linked together
-    if l[2] == file then doc.blocks:insert(3, pandoc.Div({ pandoc.Plain(row(t.app)) }, { class = "links", role = "navigation" })) end
+    if l[2] == file and book == "" then doc.blocks:insert(3, pandoc.Div({ pandoc.Plain(row(t.app)) }, { class = "links", role = "navigation" })) end
   end
   doc.blocks:insert(pandoc.Div({ pandoc.Plain(row(foot)) }, { class = "links foot" }))
   -- the boards and the calculator, loaded only by the pages that have one
-  local root = lang == "fr" and "../" or "./"
+  local root = folder == "" and "./" or folder:gsub("[^/]+/", "../")
   local html = pandoc.utils.stringify(pandoc.Pandoc(doc.blocks):walk{ RawBlock = function(b) return pandoc.Para(b.text) end })
   for mark, script in pairs{ ["data-board"] = "boards", ["data-exploit"] = "exploit" } do
     if html:find(mark, 1, true) then

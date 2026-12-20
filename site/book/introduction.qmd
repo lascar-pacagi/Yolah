@@ -1,0 +1,186 @@
+---
+title: "1 Introduction"
+---
+
+````{=html}
+<p class="book"><a href="index.html">Yolah Board Game</a></p>
+<div class="text">
+<span id="s-1"></span>
+<span id="ch-introduction"></span>
+<h2 id="s-1.1"><span class="n">1.1</span> The Yolah Game</h2>
+<p>We designed Yolah, a variant of the Pingouins game, to illustrate effective techniques for implementing board games
+and artificial players for our students. You can see the Pingouins game box in Figure <a href="#fig-pingouins">1.1</a>.</p>
+<figure class="figure" id="fig-pingouins"><img src="../img/book/pingouins.webp" style="width:40%" alt="">
+<figcaption><span class="n">Figure 1.1: </span>The Pingouins game box</figcaption></figure>
+<aside class="box"><p class="t">Important</p><p>We have done our best with our current knowledge (<em>ars longa, vita brevis</em>) to implement our game and the associated artificial players. But like any good scientist, you should look at our work with a critical eye.
+We wrote the book in French (easier for us) and asked an AI assistant (Claude [<a href="references.html#ref-anthropic2025claude">1</a>]) to translate it for us.</p></aside>
+<p>We now describe the rules of the game, then explain why we chose these rules, give an example of a game between two artificial players and then present the rest of the book.</p>
+<h3 id="s-1.1.1"><span class="n">1.1.1</span> Game Rules</h3>
+<figure class="figure" id="fig-yolah_initial_configuration"><img src="../img/book/yolah_initial_configuration.webp" style="width:70%" alt="">
+<figcaption><span class="n">Figure 1.2: </span>The initial configuration of the Yolah game</figcaption></figure>
+<p>The Yolah game board is shown in Figure <a href="#fig-yolah_initial_configuration">1.2</a>.
+You can see four black pieces and four white pieces placed symmetrically. Black starts by choosing one of their four pieces.
+A piece can never disappear from the board because Yolah is a game without captures. A piece moves in all eight directions
+as far as it wishes as long as it is not blocked by another piece or a hole (a concept we soon discuss). For example, if black
+chooses to move their piece located at <code>d5</code>, the squares where it can land are indicated by black crosses in Figure <a href="#fig-yolah_moves1">1.3</a>.</p>
+<figure class="figure" id="fig-yolah_moves1"><img src="../img/book/yolah_moves1.svg" style="width:67%" alt="">
+<figcaption><span class="n">Figure 1.3: </span>Possible moves (black crosses) for the black piece located on square <code>d5</code></figcaption></figure>
+<p>Now, if the black piece at <code>d5</code> moves to <code>b7</code>, which we denote as <code>d5:b7</code>, we get the configuration shown in Figure <a href="#fig-yolah_moves2">1.4</a>. Notice that the starting square of the black piece disappears and becomes a hole. This square (this hole) becomes inaccessible and impassable for the rest of the game. This creates opportunities to block the opponent and try to create areas where the opponent cannot go.</p>
+<figure class="figure" id="fig-yolah_moves2"><img src="../img/book/yolah_moves2.webp" style="width:60%" alt="">
+<figcaption><span class="n">Figure 1.4: </span>Black just moved from <code>d5</code> to <code>b7</code>. The starting square <code>d5</code> becomes inaccessible and impassable for the rest of the game</figcaption></figure>
+<p>A move earns one point for the player who just moved. For example, in the configuration of Figure <a href="#fig-yolah_moves2">1.4</a>, the black player has one point and the white player who has not yet moved has zero points. The goal of the game is quite simple to summarize: you must make more moves than your opponent!</p>
+<p>Now it is white’s turn to play. They must decide which white piece they will move. Suppose it is the piece at <code>e5</code>.
+The possible moves for this white piece are shown in Figure <a href="#fig-yolah_moves3">1.5</a>. If white decides to make the move <code>e5:f5</code>, we end up in the configuration of Figure <a href="#fig-yolah_moves4">1.6</a> and the score is one point each (each player has played one move).</p>
+<figure class="figure" id="fig-yolah_moves3"><img src="../img/book/yolah_moves3.svg" style="width:67%" alt="">
+<figcaption><span class="n">Figure 1.5: </span>Possible moves (white crosses) for the white piece located on square <code>e5</code></figcaption></figure>
+<figure class="figure" id="fig-yolah_moves4"><img src="../img/book/yolah_moves4.webp" style="width:60%" alt="">
+<figcaption><span class="n">Figure 1.6: </span>White just moved from <code>e5</code> to <code>f5</code>. The starting square <code>e5</code> becomes inaccessible and impassable for the rest of the game. The score is one point each (each player has moved once)</figcaption></figure>
+<p>To summarize, the rules of Yolah are as follows:</p>
+<ul>
+<li>The game is a two-player game (black and white) played in turns.</li>
+<li>Each player has four pieces.</li>
+<li>On their turn, the player chooses one of the pieces that can still move; if no piece can move, they pass their turn (denoted by the move <code>a1:a1</code>).</li>
+<li>They must move the chosen piece in one of the eight directions, as many squares as desired, but must not land on or be blocked by a piece or a hole.</li>
+<li>After moving the chosen piece, the starting square of the move becomes a hole and can no longer be crossed or landed on.</li>
+<li>After each move, the player earns one point.</li>
+<li>The game ends when both players can no longer move.</li>
+<li>The player with the most points wins the game.</li>
+<li>If both players have the same number of points, the game is declared a draw.</li>
+</ul>
+<h3 id="s-1.1.2"><span class="n">1.1.2</span> Interesting Characteristics of Yolah for Developing AIs</h3>
+<p>We chose to modify the rules of the Pingouins game to create our Yolah variant, allowing us to reuse concepts from chess implementation. This is why we use a board identical to that of chess, rather than the hexagonal tiles of the Pingouins game.
+Piece movement thus becomes identical to that of a Queen in chess.
+As in the Pingouins game, there are no cycles in the game, so there is no need for special rules to ensure a game terminates.
+The number of moves available to each player is quite large at the start of the game (larger than for the Pingouins game), yet reasonable <sup class="fn"><a id="fnref-1" href="#fn-1">1</a></sup>, but it gradually decreases as holes appear <sup class="fn"><a id="fnref-2" href="#fn-2">2</a></sup>. This allows artificial players to look ahead a fairly large number of moves.
+Compared to the Pingouins game, we removed the varying point values of tiles and defined a fixed starting configuration to simplify the game and make it symmetric.</p>
+<h3 id="s-1.1.3"><span class="n">1.1.3</span> Game Example</h3>
+<p>To get an idea of how a Yolah game unfolds, we have two artificial players play against each other. The first AI is based on Monte Carlo Tree Search and the second is based on Minimax with a neural network. We study both of these artificial players later in the book. The second AI is stronger and you can see its zone isolation strategy in action!</p>
+<p>The progression of the game is described in Figures <a href="#fig-game_example_opening">1.7</a>, <a href="#fig-game_example_middle">1.8</a> and <a href="#fig-game_example_end">1.9</a>.</p>
+<p>The white AI estimates that it is winning starting from move 10 (see Figure <a href="#fig-game_example_move10">1.7k</a>). We can see at move 30 (see Figure <a href="#fig-game_example_move30">1.8k</a>) that it has successfully isolated a zone that black can no longer access. At move 32 (see Figure <a href="#fig-game_example_move32">1.8m</a>) it moves one of its pieces out of the isolated zone because the other piece is able to collect all the points from that zone. It is more useful to use the other piece to gather points elsewhere. Note that starting from move 47 (see Figure <a href="#fig-game_example_move47">1.9h</a> onward), black has no more available moves and must therefore pass their turn.</p>
+<p>The game is won by the white player 32 to 24, which is a very good score because the Yolah game seems to favor black.</p>
+<figure class="figure" id="fig-game_example_opening"><figure class="sub" id="fig-game_example_init" style="width:24%"><img src="../img/book/board.webp" style="width:100%" alt="(a) Initial position">
+<figcaption>(a) Initial position</figcaption></figure>
+<figure class="sub" id="fig-game_example_move1" style="width:24%"><img src="../img/book/yolah_game_example_move1.webp" style="width:100%" alt="(b) Move 1 (Black)">
+<figcaption>(b) Move 1 (Black)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move2" style="width:24%"><img src="../img/book/yolah_game_example_move2.webp" style="width:100%" alt="(c) Move 2 (White)">
+<figcaption>(c) Move 2 (White)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move3" style="width:24%"><img src="../img/book/yolah_game_example_move3.webp" style="width:100%" alt="(d) Move 3 (Black)">
+<figcaption>(d) Move 3 (Black)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move4" style="width:24%"><img src="../img/book/yolah_game_example_move4.webp" style="width:100%" alt="(e) Move 4 (White)">
+<figcaption>(e) Move 4 (White)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move5" style="width:24%"><img src="../img/book/yolah_game_example_move5.webp" style="width:100%" alt="(f) Move 5 (Black)">
+<figcaption>(f) Move 5 (Black)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move6" style="width:24%"><img src="../img/book/yolah_game_example_move6.webp" style="width:100%" alt="(g) Move 6 (White)">
+<figcaption>(g) Move 6 (White)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move7" style="width:24%"><img src="../img/book/yolah_game_example_move7.webp" style="width:100%" alt="(h) Move 7 (Black)">
+<figcaption>(h) Move 7 (Black)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move8" style="width:24%"><img src="../img/book/yolah_game_example_move8.webp" style="width:100%" alt="(i) Move 8 (White)">
+<figcaption>(i) Move 8 (White)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move9" style="width:24%"><img src="../img/book/yolah_game_example_move9.webp" style="width:100%" alt="(j) Move 9 (Black)">
+<figcaption>(j) Move 9 (Black)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move10" style="width:24%"><img src="../img/book/yolah_game_example_move10.webp" style="width:100%" alt="(k) Move 10 (White)">
+<figcaption>(k) Move 10 (White)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move11" style="width:24%"><img src="../img/book/yolah_game_example_move11.webp" style="width:100%" alt="(l) Move 11 (Black)">
+<figcaption>(l) Move 11 (Black)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move12" style="width:24%"><img src="../img/book/yolah_game_example_move12.webp" style="width:100%" alt="(m) Move 12 (White)">
+<figcaption>(m) Move 12 (White)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move13" style="width:24%"><img src="../img/book/yolah_game_example_move13.webp" style="width:100%" alt="(n) Move 13 (Black)">
+<figcaption>(n) Move 13 (Black)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move14" style="width:24%"><img src="../img/book/yolah_game_example_move14.webp" style="width:100%" alt="(o) Move 14 (White)">
+<figcaption>(o) Move 14 (White)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move15" style="width:24%"><img src="../img/book/yolah_game_example_move15.webp" style="width:100%" alt="(p) Move 15 (Black)">
+<figcaption>(p) Move 15 (Black)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move16" style="width:24%"><img src="../img/book/yolah_game_example_move16.webp" style="width:100%" alt="(q) Move 16 (White)">
+<figcaption>(q) Move 16 (White)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move17" style="width:24%"><img src="../img/book/yolah_game_example_move17.webp" style="width:100%" alt="(r) Move 17 (Black)">
+<figcaption>(r) Move 17 (Black)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move18" style="width:24%"><img src="../img/book/yolah_game_example_move18.webp" style="width:100%" alt="(s) Move 18 (White)">
+<figcaption>(s) Move 18 (White)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move19" style="width:24%"><img src="../img/book/yolah_game_example_move19.webp" style="width:100%" alt="(t) Move 19 (Black)">
+<figcaption>(t) Move 19 (Black)</figcaption></figure>
+<figcaption><span class="n">Figure 1.7: </span>Game example between two AIs - moves 1 to 19</figcaption></figure>
+<figure class="figure" id="fig-game_example_middle"><figure class="sub" id="fig-game_example_move20" style="width:24%"><img src="../img/book/yolah_game_example_move20.webp" style="width:100%" alt="(a) Move 20 (White)">
+<figcaption>(a) Move 20 (White)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move21" style="width:24%"><img src="../img/book/yolah_game_example_move21.webp" style="width:100%" alt="(b) Move 21 (Black)">
+<figcaption>(b) Move 21 (Black)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move22" style="width:24%"><img src="../img/book/yolah_game_example_move22.webp" style="width:100%" alt="(c) Move 22 (White)">
+<figcaption>(c) Move 22 (White)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move23" style="width:24%"><img src="../img/book/yolah_game_example_move23.webp" style="width:100%" alt="(d) Move 23 (Black)">
+<figcaption>(d) Move 23 (Black)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move24" style="width:24%"><img src="../img/book/yolah_game_example_move24.webp" style="width:100%" alt="(e) Move 24 (White)">
+<figcaption>(e) Move 24 (White)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move25" style="width:24%"><img src="../img/book/yolah_game_example_move25.webp" style="width:100%" alt="(f) Move 25 (Black)">
+<figcaption>(f) Move 25 (Black)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move26" style="width:24%"><img src="../img/book/yolah_game_example_move26.webp" style="width:100%" alt="(g) Move 26 (White)">
+<figcaption>(g) Move 26 (White)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move27" style="width:24%"><img src="../img/book/yolah_game_example_move27.webp" style="width:100%" alt="(h) Move 27 (Black)">
+<figcaption>(h) Move 27 (Black)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move28" style="width:24%"><img src="../img/book/yolah_game_example_move28.webp" style="width:100%" alt="(i) Move 28 (White)">
+<figcaption>(i) Move 28 (White)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move29" style="width:24%"><img src="../img/book/yolah_game_example_move29.webp" style="width:100%" alt="(j) Move 29 (Black)">
+<figcaption>(j) Move 29 (Black)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move30" style="width:24%"><img src="../img/book/yolah_game_example_move30.webp" style="width:100%" alt="(k) Move 30 (White)">
+<figcaption>(k) Move 30 (White)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move31" style="width:24%"><img src="../img/book/yolah_game_example_move31.webp" style="width:100%" alt="(l) Move 31 (Black)">
+<figcaption>(l) Move 31 (Black)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move32" style="width:24%"><img src="../img/book/yolah_game_example_move32.webp" style="width:100%" alt="(m) Move 32 (White)">
+<figcaption>(m) Move 32 (White)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move33" style="width:24%"><img src="../img/book/yolah_game_example_move33.webp" style="width:100%" alt="(n) Move 33 (Black)">
+<figcaption>(n) Move 33 (Black)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move34" style="width:24%"><img src="../img/book/yolah_game_example_move34.webp" style="width:100%" alt="(o) Move 34 (White)">
+<figcaption>(o) Move 34 (White)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move35" style="width:24%"><img src="../img/book/yolah_game_example_move35.webp" style="width:100%" alt="(p) Move 35 (Black)">
+<figcaption>(p) Move 35 (Black)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move36" style="width:24%"><img src="../img/book/yolah_game_example_move36.webp" style="width:100%" alt="(q) Move 36 (White)">
+<figcaption>(q) Move 36 (White)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move37" style="width:24%"><img src="../img/book/yolah_game_example_move37.webp" style="width:100%" alt="(r) Move 37 (Black)">
+<figcaption>(r) Move 37 (Black)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move38" style="width:24%"><img src="../img/book/yolah_game_example_move38.webp" style="width:100%" alt="(s) Move 38 (White)">
+<figcaption>(s) Move 38 (White)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move39" style="width:24%"><img src="../img/book/yolah_game_example_move39.webp" style="width:100%" alt="(t) Move 39 (Black)">
+<figcaption>(t) Move 39 (Black)</figcaption></figure>
+<figcaption><span class="n">Figure 1.8: </span>Game example between two AIs - moves 20 to 39</figcaption></figure>
+<figure class="figure" id="fig-game_example_end"><figure class="sub" id="fig-game_example_move40" style="width:24%"><img src="../img/book/yolah_game_example_move40.webp" style="width:100%" alt="(a) Move 40 (White)">
+<figcaption>(a) Move 40 (White)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move41" style="width:24%"><img src="../img/book/yolah_game_example_move41.webp" style="width:100%" alt="(b) Move 41 (Black)">
+<figcaption>(b) Move 41 (Black)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move42" style="width:24%"><img src="../img/book/yolah_game_example_move42.webp" style="width:100%" alt="(c) Move 42 (White)">
+<figcaption>(c) Move 42 (White)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move43" style="width:24%"><img src="../img/book/yolah_game_example_move43.webp" style="width:100%" alt="(d) Move 43 (Black)">
+<figcaption>(d) Move 43 (Black)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move44" style="width:24%"><img src="../img/book/yolah_game_example_move44.webp" style="width:100%" alt="(e) Move 44 (White)">
+<figcaption>(e) Move 44 (White)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move45" style="width:24%"><img src="../img/book/yolah_game_example_move45.webp" style="width:100%" alt="(f) Move 45 (Black)">
+<figcaption>(f) Move 45 (Black)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move46" style="width:24%"><img src="../img/book/yolah_game_example_move46.webp" style="width:100%" alt="(g) Move 46 (White)">
+<figcaption>(g) Move 46 (White)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move47" style="width:24%"><img src="../img/book/yolah_game_example_move47.webp" style="width:100%" alt="(h) Move 47 (Black)">
+<figcaption>(h) Move 47 (Black)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move48" style="width:24%"><img src="../img/book/yolah_game_example_move48.webp" style="width:100%" alt="(i) Move 48 (White)">
+<figcaption>(i) Move 48 (White)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move49" style="width:24%"><img src="../img/book/yolah_game_example_move49.webp" style="width:100%" alt="(j) Move 49 (White)">
+<figcaption>(j) Move 49 (White)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move50" style="width:24%"><img src="../img/book/yolah_game_example_move50.webp" style="width:100%" alt="(k) Move 50 (White)">
+<figcaption>(k) Move 50 (White)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move51" style="width:24%"><img src="../img/book/yolah_game_example_move51.webp" style="width:100%" alt="(l) Move 51 (White)">
+<figcaption>(l) Move 51 (White)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move52" style="width:24%"><img src="../img/book/yolah_game_example_move52.webp" style="width:100%" alt="(m) Move 52 (White)">
+<figcaption>(m) Move 52 (White)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move53" style="width:24%"><img src="../img/book/yolah_game_example_move53.webp" style="width:100%" alt="(n) Move 53 (White)">
+<figcaption>(n) Move 53 (White)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move54" style="width:24%"><img src="../img/book/yolah_game_example_move54.webp" style="width:100%" alt="(o) Move 54 (White)">
+<figcaption>(o) Move 54 (White)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move55" style="width:24%"><img src="../img/book/yolah_game_example_move55.webp" style="width:100%" alt="(p) Move 55 (White)">
+<figcaption>(p) Move 55 (White)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move56" style="width:24%"><img src="../img/book/yolah_game_example_move56.webp" style="width:100%" alt="(q) Move 56 (White)">
+<figcaption>(q) Move 56 (White)</figcaption></figure>
+<figcaption><span class="n">Figure 1.9: </span>Example game between two artificial players – moves 40 to 56. White wins 32 to 24</figcaption></figure>
+<h2 id="s-1.2"><span class="n">1.2</span> What’s Next</h2>
+<p>In the next chapter, we study the implementation of the Yolah game in C++ [<a href="references.html#ref-cppreference">2</a>]. This implementation is designed to be efficient because it is important for the artificial players to be able to play many games per second; their level of play depends on it. We develop on a Linux operating system, and occasionally use instructions specific to the x86-64 architecture.</p>
+<p>Chapter <a href="index.html#players">3</a> describes the common interface for our different AIs. The chapters on the players themselves are still to come. The first one will present a very simple AI based on Monte Carlo search. The next AI, based on Monte Carlo Tree Search (MCTS), is an evolution of the previous one and, unlike the Monte Carlo AI, allows the development of a game tree. Note that these two artificial players do not require human-provided heuristics and only need the rules of the game. Another chapter will present an AI based on minimax tree search with heuristics provided by humans. The heuristic used by the artificial player is a linear combination of the heuristics provided by humans; the weights of each heuristic in this linear combination are learned using a genetic algorithm. Our last and strongest AI will use a neural network instead of heuristics. This neural network will be trained on a set of games played by the previous artificial player.</p>
+<p>A final tournament will then evaluate all these AIs by having them compete against each other. We will then conclude and propose various directions for creating other artificial players.</p>
+<p>Happy reading!</p>
+<ol class="notes"><li id="fn-1" value="1"><p>56 possible moves for the black player at the start of the game.</p> <a href="#fnref-1" aria-label="↩">↩</a></li><li id="fn-2" value="2"><p>The number of possible moves does not necessarily decrease after each move; there are configurations where a player has more than 56 moves available.</p> <a href="#fnref-2" aria-label="↩">↩</a></li></ol>
+</div>
+<nav class="pages"><a rel="prev" href="index.html">← Contents</a><a rel="next" href="engine.html">2 Game Engine →</a></nav>
+````

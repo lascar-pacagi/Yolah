@@ -1,0 +1,186 @@
+---
+title: "1 Introduction"
+---
+
+````{=html}
+<p class="book"><a href="index.html">Le jeu Yolah</a></p>
+<div class="text">
+<span id="s-1"></span>
+<span id="ch-introduction"></span>
+<h2 id="s-1.1"><span class="n">1.1</span> Le jeu Yolah</h2>
+<p>Nous avons créé le jeu Yolah dans le but d’illustrer des techniques efficaces d’implémentation de jeux de plateaux
+et d’intelligences artificielles pour nos étudiants. Yolah est une variante du jeu des pingouins dont vous pouvez voir la boîte dans la figure <a href="#fig-pingouins">1.1</a> (nous le conseillons ☺)</p>
+<figure class="figure" id="fig-pingouins"><img src="../../img/book/pingouins.webp" style="width:40%" alt="">
+<figcaption><span class="n">Figure 1.1 – </span>La boîte du jeu des pingouins</figcaption></figure>
+<aside class="box"><p class="t">Important</p><p>Nous avons fait de notre mieux avec nos connaissances actuelles (<em>ars longa, vita brevis</em>) pour implémenter notre jeu et les IA associées. Mais comme tout bon scientifique, il faudra regarder notre travail avec un œil critique.
+Nous avons écrit le livre en français (plus facile pour nous) et nous avons demandé à un assistant (Claude [<a href="references.html#ref-anthropic2025claude">1</a>]) de le traduire en anglais pour nous.</p></aside>
+<p>Nous allons maintenant décrire les règles du jeu, puis nous expliquerons pourquoi nous avons choisi ces règles, nous donnerons un exemple de partie entre deux IA et nous présenterons la suite du livre.</p>
+<h3 id="s-1.1.1"><span class="n">1.1.1</span> Les règles du jeu</h3>
+<figure class="figure" id="fig-yolah_initial_configuration"><img src="../../img/book/yolah_initial_configuration.webp" style="width:70%" alt="">
+<figcaption><span class="n">Figure 1.2 – </span>La configuration initiale du jeu Yolah</figcaption></figure>
+<p>Le plateau du jeu Yolah est représenté dans la figure <a href="#fig-yolah_initial_configuration">1.2</a>.
+On peut y voir quatre pions noirs et quatre pions blancs placés de manière symétrique. Les noirs commencent en choisissant une de leurs pièces parmi
+les quatre. Une pièce ne pourra jamais disparaître du plateau car Yolah est un jeu sans possibilité de captures. Une pièce se déplace dans les huit directions
+aussi loin qu’elle le souhaite tant qu’elle n’est pas bloquée par une autre pièce ou un trou (notion que nous allons bientôt aborder). Par exemple, si les noirs
+choisissent de déplacer leur pièce qui se situe en <code>d5</code>, les cases où elle peut atterrir sont indiquées par de petites croix noires dans la figure <a href="#fig-yolah_moves1">1.3</a>.</p>
+<figure class="figure" id="fig-yolah_moves1"><img src="../../img/book/yolah_moves1.svg" style="width:67%" alt="">
+<figcaption><span class="n">Figure 1.3 – </span>Mouvements possibles (petites croix noires) pour le pion noir situé sur la case <code>d5</code></figcaption></figure>
+<p>Maintenant, si le pion noir en <code>d5</code> se déplace en <code>b7</code>, ce que nous noterons par <code>d5:b7</code>, nous obtenons la configuration représentée dans la figure <a href="#fig-yolah_moves2">1.4</a>. On peut remarquer que la case de départ du pion noir disparaît et devient un trou ! Cette case (ce trou) devient inaccessible et infranchissable pour le reste de la partie ! Ceci va créer des opportunités pour bloquer l’adversaire et essayer de créer des zones où l’adversaire ne pourra pas aller.</p>
+<figure class="figure" id="fig-yolah_moves2"><img src="../../img/book/yolah_moves2.webp" style="width:60%" alt="">
+<figcaption><span class="n">Figure 1.4 – </span>Noir vient de se déplacer de <code>d5</code> en <code>b7</code>. La case de départ <code>d5</code> devient inaccessible et infranchissable pour le reste de la partie</figcaption></figure>
+<p>Un déplacement rapporte un point au joueur qui vient de se déplacer. Par exemple, dans la configuration de la figure <a href="#fig-yolah_moves2">1.4</a>, le joueur noir a un point et le joueur blanc qui ne s’est pas encore déplacé a zéro point. Le but du jeu est assez simple à résumer : il faut se déplacer plus longtemps que son adversaire !</p>
+<p>Maintenant c’est au tour des blancs de jouer. Ils doivent décider du pion blanc qu’ils vont bouger. Supposons que ce soit le pion en <code>e5</code>.
+Les déplacements possibles de ce pion blanc sont indiqués dans la figure <a href="#fig-yolah_moves3">1.5</a>. Si blanc décide d’effectuer le coup <code>e5:f5</code>, on se retrouve dans la configuration de la figure <a href="#fig-yolah_moves4">1.6</a> et le score est d’un point partout (chaque joueur a joué un coup).</p>
+<figure class="figure" id="fig-yolah_moves3"><img src="../../img/book/yolah_moves3.svg" style="width:67%" alt="">
+<figcaption><span class="n">Figure 1.5 – </span>Mouvements possibles (petites croix blanches) pour le pion blanc situé sur la case <code>e5</code></figcaption></figure>
+<figure class="figure" id="fig-yolah_moves4"><img src="../../img/book/yolah_moves4.webp" style="width:60%" alt="">
+<figcaption><span class="n">Figure 1.6 – </span>Blanc vient de se déplacer de <code>e5</code> en <code>f5</code>. La case de départ <code>e5</code> devient inaccessible et infranchissable pour le reste de la partie. Le score est d’un point partout (chaque joueur s’est déplacé une fois)</figcaption></figure>
+<p>Pour résumer, les règles du jeu Yolah sont les suivantes :</p>
+<ul>
+<li>Le jeu est un jeu à deux joueurs (les noirs et les blancs) au tour par tour.</li>
+<li>Chaque joueur dispose de quatre pions.</li>
+<li>À son tour, le joueur choisit un des pions qui peut encore bouger, si aucun pion ne peut bouger il passe son tour (on indiquera par le coup <code>a1:a1</code> le fait de passer son tour).</li>
+<li>Il doit déplacer le pion choisi dans une des huit directions, d’autant de cases qu’il le souhaite, mais il ne doit pas atterrir ou être bloqué par un pion ou un trou.</li>
+<li>Après le déplacement du pion choisi, la case de départ du coup devient un trou et on ne peut plus alors la franchir ou se poser dessus.</li>
+<li>Après chaque déplacement le joueur gagne un point.</li>
+<li>La partie se termine lorsque les deux joueurs ne peuvent plus se déplacer.</li>
+<li>Le joueur qui a le plus de points gagne la partie.</li>
+<li>Si les deux joueurs ont le même nombre de points, la partie est déclarée nulle.</li>
+</ul>
+<h3 id="s-1.1.2"><span class="n">1.1.2</span> Caractéristiques intéressantes de Yolah pour développer des IA</h3>
+<p>Nous avons choisi de modifier les règles du jeu des pingouins et d’obtenir les règles de notre variante Yolah pour pouvoir réutiliser des concepts utilisés pour l’implémentation du jeu d’échecs. C’est pour cela que nous utilisons un plateau identique à celui des échecs, et pas les cases hexagonales du jeu des Pingouins.
+Le déplacement des pions devient ainsi identique au déplacement d’une Dame.
+Comme dans le jeu des pingouins, il n’y a pas de cycle dans le jeu, et il n’y a donc pas besoin de règles spéciales pour qu’une partie se termine.
+Le nombre de coups à disposition de chacun des joueurs est assez important, mais raisonnable, au début (plus important que pour le jeu des Pingouins) <sup class="fn"><a id="fnref-1" href="#fn-1">1</a></sup>, mais il va diminuer petit à petit avec l’apparition des trous <sup class="fn"><a id="fnref-2" href="#fn-2">2</a></sup>. Cela permet aux joueurs artificiels de pouvoir regarder un nombre assez important de coups à l’avance.
+Par rapport au jeu des Pingouins nous avons éliminé les valeurs différentes entre certaines cases et nous avons fixé une configuration de départ pour simplifier le jeu et le rendre symétrique.</p>
+<h3 id="s-1.1.3"><span class="n">1.1.3</span> Exemple de partie</h3>
+<p>Pour avoir une idée du déroulement d’une partie du jeu Yolah, nous allons faire jouer deux intelligences artificielles entre elles. La première IA sera basée sur la recherche arborescente Monte-Carlo et la deuxième sera basée sur le MinMax avec réseau neuronal. Nous étudierons ces deux IA dans la suite du livre. La seconde IA est plus forte et vous allez voir sa stratégie d’isolement de zones en action !</p>
+<p>Le déroulement de la partie est décrit dans les figures <a href="#fig-game_example_opening">1.7</a>, <a href="#fig-game_example_middle">1.8</a> et <a href="#fig-game_example_end">1.9</a>.</p>
+<p>L’IA des blancs estime qu’elle est gagnante à partir du coup 10 (voir figure <a href="#fig-game_example_move10">1.7k</a>). On peut voir au coup 30 (voir figure <a href="#fig-game_example_move30">1.8k</a>) qu’elle a réussi à isoler une zone où les noirs ne pourront plus accéder. Au coup 32 (voir figure <a href="#fig-game_example_move32">1.8m</a>) elle sort un de ses pions de la zone qu’elle a isolée car l’autre pion pourra collecter tous les points de celle-ci. Il est plus utile d’utiliser l’autre pion pour glaner des points autre part. Notons qu’à partir du coup 47 (voir à partir de la figure <a href="#fig-game_example_move47">1.9h</a>) les noirs n’ont plus aucun coup disponible et doivent donc passer leur tour.</p>
+<p>La partie est gagnée par le joueur blanc 32 à 24, ce qui est un très bon score car le jeu Yolah nous semble être à l’avantage des noirs.</p>
+<figure class="figure" id="fig-game_example_opening"><figure class="sub" id="fig-game_example_init" style="width:24%"><img src="../../img/book/board.webp" style="width:100%" alt="(a) Position initiale">
+<figcaption>(a) Position initiale</figcaption></figure>
+<figure class="sub" id="fig-game_example_move1" style="width:24%"><img src="../../img/book/yolah_game_example_move1.webp" style="width:100%" alt="(b) Coup 1 (Noir)">
+<figcaption>(b) Coup 1 (Noir)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move2" style="width:24%"><img src="../../img/book/yolah_game_example_move2.webp" style="width:100%" alt="(c) Coup 2 (Blanc)">
+<figcaption>(c) Coup 2 (Blanc)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move3" style="width:24%"><img src="../../img/book/yolah_game_example_move3.webp" style="width:100%" alt="(d) Coup 3 (Noir)">
+<figcaption>(d) Coup 3 (Noir)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move4" style="width:24%"><img src="../../img/book/yolah_game_example_move4.webp" style="width:100%" alt="(e) Coup 4 (Blanc)">
+<figcaption>(e) Coup 4 (Blanc)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move5" style="width:24%"><img src="../../img/book/yolah_game_example_move5.webp" style="width:100%" alt="(f) Coup 5 (Noir)">
+<figcaption>(f) Coup 5 (Noir)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move6" style="width:24%"><img src="../../img/book/yolah_game_example_move6.webp" style="width:100%" alt="(g) Coup 6 (Blanc)">
+<figcaption>(g) Coup 6 (Blanc)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move7" style="width:24%"><img src="../../img/book/yolah_game_example_move7.webp" style="width:100%" alt="(h) Coup 7 (Noir)">
+<figcaption>(h) Coup 7 (Noir)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move8" style="width:24%"><img src="../../img/book/yolah_game_example_move8.webp" style="width:100%" alt="(i) Coup 8 (Blanc)">
+<figcaption>(i) Coup 8 (Blanc)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move9" style="width:24%"><img src="../../img/book/yolah_game_example_move9.webp" style="width:100%" alt="(j) Coup 9 (Noir)">
+<figcaption>(j) Coup 9 (Noir)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move10" style="width:24%"><img src="../../img/book/yolah_game_example_move10.webp" style="width:100%" alt="(k) Coup 10 (Blanc)">
+<figcaption>(k) Coup 10 (Blanc)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move11" style="width:24%"><img src="../../img/book/yolah_game_example_move11.webp" style="width:100%" alt="(l) Coup 11 (Noir)">
+<figcaption>(l) Coup 11 (Noir)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move12" style="width:24%"><img src="../../img/book/yolah_game_example_move12.webp" style="width:100%" alt="(m) Coup 12 (Blanc)">
+<figcaption>(m) Coup 12 (Blanc)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move13" style="width:24%"><img src="../../img/book/yolah_game_example_move13.webp" style="width:100%" alt="(n) Coup 13 (Noir)">
+<figcaption>(n) Coup 13 (Noir)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move14" style="width:24%"><img src="../../img/book/yolah_game_example_move14.webp" style="width:100%" alt="(o) Coup 14 (Blanc)">
+<figcaption>(o) Coup 14 (Blanc)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move15" style="width:24%"><img src="../../img/book/yolah_game_example_move15.webp" style="width:100%" alt="(p) Coup 15 (Noir)">
+<figcaption>(p) Coup 15 (Noir)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move16" style="width:24%"><img src="../../img/book/yolah_game_example_move16.webp" style="width:100%" alt="(q) Coup 16 (Blanc)">
+<figcaption>(q) Coup 16 (Blanc)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move17" style="width:24%"><img src="../../img/book/yolah_game_example_move17.webp" style="width:100%" alt="(r) Coup 17 (Noir)">
+<figcaption>(r) Coup 17 (Noir)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move18" style="width:24%"><img src="../../img/book/yolah_game_example_move18.webp" style="width:100%" alt="(s) Coup 18 (Blanc)">
+<figcaption>(s) Coup 18 (Blanc)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move19" style="width:24%"><img src="../../img/book/yolah_game_example_move19.webp" style="width:100%" alt="(t) Coup 19 (Noir)">
+<figcaption>(t) Coup 19 (Noir)</figcaption></figure>
+<figcaption><span class="n">Figure 1.7 – </span>Exemple de partie entre deux IA - coups 1 à 19</figcaption></figure>
+<figure class="figure" id="fig-game_example_middle"><figure class="sub" id="fig-game_example_move20" style="width:24%"><img src="../../img/book/yolah_game_example_move20.webp" style="width:100%" alt="(a) Coup 20 (Blanc)">
+<figcaption>(a) Coup 20 (Blanc)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move21" style="width:24%"><img src="../../img/book/yolah_game_example_move21.webp" style="width:100%" alt="(b) Coup 21 (Noir)">
+<figcaption>(b) Coup 21 (Noir)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move22" style="width:24%"><img src="../../img/book/yolah_game_example_move22.webp" style="width:100%" alt="(c) Coup 22 (Blanc)">
+<figcaption>(c) Coup 22 (Blanc)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move23" style="width:24%"><img src="../../img/book/yolah_game_example_move23.webp" style="width:100%" alt="(d) Coup 23 (Noir)">
+<figcaption>(d) Coup 23 (Noir)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move24" style="width:24%"><img src="../../img/book/yolah_game_example_move24.webp" style="width:100%" alt="(e) Coup 24 (Blanc)">
+<figcaption>(e) Coup 24 (Blanc)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move25" style="width:24%"><img src="../../img/book/yolah_game_example_move25.webp" style="width:100%" alt="(f) Coup 25 (Noir)">
+<figcaption>(f) Coup 25 (Noir)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move26" style="width:24%"><img src="../../img/book/yolah_game_example_move26.webp" style="width:100%" alt="(g) Coup 26 (Blanc)">
+<figcaption>(g) Coup 26 (Blanc)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move27" style="width:24%"><img src="../../img/book/yolah_game_example_move27.webp" style="width:100%" alt="(h) Coup 27 (Noir)">
+<figcaption>(h) Coup 27 (Noir)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move28" style="width:24%"><img src="../../img/book/yolah_game_example_move28.webp" style="width:100%" alt="(i) Coup 28 (Blanc)">
+<figcaption>(i) Coup 28 (Blanc)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move29" style="width:24%"><img src="../../img/book/yolah_game_example_move29.webp" style="width:100%" alt="(j) Coup 29 (Noir)">
+<figcaption>(j) Coup 29 (Noir)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move30" style="width:24%"><img src="../../img/book/yolah_game_example_move30.webp" style="width:100%" alt="(k) Coup 30 (Blanc)">
+<figcaption>(k) Coup 30 (Blanc)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move31" style="width:24%"><img src="../../img/book/yolah_game_example_move31.webp" style="width:100%" alt="(l) Coup 31 (Noir)">
+<figcaption>(l) Coup 31 (Noir)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move32" style="width:24%"><img src="../../img/book/yolah_game_example_move32.webp" style="width:100%" alt="(m) Coup 32 (Blanc)">
+<figcaption>(m) Coup 32 (Blanc)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move33" style="width:24%"><img src="../../img/book/yolah_game_example_move33.webp" style="width:100%" alt="(n) Coup 33 (Noir)">
+<figcaption>(n) Coup 33 (Noir)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move34" style="width:24%"><img src="../../img/book/yolah_game_example_move34.webp" style="width:100%" alt="(o) Coup 34 (Blanc)">
+<figcaption>(o) Coup 34 (Blanc)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move35" style="width:24%"><img src="../../img/book/yolah_game_example_move35.webp" style="width:100%" alt="(p) Coup 35 (Noir)">
+<figcaption>(p) Coup 35 (Noir)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move36" style="width:24%"><img src="../../img/book/yolah_game_example_move36.webp" style="width:100%" alt="(q) Coup 36 (Blanc)">
+<figcaption>(q) Coup 36 (Blanc)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move37" style="width:24%"><img src="../../img/book/yolah_game_example_move37.webp" style="width:100%" alt="(r) Coup 37 (Noir)">
+<figcaption>(r) Coup 37 (Noir)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move38" style="width:24%"><img src="../../img/book/yolah_game_example_move38.webp" style="width:100%" alt="(s) Coup 38 (Blanc)">
+<figcaption>(s) Coup 38 (Blanc)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move39" style="width:24%"><img src="../../img/book/yolah_game_example_move39.webp" style="width:100%" alt="(t) Coup 39 (Noir)">
+<figcaption>(t) Coup 39 (Noir)</figcaption></figure>
+<figcaption><span class="n">Figure 1.8 – </span>Exemple de partie entre deux IA - coups 20 à 39</figcaption></figure>
+<figure class="figure" id="fig-game_example_end"><figure class="sub" id="fig-game_example_move40" style="width:24%"><img src="../../img/book/yolah_game_example_move40.webp" style="width:100%" alt="(a) Coup 40 (Blanc)">
+<figcaption>(a) Coup 40 (Blanc)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move41" style="width:24%"><img src="../../img/book/yolah_game_example_move41.webp" style="width:100%" alt="(b) Coup 41 (Noir)">
+<figcaption>(b) Coup 41 (Noir)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move42" style="width:24%"><img src="../../img/book/yolah_game_example_move42.webp" style="width:100%" alt="(c) Coup 42 (Blanc)">
+<figcaption>(c) Coup 42 (Blanc)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move43" style="width:24%"><img src="../../img/book/yolah_game_example_move43.webp" style="width:100%" alt="(d) Coup 43 (Noir)">
+<figcaption>(d) Coup 43 (Noir)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move44" style="width:24%"><img src="../../img/book/yolah_game_example_move44.webp" style="width:100%" alt="(e) Coup 44 (Blanc)">
+<figcaption>(e) Coup 44 (Blanc)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move45" style="width:24%"><img src="../../img/book/yolah_game_example_move45.webp" style="width:100%" alt="(f) Coup 45 (Noir)">
+<figcaption>(f) Coup 45 (Noir)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move46" style="width:24%"><img src="../../img/book/yolah_game_example_move46.webp" style="width:100%" alt="(g) Coup 46 (Blanc)">
+<figcaption>(g) Coup 46 (Blanc)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move47" style="width:24%"><img src="../../img/book/yolah_game_example_move47.webp" style="width:100%" alt="(h) Coup 47 (Noir)">
+<figcaption>(h) Coup 47 (Noir)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move48" style="width:24%"><img src="../../img/book/yolah_game_example_move48.webp" style="width:100%" alt="(i) Coup 48 (Blanc)">
+<figcaption>(i) Coup 48 (Blanc)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move49" style="width:24%"><img src="../../img/book/yolah_game_example_move49.webp" style="width:100%" alt="(j) Coup 49 (Blanc)">
+<figcaption>(j) Coup 49 (Blanc)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move50" style="width:24%"><img src="../../img/book/yolah_game_example_move50.webp" style="width:100%" alt="(k) Coup 50 (Blanc)">
+<figcaption>(k) Coup 50 (Blanc)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move51" style="width:24%"><img src="../../img/book/yolah_game_example_move51.webp" style="width:100%" alt="(l) Coup 51 (Blanc)">
+<figcaption>(l) Coup 51 (Blanc)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move52" style="width:24%"><img src="../../img/book/yolah_game_example_move52.webp" style="width:100%" alt="(m) Coup 52 (Blanc)">
+<figcaption>(m) Coup 52 (Blanc)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move53" style="width:24%"><img src="../../img/book/yolah_game_example_move53.webp" style="width:100%" alt="(n) Coup 53 (Blanc)">
+<figcaption>(n) Coup 53 (Blanc)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move54" style="width:24%"><img src="../../img/book/yolah_game_example_move54.webp" style="width:100%" alt="(o) Coup 54 (Blanc)">
+<figcaption>(o) Coup 54 (Blanc)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move55" style="width:24%"><img src="../../img/book/yolah_game_example_move55.webp" style="width:100%" alt="(p) Coup 55 (Blanc)">
+<figcaption>(p) Coup 55 (Blanc)</figcaption></figure>
+<figure class="sub" id="fig-game_example_move56" style="width:24%"><img src="../../img/book/yolah_game_example_move56.webp" style="width:100%" alt="(q) Coup 56 (Blanc)">
+<figcaption>(q) Coup 56 (Blanc)</figcaption></figure>
+<figcaption><span class="n">Figure 1.9 – </span>Exemple de partie entre deux IA - coups 39 à 56. Blanc gagne 32 à 24</figcaption></figure>
+<h2 id="s-1.2"><span class="n">1.2</span> La suite</h2>
+<p>Dans le prochain chapitre, nous allons étudier l’implémentation du jeu Yolah en C++ [<a href="references.html#ref-cppreference">2</a>], cette implémentation se veut efficace car il sera important pour les IA de pouvoir jouer beaucoup de parties à la seconde ; leur niveau de jeu va en dépendre. Nous développons sous le système d’exploitation Linux, et nous utilisons parfois des instructions spécifiques à l’architecture x86-64.</p>
+<p>Le chapitre <a href="index.html#players">3</a> décrit l’interface commune de nos différentes IA. Les chapitres sur les joueurs eux-mêmes sont encore à venir. Le premier présentera une IA très simple basée sur une recherche Monte-Carlo. L’IA suivante, basée sur la recherche arborescente Monte-Carlo (MCTS), est une évolution de la précédente et permettra, contrairement à l’IA Monte-Carlo, de développer un arbre de jeu. Notons que ces deux IA ne nécessiteront pas d’heuristiques apportées par l’humain et n’ont besoin que des règles du jeu. Un autre chapitre présentera une IA basée sur une recherche arborescente minmax avec des heuristiques fournies par l’humain. L’heuristique utilisée par l’IA est une combinaison linéaire des heuristiques fournies par l’humain ; les pondérations de chacune des heuristiques dans cette combinaison linéaire sont apprises grâce à un algorithme génétique. Notre dernière, et plus forte IA, utilisera un réseau de neurones à la place des heuristiques. Ce réseau de neurones sera entraîné sur un ensemble de parties jouées par l’IA précédente.</p>
+<p>Un tournoi final évaluera alors toutes ces IA, en les faisant se rencontrer. Nous conclurons ensuite et proposerons différentes directions pour créer d’autres joueurs artificiels.</p>
+<p>Bonne lecture !</p>
+<ol class="notes"><li id="fn-1" value="1"><p>56 coups possibles pour le joueur noir en début de partie.</p> <a href="#fnref-1" aria-label="↩">↩</a></li><li id="fn-2" value="2"><p>Le nombre de coups possibles ne diminue pas forcément après chaque coup, il existe des configurations où le joueur a plus de 56 coups à sa disposition.</p> <a href="#fnref-2" aria-label="↩">↩</a></li></ol>
+</div>
+<nav class="pages"><a rel="prev" href="index.html">← Table des matières</a><a rel="next" href="engine.html">2 Moteur du jeu →</a></nav>
+````

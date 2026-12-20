@@ -5,6 +5,8 @@ project:
   render:
     - "*.qmd"
     - "fr/*.qmd"
+    - "book/*.qmd"
+    - "fr/book/*.qmd"
   resources:
     - js/
     - img/

@@ -24,7 +24,7 @@ We designed Yolah to illustrate effective techniques for implementing board game
 
 In the book, we study the implementation of the Yolah game in C++. This implementation is designed to be efficient because it is important for the artificial players to be able to play many games per second; their level of play depends on it. We will then be able to develop increasingly capable artificial players.
 
-Read it [in English](files/yolah-book.pdf) or [in French](files/yolah-livre.pdf) (PDF), or see [what is written so far](book.qmd).
+Read it [in the browser](book/index.qmd) or in PDF ([in English](files/yolah-book.pdf), [in French](files/yolah-livre.pdf)), or see [what is written so far](book.qmd).
 
 ***
 

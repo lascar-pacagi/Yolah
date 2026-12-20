@@ -1,0 +1,35 @@
+---
+title: "Yolah Board Game"
+description: "Building a Two-Player Perfect-Information Game and Artificial Players"
+---
+
+````{=html}
+<p class="sub-title">Building a Two-Player Perfect-Information Game and Artificial Players</p>
+<p>Pascal Garcia · <a href="../files/yolah-book.pdf">The PDF</a></p>
+<p class="motto">C’est en forgeant qu’on devient forgeron</p>
+<p class="motto"><em>À Sarah, Hugo et Célya</em> <span style="color:red">♥</span></p>
+<h2>Contents</h2>
+<ul class="toc"><li class="l0"><span class="n">1</span> <a href="introduction.html">Introduction</a></li>
+<li class="l1"><span class="n">1.1</span> <a href="introduction.html#s-1.1">The Yolah Game</a></li>
+<li class="l2"><span class="n">1.1.1</span> <a href="introduction.html#s-1.1.1">Game Rules</a></li>
+<li class="l2"><span class="n">1.1.2</span> <a href="introduction.html#s-1.1.2">Interesting Characteristics of Yolah for Developing AIs</a></li>
+<li class="l2"><span class="n">1.1.3</span> <a href="introduction.html#s-1.1.3">Game Example</a></li>
+<li class="l1"><span class="n">1.2</span> <a href="introduction.html#s-1.2">What’s Next</a></li>
+<li class="l0"><span class="n">2</span> <a href="engine.html">Game Engine</a></li>
+<li class="l1"><span class="n">2.1</span> <a href="engine.html#s-2.1">Data Structures</a></li>
+<li class="l1"><span class="n">2.2</span> <a href="game-over.html">Game Over Test</a></li>
+<li class="l1"><span class="n">2.3</span> <a href="magic-hashing.html">Generating Possible Piece Moves</a></li>
+<li class="l2"><span class="n">2.3.1</span> <a href="magic-hashing.html#s-2.3.1">Magic Perfect Hashing Function</a></li>
+<li class="l2"><span class="n">2.3.2</span> <a href="magic-bitboards.html">Magic Bitboards for Piece Moves</a></li>
+<li class="l2"><span class="n">2.3.3</span> <a href="moves.html">Move Representation</a></li>
+<li class="l2"><span class="n">2.3.4</span> <a href="moves.html#s-2.3.4">List of Moves for a Given Board Configuration</a></li>
+<li class="l2"><span class="n">2.3.5</span> <a href="moves.html#s-2.3.5">Making and Unmaking Moves</a></li>
+<li class="l1"><span class="n">2.4</span> <a href="tests.html">Testing with Random Games</a></li>
+<li class="l2"><span class="n">2.4.1</span> <a href="tests.html#s-2.4.1">Testing by Observing Random Games</a></li>
+<li class="l2"><span class="n">2.4.2</span> <a href="tests.html#s-2.4.2">Differential Testing and Property-Based Testing</a></li>
+<li class="l2"><span class="n">2.4.3</span> <a href="performance.html">Performance Testing</a></li>
+<li class="l1"><span class="n">2.5</span> <a href="code.html">What’s Next</a></li>
+<li class="l1"><span class="n">2.6</span> <a href="code.html#s-2.6">Complete Board Game Code</a></li>
+<li class="l0" id="players"><span class="n">3</span> Artificial Players (to come)</li>
+<li class="l0"><a href="references.html">Acronyms, bibliography</a></li></ul>
+````

@@ -6,6 +6,7 @@
 # Usage:
 #   make pdf        - Full build with bibliography
 #   make pdf-fr     - The same in French (book-fr.pdf, from the comments of book.tex)
+#   make web        - The pages of the site (site/book, site/fr/book), after pdf and pdf-fr
 #   make quick      - Fast build without bibliography
 #   make view       - Open PDF in viewer
 #   make clean      - Remove build artifacts
@@ -77,6 +78,12 @@ pdf: figures
 pdf-fr:
 	@$(PYTHON) french.py --quiet
 	@$(MAKE) pdf MAIN=$(MAIN)-fr
+
+# The HTML version, for the site
+.PHONY: web
+web:
+	@$(PYTHON) french.py --quiet
+	@$(PYTHON) web_pages.py
 
 # Quick build without bibliography (faster)
 quick:
@@ -240,6 +247,7 @@ help:
 	@echo "$(GREEN)Main Targets:$(NO_COLOR)"
 	@echo "  make pdf          - Full build with bibliography (recommended)"
 	@echo "  make pdf-fr       - The French version, book-fr.pdf"
+	@echo "  make web          - The HTML version, in ../site (after pdf and pdf-fr)"
 	@echo "  make quick        - Fast build without bibliography"
 	@echo "  make view         - Open PDF in default viewer"
 	@echo "  make clean        - Remove build artifacts (keep PDF)"

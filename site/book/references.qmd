@@ -1,0 +1,31 @@
+---
+title: "References"
+---
+
+````{=html}
+<p class="book"><a href="index.html">Yolah Board Game</a></p>
+<div class="text">
+<h2>Acronyms</h2>
+<dl class="ac"><dt id="ac-bmi2">BMI2</dt><dd>Bit Manipulation Instruction Set 2</dd><dt id="ac-ilp">ILP</dt><dd>Instruction Level Parallelism</dd><dt id="ac-ipc">IPC</dt><dd>Instructions Per Cycle</dd><dt id="ac-llc">LLC</dt><dd>Last Level Cache</dd><dt id="ac-mlp">MLP</dt><dd>Memory Level Parallelism</dd><dt id="ac-smt">SMT</dt><dd>Satisfiability Modulo Theories</dd><dt id="ac-z3">Z3</dt><dd>Z3 Theorem Prover</dd></dl>
+<h2>Bibliography</h2>
+<ol class="bib"><li id="ref-anthropic2025claude">Anthropic. <em>Claude Opus 4.6</em>. <a href="https://www.anthropic.com/claude">https://www.anthropic.com/claude</a>. Large Language Model. 2026.</li>
+<li id="ref-cppreference">cppreference.com. <em>C++ Reference</em>. Accessed: 2025-01-28. 2025. <a href="https://en.cppreference.com/">https://en.cppreference.com/</a>.</li>
+<li id="ref-stockfish2025">Stockfish Team. <em>Stockfish: Open Source Chess Engine</em>. <a href="https://stockfishchess.org/">https://stockfishchess.org/</a>. Accessed: 2025-01-28. 2025.</li>
+<li id="ref-kannan2008magicbitboards">Pradyumna Kannan. <em>Magic Move-Bitboard Generation in Computer Chess</em>. <a href="http://pradu.us/old/Nov27_2008/Buzz/research/magic/Bitboards.pdf">http://pradu.us/old/Nov27_2008/Buzz/research/magic/Bitboards.pdf</a>. Accessed: 2025-01-28. 2008.</li>
+<li id="ref-kroening2016decision">Daniel Kroening and Ofer Strichman. <em>Decision Procedures: An Algorithmic Point of View</em>. 2nd. Texts in Theoretical Computer Science. An EATCS Series. Springer-Verlag. 2016. ISBN: 978-3-662-50496-3.</li>
+<li id="ref-biere2021handbook">Armin Biere, Marijn Heule, Hans van Maaren, and Toby Walsh, eds. <em>Handbook of Satisfiability</em>. 2nd. Vol. 336. Frontiers in Artificial Intelligence and Applications. IOS Press. 2021. ISBN: 978-1-64368-160-3.</li>
+<li id="ref-moura2008z3">Leonardo de Moura and Nikolaj Bjørner. “Z3: An Efficient SMT Solver”. In: <em>Tools and Algorithms for the Construction and Analysis of Systems (TACAS)</em>. Vol. 4963. Lecture Notes in Computer Science. Springer. 2008, pp. 337–340.</li>
+<li id="ref-googlebenchmark2025">Google. <em>Google Benchmark: A microbenchmark support library</em>. <a href="https://github.com/google/benchmark">https://github.com/google/benchmark</a>. C++ microbenchmarking library. 2025.</li>
+<li id="ref-warren2012hackersdelight">Henry S. Warren. <em>Hacker’s Delight</em>. 2nd. Addison-Wesley Professional. 2012. ISBN: 978-0321842688.</li>
+<li id="ref-claessen2000quickcheck">Koen Claessen and John Hughes. “QuickCheck: a lightweight tool for random testing of Haskell programs”. In: <em>Proceedings of the fifth ACM SIGPLAN international conference on Functional programming</em>. ACM. 2000, pp. 268–279.</li>
+<li id="ref-mckeeman1998differential">William M McKeeman. “Differential testing for software”. In: <em>Digital Technical Journal</em>. Vol. 10. 1. Digital Equipment Corporation. 1998, pp. 100–107.</li>
+<li id="ref-perf">Linux Kernel Developers. <em>perf: Linux profiling with performance counters</em>. <a href="https://perf.wiki.kernel.org/">https://perf.wiki.kernel.org/</a>. Accessed: 2025-01-21. 2025.</li>
+<li id="ref-flamegraph">Brendan Gregg. <em>FlameGraph: Stack trace visualizer</em>. <a href="https://github.com/brendangregg/FlameGraph">https://github.com/brendangregg/FlameGraph</a>. Includes stackcollapse-perf.pl. Accessed: 2025-01-21. 2011.</li>
+<li id="ref-intelsdm">Intel Corporation. <em>Intel® 64 and IA-32 Architectures Software Developer’s Manual</em>. Vol. 3B. <a href="https://www.intel.com/content/www/us/en/developer/articles/technical/intel-sdm.html">https://www.intel.com/content/www/us/en/developer/articles/technical/intel-sdm.html</a>. Chapter 20: Performance Monitoring. 2024.</li>
+<li id="ref-bakhvalov2024">Denis Bakhvalov. <em>Performance Analysis and Tuning on Modern CPUs</em>. 2nd. <a href="https://book.easyperf.net/perf_book">https://book.easyperf.net/perf_book</a>. Accessed: 2025-01-28. 2024.</li>
+<li id="ref-pikus2021">Fedor G. Pikus. <em>The Art of Writing Efficient Programs</em>. Packt Publishing. 2021. ISBN: 978-1800208117.</li>
+<li id="ref-algorithmica">Sergey Kulikov. <em>Algorithms for Modern Hardware</em>. Accessed: 2025-01-28. 2022. <a href="https://en.algorithmica.org/hpc/">https://en.algorithmica.org/hpc/</a>.</li>
+<li id="ref-inteltma">Ahmad Yasin. <em>A Top-Down Method for Performance Analysis and Counters Architecture</em>. IEEE International Symposium on Performance Analysis of Systems and Software (ISPASS). Intel Corporation. 2014.</li></ol>
+</div>
+<nav class="pages"><a rel="prev" href="code.html">← 2.5 What’s Next</a></nav>
+````

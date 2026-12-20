@@ -1,0 +1,35 @@
+---
+title: "Le jeu Yolah"
+description: "Construire un jeu à deux joueurs à information parfaite et des joueurs artificiels"
+---
+
+````{=html}
+<p class="sub-title">Construire un jeu à deux joueurs à information parfaite et des joueurs artificiels</p>
+<p>Pascal Garcia · <a href="../../files/yolah-livre.pdf">Le PDF</a></p>
+<p class="motto">C’est en forgeant qu’on devient forgeron</p>
+<p class="motto"><em>À Sarah, Hugo et Célya</em> <span style="color:red">♥</span></p>
+<h2>Table des matières</h2>
+<ul class="toc"><li class="l0"><span class="n">1</span> <a href="introduction.html">Introduction</a></li>
+<li class="l1"><span class="n">1.1</span> <a href="introduction.html#s-1.1">Le jeu Yolah</a></li>
+<li class="l2"><span class="n">1.1.1</span> <a href="introduction.html#s-1.1.1">Les règles du jeu</a></li>
+<li class="l2"><span class="n">1.1.2</span> <a href="introduction.html#s-1.1.2">Caractéristiques intéressantes de Yolah pour développer des IA</a></li>
+<li class="l2"><span class="n">1.1.3</span> <a href="introduction.html#s-1.1.3">Exemple de partie</a></li>
+<li class="l1"><span class="n">1.2</span> <a href="introduction.html#s-1.2">La suite</a></li>
+<li class="l0"><span class="n">2</span> <a href="engine.html">Moteur du jeu</a></li>
+<li class="l1"><span class="n">2.1</span> <a href="engine.html#s-2.1">Structures de données</a></li>
+<li class="l1"><span class="n">2.2</span> <a href="game-over.html">Test de fin de partie</a></li>
+<li class="l1"><span class="n">2.3</span> <a href="magic-hashing.html">Génération des coups possibles des pièces</a></li>
+<li class="l2"><span class="n">2.3.1</span> <a href="magic-hashing.html#s-2.3.1">Fonction de hachage parfait magique</a></li>
+<li class="l2"><span class="n">2.3.2</span> <a href="magic-bitboards.html">Magic bitboards pour les coups des pièces</a></li>
+<li class="l2"><span class="n">2.3.3</span> <a href="moves.html">Représentation d’un coup</a></li>
+<li class="l2"><span class="n">2.3.4</span> <a href="moves.html#s-2.3.4">Liste des coups pour une configuration donnée du plateau</a></li>
+<li class="l2"><span class="n">2.3.5</span> <a href="moves.html#s-2.3.5">Jouer et déjouer les coups</a></li>
+<li class="l1"><span class="n">2.4</span> <a href="tests.html">Tests avec des parties aléatoires</a></li>
+<li class="l2"><span class="n">2.4.1</span> <a href="tests.html#s-2.4.1">Tests par observation de parties aléatoires</a></li>
+<li class="l2"><span class="n">2.4.2</span> <a href="tests.html#s-2.4.2">Tests différentiels et tests basés sur les propriétés</a></li>
+<li class="l2"><span class="n">2.4.3</span> <a href="performance.html">Tests de performance</a></li>
+<li class="l1"><span class="n">2.5</span> <a href="code.html">La suite</a></li>
+<li class="l1"><span class="n">2.6</span> <a href="code.html#s-2.6">Code complet du plateau de jeu</a></li>
+<li class="l0" id="players"><span class="n">3</span> Joueurs artificiels (à venir)</li>
+<li class="l0"><a href="references.html">Acronymes, bibliographie</a></li></ul>
+````

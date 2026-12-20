@@ -5,14 +5,14 @@ description: "Effective techniques for implementing board games and artificial p
 
 *Yolah Board Game: Building a Two-Player Perfect-Information Game and Artificial Players*
 
-The PDF is [in English](files/yolah-book.pdf) and [in French](files/yolah-livre.pdf). We wrote the book in French (easier for us) and asked an AI assistant (Claude) to translate it for us.
+Read it [in the browser](book/index.qmd), or in PDF: [in English](files/yolah-book.pdf), [in French](files/yolah-livre.pdf). We wrote the book in French (easier for us) and asked an AI assistant (Claude) to translate it for us.
 
 We have done our best with our current knowledge (*ars longa, vita brevis*) to implement our game and the associated artificial players. But like any good scientist, you should look at our work with a critical eye.
 
 ## What is written
 
-1. **Introduction.** We describe the rules of the game, then explain why we chose these rules and give an example of a game between two artificial players.
-2. **Game Engine.** We study the implementation of the Yolah game in C++. This implementation is designed to be efficient because it is important for the artificial players to be able to play many games per second; their level of play depends on it.
+1. [**Introduction.**](book/introduction.qmd) We describe the rules of the game, then explain why we chose these rules and give an example of a game between two artificial players.
+2. [**Game Engine.**](book/engine.qmd) We study the implementation of the Yolah game in C++. This implementation is designed to be efficient because it is important for the artificial players to be able to play many games per second; their level of play depends on it.
 
 ## What's next
 
@@ -24,7 +24,5 @@ With this implementation, we will be able to develop increasingly capable artifi
 - our last and strongest AI, which uses a neural network instead of heuristics. This neural network is trained on a set of games played by the previous artificial player.
 
 We will then evaluate all these AIs by having them compete against each other in a tournament. New chapters will be announced in the [news](index.qmd#news).
-
-We are also preparing a version of the book to read in the browser, with the same text and interactive boards.
 
 Happy reading!

@@ -102,9 +102,9 @@ function show(host) {
   board.draw(y, selected);
 }
 
-// A game: against the small player, or two people.
+// A game against the small player.
 function play(host) {
-  let y, selected, passed, busy = false, alone = true, round = 0;
+  let y, selected, passed, busy = false, round = 0;
   const board = new Board(host, sq => {
     if (busy || y.over) return;
     if (selected >= 0 && y.reach(selected).includes(sq)) return move(selected, sq);
@@ -113,10 +113,8 @@ function play(host) {
   });
   const [d, status] = bar(host);
   button(t('New game', 'Nouvelle partie'), d, start);
-  const mode = button('', d, () => { alone = !alone; start(); });
   function start() {
     y = new Yolah(); selected = -1; passed = false; busy = false; round++;
-    mode.textContent = alone ? t('Play with a friend', 'Jouer à deux') : t('Play against the page', 'Jouer contre la page');
     refresh();
   }
   function move(from, to) {
@@ -126,7 +124,7 @@ function play(host) {
     passed = !y.over && y.turn === side;
     refresh();
     board.slide(from, to);
-    if (alone && !y.over && y.turn === WHITE) {
+    if (!y.over && y.turn === WHITE) {
       busy = true;
       const r = round;
       setTimeout(() => {
@@ -141,7 +139,6 @@ function play(host) {
     const [, b, w] = y.score, black = t('Black', 'Les Noirs'), white = t('White', 'Les Blancs');
     const pass = passed ? (y.turn === BLACK ? white : black) + t(' cannot move and passes. ', ' ne peuvent plus jouer et passent. ') : '';
     status.textContent = points(b, w) + '. ' + pass + (y.over ? (b === w ? t('A draw.', 'Égalité.') : (b > w ? black : white) + t(' wins.', ' gagnent.'))
-      : !alone ? t(`${y.turn === BLACK ? 'Black' : 'White'} to move.`, `Aux ${y.turn === BLACK ? 'Noirs' : 'Blancs'} de jouer.`)
       : y.turn === BLACK ? t('Click a black piece, then a square.', 'Cliquez sur un pion noir, puis sur une case.') : t('White is thinking…', 'Les Blancs réfléchissent…'));
   }
   start();
