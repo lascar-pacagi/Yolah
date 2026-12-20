@@ -20,24 +20,29 @@ sub, sup { line-height: 0; }
 .text figure.sub { margin: 0; min-width: 0; } .sub img { margin: auto; width: 100% !important; }
 .figure > img { margin: 0 auto; } .sub:has(img) figcaption { font-size: .8rem; }
 .text .bb { display: table; margin: 0 auto; font: .85rem/1.05 Menlo, Consolas, monospace; }
-.bb td { width: 2rem; height: 2rem; padding: .1rem; border: 1px solid #555; text-align: center; vertical-align: middle; } .bb td:first-child { width: 1.4rem; }
+.bb td { width: 2rem; height: 2rem; padding: .1rem; border: 1px solid light-dark(#555, #7d776d); text-align: center; vertical-align: middle; } .bb td:first-child { width: 1.4rem; }
 .bb tr:last-child td { border: 0; height: 1.4rem; } .bb tr:last-child td:first-child, .bb td:first-child { background: none; }
 .bb .math { font-size: .7rem; } .bb small { font-size: .6rem; color: var(--soft); } .bb.small { font-size: .75rem; } .bb.small td { width: 1.35rem; height: 1.35rem; } .bb.small small { font-size: .7rem; color: inherit; }
 .perf { display: block; overflow-x: auto; font-family: Menlo, Consolas, monospace; font-size: .8rem; margin: 0; } .perf td { border: 0; padding: .1rem .7rem; white-space: nowrap; } .perf td:first-child { text-align: right; } .perf td[colspan] { text-align: left; } .perf code { background: none; }
 
+.bb td[style], .bb td[style] small { color: #222; }   /* the shaded square */
+.perf { color-scheme: light; background: #fff; color: #222; }   /* the colours of the PDF */
+@media (prefers-color-scheme: dark) { :root:not([data-theme=light]) .text img { filter: brightness(.85); } }
+[data-theme=dark] .text img { filter: brightness(.85); }
+
 /* Code */
 .text :not(pre) > code { white-space: pre-wrap; }
-.text pre { line-height: 1.4; margin: 1rem 0; } .text pre.code { background: #fafafa; border: solid #bbb; border-width: 1px 0; }
+.text pre { line-height: 1.4; margin: 1rem 0; } .text pre.code { background: light-dark(#fafafa, #201e1b); border: solid light-dark(#bbb, #55514a); border-width: 1px 0; }
 .text pre code { font-size: .8rem; overflow-wrap: normal; background: none; }
-.num .l { counter-increment: line; } .num .l::before { content: counter(line); display: inline-block; width: 2.6em; margin: 0 1em 0 -.6em; text-align: right; color: #767676; user-select: none; }
+.num .l { counter-increment: line; } .num .l::before { content: counter(line); display: inline-block; width: 2.6em; margin: 0 1em 0 -.6em; text-align: right; color: light-dark(#767676, #8f8a80); user-select: none; }
 
 /* The interactive additions (js/book.js) */
-.try { background: #f7f3ec; border: 1px solid #d9c7ab; border-radius: 4px; padding: .4rem 1rem 1rem; margin: 1.8rem 0; } .try .t { font: 700 1rem var(--sans); margin: .5rem 0 0; } .try > p { margin: .4rem 0; }
-.try button { background: #fff; } .try button[aria-pressed=true] { background: #6b4423; border-color: #6b4423; color: #fff; }
+.try { background: light-dark(#f7f3ec, #24201a); border: 1px solid light-dark(#d9c7ab, #5a4a35); border-radius: 4px; padding: .4rem 1rem 1rem; margin: 1.8rem 0; } .try .t { font: 700 1rem var(--sans); margin: .5rem 0 0; } .try > p { margin: .4rem 0; }
+.try button { background: var(--back); } .try button[aria-pressed=true] { background: light-dark(#6b4423, #d8b27e); border-color: light-dark(#6b4423, #d8b27e); color: light-dark(#fff, #222); }
 .pair { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; margin: .8rem 0; } .side { flex: 1 1 17rem; min-width: 0; }
 .yolah-board .bit { font: 2.3px var(--sans); fill: #1b1b1b; pointer-events: none; } .yolah-board .light-bit { fill: #fff; } .yolah-board .middle { text-anchor: middle; }
 .text .bits { display: table; margin: 0 auto; border-collapse: separate; border-spacing: 2px; font: 1rem Menlo, Consolas, monospace; } .bits th, .bits td { border: 0; padding: 0; width: 1.75rem; height: 1.75rem; text-align: center; vertical-align: middle; } .bits th { font-size: .75rem; color: var(--soft); }
-.bits tbody td { background: #fff; color: #767676; cursor: pointer; user-select: none; } .bits tbody td:hover { box-shadow: 0 0 0 1px var(--link); } .bits .one { color: #000; font-weight: 700; } .bits tbody .last { background: #f3d95b; color: #000; }
+.bits tbody td { background: light-dark(#fff, #35302a); color: light-dark(#767676, #a39d92); cursor: pointer; user-select: none; } .bits tbody td:hover { box-shadow: 0 0 0 1px var(--link); } .bits .one { color: light-dark(#000, #fff); font-weight: 700; } .bits tbody .last { background: #f3d95b; color: #000; }
 .try dl { margin: .6rem 0 1rem; font-size: .9rem; } .try dt { float: left; clear: left; width: 7rem; margin: 0; font-weight: 400; color: var(--soft); } .try dd { margin: 0 0 .35rem 7rem; min-height: 1.4em; } .try dd code { background: none; padding: 0; } .text .try dd:first-of-type code { overflow-wrap: normal; }
 
 /* Contents, next page */
@@ -52,38 +57,38 @@ sub, sup { line-height: 0; }
 }
 
 /* The colours of the code in the PDF (the style "friendly" of Pygments, as minted) */
-.text code .c, .text code .ch, .text code .cm, .text code .cpf, .text code .c1 { color: #60A0B0; font-style: italic }
+.text code .c, .text code .ch, .text code .cm, .text code .cpf, .text code .c1 { color: light-dark(#60A0B0, #78aebc); font-style: italic }
 .text code .err { border: 1px solid #F00 }
-.text code .k, .text code .kc, .text code .kd, .text code .kn, .text code .kr, .text code .ow { color: #007020; font-weight: bold }
-.text code .o { color: #666 }
-.text code .cp, .text code .kp, .text code .nb, .text code .ne, .text code .bp { color: #007020 }
-.text code .cs { color: #60A0B0; background-color: #FFF0F0 }
-.text code .gd { color: #A00000 }
+.text code .k, .text code .kc, .text code .kd, .text code .kn, .text code .kr, .text code .ow { color: light-dark(#007020, #2fbc57); font-weight: bold }
+.text code .o { color: light-dark(#666, #a6a6a6) }
+.text code .cp, .text code .kp, .text code .nb, .text code .ne, .text code .bp { color: light-dark(#007020, #2fbc57) }
+.text code .cs { color: light-dark(#60A0B0, #78aebc); background-color: light-dark(#FFF0F0, #3a2424) }
+.text code .gd { color: light-dark(#A00000, #e38e8e) }
 .text code .ge { font-style: italic }
 .text code .ges { font-weight: bold; font-style: italic }
-.text code .gr { color: #F00 }
-.text code .gh { color: #000080; font-weight: bold }
-.text code .gi { color: #00A000 }
-.text code .go { color: #888 }
-.text code .gp { color: #C65D09; font-weight: bold }
+.text code .gr { color: light-dark(#F00, #e28d8d) }
+.text code .gh { color: light-dark(#000080, #9d9de7); font-weight: bold }
+.text code .gi { color: light-dark(#00A000, #2fbd2f) }
+.text code .go { color: light-dark(#888, #a4a4a4) }
+.text code .gp { color: light-dark(#C65D09, #d89762); font-weight: bold }
 .text code .gs { font-weight: bold }
-.text code .gu { color: #800080; font-weight: bold }
-.text code .gt { color: #04D }
-.text code .kt { color: #902000 }
-.text code .m, .text code .mb, .text code .mf, .text code .mh, .text code .mi, .text code .mo, .text code .il { color: #40A070 }
-.text code .s, .text code .na, .text code .sa, .text code .sb, .text code .sc, .text code .dl, .text code .s2, .text code .sh, .text code .s1 { color: #4070A0 }
-.text code .nc, .text code .nn { color: #0E84B5; font-weight: bold }
-.text code .no { color: #60ADD5 }
-.text code .nd { color: #555; font-weight: bold }
-.text code .ni { color: #D55537; font-weight: bold }
-.text code .nf, .text code .fm { color: #06287E }
-.text code .nl { color: #002070; font-weight: bold }
-.text code .nt { color: #062873; font-weight: bold }
-.text code .nv, .text code .vc, .text code .vg, .text code .vi, .text code .vm { color: #BB60D5 }
-.text code .w { color: #BBB }
-.text code .sd { color: #4070A0; font-style: italic }
-.text code .se { color: #4070A0; font-weight: bold }
-.text code .si { color: #70A0D0; font-style: italic }
-.text code .sx { color: #C65D09 }
-.text code .sr { color: #235388 }
-.text code .ss { color: #517918 }
+.text code .gu { color: light-dark(#800080, #e085e0); font-weight: bold }
+.text code .gt { color: light-dark(#04D, #8aa5e2) }
+.text code .kt { color: light-dark(#902000, #df937d) }
+.text code .m, .text code .mb, .text code .mf, .text code .mh, .text code .mi, .text code .mo, .text code .il { color: light-dark(#40A070, #4cb782) }
+.text code .s, .text code .na, .text code .sa, .text code .sb, .text code .sc, .text code .dl, .text code .s2, .text code .sh, .text code .s1 { color: light-dark(#4070A0, #83a8cd) }
+.text code .nc, .text code .nn { color: light-dark(#0E84B5, #55afd4); font-weight: bold }
+.text code .no { color: light-dark(#60ADD5, #60add5) }
+.text code .nd { color: light-dark(#555, #a4a4a4); font-weight: bold }
+.text code .ni { color: light-dark(#D55537, #df917f); font-weight: bold }
+.text code .nf, .text code .fm { color: light-dark(#06287E, #8ca5e2) }
+.text code .nl { color: light-dark(#002070, #8da5e2); font-weight: bold }
+.text code .nt { color: light-dark(#062873, #8ca7e2); font-weight: bold }
+.text code .nv, .text code .vc, .text code .vg, .text code .vi, .text code .vm { color: light-dark(#BB60D5, #ce8ce1) }
+.text code .w { color: light-dark(#BBB, #bbbbbb) }
+.text code .sd { color: light-dark(#4070A0, #83a8cd); font-style: italic }
+.text code .se { color: light-dark(#4070A0, #83a8cd); font-weight: bold }
+.text code .si { color: light-dark(#70A0D0, #7faad5); font-style: italic }
+.text code .sx { color: light-dark(#C65D09, #d89762) }
+.text code .sr { color: light-dark(#235388, #7baadd) }
+.text code .ss { color: light-dark(#517918, #7db52d) }

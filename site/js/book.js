@@ -24,7 +24,7 @@ function bitboards(box) {
   let set = sets[0], last = -1;
 
   node('p', box, t('Click a square, or a bit, to change it. Bit 0 (a1) is the last one of the number: each line is read from h to a.',
-    'Cliquez sur une case, ou sur un bit, pour changer sa valeur. Le bit 0 (a1) est le dernier du nombre : chaque ligne se lit de h à a.'));
+    'Cliquez sur une case, ou sur un bit, pour changer sa valeur. Le bit 0 (a1) est le dernier du nombre\u00a0: chaque ligne se lit de h à a.'));
   const choices = node('div', box, '', 'board-bar');
   for (const s of sets) {
     s.button = node('button', choices, s.label);
@@ -79,7 +79,7 @@ function bitboards(box) {
     for (const s of sets) s.button.setAttribute('aria-pressed', s === set);
     const count = bits.filter(b => b === '1').length;
     status.textContent = last < 0 ? t(`${count} ${count === 1 ? 'bit' : 'bits'} set to 1.`, `${count} ${count > 1 ? 'bits' : 'bit'} à 1.`)
-      : t(`Square ${name(last)}: bit ${last} is now ${bits[last]}.`, `Case ${name(last)} : le bit ${last} vaut maintenant ${bits[last]}.`);
+      : t(`Square ${name(last)}: bit ${last} is now ${bits[last]}.`, `Case ${name(last)}\u00a0: le bit ${last} vaut maintenant ${bits[last]}.`);
     lines.bin.replaceChildren('0b', ...binary(set.bits).match(/.{8}/g).flatMap((b, i) => i ? ["'", document.createElement('wbr'), b] : [b]));
     lines.hex.textContent = '0x' + set.bits.toString(16).padStart(16, '0');
     lines.dec.textContent = set.bits.toLocaleString(document.documentElement.lang);

@@ -1,17 +1,41 @@
 -- The top and the bottom of every page, in its language: the name of the site, the links
 -- between the pages, and the link to the same page in the other language.
 local TEXT = {
-  en = { subtitle = "A new board game and its artificial players, by Pascal Garcia", sponsor = "Sponsor", other = "Français",
+  en = { subtitle = "A new board game and its artificial players, by Pascal Garcia", sponsor = "Sponsor", other = "Français", dark = "Dark mode", light = "Light mode",
     links = { {"Rules", "rules.qmd"}, {"Application", "features.qmd"}, {"Download", "download.qmd"}, {"Book", "book.qmd"}, {"Contribute", "contribute.qmd"} },
     app = { {"Overview", "features.qmd"}, {"Puzzles", "puzzles.qmd"}, {"Campaign", "campaign.qmd"}, {"The Exploit", "score.qmd"} },
     foot = { {"News", "index.qmd#news"}, {"Report a bug", "contribute.qmd#report-a-bug"}, {"Send a puzzle", "contribute.qmd#send-a-puzzle"}, {"Credits", "credits.qmd"} }, source = "Source code" },
-  fr = { subtitle = "Un nouveau jeu de plateau et ses joueurs artificiels, par Pascal Garcia", sponsor = "Soutenir", other = "English",
+  fr = { subtitle = "Un nouveau jeu de plateau et ses joueurs artificiels, par Pascal Garcia", sponsor = "Soutenir", other = "English", dark = "Mode sombre", light = "Mode clair",
     links = { {"Règles", "rules.qmd"}, {"Application", "features.qmd"}, {"Télécharger", "download.qmd"}, {"Livre", "book.qmd"}, {"Contribuer", "contribute.qmd"} },
     app = { {"Présentation", "features.qmd"}, {"Puzzles", "puzzles.qmd"}, {"Campagne", "campaign.qmd"}, {"L'Exploit", "score.qmd"} },
     foot = { {"Nouvelles", "index.qmd#nouvelles"}, {"Signaler un bug", "contribute.qmd#signaler-un-bug"}, {"Envoyer un puzzle", "contribute.qmd#envoyer-un-puzzle"}, {"Crédits", "credits.qmd"} }, source = "Code source" },
 }
 
+-- Light or dark: as the system, unless the reader has chosen. Read in the head, before the page is drawn.
+local THEME = [[<script>
+(() => {
+  const root = document.documentElement, system = matchMedia('(prefers-color-scheme: dark)');
+  const now = () => root.dataset.theme || (system.matches ? 'dark' : 'light');
+  const label = () => document.querySelectorAll('.theme').forEach(b => {
+    b.textContent = now() === 'dark' ? '☀' : '☾';
+    b.title = b.dataset[now()];
+    b.setAttribute('aria-label', b.title);
+  });
+  try { const t = localStorage.getItem('theme'); if (t === 'dark' || t === 'light') root.dataset.theme = t; } catch { }
+  document.addEventListener('DOMContentLoaded', label);
+  system.addEventListener('change', label);
+  document.addEventListener('click', e => {
+    if (!e.target.closest('.theme')) return;
+    const t = now() === 'dark' ? 'light' : 'dark', same = t === (system.matches ? 'dark' : 'light');
+    if (same) delete root.dataset.theme; else root.dataset.theme = t;
+    try { if (same) localStorage.removeItem('theme'); else localStorage.setItem('theme', t); } catch { }
+    label();
+  });
+})();
+</script>]]
+
 function Pandoc(doc)
+  quarto.doc.include_text("in-header", THEME)
   local path = quarto.doc.input_file:gsub("\\", "/")
   local file = path:match("([^/]+)$")
   local folder = path:match("/site/(.*)[^/]*$"):match("^(.*/)") or ""   -- "", "fr/", "book/" or "fr/book/"
@@ -30,7 +54,8 @@ function Pandoc(doc)
   local name = home and pandoc.Header(1, "Yolah") or pandoc.Para{ pandoc.Link("Yolah", dir .. "index.qmd") }
   local other = pandoc.Link(t.other, (lang == "fr" and "/" or "/fr/") .. book .. file)
   local sponsor = pandoc.Link("♥ " .. t.sponsor, dir .. "support.qmd", "", { class = "sponsor" })
-  local top = pandoc.Div({ pandoc.Div({ name }, { class = "site-name" }), pandoc.Div({ pandoc.Plain{ other, sponsor } }, { class = "corner" }), pandoc.Para{ pandoc.Emph(t.subtitle) },
+  local theme = pandoc.RawInline("html", '<button type="button" class="theme" data-light="' .. t.dark .. '" data-dark="' .. t.light .. '"></button>')
+  local top = pandoc.Div({ pandoc.Div({ name }, { class = "site-name" }), pandoc.Div({ pandoc.Plain{ theme, other, sponsor } }, { class = "corner" }), pandoc.Para{ pandoc.Emph(t.subtitle) },
     pandoc.Div({ pandoc.Plain(row(t.links)) }, { class = "links", role = "navigation" }) }, { class = "masthead" })
   local foot = pandoc.List(t.foot)
   foot:insert{ t.source, "https://github.com/lascar-pacagi/Yolah" }
