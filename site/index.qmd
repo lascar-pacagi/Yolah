@@ -6,10 +6,11 @@ pagetitle: "Yolah by Pascal Garcia"
 *Yolah* is a game for two on a chessboard. Each side has four pieces that move like a queen, and every square a piece leaves becomes a hole. The board shrinks, and whoever makes the most moves wins. The [rules](rules.qmd) take two minutes to learn.
 
 ```{=html}
-<div class="hero" data-hero-board role="group" aria-label="The board of Yolah, in 3D">
+<div class="hero" data-board="watch">
   <div class="board-bar">
+    <button type="button" data-game>Play</button>
     <button type="button" data-play>Watch a game</button>
-    <button type="button" data-reset hidden>Initial position</button>
+    <button type="button" data-reset hidden>Start over</button>
     <output data-score>Initial position</output>
   </div>
 </div>
@@ -19,36 +20,27 @@ I created this project to develop artificial players for a new game, from the si
 
 ***
 
-## News
+## The book
 
-- **December 2026**: this site is being built. I will announce the new versions, the new chapters of the book and the new puzzles here.
+I am writing a book that builds the game and its players step by step in C++: the board as 64-bit integers, move generation, testing and performance, then the artificial players.
 
-***
-
-## The game
-
-- [The rules](rules.qmd), with a small board to try them.
-- [The puzzles](puzzles.qmd): 42 positions to solve.
-- [The campaign](campaign.qmd): beat every AI, from the weakest to the strongest, six times over.
-- [Your score, the Exploit](score.qmd): one number that says what your best win is worth.
+Read it [in English](files/yolah-book.pdf) or [in French](files/yolah-livre.pdf) (PDF), or see [what is written so far](book.qmd).
 
 ***
 
 ## The application
 
-Yolah runs on Windows, macOS and Linux. It has twelve opponents, eighteen boards, lessons, a campaign, puzzles and their editor, and a course on how each AI thinks.
+The application runs on Windows, macOS and Linux. Its first version is not published yet. You play against twelve AIs, and each has a course that explains how it thinks. There are also [puzzles](puzzles.qmd) with their editor, [a campaign](campaign.qmd), and [a score](score.qmd) for your wins.
 
 ![Space, one of the eighteen boards.](img/game-space.webp){fig-alt="A game of Yolah in the application: robots and figurines on a metal board dotted with black holes, the Earth behind."}
 
-See [what it does](features.qmd), and [how to download and launch it](download.qmd).
+[More on the application](features.qmd)
 
 ***
 
-## The book
+## News
 
-I write a book that builds the game and its players step by step in C++: the board as 64-bit integers, the generation of the moves, the tests and the performance, then the artificial players.
-
-Read it [in English](files/yolah-book.pdf) or [in French](files/yolah-livre.pdf) (PDF), or see [what is written so far](book.qmd).
+- **December 2026**: this site is being built. I will announce the new versions, the new chapters of the book and the new puzzles here.
 
 ***
 

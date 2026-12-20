@@ -1,6 +1,6 @@
 ---
 title: "The campaign"
-description: "Twelve opponents, six levels, and an armour to earn."
+description: "Twelve opponents, six levels, and a suit of armour to earn."
 ---
 
 Beat every AI in order, from the weakest to the strongest. The AIs have 2 seconds per move. There are no hints and no undo, but you can replay a game you lose.

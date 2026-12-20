@@ -4,6 +4,6 @@ title: "Credits"
 
 Yolah is a variant of the game Pingouins.
 
-In the application, the Pteranodon figurine is based on ["Pteranodon (Animated)"](https://sketchfab.com/3d-models/pteranodon-animated-7d7683df41d1405283f160e81a5dff1b) by [DogexorRexUwU](https://sketchfab.com/oscar.lopez.riviello), licensed under [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/). It was posed and rendered again as a figurine.
+In the application, the Pteranodon figurine is based on ["Pteranodon (Animated)"](https://sketchfab.com/3d-models/pteranodon-animated-7d7683df41d1405283f160e81a5dff1b) by [DogexorRexUwU](https://sketchfab.com/oscar.lopez.riviello), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). It was posed and rendered again as a figurine.
 
-This site uses [three.js](https://threejs.org) ([MIT](js/vendor/three.LICENSE.txt)) for the 3D board, and [Quarto](https://quarto.org).
+This site is made with [Quarto](https://quarto.org).

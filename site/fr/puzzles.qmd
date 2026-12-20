@@ -1,19 +1,19 @@
 ---
 title: "Les puzzles"
-description: "Des positions à résoudre, et un éditeur pour inventer les tiennes."
+description: "Des positions à résoudre, et un éditeur pour inventer les vôtres."
 ---
 
 Un puzzle, c'est une position, un objectif et un adversaire. L'application en contient 42. Chaque puzzle réussi ouvre le suivant.
 
-![Le puzzle du Tour de France : prends tes dix cibles, dans l'ordre.](../img/fr/puzzle.webp){fig-alt="Un plateau de marbre avec beaucoup de trous et dix cibles numérotées, fermées jusqu'à leur tour."}
+![Le puzzle du Tour de France : prenez vos dix cibles, dans l'ordre.](../img/fr/puzzle.webp){fig-alt="Un plateau de marbre avec beaucoup de trous et dix cibles numérotées, fermées jusqu'à leur tour."}
 
 ## Les objectifs
 
 - **Gagner**, parfois d'un nombre de points minimum.
-- **Prendre plus de cibles** que ton adversaire.
-- **Atteindre la première cible** avant ton adversaire.
-- **Prendre toutes tes cibles.** Elles peuvent être numérotées : les suivantes restent fermées, comme des murs, jusqu'à leur tour.
-- **Protéger tes rois** : les pions qui ne doivent pas être bloqués, pendant que tu essaies de bloquer ceux de ton adversaire.
+- **Prendre plus de cibles** que votre adversaire.
+- **Atteindre la première cible** avant votre adversaire.
+- **Prendre toutes vos cibles.** Elles peuvent être numérotées : les suivantes restent fermées, comme des murs, jusqu'à leur tour.
+- **Protéger vos rois** : les pions qui ne doivent pas être bloqués, pendant que vous essayez de bloquer ceux de votre adversaire.
 
 Une cible peut n'appartenir qu'à un seul camp. C'est alors un mur pour l'autre.
 
@@ -23,7 +23,7 @@ L'auteur du puzzle le choisit. Ce peut être une des IA, ou le solveur exact, qu
 
 ## Indices et médailles
 
-Le bouton Indice montre les bons coups. Quand tu termines un niveau, tu reçois une médaille qui dépend des indices demandés :
+Le bouton Indice montre les bons coups. Quand vous terminez un niveau, vous recevez une médaille qui dépend des indices demandés :
 
 | Médaille | Indices dans le niveau |
 |---|---|
@@ -31,12 +31,12 @@ Le bouton Indice montre les bons coups. Quand tu termines un niveau, tu reçois 
 | Argent | au plus un pour deux puzzles |
 | Bronze | plus |
 
-Seul ton meilleur essai de chaque puzzle compte : tu peux donc revenir chercher l'or.
+Seul votre meilleur essai de chaque puzzle compte : vous pouvez donc revenir chercher l'or.
 
-## Inventer les tiens
+## Inventer les vôtres
 
 ![L'éditeur de puzzles.](../img/fr/editor.webp){fig-alt="L'éditeur : les niveaux à gauche, le plateau et ses pinceaux au milieu, les règles du puzzle à droite."}
 
-L'éditeur te permet de peindre les trous, les pions et les cibles, de choisir l'objectif, l'adversaire et l'aspect du plateau. **Vérifier** lance le solveur exact sur ta position : il te dit si le puzzle peut être résolu, et avec quelle précision il faut jouer. Sur un plateau très ouvert, la preuve peut être longue.
+L'éditeur vous permet de peindre les trous, les pions et les cibles, de choisir l'objectif, l'adversaire et l'aspect du plateau. **Vérifier** lance le solveur exact sur votre position : il vous dit si le puzzle peut être résolu, et avec quelle précision il faut jouer. Sur un plateau très ouvert, la preuve peut être longue.
 
-**Exporter** crée ensuite un seul fichier. [Envoie-le-moi](contribute.qmd#envoyer-un-puzzle) : je l'ajouterai peut-être à l'application.
+**Exporter** crée ensuite un seul fichier. [Envoyez-le-moi](contribute.qmd#envoyer-un-puzzle) : je l'ajouterai peut-être à l'application.

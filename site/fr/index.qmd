@@ -6,16 +6,35 @@ pagetitle: "Yolah par Pascal Garcia"
 *Yolah* est un jeu pour deux joueurs sur un échiquier. Chaque camp a quatre pions qui se déplacent comme une dame, et chaque case qu'un pion quitte devient un trou. Le plateau rétrécit, et celui qui joue le plus de coups gagne. Les [règles](rules.qmd) s'apprennent en deux minutes.
 
 ```{=html}
-<div class="hero" data-hero-board role="group" aria-label="Le plateau de Yolah, en 3D">
+<div class="hero" data-board="watch">
   <div class="board-bar">
+    <button type="button" data-game>Jouer</button>
     <button type="button" data-play>Voir une partie</button>
-    <button type="button" data-reset hidden>Position initiale</button>
+    <button type="button" data-reset hidden>Recommencer</button>
     <output data-score>Position initiale</output>
   </div>
 </div>
 ```
 
-J'ai créé ce projet pour développer des joueurs artificiels pour un nouveau jeu, du plus simple, qui joue au hasard, à des programmes guidés par des réseaux de neurones. En chemin, c'est aussi devenu un jeu de puzzles : des positions à résoudre, et un éditeur pour inventer les tiens.
+J'ai créé ce projet pour développer des joueurs artificiels pour un nouveau jeu, du plus simple, qui joue au hasard, à des programmes guidés par des réseaux de neurones. En chemin, c'est aussi devenu un jeu de puzzles : des positions à résoudre, et un éditeur pour inventer les vôtres.
+
+***
+
+## Le livre
+
+J'écris un livre qui construit le jeu et ses joueurs pas à pas en C++ : le plateau en entiers de 64 bits, la génération des coups, les tests et les performances, puis les joueurs artificiels.
+
+Vous pouvez le lire [en français](../files/yolah-livre.pdf) ou [en anglais](../files/yolah-book.pdf) (PDF), ou voir [ce qui est déjà écrit](book.qmd).
+
+***
+
+## L'application
+
+L'application fonctionne sous Windows, macOS et Linux. Sa première version n'est pas encore publiée. Vous y jouez contre douze IA, et chacune a un cours qui explique comment elle réfléchit. Il y a aussi des [puzzles](puzzles.qmd) avec leur éditeur, [une campagne](campaign.qmd) et [un score](score.qmd) pour vos victoires.
+
+![L'espace, un des dix-huit plateaux.](../img/fr/game-space.webp){fig-alt="Une partie de Yolah dans l'application : des robots et des figurines sur un plateau de métal parsemé de trous noirs, la Terre derrière."}
+
+[En savoir plus sur l'application](features.qmd)
 
 ***
 
@@ -25,33 +44,6 @@ J'ai créé ce projet pour développer des joueurs artificiels pour un nouveau j
 
 ***
 
-## Le jeu
-
-- [Les règles](rules.qmd), avec un petit plateau pour les essayer.
-- [Les puzzles](puzzles.qmd) : 42 positions à résoudre.
-- [La campagne](campaign.qmd) : bats toutes les IA, de la plus faible à la plus forte, six fois de suite.
-- [Ton score, l'Exploit](score.qmd) : un nombre qui dit ce que vaut ta plus belle victoire.
-
-***
-
-## L'application
-
-Yolah fonctionne sous Windows, macOS et Linux. On y trouve douze adversaires, dix-huit plateaux, des leçons, une campagne, des puzzles et leur éditeur, et un cours sur la façon dont chaque IA réfléchit.
-
-![L'espace, un des dix-huit plateaux.](../img/fr/game-space.webp){fig-alt="Une partie de Yolah dans l'application : des robots et des figurines sur un plateau de métal parsemé de trous noirs, la Terre derrière."}
-
-Voir [ce qu'elle fait](features.qmd), et [comment la télécharger et la lancer](download.qmd).
-
-***
-
-## Le livre
-
-J'écris un livre qui construit le jeu et ses joueurs pas à pas en C++ : le plateau en entiers de 64 bits, la génération des coups, les tests et les performances, puis les joueurs artificiels.
-
-Tu peux le lire [en français](../files/yolah-livre.pdf) ou [en anglais](../files/yolah-book.pdf) (PDF), ou voir [ce qui est déjà écrit](book.qmd).
-
-***
-
 ## Participer
 
-Tu as trouvé un bug ? Inventé un puzzle ? [Envoie-le-moi](contribute.qmd) : un court formulaire suffit. Et si le projet te plaît, tu peux [le soutenir](support.qmd).
+Vous avez trouvé un bug ? Inventé un puzzle ? [Envoyez-le-moi](contribute.qmd) : un court formulaire suffit. Et si le projet vous plaît, vous pouvez [le soutenir](support.qmd).

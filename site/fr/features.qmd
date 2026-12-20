@@ -1,17 +1,17 @@
 ---
-title: "Ce que fait l'application"
-description: "Les adversaires, les plateaux, les leçons, l'analyse, et l'intérieur des IA."
+title: "L'application"
+description: "Les adversaires, les plateaux, les leçons, l'analyse et le fonctionnement des IA."
 ---
 
-L'application est en français et en anglais. Tu changes de langue en haut à droite du menu. Voir comment [la télécharger et la lancer](download.qmd).
+L'application est en français et en anglais. Vous changez de langue en haut à droite du menu. La première version n'est pas encore publiée : voir [comment la télécharger et la lancer](download.qmd).
 
 ## Jouer
 
-Joue contre une IA ou à deux sur le même ordinateur, ou regarde deux IA s'affronter. Tu choisis leur temps pour chaque coup, et tu peux donner un handicap à un camp : jusqu'à trois de ses pions enfermés dès le départ.
+Jouez contre une IA ou à deux sur le même ordinateur, ou regardez deux IA s'affronter. Vous choisissez leur temps pour chaque coup, et vous pouvez donner un handicap à un camp : jusqu'à trois de ses pions enfermés dès le départ.
 
-Pendant une partie, tu peux demander un indice, reprendre des coups, afficher une barre d'évaluation, ou suivre l'analyse du minimax le plus fort. Ces aides comptent dans [ton Exploit](score.qmd).
+Pendant une partie, vous pouvez demander un indice, reprendre des coups, afficher une barre d'évaluation, ou suivre l'analyse du minimax le plus fort. Ces aides font baisser [votre Exploit](score.qmd).
 
-![Minimax NNUE dev dans le jeu des vitraux.](../img/fr/game-stained-glass.webp){fig-alt="Le plateau des vitraux : des séraphins contre des figurines, des trous comme du verre brisé."}
+![Minimax NNUE dev sur le plateau des vitraux.](../img/fr/game-stained-glass.webp){fig-alt="Le plateau des vitraux : des séraphins contre des figurines, des trous comme du verre brisé."}
 
 ## Douze adversaires
 
@@ -44,7 +44,7 @@ Neuf courtes leçons sur le plateau enseignent les règles et les premières id�
 
 ## Campagne, pouvoirs et puzzles
 
-[La campagne](campaign.qmd) te fait affronter tous les adversaires et débloque les pouvoirs. [Les puzzles](puzzles.qmd) sont livrés avec un éditeur et un solveur exact.
+[La campagne](campaign.qmd) vous fait affronter tous les adversaires et débloque les pouvoirs. [Les puzzles](puzzles.qmd) sont livrés avec un éditeur et un solveur exact.
 
 ## Dix-huit plateaux
 

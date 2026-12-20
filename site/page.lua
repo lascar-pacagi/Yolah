@@ -1,14 +1,14 @@
 -- The top and the bottom of every page, in its language: the name of the site, the links
 -- between the pages, and the link to the same page in the other language.
 local TEXT = {
-  en = { subtitle = "A new board game and its artificial players, by Pascal Garcia", other = "Français",
-    links = { {"News", "index.qmd#news"}, {"Rules", "rules.qmd"}, {"Puzzles", "puzzles.qmd"}, {"Campaign", "campaign.qmd"}, {"Your score", "score.qmd"},
-      {"Application", "features.qmd"}, {"Download", "download.qmd"}, {"Book", "book.qmd"}, {"Contribute", "contribute.qmd"}, {"Support", "support.qmd"} },
-    foot = { {"Report a bug", "contribute.qmd#report-a-bug"}, {"Send a puzzle", "contribute.qmd#send-a-puzzle"}, {"Credits", "credits.qmd"} }, source = "Source code" },
-  fr = { subtitle = "Un nouveau jeu de plateau et ses joueurs artificiels, par Pascal Garcia", other = "English",
-    links = { {"Nouvelles", "index.qmd#nouvelles"}, {"Règles", "rules.qmd"}, {"Puzzles", "puzzles.qmd"}, {"Campagne", "campaign.qmd"}, {"Ton score", "score.qmd"},
-      {"Application", "features.qmd"}, {"Télécharger", "download.qmd"}, {"Livre", "book.qmd"}, {"Contribuer", "contribute.qmd"}, {"Soutenir", "support.qmd"} },
-    foot = { {"Signaler un bug", "contribute.qmd#signaler-un-bug"}, {"Envoyer un puzzle", "contribute.qmd#envoyer-un-puzzle"}, {"Crédits", "credits.qmd"} }, source = "Code source" },
+  en = { subtitle = "A new board game and its artificial players, by Pascal Garcia", sponsor = "Sponsor", other = "Français",
+    links = { {"Rules", "rules.qmd"}, {"Application", "features.qmd"}, {"Download", "download.qmd"}, {"Book", "book.qmd"}, {"Contribute", "contribute.qmd"} },
+    app = { {"Overview", "features.qmd"}, {"Puzzles", "puzzles.qmd"}, {"Campaign", "campaign.qmd"}, {"The Exploit", "score.qmd"} },
+    foot = { {"News", "index.qmd#news"}, {"Report a bug", "contribute.qmd#report-a-bug"}, {"Send a puzzle", "contribute.qmd#send-a-puzzle"}, {"Credits", "credits.qmd"} }, source = "Source code" },
+  fr = { subtitle = "Un nouveau jeu de plateau et ses joueurs artificiels, par Pascal Garcia", sponsor = "Soutenir", other = "English",
+    links = { {"Règles", "rules.qmd"}, {"Application", "features.qmd"}, {"Télécharger", "download.qmd"}, {"Livre", "book.qmd"}, {"Contribuer", "contribute.qmd"} },
+    app = { {"Présentation", "features.qmd"}, {"Puzzles", "puzzles.qmd"}, {"Campagne", "campaign.qmd"}, {"L'Exploit", "score.qmd"} },
+    foot = { {"Nouvelles", "index.qmd#nouvelles"}, {"Signaler un bug", "contribute.qmd#signaler-un-bug"}, {"Envoyer un puzzle", "contribute.qmd#envoyer-un-puzzle"}, {"Crédits", "credits.qmd"} }, source = "Code source" },
 }
 
 function Pandoc(doc)
@@ -19,26 +19,29 @@ function Pandoc(doc)
   local function row(links)
     local out = pandoc.Inlines{}
     for i, l in ipairs(links) do
-      if i > 1 then out:extend{ pandoc.Space(), pandoc.Str("·"), pandoc.Space() } end
-      out:insert(pandoc.Link(l[1], l[2]:match("^http") and l[2] or (l[3] or dir) .. l[2]))
+      if i > 1 then out:extend{ pandoc.Str("\u{a0}·"), pandoc.Space() } end
+      out:insert(l[2] == file and pandoc.Strong(l[1]) or pandoc.Link(l[1], l[2]:match("^http") and l[2] or dir .. l[2]))
     end
     return out
   end
-  local links = pandoc.List(t.links)
-  links:insert{ t.other, file, lang == "fr" and "/" or "/fr/" }
   local home = file == "index.qmd"
   local name = home and pandoc.Header(1, "Yolah") or pandoc.Para{ pandoc.Link("Yolah", dir .. "index.qmd") }
-  local top = pandoc.Div({ pandoc.Div({ name }, { class = "site-name" }), pandoc.Para{ pandoc.Emph(t.subtitle) },
-    pandoc.Div({ pandoc.Plain(row(links)) }, { class = "links", role = "navigation" }) }, { class = "masthead" })
+  local other = pandoc.Link(t.other, (lang == "fr" and "/" or "/fr/") .. file)
+  local sponsor = pandoc.Link("♥ " .. t.sponsor, dir .. "support.qmd", "", { class = "sponsor" })
+  local top = pandoc.Div({ pandoc.Div({ name }, { class = "site-name" }), pandoc.Div({ pandoc.Plain{ other, sponsor } }, { class = "corner" }), pandoc.Para{ pandoc.Emph(t.subtitle) },
+    pandoc.Div({ pandoc.Plain(row(t.links)) }, { class = "links", role = "navigation" }) }, { class = "masthead" })
   local foot = pandoc.List(t.foot)
   foot:insert{ t.source, "https://github.com/lascar-pacagi/Yolah" }
   doc.blocks:insert(1, top)
   if not home then doc.blocks:insert(2, pandoc.Header(1, doc.meta.title)) end
+  for _, l in ipairs(t.app) do   -- the pages about the application are linked together
+    if l[2] == file then doc.blocks:insert(3, pandoc.Div({ pandoc.Plain(row(t.app)) }, { class = "links", role = "navigation" })) end
+  end
   doc.blocks:insert(pandoc.Div({ pandoc.Plain(row(foot)) }, { class = "links foot" }))
   -- the boards and the calculator, loaded only by the pages that have one
   local root = lang == "fr" and "../" or "./"
   local html = pandoc.utils.stringify(pandoc.Pandoc(doc.blocks):walk{ RawBlock = function(b) return pandoc.Para(b.text) end })
-  for mark, script in pairs{ ["data-hero-board"] = "hero", ["data-board"] = "boards", ["data-exploit"] = "exploit" } do
+  for mark, script in pairs{ ["data-board"] = "boards", ["data-exploit"] = "exploit" } do
     if html:find(mark, 1, true) then
       doc.blocks:insert(pandoc.RawBlock("html", '<script type="module" src="' .. root .. "js/" .. script .. '.js"></script>'))
     end

@@ -3,7 +3,7 @@ title: "The book"
 description: "Building a two-player perfect-information game and its artificial players."
 ---
 
-*Yolah Board Game: Building a Two-Player Perfect-Information Game and Artificial Players* builds everything from the empty file, in modern C++. I write it in French and it is translated into English. It is for my students, and for anyone who wants to see how such programs really work.
+*Yolah Board Game: Building a Two-Player Perfect-Information Game and Artificial Players* starts from an empty file and builds everything, in modern C++. I write it in French and it is translated into English. It is for my students, and for anyone who wants to see how such programs really work.
 
 Read the PDF [in English](files/yolah-book.pdf) or [in French](files/yolah-livre.pdf).
 
@@ -12,8 +12,8 @@ Read the PDF [in English](files/yolah-book.pdf) or [in French](files/yolah-livre
 1. **Introduction.** The rules, why I chose them, and a complete example game.
 2. **Game Engine.** The board as 64-bit integers, the end of the game, magic bitboards, making and unmaking moves, then the tests and the performance measurements.
 
-The chapter on the artificial players comes next. New chapters are announced in the [news](index.qmd#news).
+The artificial players come next. New chapters are announced in the [news](index.qmd#news).
 
 ## The online version
 
-I am preparing a version to read in the browser. It will have the same text as the PDF, with what paper cannot do: boards to play with, and bits that change under your eyes.
+I am preparing a version to read in the browser. It will have the same text as the PDF, with what paper cannot do: boards to play with, and bits that change before your eyes.

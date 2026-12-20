@@ -3,7 +3,7 @@ title: "Your score: the Exploit"
 description: "One number that says what a win against an AI is worth."
 ---
 
-Winning against the weakest AI with every hint on is not the same as beating the strongest one alone. When you beat an AI in an ordinary game, the application gives your win a number: the Exploit. Your best one is engraved on the base of your figurine.
+Winning against the weakest AI with every hint on is not the same as beating the strongest one alone. When you beat an AI in an ordinary game, the application gives your win a number: the Exploit.
 
 The Exploit starts from the strength of the AI you beat, in Elo points. What helped you is taken off, and what made the game harder is added.
 
@@ -19,14 +19,14 @@ The Exploit starts from the strength of the AI you beat, in Elo points. What hel
 <option value="3020">Minimax NNUE, old (3020)</option><option value="3570">Minimax NNUE dev (3570)</option><option value="3600">MCTS ResNet (3600)</option></select></label>
 <label>Its time per move <select name="time"><option value="0.5">0.5 s</option><option value="1" selected>1 s</option><option value="2">2 s</option><option value="5">5 s</option></select></label>
 <label>You played <select name="side"><option value="black">Black</option><option value="white">White</option></select></label>
-<label>You won by <input type="range" name="margin" min="1" max="20" value="4" data-unit=" point(s)"><span></span></label>
+<label>You won by <input type="range" name="margin" min="1" max="20" value="4"><span></span></label>
 <label>Moves with the hint <input type="range" name="hints" min="0" max="10" value="0"><span></span></label>
 <label>Evaluation bar shown <input type="range" name="bar" min="0" max="100" step="10" value="0" data-unit=" % of your moves"><span></span></label>
 <label>Analysis shown <input type="range" name="analysis" min="0" max="100" step="10" value="0" data-unit=" % of your moves"><span></span></label>
 <label>Undos <input type="range" name="undo" min="0" max="10" value="0"><span></span></label>
 <label>Power used <select name="power"><option value="0">none</option><option value="1">Earthquake</option><option value="2">Free jump</option><option value="3">Meteors</option><option value="4">Swap</option><option value="5">Freeze</option><option value="6">Prison</option></select></label>
 </form>
-<div aria-live="polite"><p class="total" data-total></p><p data-pure></p><table class="table"><tbody></tbody></table></div>
+<div><div aria-live="polite"><p class="total" data-total></p><p data-pure></p></div><table class="table"><tbody></tbody></table></div>
 </div>
 ```
 
@@ -45,11 +45,11 @@ The calculator covers a game from the initial position, with the AI's usual sett
 | Analysis | −100, and up to −500 more if it stays on all game |
 | Each undo | −60 |
 | A power | −300 to −900: the stronger it is and the earlier you use it, the more it costs. The margin no longer counts |
-| Enemy pieces shut in at the start | −300 for one, about −850 for two |
+| Enemy pieces shut in at the start | −300 for one, about −850 for two and −1560 for three |
 | Your own pieces shut in | Up to +300 each |
 
 ## Two records
 
-The application keeps your best Exploit, and your best **pure** Exploit: a win with no hint, no evaluation bar, no analysis, no undo, no power and no head start. The pure one is the one engraved on the figurine, as soon as you have one.
+The application keeps your best Exploit, and your best **pure** Exploit: a win with no hint, no evaluation bar, no analysis, no undo, no power and no head start. The base of your figurine shows your best pure Exploit, or your best Exploit until you have a pure one.
 
 The Elo values come from games between the AIs. They compare the AIs with each other, not with chess ratings, and I will measure them again as the AIs improve.

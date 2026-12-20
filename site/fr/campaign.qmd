@@ -3,15 +3,15 @@ title: "La campagne"
 description: "Douze adversaires, six niveaux, et une armure à gagner."
 ---
 
-Bats toutes les IA dans l'ordre, de la plus faible à la plus forte. Elles ont 2 secondes par coup. Il n'y a ni indice ni retour en arrière, mais tu peux rejouer une partie perdue.
+Battez toutes les IA dans l'ordre, de la plus faible à la plus forte. Elles ont 2 secondes par coup. Il n'y a ni indice ni retour en arrière, mais vous pouvez rejouer une partie perdue.
 
-Quand les douze sont battues, tu montes d'un niveau et tu recommences avec un avantage de départ plus petit.
+Quand les douze sont battues, vous montez d'un niveau et vous recommencez avec un avantage de départ plus petit.
 
 ![Le troisième niveau de la campagne.](../img/fr/campaign.webp){fig-alt="Six lignes de douze adversaires. Les deux premières sont terminées ; la figurine, à gauche, porte une armure d'argent."}
 
 ## Les six niveaux
 
-| Niveau | Tu joues | Ton avantage de départ | Pouvoir débloqué |
+| Niveau | Vous jouez | Votre avantage de départ | Pouvoir débloqué |
 |---|---|---|---|
 | 1 | les Blancs | 3 pions adverses enfermés | Tremblement de terre |
 | 2 | les Blancs | 2 pions adverses enfermés | Saut libre |
@@ -20,28 +20,28 @@ Quand les douze sont battues, tu montes d'un niveau et tu recommences avec un av
 | 5 | les Noirs | 1 point | Gel |
 | 6 | les Noirs | aucun | Prison |
 
-Ta figurine montre ta progression : chaque niveau complète son armure.
+Votre figurine montre votre progression : chaque niveau complète son armure.
 
 ## Les pouvoirs
 
-Terminer un niveau débloque un pouvoir pour tes parties ordinaires. Tu peux en utiliser un par partie, jamais dans la campagne ni dans les puzzles.
+Terminer un niveau débloque un pouvoir pour vos parties ordinaires. Vous pouvez en utiliser un par partie, jamais dans la campagne ni dans les puzzles.
 
 Tremblement de terre
-: Le plateau tremble : les pions et quelques trous bougent un peu, au hasard. Puis tu joues ton coup.
+: Le plateau tremble : les pions et quelques trous bougent un peu, au hasard. Puis vous jouez votre coup.
 
 Saut libre
-: Un de tes pions saute sur n'importe quelle case libre. C'est ton coup.
+: Un de vos pions saute sur n'importe quelle case libre. C'est votre coup.
 
 Météores
-: Tu creuses deux trous où tu veux, sur des cases libres. Puis tu joues ton coup.
+: Vous creusez deux trous où vous voulez, sur des cases libres. Puis vous jouez votre coup.
 
 Échange
-: Un de tes pions et un pion adverse échangent leurs cases. Puis tu joues ton coup.
+: Un de vos pions et un pion adverse échangent leurs cases. Puis vous jouez votre coup.
 
 Gel
-: Ton adversaire passe deux tours.
+: Votre adversaire passe deux tours.
 
 Prison
-: Toutes les cases libres autour d'un pion adverse deviennent des trous. Puis tu joues ton coup.
+: Toutes les cases libres autour d'un pion adverse deviennent des trous. Puis vous jouez votre coup.
 
-Un pouvoir rend la victoire plus facile : il coûte donc des points dans [ton Exploit](score.qmd).
+Un pouvoir rend la victoire plus facile : il coûte donc des points dans [votre Exploit](score.qmd).

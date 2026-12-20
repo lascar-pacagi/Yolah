@@ -31,7 +31,7 @@ So the whole game is to keep room for your pieces, and take it from your opponen
 
 ## Try it
 
-You play Black. Your opponent here is a small program written for this page, far weaker than the AIs of the application.
+You play Black. Your opponent here is a small program written for this page, far weaker than the best AIs of the application.
 
 ```{=html}
 <div data-board="play"></div>

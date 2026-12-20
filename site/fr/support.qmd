@@ -3,8 +3,8 @@ title: "Soutenir Yolah"
 description: "L'application et le livre sont gratuits. Un don m'aide à continuer."
 ---
 
-L'application, son code source et le livre sont gratuits, et le resteront. S'ils te plaisent et que tu veux m'aider à continuer, tu peux faire un don avec GitHub Sponsors, une fois ou tous les mois.
+L'application, son code source et le livre sont gratuits, et le resteront. S'ils vous plaisent et que vous voulez m'aider à continuer, vous pouvez faire un don avec GitHub Sponsors, une fois ou tous les mois.
 
 [Faire un don sur GitHub](https://github.com/sponsors/lascar-pacagi)
 
-Pas d'argent à donner ? [Envoie un puzzle](contribute.qmd#envoyer-un-puzzle), [signale un bug](contribute.qmd#signaler-un-bug), ou fais découvrir Yolah à quelqu'un.
+Vous pouvez aussi m'aider sans argent : [envoyez un puzzle](contribute.qmd#envoyer-un-puzzle), [signalez un bug](contribute.qmd#signaler-un-bug), ou faites découvrir Yolah à quelqu'un.

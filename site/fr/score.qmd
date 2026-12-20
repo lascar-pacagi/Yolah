@@ -1,13 +1,13 @@
 ---
-title: "Ton score : l'Exploit"
+title: "Votre score : l'Exploit"
 description: "Un nombre qui dit ce que vaut une victoire contre une IA."
 ---
 
-Battre l'IA la plus faible avec tous les indices, ce n'est pas battre la plus forte tout seul. Quand tu bats une IA dans une partie ordinaire, l'application donne un nombre à ta victoire : l'Exploit. Ton meilleur est gravé sur le socle de ta figurine.
+Battre l'IA la plus faible avec tous les indices, ce n'est pas battre la plus forte tout seul. Quand vous battez une IA dans une partie ordinaire, l'application donne un nombre à votre victoire : l'Exploit.
 
-L'Exploit part de la force de l'IA battue, en points Elo. On retire ce qui t'a aidé, et on ajoute ce qui a rendu la partie plus difficile.
+L'Exploit part de la force de l'IA battue, en points Elo. On retire ce qui vous a aidé, et on ajoute ce qui a rendu la partie plus difficile.
 
-## Essaie le calcul
+## Essayez le calcul
 
 ```{=html}
 <div class="calc" data-exploit>
@@ -18,15 +18,15 @@ L'Exploit part de la force de l'IA battue, en points Elo. On retire ce qui t'a a
 <option value="2830">Minimax Features (2830)</option><option value="2880">MCTS NNUE (2880)</option><option value="2900" data-clock="no">ResNet intuitif (2900)</option>
 <option value="3020">Minimax NNUE, ancien (3020)</option><option value="3570">Minimax NNUE dev (3570)</option><option value="3600">MCTS ResNet (3600)</option></select></label>
 <label>Son temps par coup <select name="time"><option value="0.5">0,5 s</option><option value="1" selected>1 s</option><option value="2">2 s</option><option value="5">5 s</option></select></label>
-<label>Tu as joué <select name="side"><option value="black">les Noirs</option><option value="white">les Blancs</option></select></label>
-<label>Tu as gagné de <input type="range" name="margin" min="1" max="20" value="4" data-unit=" point(s)"><span></span></label>
+<label>Vous avez joué <select name="side"><option value="black">les Noirs</option><option value="white">les Blancs</option></select></label>
+<label>Vous avez gagné de <input type="range" name="margin" min="1" max="20" value="4"><span></span></label>
 <label>Coups avec l'indice <input type="range" name="hints" min="0" max="10" value="0"><span></span></label>
-<label>Barre d'évaluation affichée <input type="range" name="bar" min="0" max="100" step="10" value="0" data-unit=" % de tes coups"><span></span></label>
-<label>Analyse affichée <input type="range" name="analysis" min="0" max="100" step="10" value="0" data-unit=" % de tes coups"><span></span></label>
+<label>Barre d'évaluation affichée <input type="range" name="bar" min="0" max="100" step="10" value="0" data-unit=" % de vos coups"><span></span></label>
+<label>Analyse affichée <input type="range" name="analysis" min="0" max="100" step="10" value="0" data-unit=" % de vos coups"><span></span></label>
 <label>Coups repris <input type="range" name="undo" min="0" max="10" value="0"><span></span></label>
 <label>Pouvoir utilisé <select name="power"><option value="0">aucun</option><option value="1">Tremblement de terre</option><option value="2">Saut libre</option><option value="3">Météores</option><option value="4">Échange</option><option value="5">Gel</option><option value="6">Prison</option></select></label>
 </form>
-<div aria-live="polite"><p class="total" data-total></p><p data-pure></p><table class="table"><tbody></tbody></table></div>
+<div><div aria-live="polite"><p class="total" data-total></p><p data-pure></p></div><table class="table"><tbody></tbody></table></div>
 </div>
 ```
 
@@ -44,12 +44,12 @@ Le calcul vaut pour une partie depuis la position initiale, avec les réglages h
 | La barre d'évaluation | −60, et jusqu'à −240 de plus si elle reste affichée toute la partie |
 | L'analyse | −100, et jusqu'à −500 de plus si elle reste affichée toute la partie |
 | Chaque coup repris | −60 |
-| Un pouvoir | De −300 à −900 : plus il est fort et plus tu l'utilises tôt, plus il coûte. L'écart ne compte plus |
-| Pions adverses enfermés au départ | −300 pour un, environ −850 pour deux |
-| Tes propres pions enfermés | Jusqu'à +300 chacun |
+| Un pouvoir | De −300 à −900 : plus il est fort et plus vous l'utilisez tôt, plus il coûte. L'écart ne compte plus |
+| Pions adverses enfermés au départ | −300 pour un, environ −850 pour deux et −1560 pour trois |
+| Vos propres pions enfermés | Jusqu'à +300 chacun |
 
 ## Deux records
 
-L'application garde ton meilleur Exploit, et ton meilleur Exploit **pur** : une victoire sans indice, sans barre d'évaluation, sans analyse, sans coup repris, sans pouvoir et sans avantage de départ. C'est le pur qui est gravé sur la figurine, dès que tu en as un.
+L'application garde votre meilleur Exploit, et votre meilleur Exploit **pur** : une victoire sans indice, sans barre d'évaluation, sans analyse, sans coup repris, sans pouvoir et sans avantage de départ. Le socle de votre figurine porte votre meilleur Exploit pur, ou votre meilleur Exploit tant que vous n'en avez pas de pur.
 
 Les valeurs Elo viennent de parties entre les IA. Elles comparent les IA entre elles, pas avec les classements des échecs, et je les mesurerai à nouveau quand les IA progresseront.

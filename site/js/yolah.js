@@ -64,16 +64,16 @@ export function smallPlayer(y) {
   for (const [from, to] of y.moves()) {
     const p = y.copy();
     p.play(from, to);
-    let v = value(p);
+    const noise = Math.random() * 0.5;   // not always the same game
+    let v = p.turn === me ? value(p) : Infinity;   // the opponent passes, or answers
     if (p.turn !== me)
       for (const [f, t] of p.moves()) {
         const q = p.copy();
         q.play(f, t);
         v = Math.min(v, value(q));
-        if (v <= best) break;
+        if (v + noise <= best) break;
       }
-    v += Math.random() * 0.5;
-    if (v > best) { best = v; choice = [from, to]; }
+    if (v + noise > best) { best = v + noise; choice = [from, to]; }
   }
   return choice;
 }

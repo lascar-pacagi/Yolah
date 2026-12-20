@@ -40,7 +40,7 @@ chmod +x Yolah-*-x86_64.AppImage
 
 ## Check your download
 
-Each version comes with a `SHA256SUMS` file. Compare its line with the result of `shasum -a 256 <file>` on macOS, `sha256sum <file>` on Linux, or `Get-FileHash <file>` in the Windows PowerShell.
+Each version comes with a `SHA256SUMS` file. Compare its line with the result of `shasum -a 256 <file>` on macOS, `sha256sum <file>` on Linux, or `Get-FileHash <file>` in Windows PowerShell.
 
 ## Build it yourself
 

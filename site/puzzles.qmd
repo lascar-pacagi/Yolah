@@ -37,6 +37,6 @@ Only your best run of each puzzle counts, so you can come back for the gold.
 
 ![The puzzle editor.](img/editor.webp){fig-alt="The editor: the levels on the left, the board and its brushes in the middle, the rules of the puzzle on the right."}
 
-The editor lets you paint the holes, the pieces and the targets, choose the goal, the opponent and the look of the board. **Verify** runs the exact solver on your position: it tells you whether the puzzle can be solved, and how precisely it must be played. On a very open board, the proof can take long.
+The editor lets you paint the holes, the pieces and the targets, choose the goal, the opponent and the look of the board. **Verify** runs the exact solver on your position: it tells you whether the puzzle can be solved, and how precisely it must be played. On a very open board, the proof can take a long time.
 
 **Export** then makes a single file. [Send it to me](contribute.qmd#send-a-puzzle): I may add it to the application.
