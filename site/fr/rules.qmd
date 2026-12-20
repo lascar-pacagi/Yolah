@@ -1,40 +1,68 @@
 ---
 title: "Les règles"
-description: "Quatre pions chacun, soixante-quatre cases, et chaque coup creuse un trou."
+description: "Il faut se déplacer plus longtemps que son adversaire !"
 ---
 
-Deux joueurs, les Noirs et les Blancs, jouent à tour de rôle. Chacun a quatre pions, et les Noirs commencent.
-
-## Se déplacer comme une dame
-
-À votre tour, choisissez un de vos pions et déplacez-le d'autant de cases que vous voulez dans une des huit directions. Un pion ne saute jamais par-dessus un autre pion ni par-dessus un trou, et il n'y a pas de prise.
-
-Voici où peut aller le pion noir en d5. Cliquez sur un autre pion pour voir ses coups.
+Il y a quatre pions noirs et quatre pions blancs placés de manière symétrique. Les noirs commencent en choisissant une de leurs pièces parmi les quatre. Une pièce ne pourra jamais disparaître du plateau car Yolah est un jeu sans possibilité de captures. Une pièce se déplace dans les huit directions aussi loin qu'elle le souhaite tant qu'elle n'est pas bloquée par une autre pièce ou un trou (notion que nous allons bientôt aborder). Par exemple, si les noirs choisissent de déplacer leur pièce qui se situe en d5, les cases où elle peut atterrir sont indiquées par de petits points bleus. Vous pouvez cliquer sur une autre pièce pour voir ses coups.
 
 ```{=html}
 <div data-board="show" data-select="d5"></div>
 ```
 
-## Laisser un trou
+Maintenant, si le pion noir en d5 se déplace en b7, ce que nous noterons par d5:b7, nous obtenons la configuration ci-dessous. On peut remarquer que la case de départ du pion noir disparaît et devient un trou ! Cette case (ce trou) devient inaccessible et infranchissable pour le reste de la partie ! Ceci va créer des opportunités pour bloquer l'adversaire et essayer de créer des zones où l'adversaire ne pourra pas aller.
 
-La case que votre pion quitte devient un trou : plus personne ne peut s'y poser ni la traverser jusqu'à la fin de la partie. Les Noirs viennent de jouer de d5 à b7.
+Un déplacement rapporte un point au joueur qui vient de se déplacer. Ici, le joueur noir a un point et le joueur blanc qui ne s'est pas encore déplacé a zéro point. Le but du jeu est assez simple à résumer : il faut se déplacer plus longtemps que son adversaire !
+
+Maintenant c'est au tour des blancs de jouer. Ils doivent décider du pion blanc qu'ils vont bouger. Supposons que ce soit le pion en e5. Ses déplacements possibles sont indiqués sur le plateau.
 
 ```{=html}
 <div data-board="show" data-moves="d5b7" data-select="e5"></div>
 ```
 
-## Un coup, un point
+Si blanc décide d'effectuer le coup e5:f5, le score est d'un point partout (chaque joueur a joué un coup).
 
-Chaque coup rapporte un point. Si aucun de vos pions ne peut bouger, vous passez votre tour. La partie se termine quand plus personne ne peut bouger, et celui qui a le plus de points gagne. À égalité de points, la partie est nulle.
+## Pour résumer
 
-Tout le jeu consiste donc à garder de la place pour vos pions, et à en prendre à votre adversaire.
+- Le jeu est un jeu à deux joueurs (les noirs et les blancs) au tour par tour.
+- Chaque joueur dispose de quatre pions.
+- À son tour, le joueur choisit un des pions qui peut encore bouger, si aucun pion ne peut bouger il passe son tour.
+- Il doit déplacer le pion choisi dans une des huit directions, d'autant de cases qu'il le souhaite, mais il ne doit pas atterrir ou être bloqué par un pion ou un trou.
+- Après le déplacement du pion choisi, la case de départ du coup devient un trou et on ne peut plus alors la franchir ou se poser dessus.
+- Après chaque déplacement le joueur gagne un point.
+- La partie se termine lorsque les deux joueurs ne peuvent plus se déplacer.
+- Le joueur qui a le plus de points gagne la partie.
+- Si les deux joueurs ont le même nombre de points, la partie est déclarée nulle.
 
 ## Essayez
 
-Vous jouez les Noirs. Votre adversaire est ici un petit programme écrit pour cette page, bien plus faible que les meilleures IA de l'application.
+Vous jouez les noirs contre un petit programme écrit pour cette page, bien plus faible que les meilleures IA de l'application.
 
 ```{=html}
 <div data-board="play"></div>
 ```
 
-Dans l'application, neuf courtes leçons vous mènent [du premier coup à la première victoire](features.qmd#apprendre-à-jouer). Le livre explique [pourquoi j'ai choisi ces règles](book.qmd).
+## Exemple de partie
+
+Pour avoir une idée du déroulement d'une partie du jeu Yolah, nous allons faire jouer deux intelligences artificielles entre elles. La première IA, avec les noirs, est basée sur la recherche arborescente Monte-Carlo et la deuxième est basée sur le MinMax avec réseau neuronal. La seconde IA est plus forte et vous allez voir sa stratégie d'isolement de zones en action !
+
+```{=html}
+<div data-board="watch">
+  <div class="board-bar">
+    <button type="button" data-play>Voir la partie</button>
+    <button type="button" data-reset hidden>Recommencer</button>
+    <output data-score>Position initiale</output>
+  </div>
+</div>
+```
+
+L'IA des blancs estime qu'elle est gagnante à partir du coup 10. On peut voir au coup 30 qu'elle a réussi à isoler une zone où les noirs ne pourront plus accéder. Au coup 32 elle sort un de ses pions de la zone qu'elle a isolée car l'autre pion pourra collecter tous les points de celle-ci. Il est plus utile d'utiliser l'autre pion pour glaner des points autre part. Notons qu'à partir du coup 47 les noirs n'ont plus aucun coup disponible et doivent donc passer leur tour.
+
+La partie est gagnée par le joueur blanc 32 à 24, ce qui est un très bon score car le jeu Yolah nous semble être à l'avantage des noirs.
+
+## Pourquoi ces règles ?
+
+Nous avons choisi de modifier les règles du jeu des Pingouins et d'obtenir les règles de notre variante Yolah pour pouvoir réutiliser des concepts utilisés pour l'implémentation du jeu d'échecs. C'est pour cela que nous utilisons un plateau identique à celui des échecs, et pas les cases hexagonales du jeu des Pingouins. Le déplacement des pions devient ainsi identique au déplacement d'une Dame.
+
+Comme dans le jeu des Pingouins, il n'y a pas de cycle dans le jeu, et il n'y a donc pas besoin de règles spéciales pour qu'une partie se termine. Le nombre de coups à disposition de chacun des joueurs est assez important, mais raisonnable, au début (56 coups possibles pour le joueur noir), mais il va diminuer petit à petit avec l'apparition des trous. Cela permet aux joueurs artificiels de pouvoir regarder un nombre assez important de coups à l'avance.
+
+Par rapport au jeu des Pingouins nous avons éliminé les valeurs différentes entre certaines cases et nous avons fixé une configuration de départ pour simplifier le jeu et le rendre symétrique.

@@ -155,7 +155,7 @@ function watch(host) {
   let y, ply, timer = 0;
   const label = () => {
     const end = ply === BOOK_GAME.length;
-    score.textContent = ply ? points(y.score[BLACK], y.score[WHITE]) + (end ? t('. White wins.', '. Les Blancs gagnent.') : '') : t('Initial position', 'Position initiale');
+    score.textContent = ply ? t('Move', 'Coup') + ` ${ply}${t(':', ' :')} ` + points(y.score[BLACK], y.score[WHITE]) + (end ? t('. White wins.', '. Les Blancs gagnent.') : '') : t('Initial position', 'Position initiale');
     go.textContent = timer ? 'Pause' : end ? t('Watch again', 'Revoir') : ply ? t('Resume', 'Reprendre') : t('Watch a game', 'Voir une partie');
     back.hidden = !ply;
   };
@@ -176,7 +176,8 @@ function watch(host) {
     step();
   };
   back.onclick = reset;
-  host.querySelector('[data-game]').onclick = () => { stop(); host.replaceChildren(); play(host); };   // the same board, to play
+  const game = host.querySelector('[data-game]');   // on the home page
+  if (game) game.onclick = () => { stop(); host.replaceChildren(); play(host); };   // the same board, to play
   reset();
 }
 

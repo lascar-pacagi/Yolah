@@ -3,7 +3,7 @@ title: "Yolah by Pascal Garcia"
 pagetitle: "Yolah by Pascal Garcia"
 ---
 
-*Yolah* is a game for two on a chessboard. Each side has four pieces that move like a queen, and every square a piece leaves becomes a hole. The board shrinks, and whoever makes the most moves wins. The [rules](rules.qmd) take two minutes to learn.
+*Yolah* is a variant of the Pingouins game. The goal of the game is quite simple to summarize: you must make more moves than your opponent! The pieces move like a Queen in chess, and the starting square becomes a hole, inaccessible and impassable for the rest of the game. See [the rules](rules.qmd).
 
 ```{=html}
 <div class="hero" data-board="watch">
@@ -16,13 +16,13 @@ pagetitle: "Yolah by Pascal Garcia"
 </div>
 ```
 
-I created this project to develop artificial players for a new game, from the simplest, which plays at random, to programs guided by neural networks. Along the way it also became a game of puzzles: positions to solve, and an editor to invent your own.
+We designed Yolah to illustrate effective techniques for implementing board games and artificial players for our students.
 
 ***
 
 ## The book
 
-I am writing a book that builds the game and its players step by step in C++: the board as 64-bit integers, move generation, testing and performance, then the artificial players.
+In the book, we study the implementation of the Yolah game in C++. This implementation is designed to be efficient because it is important for the artificial players to be able to play many games per second; their level of play depends on it. We will then be able to develop increasingly capable artificial players.
 
 Read it [in English](files/yolah-book.pdf) or [in French](files/yolah-livre.pdf) (PDF), or see [what is written so far](book.qmd).
 
@@ -40,10 +40,10 @@ The application runs on Windows, macOS and Linux. Its first version is not publi
 
 ## News
 
-- **December 2026**: this site is being built. I will announce the new versions, the new chapters of the book and the new puzzles here.
+- **December 2026**: this site is being built. We will announce the new versions, the new chapters of the book and the new puzzles here.
 
 ***
 
 ## Take part
 
-Found a bug? Invented a puzzle? [Send it to me](contribute.qmd): a short form is enough. And if you like the project, you can [support it](support.qmd).
+Found a bug? Invented a puzzle? [Send it to us](contribute.qmd): a short form is enough. And if you like the project, you can [support it](support.qmd).

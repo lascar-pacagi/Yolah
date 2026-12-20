@@ -1,19 +1,30 @@
 ---
 title: "The book"
-description: "Building a two-player perfect-information game and its artificial players."
+description: "Effective techniques for implementing board games and artificial players."
 ---
 
-*Yolah Board Game: Building a Two-Player Perfect-Information Game and Artificial Players* starts from an empty file and builds everything, in modern C++. I write it in French and it is translated into English. It is for my students, and for anyone who wants to see how such programs really work.
+*Yolah Board Game: Building a Two-Player Perfect-Information Game and Artificial Players*
 
-Read the PDF [in English](files/yolah-book.pdf) or [in French](files/yolah-livre.pdf).
+The PDF is [in English](files/yolah-book.pdf) and [in French](files/yolah-livre.pdf). We wrote the book in French (easier for us) and asked an AI assistant (Claude) to translate it for us.
+
+We have done our best with our current knowledge (*ars longa, vita brevis*) to implement our game and the associated artificial players. But like any good scientist, you should look at our work with a critical eye.
 
 ## What is written
 
-1. **Introduction.** The rules, why I chose them, and a complete example game.
-2. **Game Engine.** The board as 64-bit integers, the end of the game, magic bitboards, making and unmaking moves, then the tests and the performance measurements.
+1. **Introduction.** We describe the rules of the game, then explain why we chose these rules and give an example of a game between two artificial players.
+2. **Game Engine.** We study the implementation of the Yolah game in C++. This implementation is designed to be efficient because it is important for the artificial players to be able to play many games per second; their level of play depends on it.
 
-The artificial players come next. New chapters are announced in the [news](index.qmd#news).
+## What's next
 
-## The online version
+With this implementation, we will be able to develop increasingly capable artificial players:
 
-I am preparing a version to read in the browser. It will have the same text as the PDF, with what paper cannot do: boards to play with, and bits that change before your eyes.
+- a very simple AI based on Monte Carlo search;
+- an evolution of the previous one which, unlike the Monte Carlo AI, allows the development of a game tree. These two artificial players do not require human-provided heuristics and only need the rules of the game;
+- an AI based on minimax tree search with heuristics provided by humans; the weights of each heuristic are learned using a genetic algorithm;
+- our last and strongest AI, which uses a neural network instead of heuristics. This neural network is trained on a set of games played by the previous artificial player.
+
+We will then evaluate all these AIs by having them compete against each other in a tournament. New chapters will be announced in the [news](index.qmd#news).
+
+We are also preparing a version of the book to read in the browser, with the same text and interactive boards.
+
+Happy reading!

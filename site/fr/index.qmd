@@ -3,7 +3,7 @@ title: "Yolah par Pascal Garcia"
 pagetitle: "Yolah par Pascal Garcia"
 ---
 
-*Yolah* est un jeu pour deux joueurs sur un échiquier. Chaque camp a quatre pions qui se déplacent comme une dame, et chaque case qu'un pion quitte devient un trou. Le plateau rétrécit, et celui qui joue le plus de coups gagne. Les [règles](rules.qmd) s'apprennent en deux minutes.
+*Yolah* est une variante du jeu des Pingouins. Le but du jeu est assez simple à résumer : il faut se déplacer plus longtemps que son adversaire ! Les pions se déplacent comme une Dame aux échecs, et la case de départ devient un trou, inaccessible et infranchissable pour le reste de la partie. Voir [les règles](rules.qmd).
 
 ```{=html}
 <div class="hero" data-board="watch">
@@ -16,13 +16,13 @@ pagetitle: "Yolah par Pascal Garcia"
 </div>
 ```
 
-J'ai créé ce projet pour développer des joueurs artificiels pour un nouveau jeu, du plus simple, qui joue au hasard, à des programmes guidés par des réseaux de neurones. En chemin, c'est aussi devenu un jeu de puzzles : des positions à résoudre, et un éditeur pour inventer les vôtres.
+Nous avons créé le jeu Yolah dans le but d'illustrer des techniques efficaces d'implémentation de jeux de plateaux et d'intelligences artificielles pour nos étudiants.
 
 ***
 
 ## Le livre
 
-J'écris un livre qui construit le jeu et ses joueurs pas à pas en C++ : le plateau en entiers de 64 bits, la génération des coups, les tests et les performances, puis les joueurs artificiels.
+Dans le livre, nous étudions l'implémentation du jeu Yolah en C++. Cette implémentation se veut efficace car il sera important pour les IA de pouvoir jouer beaucoup de parties à la seconde ; leur niveau de jeu va en dépendre. Nous allons ensuite pouvoir développer des joueurs artificiels de plus en plus compétents.
 
 Vous pouvez le lire [en français](../files/yolah-livre.pdf) ou [en anglais](../files/yolah-book.pdf) (PDF), ou voir [ce qui est déjà écrit](book.qmd).
 
@@ -40,10 +40,10 @@ L'application fonctionne sous Windows, macOS et Linux. Sa première version n'es
 
 ## Nouvelles
 
-- **Décembre 2026** : ce site est en construction. J'annoncerai ici les nouvelles versions, les nouveaux chapitres du livre et les nouveaux puzzles.
+- **Décembre 2026** : ce site est en construction. Nous annoncerons ici les nouvelles versions, les nouveaux chapitres du livre et les nouveaux puzzles.
 
 ***
 
 ## Participer
 
-Vous avez trouvé un bug ? Inventé un puzzle ? [Envoyez-le-moi](contribute.qmd) : un court formulaire suffit. Et si le projet vous plaît, vous pouvez [le soutenir](support.qmd).
+Vous avez trouvé un bug ? Inventé un puzzle ? [Envoyez-le-nous](contribute.qmd) : un court formulaire suffit. Et si le projet vous plaît, vous pouvez [le soutenir](support.qmd).

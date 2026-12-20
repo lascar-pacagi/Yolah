@@ -1,40 +1,68 @@
 ---
 title: "The rules"
-description: "Four pieces each, sixty-four squares, and every move digs a hole."
+description: "You must make more moves than your opponent!"
 ---
 
-Two players, Black and White, take turns. Each has four pieces, and Black starts.
-
-## Move like a queen
-
-On your turn, choose one of your pieces and move it as far as you like in any of the eight directions. A piece never jumps over another piece or over a hole, and there are no captures.
-
-Here is where the black piece on d5 can go. Click another piece to see its moves.
+There are four black pieces and four white pieces placed symmetrically. Black starts by choosing one of their four pieces. A piece can never disappear from the board because Yolah is a game without captures. A piece moves in all eight directions as far as it wishes as long as it is not blocked by another piece or a hole (a concept we soon discuss). For example, if black chooses to move their piece located at d5, the squares where it can land are indicated by small blue dots. You can click another piece to see its moves.
 
 ```{=html}
 <div data-board="show" data-select="d5"></div>
 ```
 
-## Leave a hole
+Now, if the black piece at d5 moves to b7, which we denote as d5:b7, we get the configuration below. Notice that the starting square of the black piece disappears and becomes a hole. This square (this hole) becomes inaccessible and impassable for the rest of the game. This creates opportunities to block the opponent and try to create areas where the opponent cannot go.
 
-The square your piece leaves becomes a hole: nobody can land on it or cross it for the rest of the game. Black has just played d5 to b7.
+A move earns one point for the player who just moved. Here, the black player has one point and the white player who has not yet moved has zero points. The goal of the game is quite simple to summarize: you must make more moves than your opponent!
+
+Now it is white's turn to play. They must decide which white piece they will move. Suppose it is the piece at e5. Its possible moves are shown on the board.
 
 ```{=html}
 <div data-board="show" data-moves="d5b7" data-select="e5"></div>
 ```
 
-## One move, one point
+If white decides to make the move e5:f5, the score is one point each (each player has played one move).
 
-Each move earns one point. If none of your pieces can move, you pass your turn. The game ends when neither player can move, and the one with more points wins. With equal points, it is a draw.
+## To summarize
 
-So the whole game is to keep room for your pieces, and take it from your opponent.
+- The game is a two-player game (black and white) played in turns.
+- Each player has four pieces.
+- On their turn, the player chooses one of the pieces that can still move; if no piece can move, they pass their turn.
+- They must move the chosen piece in one of the eight directions, as many squares as desired, but must not land on or be blocked by a piece or a hole.
+- After moving the chosen piece, the starting square of the move becomes a hole and can no longer be crossed or landed on.
+- After each move, the player earns one point.
+- The game ends when both players can no longer move.
+- The player with the most points wins the game.
+- If both players have the same number of points, the game is declared a draw.
 
 ## Try it
 
-You play Black. Your opponent here is a small program written for this page, far weaker than the best AIs of the application.
+You play black against a small program written for this page, far weaker than the best AIs of the application.
 
 ```{=html}
 <div data-board="play"></div>
 ```
 
-In the application, nine short lessons take you [from the first move to the first win](features.qmd#learn-to-play). The book explains [why I chose these rules](book.qmd).
+## Game example
+
+To get an idea of how a Yolah game unfolds, we have two artificial players play against each other. The first AI, playing black, is based on Monte Carlo Tree Search and the second is based on Minimax with a neural network. The second AI is stronger and you can see its zone isolation strategy in action!
+
+```{=html}
+<div data-board="watch">
+  <div class="board-bar">
+    <button type="button" data-play>Watch the game</button>
+    <button type="button" data-reset hidden>Start over</button>
+    <output data-score>Initial position</output>
+  </div>
+</div>
+```
+
+The white AI estimates that it is winning starting from move 10. We can see at move 30 that it has successfully isolated a zone that black can no longer access. At move 32 it moves one of its pieces out of the isolated zone because the other piece is able to collect all the points from that zone. It is more useful to use the other piece to gather points elsewhere. Note that starting from move 47, black has no more available moves and must therefore pass their turn.
+
+The game is won by the white player 32 to 24, which is a very good score because the Yolah game seems to favor black.
+
+## Why these rules?
+
+We chose to modify the rules of the Pingouins game to create our Yolah variant, allowing us to reuse concepts from chess implementation. This is why we use a board identical to that of chess, rather than the hexagonal tiles of the Pingouins game. Piece movement thus becomes identical to that of a Queen in chess.
+
+As in the Pingouins game, there are no cycles in the game, so there is no need for special rules to ensure a game terminates. The number of moves available to each player is quite large at the start of the game, yet reasonable (56 possible moves for the black player), but it gradually decreases as holes appear. This allows artificial players to look ahead a fairly large number of moves.
+
+Compared to the Pingouins game, we removed the varying point values of tiles and defined a fixed starting configuration to simplify the game and make it symmetric.
