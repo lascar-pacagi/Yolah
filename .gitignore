@@ -21,3 +21,33 @@ doc/figs/*.pdf
 models/cnn_resnet_256x30_value_policy.bin
 models/cnn_resnet_256x30_value_policy.ts
 models/cnn_resnet_256x30_value_policy.test.bin
+# Files made by the build of the book (book/Makefile; book.pdf is kept)
+book/_minted/
+book/_minted-*/
+book/book.acn
+book/book.acr
+book/book.alg
+book/book.aux
+book/book.bbl
+book/book.bcf
+book/book.blg
+book/book.glg
+book/book.glo
+book/book.gls
+book/book.ist
+book/book.lof
+book/book.log
+book/book.lot
+book/book.out
+book/book.run.xml
+book/book.toc
+# Figures of book/generate_figures.py (not used in the book)
+book/figures/branching_factor.png
+book/figures/elo_progression.png
+book/figures/evaluation_components.png
+book/figures/mcts_iterations.png
+book/figures/performance_comparison.png
+book/figures/search_depth_analysis.png
+book/figures/time_per_move.png
+book/figures/tournament_results.png
+book/figures/training_curves.png
