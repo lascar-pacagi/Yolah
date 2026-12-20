@@ -953,7 +953,7 @@ The game is won by the white player 32 to 24, which is a very good score because
 \end{subfigure}
 \hfill
 
-% \caption{Exemple de partie entre deux IA - coups 39 à 56. Blanc gagne 32 à 24}
+% \caption{Exemple de partie entre deux IA - coups 40 à 56. Blanc gagne 32 à 24}
 \caption{Example game between two artificial players -- moves 40 to 56. White wins 32 to 24}
 \label{fig:game_example_end}
 \end{figure}
@@ -4065,7 +4065,7 @@ The results are presented in Listing~\ref{lst:perf_chapter02_1}.
 % \item Le rapport de ces deux compteurs donne le MLP~:
 \item The ratio of these two counters gives the MLP:
 \[
-\text{MLP} = \frac{\texttt{l1d\_pend\_miss.pending}}{\texttt{l1d\_pend\_miss.pending\_cycles}} = \frac{2\,413\,363\,382}{2\,202\,499\,896} \approx 1{,}10
+\text{MLP} = \frac{\texttt{l1d\_pend\_miss.pending}}{\texttt{l1d\_pend\_miss.pending\_cycles}} = \frac{2\,413\,363\,382}{2\,202\,499\,896} \approx 1.10
 \]
 % Cette valeur indique qu'en moyenne, seulement $1{,}10$ requête mémoire est en vol simultanément lorsque le processeur attend des données. Un MLP de 1 signifie que les accès mémoire sont strictement séquentiels~: le processeur attend la fin d'une requête avant d'en lancer une autre. Les processeurs modernes peuvent gérer plusieurs requêtes simultanées. Notre MLP proche de 1 suggère que notre code ne tire pas parti du parallélisme mémoire, probablement à cause de dépendances dans le code de la fonction \mintinline{c++}{moves} qui empêchent le processeur de lancer plusieurs requêtes en parallèle. Il faut toutefois nuancer ce constat~: avec un taux de défaut L1 de seulement $4{,}71\%$, la grande majorité des accès mémoire ($95{,}29\%$) sont satisfaits par le cache L1 en quelques cycles. Le faible MLP n'est donc problématique que pour les $4{,}71\%$ d'accès qui génèrent effectivement une attente. Nous pourrons comparer ce MLP avec les versions optimisées que nous allons développer.
 This value indicates that on average, only $1.10$ memory requests are in flight simultaneously when the processor is waiting for data. An MLP of 1 means that memory accesses are strictly sequential: the processor waits for one request to complete before launching another. Modern processors can handle multiple simultaneous requests. Our MLP close to 1 suggests that our code does not take advantage of memory-level parallelism, probably due to dependencies in the \mintinline{c++}{moves} function code that prevent the processor from launching multiple requests in parallel. However, this observation should be put into perspective: with an L1 miss rate of only $4.71\%$, the vast majority of memory accesses ($95.29\%$) are satisfied by the L1 cache within a few cycles. The low MLP is therefore only problematic for the $4.71\%$ of accesses that actually generate a wait. We will compare this MLP with the optimized versions we develop later.
@@ -6215,8 +6215,8 @@ sys     0m0,008s
 % \end{minted}
 
 % Glossary
-\printglossary[type=\acronymtype,title=Acronymes]
-\printglossary[title=Glossaire]
+\printglossary[type=\acronymtype,title=Acronyms]
+\printglossary[title=Glossary]
 
 % Bibliography
 \printbibliography[heading=bibintoc]

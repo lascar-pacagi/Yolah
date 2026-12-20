@@ -31,11 +31,21 @@ sub, sup { line-height: 0; }
 .text pre code { font-size: .8rem; overflow-wrap: normal; background: none; }
 .num .l { counter-increment: line; } .num .l::before { content: counter(line); display: inline-block; width: 2.6em; margin: 0 1em 0 -.6em; text-align: right; color: #767676; user-select: none; }
 
+/* The interactive additions (js/book.js) */
+.try { background: #f7f3ec; border: 1px solid #d9c7ab; border-radius: 4px; padding: .4rem 1rem 1rem; margin: 1.8rem 0; } .try .t { font: 700 1rem var(--sans); margin: .5rem 0 0; } .try > p { margin: .4rem 0; }
+.try button { background: #fff; } .try button[aria-pressed=true] { background: #6b4423; border-color: #6b4423; color: #fff; }
+.pair { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; margin: .8rem 0; } .side { flex: 1 1 17rem; min-width: 0; }
+.yolah-board .bit { font: 2.3px var(--sans); fill: #1b1b1b; pointer-events: none; } .yolah-board .light-bit { fill: #fff; } .yolah-board .middle { text-anchor: middle; }
+.text .bits { display: table; margin: 0 auto; border-collapse: separate; border-spacing: 2px; font: 1rem Menlo, Consolas, monospace; } .bits th, .bits td { border: 0; padding: 0; width: 1.75rem; height: 1.75rem; text-align: center; vertical-align: middle; } .bits th { font-size: .75rem; color: var(--soft); }
+.bits tbody td { background: #fff; color: #767676; cursor: pointer; user-select: none; } .bits tbody td:hover { box-shadow: 0 0 0 1px var(--link); } .bits .one { color: #000; font-weight: 700; } .bits tbody .last { background: #f3d95b; color: #000; }
+.try dl { margin: .6rem 0 1rem; font-size: .9rem; } .try dt { float: left; clear: left; width: 7rem; margin: 0; font-weight: 400; color: var(--soft); } .try dd { margin: 0 0 .35rem 7rem; min-height: 1.4em; } .try dd code { background: none; padding: 0; } .text .try dd:first-of-type code { overflow-wrap: normal; }
+
 /* Contents, next page */
 .toc { list-style: none; padding: 0; } .toc .n { display: inline-block; min-width: 2.2rem; } .toc .l0 { font-weight: 700; margin-top: .9rem; } .toc .l1 { margin-left: 1.4rem; } .toc .l2 { margin-left: 3.6rem; }
 .pages { display: flex; justify-content: space-between; gap: 2rem; margin-top: 2.5rem; font: .9rem var(--sans); } .pages [rel=next] { margin-left: auto; text-align: right; }
 .bib { list-style: none; counter-reset: bib; padding: 0; } .bib li { counter-increment: bib; padding-left: 2.8rem; overflow-wrap: anywhere; } .bib li::before { content: "[" counter(bib) "]"; float: left; margin-left: -2.8rem; }
 @media (max-width: 560px) {
+  .try { padding: .4rem .7rem .8rem; } .try dt { float: none; } .try dd { margin-left: 0; }
   .figure > img { width: min(100%, 20rem) !important; }
   .text figure.sub { width: 100% !important; } .figure:has(.sub .small) .sub, .figure:has(.sub img) .sub { width: 47% !important; }
   .bb td { width: 1.75rem; } .bb .math { font-size: .58rem; } .bb td { padding: 0; } .bb.small { font-size: .65rem; } .bb.small td { width: 1.05rem; height: 1.15rem; padding: 0; } .text pre code { font-size: .72rem; }

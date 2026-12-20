@@ -43,6 +43,9 @@ function Pandoc(doc)
   -- the boards and the calculator, loaded only by the pages that have one
   local root = folder == "" and "./" or folder:gsub("[^/]+/", "../")
   local html = pandoc.utils.stringify(pandoc.Pandoc(doc.blocks):walk{ RawBlock = function(b) return pandoc.Para(b.text) end })
+  if book ~= "" then   -- the interactive additions to the book
+    doc.blocks:insert(pandoc.RawBlock("html", '<script type="module" src="' .. root .. 'js/book.js"></script>'))
+  end
   for mark, script in pairs{ ["data-board"] = "boards", ["data-exploit"] = "exploit" } do
     if html:find(mark, 1, true) then
       doc.blocks:insert(pandoc.RawBlock("html", '<script type="module" src="' .. root .. "js/" .. script .. '.js"></script>'))

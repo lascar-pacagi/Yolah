@@ -48,6 +48,13 @@ PREAMBLE = [
      "Technique qui utilise des constantes de multiplication bien choisies (les nombres magiques) et un décalage de bits pour obtenir un hachage parfait, qui associe efficacement les cases occupées aux tables des coups possibles"),
 ]
 
+# The same for what has no French comment after the front matter: titles and formulas.
+BODY = [
+    (r"title=Acronyms]", r"title=Acronymes]"),
+    (r"title=Glossary]", r"title=Glossaire]"),
+    (r"{2\,202\,499\,896} \approx 1.10", r"{2\,202\,499\,896} \approx 1{,}10"),
+]
+
 FR = re.compile(r"\b(le|la|les|des|une?|est|nous|pour|dans|du|et|que|qui|sur|ce|cette|avec|sont|ou|aux?|si|chaque|il|de|on|par)\b|[éèêàùçôîœ]|[ldnsjcq]'|~[:;?!]", re.I)
 EN = re.compile(r"\b(the|of|and|is|are|we|to|in|for|this|that|with|on|it|by|from|each|if|has|be|you)\b", re.I)
 CODE = re.compile(r"\\mintinline(?:\[[^]]*\])?\{[^}]*\}\{((?:[^{}]|\{[^{}]*\})*)\}")
@@ -79,6 +86,11 @@ def main():
             sys.exit(f"french.py: {head.count(en)} times in the preamble: {en}")
         head = head.replace(en, fr)
     first = head.count("\n") + 1 - "".join(fr for _, fr in PREAMBLE).count("\n")
+
+    for en, fr in BODY:
+        if body.count(en) != 1:
+            sys.exit(f"french.py: {body.count(en)} times in the text: {en}")
+        body = body.replace(en, fr)
 
     lines = body.split("\n")
     kind, env = [], None   # V verbatim, % comment, "" blank, T text

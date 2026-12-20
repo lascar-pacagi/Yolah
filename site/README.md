@@ -5,7 +5,7 @@ Made with [Quarto](https://quarto.org), in English (`site/*.qmd`, the default) a
 - See it while editing: `quarto preview site` (from the repository), then save a file: the page reloads.
 - Build it: `quarto render site`, the result is in `site/_site` (not in git).
 - A news: one more line in the list at the top of the section News of `index.qmd`, and of `fr/index.qmd`.
-- The book in HTML: `book/*.qmd` and `fr/book/*.qmd` are made from `book/book.tex` by `book/web_pages.py`, never edited by hand. After a change in `book.tex`: `make pdf pdf-fr web` in `book/` (the numbers of the figures, tables and listings are compared with those of the PDFs). Only the interactive additions will be written here, in `js/`: every figure, table and listing has its LaTeX label as id (`#tab-bitboard_indices`).
+- The book in HTML: `book/*.qmd` and `fr/book/*.qmd` are made from `book/book.tex` by `book/web_pages.py`, never edited by hand. After a change in `book.tex`: `make pdf pdf-fr web` in `book/` (the numbers of the figures, tables and listings are compared with those of the PDFs). Only the interactive additions are written here, in `js/book.js` (the list `ADDITIONS`): every figure, table and listing has its LaTeX label as id (`#tab-bitboard_indices`).
 - `prepare.py` copies the two PDFs of the book (`book/book.pdf`, `book/book-fr.pdf`) into `files/` before each build.
 - `page.lua` writes the top and the bottom of every page, in the page's language, and loads the scripts the page needs. `css/yolah.css` is the whole style.
 - `js/`: the rules (`yolah.js`), the boards (`boards.js`), the calculator of the score (`exploit.js`, the formula of `exploit_score` in `app/yolah_app.cpp`: change both together), the two languages (`lang.js`).
