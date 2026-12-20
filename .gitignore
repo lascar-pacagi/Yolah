@@ -1,4 +1,5 @@
 build
+app/build-*/
 .vscode
 CMakefiles
 server/__pycache__

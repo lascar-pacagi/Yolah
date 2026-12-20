@@ -94,7 +94,8 @@ sets `ORT_DISABLE_TELEMETRY` before `main`.
 
 ## The macOS package (done)
 
-`app/package_macos.sh` writes `app/build/dist/Yolah.app` and its `.dmg`: the libraries in
+`app/package_macos.sh` writes `app/build-macos/dist/Yolah.app` and its `.dmg`, for macOS 14 or later (that of ONNX
+Runtime's binary; OpenMP is conda-forge's, Homebrew's being for the macOS of the machine that builds): the libraries in
 `Contents/Frameworks`, the assets (without `cards`), the configurations of the roster and their
 networks in `Contents/Resources`, an ad hoc signature. The icon: `app/packaging/icon.py`.
 The application writes into its assets (puzzles, themes...): packaged, it works on a copy in
@@ -237,14 +238,15 @@ MIT or Apache 2.0). The kernel and the firmware are the system's.
    the first `cudaMalloc`; the WSL driver's folder (`/usr/lib/wsl/drivers/nv_dispig...`) first on
    `LD_LIBRARY_PATH` avoids them. The packaged application should not depend on that.
    DirectML: written, never run; WebGPU replaces it.
-3. The packages built by GitHub Actions, into a Release. The two `.onnx` and the ResNet's `.bin` are
-   not in git (850 MB; `resnet_export.py` writes them): the jobs must get them from somewhere, for
-   instance a Release of their own. A file of a Release: 2 GB at most (the packages: 0.95 GB).
-   The macOS package after the WebGPU and OpenVINO commits: built and checked on the Mac (the 100 games, both
-   ResNets against PyTorch, every AI, a game with the repository and Homebrew unreadable).
-   For a `.dmg` given to others: Homebrew's `libomp` requires the macOS it was built for (26), so
-   build it for an older one; an Apple Developer identity and a notarization, or the user must
-   allow the application by hand; perhaps without the 512 network (567 MB of the 828).
+3. The packages built by GitHub Actions: `.github/workflows/packages.yml` is written; **never run on GitHub
+   yet**. By hand (Actions, "packages", Run workflow) or by a tag `v<APP_VERSION>`, which also makes a
+   draft release, to be published by hand; the site will link to its files.
+   - The job `networks` converts the networks of Git LFS (712 MB of its bandwidth) and caches them.
+   - Each system then builds, plays a game dev against resnet in the package itself and keeps the
+     picture; macOS and Windows also compare the ResNet with the `.test.bin`.
+   - Run on the Mac, in a clone with the same partial checkout: the conversion and the macOS job.
+   To other Macs: an Apple Developer identity and a notarization, or the user must allow the
+   application by hand; perhaps without the 512 network (567 MB of the 828).
 4. The site (GitHub Pages: the book with Quarto, the application, donations).
 5. ~~The NPU of the Core Ultra, against its GPU.~~ Done on Linux (above, "Intel: OpenVINO"). Windows: not
    tried. The measurements that led to it:

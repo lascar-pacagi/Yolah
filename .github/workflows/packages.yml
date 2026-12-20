@@ -1,0 +1,245 @@
+# The packages of the application: macOS (.dmg), Windows (installer), Linux (AppImage).
+#
+# Started by hand (Actions > packages > Run workflow) or by a tag v<version>. The packages are
+# artifacts of the run, kept 14 days. With a tag, they also go into a DRAFT release, that only the
+# owners of the repository see until they publish it.
+#
+# The networks in ONNX are not in the repository: the job "networks" converts those of Git LFS
+# (712 MB of LFS bandwidth) and caches them; the cache serves until they change, or 7 days unused.
+name: packages
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: packages-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  networks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: The sources that the application needs (the whole repository is 3.7 GB)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: &sources
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.gitattributes
+            /.gitignore
+            /app/
+            !/app/assets/cards/
+            !/app/tools/
+            /config/
+            /eigen/
+            /game/
+            /misc/
+            /models/
+            /optimization/
+            /player/
+            /server/*.py
+            /test/
+            /vcl/
+            /data/*.cpp
+            /data/*.h
+            /nnue/*.cpp
+            /nnue/*.h
+            /nnue/*.py
+            /nnue/cnn_resnet_256x30_value_policy.*
+
+      - name: The tag is the version of the application
+        if: github.ref_type == 'tag'
+        run: |
+          version=$(python3 -c 'import sys; sys.path.insert(0, "app"); import package_content; print(package_content.version())')
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::tag $GITHUB_REF_NAME, but APP_VERSION is $version (app/yolah_app.cpp)"
+            exit 1
+          fi
+
+      # Here the networks of Git LFS are still pointers: small files that hold their SHA256.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: cache
+        with:
+          path: |
+            nnue/cnn_resnet_256x30_value_policy.bin
+            nnue/cnn_resnet_256x30_value_policy.onnx
+            models/resnet_ft_512.onnx
+          key: networks-${{ hashFiles('nnue/cnn_resnet_256x30_value_policy.pt', 'models/resnet_ft_512.ts', 'nnue/resnet_export.py', 'nnue/cnn_resnet_value_policy_chunked.py') }}
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          python-version: "3.12"
+
+      - name: Convert the networks
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          git lfs install --local
+          git lfs pull --include="nnue/cnn_resnet_256x30_value_policy.pt,models/resnet_ft_512.ts"
+          # torch 2.8: the later ones do not read the .ts (app/PORTING.md)
+          pip install --index-url https://download.pytorch.org/whl/cpu torch==2.8.0
+          pip install onnx==1.24.0 numpy==2.5.5 tqdm==4.70.2
+          cd nnue
+          python resnet_export.py --no-ts --onnx
+          python resnet_export.py ../models/resnet_ft_512.ts
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: networks
+          path: |
+            nnue/cnn_resnet_256x30_value_policy.bin
+            nnue/cnn_resnet_256x30_value_policy.onnx
+            models/resnet_ft_512.onnx
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+  macos:
+    needs: networks
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      CMAKE_GENERATOR: Ninja
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: *sources
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: networks
+      - run: brew install boost
+      - name: Build
+        run: app/package_macos.sh
+      - name: The ResNet against PyTorch's outputs
+        run: |
+          cmake --build app/build-macos --target onnx_check
+          app/build-macos/onnx_check nnue/cnn_resnet_256x30_value_policy.onnx cpu nnue/cnn_resnet_256x30_value_policy.test.bin
+      - name: A game in the application of the disk image
+        timeout-minutes: 10
+        run: |
+          mkdir "$RUNNER_TEMP/dmg"
+          hdiutil attach -quiet -nobrowse -readonly -mountpoint "$RUNNER_TEMP/dmg" app/build-macos/dist/Yolah-*.dmg
+          ditto "$RUNNER_TEMP/dmg/Yolah.app" "$RUNNER_TEMP/Yolah.app"
+          hdiutil detach -quiet "$RUNNER_TEMP/dmg"
+          codesign --verify --deep --strict "$RUNNER_TEMP/Yolah.app"
+          "$RUNNER_TEMP/Yolah.app/Contents/MacOS/yolah_app" --scene game --black dev --white resnet --screenshot "$PWD/game-macos.bmp" --frames 900
+          test -s game-macos.bmp
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: &package
+          name: package-${{ github.job }}
+          path: |
+            app/build*/dist/Yolah-*.dmg
+            app/build*/dist/Yolah-*-Setup.exe
+            app/build*/dist/Yolah-*.AppImage
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: &picture
+          name: game-${{ github.job }}
+          path: game-*.bmp
+          if-no-files-found: error
+          retention-days: 14
+
+  windows:
+    needs: networks
+    runs-on: windows-2022   # Visual Studio 2022, LLVM, vcpkg, Ninja and Inno Setup are in the image
+    timeout-minutes: 90
+    steps:
+      - name: Files as they are (the networks in .txt are read in binary)
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: *sources
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: networks
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~\AppData\Local\vcpkg\archives
+          key: vcpkg-boost-${{ runner.os }}-${{ github.run_id }}
+          restore-keys: vcpkg-boost-${{ runner.os }}-
+      - name: Boost
+        shell: cmd
+        run: C:\vcpkg\vcpkg.exe install boost-asio boost-beast --triplet x64-windows-static-md
+      - name: Build
+        shell: cmd
+        # LLVM's own folder, not Visual Studio's clang: its libomp.dll may be redistributed.
+        run: |
+          call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
+          cmake -S app -B app/build -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_C_COMPILER=C:/Program Files/LLVM/bin/clang-cl.exe" "-DCMAKE_CXX_COMPILER=C:/Program Files/LLVM/bin/clang-cl.exe" -DCMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake -DVCPKG_TARGET_TRIPLET=x64-windows-static-md -DYOLAH_APP_TORCH=OFF -DYOLAH_PORTABLE=ON -DYOLAH_FETCH_SDL3=ON || exit /b 1
+          cmake --build app/build --target yolah_app onnx_check || exit /b 1
+          python app/package_windows.py app/build || exit /b 1
+      - name: The ResNet against PyTorch's outputs
+        shell: cmd
+        run: app\build\onnx_check.exe nnue\cnn_resnet_256x30_value_policy.onnx cpu nnue\cnn_resnet_256x30_value_policy.test.bin
+      - name: The installer
+        run: |
+          $version = python -c "import sys; sys.path.insert(0, 'app'); import package_content; print(package_content.version())"
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Qp "/DVersion=$version" "/DSource=$PWD\app\build\dist\Yolah" app\packaging\yolah.iss
+          if ($LASTEXITCODE) { exit 1 }
+      - name: A game in the installed application
+        timeout-minutes: 15
+        run: |
+          $setup = (Get-Item app\build\dist\Yolah-*-Setup.exe).FullName
+          $p = Start-Process $setup -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/DIR=$env:RUNNER_TEMP\Yolah" -Wait -PassThru
+          if ($p.ExitCode) { throw "installer: exit code $($p.ExitCode)" }
+          $p = Start-Process "$env:RUNNER_TEMP\Yolah\Yolah.exe" -ArgumentList "--scene game --black dev --white resnet --screenshot $PWD\game-windows.bmp --frames 900" -Wait -PassThru
+          if ($p.ExitCode) { throw "application: exit code $($p.ExitCode)" }
+          if (-not (Test-Path game-windows.bmp)) { throw "no picture" }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: *package
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: *picture
+
+  linux:
+    needs: networks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: *sources
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: networks
+      - name: Build
+        run: JOBS=$(nproc) ENGINE=docker app/package_linux.sh
+      - name: A game in the AppImage
+        timeout-minutes: 10
+        run: |
+          image=$(ls app/build-linux/dist/Yolah-*.AppImage)
+          "$image" --appimage-extract-and-run --scene game --black dev --white resnet --screenshot "$PWD/game-linux.bmp" --frames 900
+          test -s game-linux.bmp
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: *package
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: *picture
+
+  draft:
+    if: github.ref_type == 'tag'
+    needs: [macos, windows, linux]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: package-*
+          merge-multiple: true
+          path: packages
+      - name: A draft release (nobody else sees it until it is published by hand)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cd packages
+          find . -type f -mindepth 2 -exec mv {} . \;
+          find . -type d -empty -delete
+          sha256sum Yolah-* > SHA256SUMS
+          cat SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "Yolah ${GITHUB_REF_NAME#v}" --notes "" Yolah-* SHA256SUMS

@@ -6,7 +6,7 @@
 # Writes app/build-linux/dist/Yolah-<version>-x86_64.AppImage.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-ENGINE=$(command -v podman || command -v docker)
+ENGINE=${ENGINE:-$(command -v podman || command -v docker)}
 "$ENGINE" build -t yolah-linux -f app/packaging/linux.Containerfile app/packaging
 "$ENGINE" run --rm --cpus "${JOBS:-2}" -v "$PWD:/yolah" -w /yolah -e JOBS="${JOBS:-2}" yolah-linux bash -euc '
     git config --global --add safe.directory /yolah

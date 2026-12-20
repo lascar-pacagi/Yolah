@@ -2,14 +2,16 @@
 # Yolah.app and its .dmg: a self-contained application (libraries, assets, configurations and
 # networks inside). From the repository, once the .onnx networks exist (app/PORTING.md):
 #
-#   app/package_macos.sh [build folder, app/build by default]
+#   app/package_macos.sh [build folder, app/build-macos by default]        JOBS: processors used
 #
-# Writes app/build/dist/Yolah.app and app/build/dist/Yolah-<version>.dmg. The signature is ad hoc:
+# Writes dist/Yolah.app and dist/Yolah-<version>.dmg in the build folder. The signature is ad hoc:
 # on another Mac, a downloaded .dmg is refused until the user allows it (System Settings, Privacy
 # & Security); to avoid this, an Apple Developer identity and a notarization are needed.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-BUILD=${1:-app/build}
+BUILD=${1:-app/build-macos}
+JOBS=${JOBS:-$(sysctl -n hw.ncpu)}
+export MACOSX_DEPLOYMENT_TARGET=14.0   # that of ONNX Runtime's binary
 DIST=$BUILD/dist
 APP=$DIST/Yolah.app
 RES=$APP/Contents/Resources
@@ -17,8 +19,19 @@ LIBS=$APP/Contents/Frameworks
 EXE=$APP/Contents/MacOS/yolah_app
 VERSION=$(sed -n 's/.*APP_VERSION = "\(.*\)".*/\1/p' app/yolah_app.cpp)
 
-cmake -S app -B "$BUILD" -DCMAKE_BUILD_TYPE=Release -DYOLAH_APP_TORCH=OFF
-cmake --build "$BUILD" -j
+# OpenMP: conda-forge's LLVM library, for macOS 11 or later (Homebrew's is for the macOS of this Mac).
+OMP=$BUILD/libomp
+if [ ! -e "$OMP/lib/libomp.dylib" ]; then
+    mkdir -p "$OMP"
+    name=llvm-openmp-23.1.7-ha11b98b_0
+    curl -fsSL --retry 3 -o "$OMP/omp.conda" "https://conda.anaconda.org/conda-forge/osx-arm64/$name.conda"
+    echo "dab8d391ac3e5f1fcc4ed03fa6a15a44063a578a0fc8f6c8b914a506e987239b  $OMP/omp.conda" | shasum -a 256 -c -
+    (cd "$OMP" && cmake -E tar xf omp.conda && cmake -E tar xf "pkg-$name.tar.zst" && cmake -E tar xf "info-$name.tar.zst")
+fi
+
+cmake -S app -B "$BUILD" -DCMAKE_BUILD_TYPE=Release -DYOLAH_APP_TORCH=OFF -DYOLAH_FETCH_SDL3=ON \
+    -DOpenMP_ROOT="$(cd "$OMP" && pwd)"
+cmake --build "$BUILD" -j "$JOBS"
 
 rm -rf "$APP"
 mkdir -p "$RES/assets" "$LIBS" "$(dirname "$EXE")"
@@ -84,7 +97,8 @@ PY
 mkdir "$RES/licenses"
 cp "$BUILD/_deps/onnxruntime-src/LICENSE" "$RES/licenses/onnxruntime.txt"
 cp "$BUILD/_deps/onnxruntime-src/ThirdPartyNotices.txt" "$RES/licenses/onnxruntime-third-party.txt"
-if [ -e "$BUILD/_deps/sdl3-src/LICENSE.txt" ]; then cp "$BUILD/_deps/sdl3-src/LICENSE.txt" "$RES/licenses/SDL3.txt"; fi
+cp "$BUILD/_deps/sdl3-src/LICENSE.txt" "$RES/licenses/SDL3.txt"
+cp "$OMP/info/licenses/openmp/LICENSE.TXT" "$RES/licenses/libomp.txt"
 echo "$VERSION $(git rev-parse --short HEAD) $(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$RES/BUILD_ID"
 
 # ── the icon and the description ──
@@ -96,7 +110,7 @@ for s in 16 32 128 256 512; do
 done
 iconutil -c icns "$ICONS" -o "$RES/yolah.icns"
 rm -r "$(dirname "$ICONS")"
-# The oldest macOS that every binary accepts (Homebrew's libomp: the one of this Mac).
+# The oldest macOS that every binary accepts.
 MINOS=$(for f in "$EXE" "$LIBS"/*; do otool -l "$f" | awk '$1 == "minos" {print $2}'; done | sort -V | tail -1)
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -127,6 +141,10 @@ STAGE=$(mktemp -d)
 cp -Rc "$APP" "$STAGE/"
 ln -s /Applications "$STAGE/Applications"
 rm -f "$DMG"
-hdiutil create -quiet -volname Yolah -srcfolder "$STAGE" -format ULFO "$DMG"
+for try in 1 2 3; do   # "Resource busy", now and then
+    if hdiutil create -quiet -ov -volname Yolah -srcfolder "$STAGE" -format ULFO "$DMG"; then break; fi
+    if [ $try = 3 ]; then exit 1; fi
+    sleep 5
+done
 rm -r "$STAGE"
 du -sh "$APP" "$DMG"
