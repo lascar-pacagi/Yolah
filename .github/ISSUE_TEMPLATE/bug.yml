@@ -1,0 +1,38 @@
+name: Report a bug
+description: Something does not work in the application, the book or the site.
+title: "[Bug] "
+labels: [bug]
+body:
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where?
+      options: [The application, The book, The site, The source code]
+    validations: { required: true }
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead. You can write in English or in French.
+    validations: { required: true }
+  - type: textarea
+    id: files
+    attributes:
+      label: Screenshot or file
+      description: Drag it here. Check that it shows nothing private, because this page is public.
+  - type: input
+    id: version
+    attributes:
+      label: Version of the application
+      description: It is written at the bottom of the menu.
+      placeholder: "0.1"
+  - type: dropdown
+    id: system
+    attributes:
+      label: Your system
+      options: [Windows, macOS, Linux]
+  - type: input
+    id: machine
+    attributes:
+      label: Processor and graphics card
+      description: Useful for a crash or a slow AI.

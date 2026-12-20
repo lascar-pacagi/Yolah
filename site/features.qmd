@@ -1,0 +1,57 @@
+---
+title: "Features of the application"
+description: "Opponents, boards, lessons, analysis, and a look inside the AIs."
+---
+
+The application is in English and in French. You switch at the top right of the menu. See how to [download and launch it](download.qmd).
+
+## Play
+
+Play against an AI or against a friend on the same computer, or watch two AIs play each other. You choose the time they have for each move, and you can give either side a handicap: up to three of its pieces shut in from the start.
+
+During a game you can ask for a hint, take back moves, show an evaluation bar, or follow the analysis of the strongest minimax player. These helps count in [your Exploit](score.qmd).
+
+![Minimax NNUE dev in the stained glass set.](img/game-stained-glass.webp){fig-alt="The stained glass board: seraphs against figurines, holes like broken glass."}
+
+## Twelve opponents
+
+| AI | How it plays | Elo |
+|---|---|---|
+| Random | any legal move | 490 |
+| Beginner | a weakened Monte Carlo | 1460 |
+| Monte Carlo | random games | 1970 |
+| Basic minimax | minimax and a hand-written heuristic | 2220 |
+| MCTS | Monte Carlo tree search | 2440 |
+| Minimax | minimax and a heuristic, with a fast search | 2720 |
+| Minimax Features | minimax and a small network reading features | 2830 |
+| MCTS NNUE | tree search guided by the first NNUE network | 2880 |
+| Intuitive ResNet | a large network alone, without search | 2900 |
+| Minimax NNUE (old) | minimax and the first NNUE network | 3020 |
+| Minimax NNUE dev | the most refined minimax, with its own NNUE | 3570 |
+| MCTS ResNet | tree search and a convolutional network | 3600 |
+
+The Elo values compare these AIs with each other.
+
+## Understand an AI
+
+Each AI has its own course: the idea, the pseudo-code, animations, and how it descends from the previous ones.
+
+![The course of Minimax NNUE dev.](img/course.webp){fig-alt="A chapter on minimax, with an animated search tree."}
+
+## Learn to play
+
+Nine short lessons on the board teach the rules and the first ideas: room, zones, shutting a piece in.
+
+## Campaign, powers and puzzles
+
+[The campaign](campaign.qmd) takes you through all the opponents and unlocks the powers. [The puzzles](puzzles.qmd) come with an editor and an exact solver.
+
+## Eighteen boards
+
+Wood, marble, space, sea ice, origami, stained glass: each board has its scenery and its holes, and many have their own set of figurines, with one character per AI.
+
+![Some of the boards.](img/themes.webp){fig-alt="The screen that lists the boards and the pieces."}
+
+## Baby Yolah
+
+A smaller Yolah on 6 × 6 squares, for shorter games.

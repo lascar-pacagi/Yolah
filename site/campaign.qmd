@@ -1,0 +1,47 @@
+---
+title: "The campaign"
+description: "Twelve opponents, six levels, and an armour to earn."
+---
+
+Beat every AI in order, from the weakest to the strongest. The AIs have 2 seconds per move. There are no hints and no undo, but you can replay a game you lose.
+
+When all twelve are beaten, you go up a level and start again with a smaller head start.
+
+![The third level of the campaign.](img/campaign.webp){fig-alt="Six rows of twelve opponents. The first two rows are done; the figurine on the left wears a silver armour."}
+
+## The six levels
+
+| Level | You play | Your head start | Power unlocked |
+|---|---|---|---|
+| 1 | White | 3 enemy pieces are shut in | Earthquake |
+| 2 | White | 2 enemy pieces are shut in | Free jump |
+| 3 | White | 1 enemy piece is shut in, and 1 point | Meteors |
+| 4 | Black | 3 points | Swap |
+| 5 | Black | 1 point | Freeze |
+| 6 | Black | none | Prison |
+
+Your figurine shows your progress: each level adds to its armour.
+
+## The powers
+
+Finishing a level unlocks a power for your ordinary games. You can use one power per game, never in the campaign or in the puzzles.
+
+Earthquake
+: The board shakes: the pieces and a few holes move a little, at random. Then you play your move.
+
+Free jump
+: One of your pieces jumps to any free square. This is your move.
+
+Meteors
+: You dig two holes wherever you like, on free squares. Then you play your move.
+
+Swap
+: One of your pieces and an enemy piece exchange their squares. Then you play your move.
+
+Freeze
+: Your opponent misses two turns.
+
+Prison
+: Every free square around an enemy piece becomes a hole. Then you play your move.
+
+A power makes winning easier, so it costs points in [your Exploit](score.qmd).

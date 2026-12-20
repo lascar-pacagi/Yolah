@@ -1,0 +1,31 @@
+project:
+  type: website
+  output-dir: _site
+  pre-render: prepare.py
+  render:
+    - "*.qmd"
+    - "fr/*.qmd"
+  resources:
+    - js/
+    - img/
+    - files/
+
+website:
+  title: "Yolah"
+  description: "Yolah, a new board game and the artificial players I develop for it. By Pascal Garcia."
+  site-url: https://lascar-pacagi.github.io/Yolah
+  open-graph: true
+  search: false
+  navbar: false
+
+lang: en
+filters:
+  - page.lua
+
+format:
+  html:
+    theme: none
+    css: css/yolah.css
+    toc: false
+    anchor-sections: false
+    highlight-style: none

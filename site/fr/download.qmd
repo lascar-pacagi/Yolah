@@ -1,0 +1,47 @@
+---
+title: "Télécharger et lancer"
+description: "L'application pour Windows, macOS et Linux."
+---
+
+**Bientôt.** La première version n'est pas encore publiée. Je l'annoncerai dans les [nouvelles](index.qmd#nouvelles), et les fichiers seront sur la [page des versions](https://github.com/lascar-pacagi/Yolah/releases).
+
+| Système | Il te faut |
+|---|---|
+| Windows | Windows 10 (1809) ou plus récent, 64 bits |
+| macOS | macOS 14 ou plus récent, Apple Silicon (M1 ou plus récent) |
+| Linux | glibc 2.34 ou plus récente (Ubuntu 22.04, Debian 12 ou plus récents) |
+
+Sous Windows et Linux, le processeur doit connaître AVX2, comme la plupart des PC vendus depuis 2015. Une carte graphique n'est pas obligatoire, mais les deux IA ResNet réfléchissent bien plus vite avec.
+
+Les fichiers sont gros, environ 1 Go, car ils contiennent les réseaux de neurones des IA.
+
+Ils ne sont pas signés, car les certificats se vendent par abonnement. Ton système t'avertira donc la première fois. Voici quoi faire.
+
+## Windows
+
+1. Lance `Yolah-<version>-Setup.exe`.
+2. Si Windows affiche « Windows a protégé votre ordinateur », clique sur **Informations complémentaires**, puis sur **Exécuter quand même**.
+3. Yolah s'installe pour ton compte seulement, sans droits d'administrateur. Lance-le depuis le menu Démarrer.
+
+## macOS
+
+1. Ouvre `Yolah-<version>.dmg` et glisse Yolah dans **Applications**.
+2. Ouvre Yolah. macOS refuse la première fois : ferme le message.
+3. Ouvre **Réglages Système**, puis **Confidentialité et sécurité**. Vers le bas, clique sur **Ouvrir quand même** à côté de Yolah, et confirme.
+
+## Linux
+
+Rends le fichier exécutable, puis lance-le :
+
+```bash
+chmod +x Yolah-*-x86_64.AppImage
+./Yolah-*-x86_64.AppImage
+```
+
+## Vérifier ton téléchargement
+
+Chaque version est accompagnée d'un fichier `SHA256SUMS`. Compare sa ligne avec le résultat de `shasum -a 256 <fichier>` sous macOS, `sha256sum <fichier>` sous Linux, ou `Get-FileHash <fichier>` dans le PowerShell de Windows.
+
+## Compiler toi-même
+
+Le code source est [sur GitHub](https://github.com/lascar-pacagi/Yolah). [PORTING.md](https://github.com/lascar-pacagi/Yolah/blob/main/app/PORTING.md) donne les commandes pour chaque système (en anglais).

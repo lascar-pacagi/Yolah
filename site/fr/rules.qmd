@@ -1,0 +1,40 @@
+---
+title: "Les règles"
+description: "Quatre pions chacun, soixante-quatre cases, et chaque coup creuse un trou."
+---
+
+Deux joueurs, les Noirs et les Blancs, jouent à tour de rôle. Chacun a quatre pions, et les Noirs commencent.
+
+## Se déplacer comme une dame
+
+À ton tour, choisis un de tes pions et déplace-le d'autant de cases que tu veux dans une des huit directions. Un pion ne saute jamais par-dessus un autre pion ni par-dessus un trou, et il n'y a pas de prise.
+
+Voici où peut aller le pion noir en d5. Clique sur un autre pion pour voir ses coups.
+
+```{=html}
+<div data-board="show" data-select="d5"></div>
+```
+
+## Laisser un trou
+
+La case que ton pion quitte devient un trou : plus personne ne peut s'y poser ni la traverser jusqu'à la fin de la partie. Les Noirs viennent de jouer de d5 à b7.
+
+```{=html}
+<div data-board="show" data-moves="d5b7" data-select="e5"></div>
+```
+
+## Un coup, un point
+
+Chaque coup rapporte un point. Si aucun de tes pions ne peut bouger, tu passes ton tour. La partie se termine quand plus personne ne peut bouger, et celui qui a le plus de points gagne. À égalité de points, la partie est nulle.
+
+Tout le jeu consiste donc à garder de la place pour tes pions, et à en prendre à ton adversaire.
+
+## Essaie
+
+Tu joues les Noirs. Ton adversaire est ici un petit programme écrit pour cette page, bien plus faible que les IA de l'application.
+
+```{=html}
+<div data-board="play"></div>
+```
+
+Dans l'application, neuf courtes leçons te mènent [du premier coup à la première victoire](features.qmd#apprendre-à-jouer). Le livre explique [pourquoi j'ai choisi ces règles](book.qmd).

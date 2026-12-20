@@ -1,0 +1,38 @@
+name: Send a puzzle
+description: A puzzle you invented with the editor of the application.
+title: "[Puzzle] "
+labels: [puzzle]
+body:
+  - type: markdown
+    attributes:
+      value: "In the editor, click **Verify**, play your puzzle once, then click **Export**. You can write in English or in French."
+  - type: textarea
+    id: file
+    attributes:
+      label: The puzzle
+      description: Drag the exported .json file here. A screenshot is welcome too.
+    validations: { required: true }
+  - type: input
+    id: author
+    attributes:
+      label: Author
+      description: The name or pseudonym to show with the puzzle.
+    validations: { required: true }
+  - type: textarea
+    id: idea
+    attributes:
+      label: The idea
+      description: What makes it interesting, and the solution if you know it.
+  - type: dropdown
+    id: verified
+    attributes:
+      label: What did Verify say?
+      options: [It can be solved, No answer in time, I did not try]
+    validations: { required: true }
+  - type: checkboxes
+    id: rights
+    attributes:
+      label: Permission
+      options:
+        - label: I made this puzzle and the pictures it contains, or I have the right to share them, and I agree that it be distributed with Yolah, possibly adapted.
+          required: true

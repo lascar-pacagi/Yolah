@@ -1,0 +1,32 @@
+---
+title: "Contribuer"
+description: "Signaler un bug, envoyer un puzzle, améliorer le code."
+---
+
+Il te faut un compte [GitHub](https://github.com/signup) gratuit, pour que je puisse te répondre et que tu puisses suivre ce qui se passe. Les formulaires sont en anglais, mais tu peux les remplir en français.
+
+## Signaler un bug
+
+Dis ce que tu as fait, ce que tu attendais et ce qui s'est passé. Une capture d'écran aide beaucoup.
+
+[Signaler un bug](https://github.com/lascar-pacagi/Yolah/issues/new?template=bug.yml)
+
+## Envoyer un puzzle
+
+1. Dans l'éditeur, clique sur **Vérifier** pour t'assurer que ton puzzle peut être résolu, et joue-le une fois.
+2. Clique sur **Exporter**. Tu obtiens un seul fichier `.json`, avec les dessins et le plateau qu'il utilise.
+3. Ouvre le formulaire et glisse le fichier dedans.
+
+[Envoyer un puzzle](https://github.com/lascar-pacagi/Yolah/issues/new?template=puzzle.yml)
+
+Je joue tous les puzzles que je reçois. Si j'ajoute le tien à l'application, ton nom l'accompagne, ou le pseudonyme de ton choix.
+
+## Améliorer le code ou le livre
+
+Une faute, une phrase plus claire, une correction : propose-la avec une pull request.
+
+1. Sur [le dépôt](https://github.com/lascar-pacagi/Yolah), clique sur **Fork** pour avoir ta propre copie.
+2. Fais ta modification sur une nouvelle branche, et envoie la branche (push) sur ta copie.
+3. Clique sur **Compare & pull request**, et dis ce que tu as changé et pourquoi.
+
+Rien ne change dans Yolah tant que je n'ai pas lu et accepté ta proposition. Pour une grande modification, [ouvre d'abord une issue](https://github.com/lascar-pacagi/Yolah/issues/new/choose) pour que nous puissions en parler.

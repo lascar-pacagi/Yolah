@@ -1,0 +1,19 @@
+---
+title: "Le livre"
+description: "Construire un jeu à deux joueurs à information parfaite et ses joueurs artificiels."
+---
+
+*Le jeu Yolah : construire un jeu à deux joueurs à information parfaite et des joueurs artificiels* construit tout depuis le fichier vide, en C++ moderne. Je l'écris pour mes étudiants, et pour tous ceux qui veulent voir comment de tels programmes fonctionnent vraiment.
+
+Le PDF est [en français](../files/yolah-livre.pdf) et [en anglais](../files/yolah-book.pdf).
+
+## Ce qui est écrit
+
+1. **Introduction.** Les règles, pourquoi je les ai choisies, et une partie complète en exemple.
+2. **Moteur du jeu.** Le plateau en entiers de 64 bits, la fin de la partie, les magic bitboards, jouer et déjouer les coups, puis les tests et les mesures de performance.
+
+Le chapitre sur les joueurs artificiels est le prochain. Les nouveaux chapitres sont annoncés dans les [nouvelles](index.qmd#nouvelles).
+
+## La version en ligne
+
+Je prépare une version à lire dans le navigateur. Elle aura le même texte que le PDF, avec ce que le papier ne peut pas faire : des plateaux sur lesquels jouer, et des bits qui changent sous tes yeux.

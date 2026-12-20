@@ -1,0 +1,40 @@
+---
+title: "The rules"
+description: "Four pieces each, sixty-four squares, and every move digs a hole."
+---
+
+Two players, Black and White, take turns. Each has four pieces, and Black starts.
+
+## Move like a queen
+
+On your turn, choose one of your pieces and move it as far as you like in any of the eight directions. A piece never jumps over another piece or over a hole, and there are no captures.
+
+Here is where the black piece on d5 can go. Click another piece to see its moves.
+
+```{=html}
+<div data-board="show" data-select="d5"></div>
+```
+
+## Leave a hole
+
+The square your piece leaves becomes a hole: nobody can land on it or cross it for the rest of the game. Black has just played d5 to b7.
+
+```{=html}
+<div data-board="show" data-moves="d5b7" data-select="e5"></div>
+```
+
+## One move, one point
+
+Each move earns one point. If none of your pieces can move, you pass your turn. The game ends when neither player can move, and the one with more points wins. With equal points, it is a draw.
+
+So the whole game is to keep room for your pieces, and take it from your opponent.
+
+## Try it
+
+You play Black. Your opponent here is a small program written for this page, far weaker than the AIs of the application.
+
+```{=html}
+<div data-board="play"></div>
+```
+
+In the application, nine short lessons take you [from the first move to the first win](features.qmd#learn-to-play). The book explains [why I chose these rules](book.qmd).

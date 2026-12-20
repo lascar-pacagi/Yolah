@@ -1,0 +1,10 @@
+---
+title: "Support Yolah"
+description: "The application and the book are free. A donation helps me continue."
+---
+
+The application, its source code and the book are free to download, and will stay so. If you enjoy them and want to help me continue, you can make a donation through GitHub Sponsors, once or every month.
+
+[Sponsor on GitHub](https://github.com/sponsors/lascar-pacagi)
+
+No money to spare? [Send a puzzle](contribute.qmd#send-a-puzzle), [report a bug](contribute.qmd#report-a-bug), or show Yolah to a friend.

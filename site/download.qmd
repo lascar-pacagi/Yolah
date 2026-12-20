@@ -1,0 +1,47 @@
+---
+title: "Download and launch"
+description: "The application for Windows, macOS and Linux."
+---
+
+**Coming soon.** The first version is not published yet. I will announce it in the [news](index.qmd#news), and the files will be on the [releases page](https://github.com/lascar-pacagi/Yolah/releases).
+
+| System | You need |
+|---|---|
+| Windows | Windows 10 (1809) or later, 64-bit |
+| macOS | macOS 14 or later, Apple Silicon (M1 or later) |
+| Linux | glibc 2.34 or later (Ubuntu 22.04, Debian 12 or later) |
+
+On Windows and Linux, the processor must support AVX2, which most PCs sold since 2015 do. A graphics card is not required, but the two ResNet AIs think much faster with one.
+
+The files are large, about 1 GB, because they contain the neural networks of the AIs.
+
+The packages are not signed, because the certificates are sold by subscription. Your system will warn you the first time. Here is what to do.
+
+## Windows
+
+1. Run `Yolah-<version>-Setup.exe`.
+2. If Windows shows "Windows protected your PC", click **More info**, then **Run anyway**.
+3. Yolah installs for your account only, without administrator rights. Launch it from the Start menu.
+
+## macOS
+
+1. Open `Yolah-<version>.dmg` and drag Yolah into **Applications**.
+2. Open Yolah. macOS refuses the first time: click **Done**.
+3. Open **System Settings**, then **Privacy & Security**. Near the bottom, click **Open Anyway** next to Yolah, and confirm.
+
+## Linux
+
+Make the file executable, then launch it:
+
+```bash
+chmod +x Yolah-*-x86_64.AppImage
+./Yolah-*-x86_64.AppImage
+```
+
+## Check your download
+
+Each version comes with a `SHA256SUMS` file. Compare its line with the result of `shasum -a 256 <file>` on macOS, `sha256sum <file>` on Linux, or `Get-FileHash <file>` in the Windows PowerShell.
+
+## Build it yourself
+
+The source code is [on GitHub](https://github.com/lascar-pacagi/Yolah). [PORTING.md](https://github.com/lascar-pacagi/Yolah/blob/main/app/PORTING.md) gives the commands for each system.

@@ -1,0 +1,42 @@
+---
+title: "The puzzles"
+description: "Positions to solve, and an editor to invent your own."
+---
+
+A puzzle is a position, a goal and an opponent. The application comes with 42 of them. Each one you solve unlocks the next.
+
+![The Tour de France puzzle: take your ten targets, in order.](img/puzzle.webp){fig-alt="A marble board with many holes and ten numbered targets, locked until their turn."}
+
+## The goals
+
+- **Win**, sometimes by a minimum number of points.
+- **Take more targets** than your opponent.
+- **Reach the first target** before your opponent.
+- **Take all your targets.** They can be numbered: the next ones stay locked, like walls, until their turn.
+- **Protect your kings**: the pieces that must not be blocked, while you try to block your opponent's.
+
+A target can belong to one side only. It is then a wall for the other.
+
+## The opponent
+
+The puzzle's author chooses it. It can be one of the AIs, or the exact solver, which computes the rest of the game to the very end and does not make mistakes.
+
+## Hints and medals
+
+The Hint button shows the good moves. When you finish a level, you get a medal that depends on the hints you asked for:
+
+| Medal | Hints in the level |
+|---|---|
+| Gold | none |
+| Silver | at most one for every two puzzles |
+| Bronze | more |
+
+Only your best run of each puzzle counts, so you can come back for the gold.
+
+## Invent your own
+
+![The puzzle editor.](img/editor.webp){fig-alt="The editor: the levels on the left, the board and its brushes in the middle, the rules of the puzzle on the right."}
+
+The editor lets you paint the holes, the pieces and the targets, choose the goal, the opponent and the look of the board. **Verify** runs the exact solver on your position: it tells you whether the puzzle can be solved, and how precisely it must be played. On a very open board, the proof can take long.
+
+**Export** then makes a single file. [Send it to me](contribute.qmd#send-a-puzzle): I may add it to the application.

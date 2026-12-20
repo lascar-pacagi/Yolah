@@ -1,0 +1,57 @@
+---
+title: "Ce que fait l'application"
+description: "Les adversaires, les plateaux, les leçons, l'analyse, et l'intérieur des IA."
+---
+
+L'application est en français et en anglais. Tu changes de langue en haut à droite du menu. Voir comment [la télécharger et la lancer](download.qmd).
+
+## Jouer
+
+Joue contre une IA ou à deux sur le même ordinateur, ou regarde deux IA s'affronter. Tu choisis leur temps pour chaque coup, et tu peux donner un handicap à un camp : jusqu'à trois de ses pions enfermés dès le départ.
+
+Pendant une partie, tu peux demander un indice, reprendre des coups, afficher une barre d'évaluation, ou suivre l'analyse du minimax le plus fort. Ces aides comptent dans [ton Exploit](score.qmd).
+
+![Minimax NNUE dev dans le jeu des vitraux.](../img/fr/game-stained-glass.webp){fig-alt="Le plateau des vitraux : des séraphins contre des figurines, des trous comme du verre brisé."}
+
+## Douze adversaires
+
+| IA | Sa façon de jouer | Elo |
+|---|---|---|
+| Hasard | un coup possible au hasard | 490 |
+| Débutant | un Monte-Carlo affaibli | 1460 |
+| Monte Carlo | des parties au hasard | 1970 |
+| Minimax basique | minimax et une heuristique écrite à la main | 2220 |
+| MCTS | recherche arborescente Monte-Carlo | 2440 |
+| Minimax | minimax et une heuristique, avec une recherche rapide | 2720 |
+| Minimax Features | minimax et un petit réseau qui lit des caractéristiques | 2830 |
+| MCTS NNUE | recherche arborescente guidée par le premier réseau NNUE | 2880 |
+| ResNet intuitif | un grand réseau seul, sans recherche | 2900 |
+| Minimax NNUE (ancien) | minimax et le premier réseau NNUE | 3020 |
+| Minimax NNUE dev | le minimax le plus travaillé, avec son propre NNUE | 3570 |
+| MCTS ResNet | recherche arborescente et réseau convolutif | 3600 |
+
+Les valeurs Elo comparent ces IA entre elles.
+
+## Comprendre une IA
+
+Chaque IA a son cours : l'idée, le pseudo-code, des animations, et ce qu'elle doit aux précédentes.
+
+![Le cours de Minimax NNUE dev.](../img/fr/course.webp){fig-alt="Un chapitre sur le minimax, avec un arbre de recherche animé."}
+
+## Apprendre à jouer
+
+Neuf courtes leçons sur le plateau enseignent les règles et les premières idées : l'espace, les zones, enfermer un pion.
+
+## Campagne, pouvoirs et puzzles
+
+[La campagne](campaign.qmd) te fait affronter tous les adversaires et débloque les pouvoirs. [Les puzzles](puzzles.qmd) sont livrés avec un éditeur et un solveur exact.
+
+## Dix-huit plateaux
+
+Le bois, le marbre, l'espace, la banquise, l'origami, les vitraux : chaque plateau a son décor et ses trous, et beaucoup ont leurs propres figurines, avec un personnage par IA.
+
+![Quelques plateaux.](../img/fr/themes.webp){fig-alt="L'écran qui liste les plateaux et les pions."}
+
+## Baby Yolah
+
+Un Yolah plus petit, sur 6 × 6 cases, pour des parties plus courtes.

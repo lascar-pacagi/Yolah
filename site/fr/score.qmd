@@ -1,0 +1,55 @@
+---
+title: "Ton score : l'Exploit"
+description: "Un nombre qui dit ce que vaut une victoire contre une IA."
+---
+
+Battre l'IA la plus faible avec tous les indices, ce n'est pas battre la plus forte tout seul. Quand tu bats une IA dans une partie ordinaire, l'application donne un nombre à ta victoire : l'Exploit. Ton meilleur est gravé sur le socle de ta figurine.
+
+L'Exploit part de la force de l'IA battue, en points Elo. On retire ce qui t'a aidé, et on ajoute ce qui a rendu la partie plus difficile.
+
+## Essaie le calcul
+
+```{=html}
+<div class="calc" data-exploit>
+<form>
+<label>IA battue <select name="ai">
+<option value="490" data-clock="no">Hasard (490)</option><option value="1460">Débutant (1460)</option><option value="1970">Monte Carlo (1970)</option>
+<option value="2220" data-clock="no">Minimax basique (2220)</option><option value="2440">MCTS (2440)</option><option value="2720" selected>Minimax (2720)</option>
+<option value="2830">Minimax Features (2830)</option><option value="2880">MCTS NNUE (2880)</option><option value="2900" data-clock="no">ResNet intuitif (2900)</option>
+<option value="3020">Minimax NNUE, ancien (3020)</option><option value="3570">Minimax NNUE dev (3570)</option><option value="3600">MCTS ResNet (3600)</option></select></label>
+<label>Son temps par coup <select name="time"><option value="0.5">0,5 s</option><option value="1" selected>1 s</option><option value="2">2 s</option><option value="5">5 s</option></select></label>
+<label>Tu as joué <select name="side"><option value="black">les Noirs</option><option value="white">les Blancs</option></select></label>
+<label>Tu as gagné de <input type="range" name="margin" min="1" max="20" value="4" data-unit=" point(s)"><span></span></label>
+<label>Coups avec l'indice <input type="range" name="hints" min="0" max="10" value="0"><span></span></label>
+<label>Barre d'évaluation affichée <input type="range" name="bar" min="0" max="100" step="10" value="0" data-unit=" % de tes coups"><span></span></label>
+<label>Analyse affichée <input type="range" name="analysis" min="0" max="100" step="10" value="0" data-unit=" % de tes coups"><span></span></label>
+<label>Coups repris <input type="range" name="undo" min="0" max="10" value="0"><span></span></label>
+<label>Pouvoir utilisé <select name="power"><option value="0">aucun</option><option value="1">Tremblement de terre</option><option value="2">Saut libre</option><option value="3">Météores</option><option value="4">Échange</option><option value="5">Gel</option><option value="6">Prison</option></select></label>
+</form>
+<div aria-live="polite"><p class="total" data-total></p><p data-pure></p><table class="table"><tbody></tbody></table></div>
+</div>
+```
+
+Le calcul vaut pour une partie depuis la position initiale, avec les réglages habituels de l'IA.
+
+## Ce qui compte
+
+| | Effet |
+|---|---|
+| Le temps de réflexion de l'IA | Jusqu'à ±70 points chaque fois qu'il double ou diminue de moitié, et presque rien pour les IA les plus faibles |
+| Jouer les Blancs | Jusqu'à +40, car le premier coup des Noirs est un avantage |
+| Jouer les Noirs | −40 |
+| L'écart | +2 par point, +30 au plus |
+| Les coups avec l'indice | −150 pour le premier, −100 pour chacun des suivants |
+| La barre d'évaluation | −60, et jusqu'à −240 de plus si elle reste affichée toute la partie |
+| L'analyse | −100, et jusqu'à −500 de plus si elle reste affichée toute la partie |
+| Chaque coup repris | −60 |
+| Un pouvoir | De −300 à −900 : plus il est fort et plus tu l'utilises tôt, plus il coûte. L'écart ne compte plus |
+| Pions adverses enfermés au départ | −300 pour un, environ −850 pour deux |
+| Tes propres pions enfermés | Jusqu'à +300 chacun |
+
+## Deux records
+
+L'application garde ton meilleur Exploit, et ton meilleur Exploit **pur** : une victoire sans indice, sans barre d'évaluation, sans analyse, sans coup repris, sans pouvoir et sans avantage de départ. C'est le pur qui est gravé sur la figurine, dès que tu en as un.
+
+Les valeurs Elo viennent de parties entre les IA. Elles comparent les IA entre elles, pas avec les classements des échecs, et je les mesurerai à nouveau quand les IA progresseront.

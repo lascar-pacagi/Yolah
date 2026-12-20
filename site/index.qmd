@@ -1,0 +1,57 @@
+---
+title: "Yolah by Pascal Garcia"
+pagetitle: "Yolah by Pascal Garcia"
+---
+
+*Yolah* is a game for two on a chessboard. Each side has four pieces that move like a queen, and every square a piece leaves becomes a hole. The board shrinks, and whoever makes the most moves wins. The [rules](rules.qmd) take two minutes to learn.
+
+```{=html}
+<div class="hero" data-hero-board role="group" aria-label="The board of Yolah, in 3D">
+  <div class="board-bar">
+    <button type="button" data-play>Watch a game</button>
+    <button type="button" data-reset hidden>Initial position</button>
+    <output data-score>Initial position</output>
+  </div>
+</div>
+```
+
+I created this project to develop artificial players for a new game, from the simplest, which plays at random, to programs guided by neural networks. Along the way it also became a game of puzzles: positions to solve, and an editor to invent your own.
+
+***
+
+## News
+
+- **December 2026**: this site is being built. I will announce the new versions, the new chapters of the book and the new puzzles here.
+
+***
+
+## The game
+
+- [The rules](rules.qmd), with a small board to try them.
+- [The puzzles](puzzles.qmd): 42 positions to solve.
+- [The campaign](campaign.qmd): beat every AI, from the weakest to the strongest, six times over.
+- [Your score, the Exploit](score.qmd): one number that says what your best win is worth.
+
+***
+
+## The application
+
+Yolah runs on Windows, macOS and Linux. It has twelve opponents, eighteen boards, lessons, a campaign, puzzles and their editor, and a course on how each AI thinks.
+
+![Space, one of the eighteen boards.](img/game-space.webp){fig-alt="A game of Yolah in the application: robots and figurines on a metal board dotted with black holes, the Earth behind."}
+
+See [what it does](features.qmd), and [how to download and launch it](download.qmd).
+
+***
+
+## The book
+
+I write a book that builds the game and its players step by step in C++: the board as 64-bit integers, the generation of the moves, the tests and the performance, then the artificial players.
+
+Read it [in English](files/yolah-book.pdf) or [in French](files/yolah-livre.pdf) (PDF), or see [what is written so far](book.qmd).
+
+***
+
+## Take part
+
+Found a bug? Invented a puzzle? [Send it to me](contribute.qmd): a short form is enough. And if you like the project, you can [support it](support.qmd).
