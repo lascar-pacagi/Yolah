@@ -488,7 +488,7 @@ inline int sq_rank(int s) { return s >> 3; }
 int g_view_lo = 0;
 std::string sq_name(int s) { return {char('a' + sq_file(s) - g_view_lo), char('1' + sq_rank(s) - g_view_lo)}; }
 std::string move_name(Move m) {
-    if (m == Move::none()) return "passe";
+    if (m == Move::none()) return tr("passe");
     return sq_name(m.from_sq()) + "\xE2\x86\x92" + sq_name(m.to_sq());   // "e4→f3"
 }
 const char* side_name(int side) {
@@ -628,7 +628,7 @@ struct AiParam {
     std::string value_text(const json& v) const {
         if (key == "time factor") return strf("\xC3\x97 %g", v.get<double>());
         if (key == "random moves") return strf("%d %%", int(std::lround(v.get<double>() * 100)));
-        if (v.is_boolean()) return v.get<bool>() ? "oui" : "non";
+        if (v.is_boolean()) return tr(v.get<bool>() ? "oui" : "non");
         if (v.is_number()) {   // French: the singular below 2 ("1 demi-coup", "2 demi-coups")
             const double x = v.get<double>();
             std::string u = unit;
@@ -2076,7 +2076,7 @@ struct PieceSet {
     std::string id, name, description;
     bool players = false;
     std::vector<std::string> black, white;
-    std::string human;       // the human player's pieces in this set (the user's figurine, dressed for it)
+    std::string human;       // the human player's pieces in this set (the author's figurine, dressed for it)
     std::map<std::string, std::string> cast;   // "cast": a figurine per player (AI id or "human"), whatever the side
     float grow = 0;          // "grow": one size on the board for the whole cast (0: by the AI's strength, set_growth)
 };
@@ -5606,7 +5606,7 @@ std::string puzzle_problem(const Puzzle& p) {
         return "Moins de 4 pions dans un camp : choisissez l'adversaire \xC2\xAB Solveur exact \xC2\xBB (page R\xC3\xA8gles).";
     for (int side : {BLACK, WHITE})   // the move lists of the engines hold Yolah::MAX_NB_MOVES moves
         if (const int n = side_mobility(puzzle_position(p), side); n > Yolah::MAX_NB_MOVES)
-            return strf("Trop de coups possibles pour les %s (%d, au plus %d) : ajoutez des trous.", side == BLACK ? "Noirs" : "Blancs", n, int(Yolah::MAX_NB_MOVES));
+            return strf("Trop de coups possibles pour les %s (%d, au plus %d) : ajoutez des trous.", side_name(side), n, int(Yolah::MAX_NB_MOVES));
     if (over_with(puzzle_position(p), walls_or_null(walls))) return "Personne ne peut bouger : la partie serait d\xC3\xA9j\xC3\xA0 finie.";
     if (p.goal == Puzzle::Keys) {
         const KeyState k = puzzle_keys(p);
@@ -6067,7 +6067,7 @@ std::string puzzle_difficulty(const Puzzle& p, const Yolah& pos, TargetsTaken ta
     const int n = int(line.size()) - (free_after ? 1 : 0);   // the player's moves that count (not the free ones)
     std::string t = partial ? strf("Difficult\xC3\xA9 (mesure arr\xC3\xAAt\xC3\xA9" "e) : au moins %d coup%s forc\xC3\xA9%s : %s", forced, forced > 1 ? "s" : "", forced > 1 ? "s" : "", seq.c_str())
                             : strf("Difficult\xC3\xA9 : %d coup%s forc\xC3\xA9%s sur %d : %s", forced, forced > 1 ? "s" : "", forced > 1 ? "s" : "", std::max(n, 0), seq.c_str());
-    if (free_after && !partial) t += line.size() > 1 ? ", puis tout gagne" : " (tout gagne)";
+    if (free_after && !partial) t += tr(line.size() > 1 ? ", puis tout gagne" : " (tout gagne)");
     t += strf(" \xE2\x80\xA2 preuve %.1f s", proof_s);
     return t;
 }
@@ -6552,7 +6552,7 @@ std::variant<Puzzle, std::string> puzzle_import(const fs::path& path) {
             if (!d.is_discarded()) { fix(d, ""); data = d.dump(2); }
         }
         if (fs::exists(f) && same(f, data, is_json)) continue;
-        if (!write_file(f, data)) return "Impossible d'\xC3\xA9" "crire " + f.string();
+        if (!write_file(f, data)) return tr("Impossible d'\xC3\xA9" "crire ") + f.string();
         // A drawing written: known to the app at once.
         if (f.parent_path() == art_dir() && f.extension() == ".json") {
             auto art = std::make_unique<Art>();
@@ -7433,7 +7433,7 @@ struct App {
     }
     std::vector<const SpriteDef*> set_units(const PieceSet& ps, int side, const std::string& who) const {
         if (ps.players) return {&own_sprite(who)};
-        // In a set of figurines (a cast), the human is the user's own figurine, never dressed up;
+        // In a set of figurines (a cast), the human is the author's figurine, never dressed up;
         // in a set of plain pieces (Classique: go stones), the human plays them like everyone.
         if (who == "human" && !ps.cast.empty()) return {&sprite(has_sprite("fig_human") ? "fig_human" : "human")};
         if (!ps.cast.empty()) {   // one character per player, never a mix: an AI outside the cast takes one of it
@@ -9391,7 +9391,7 @@ void draw_course(App& a) {
             cl.h = std::min(view.bottom(), r.bottom()) - cl.y;
             draw::clip(&cl);
             if (it2 != anims().end()) it2->second(a, inner, a.course_clock[key]);
-            else a.text.draw(Font::Regular, 15 * s, "animation inconnue : " + b.anim, {inner.x + 20 * s, inner.y + 20 * s}, pal::bad);
+            else a.text.draw(Font::Regular, 15 * s, tr("animation inconnue : ") + b.anim, {inner.x + 20 * s, inner.y + 20 * s}, pal::bad);
             draw::round_box(pb, 8 * s, hp ? hex(0xffffff, 50) : hex(0xffffff, 22));
             draw::round_box(rb, 8 * s, hr ? hex(0xffffff, 50) : hex(0xffffff, 22));
             V2 pc = pb.center(), rc = rb.center();
@@ -13814,7 +13814,7 @@ void scene_editor(App& a) {
         }
     std::string problem = puzzle_problem(p);
     std::string status = strf("Noirs %d/4 \xE2\x80\xA2 Blancs %d/4 \xE2\x80\xA2 %d cases libres  \xE2\x80\x94  ", p.count('B'), p.count('W'), p.count('.')) +
-                         (problem.empty() ? std::string("pr\xC3\xAAt \xC3\xA0 jouer") : problem);
+                         tr(problem.empty() ? "pr\xC3\xAAt \xC3\xA0 jouer" : problem);
     Rgba status_col = problem.empty() ? pal::good : pal::bad;
     // The verification's verdict replaces the status while it is about this very puzzle.
     if (ed.check && problem.empty() && ed.check->key == puzzle_check_key(p)) {
@@ -14249,7 +14249,7 @@ void scene_editor(App& a) {
         if (editor_dirty(a) && !p.id.empty()) editor_save(a);
         Puzzle copy = p;
         copy.id.clear();
-        copy.name += " (copie)";
+        copy.name += tr(" (copie)");
         ed.p = copy;
         editor_save(a);
         a.notify(tr("Copie cr\xC3\xA9\xC3\xA9" "e : ") + ed.p.name);
@@ -14652,7 +14652,7 @@ void studio_drawings(App& a) {
         Art copy = art;
         copy.tex = nullptr;
         copy.id.clear();
-        copy.name += " (copie)";
+        copy.name += tr(" (copie)");
         if (st.edit.tex) SDL_DestroyTexture(st.edit.tex);
         st.edit = copy;
         st.edit.dirty = true;
@@ -14681,7 +14681,7 @@ void studio_drawings(App& a) {
     float ty = tools.y + 10 * s;
     for (size_t i = 0; i < STUDIO_TOOLS.size(); i++) {
         Box r{tools.x + 8 * s, ty, tools.w - 16 * s, 38 * s};
-        if (a.ui.button("tool_" + std::to_string(i), r, strf("%s (%s)", STUDIO_TOOLS[i].first, STUDIO_TOOLS[i].second), int(i) == st.tool ? Style::Primary : Style::Normal, true, 13)) st.tool = int(i);
+        if (a.ui.button("tool_" + std::to_string(i), r, strf("%s (%s)", tr(STUDIO_TOOLS[i].first).c_str(), STUDIO_TOOLS[i].second), int(i) == st.tool ? Style::Primary : Style::Normal, true, 13)) st.tool = int(i);
         ty += 42 * s;
     }
     ty += 8 * s;
