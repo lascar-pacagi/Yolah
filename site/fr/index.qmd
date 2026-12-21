@@ -24,7 +24,7 @@ Nous avons créé le jeu Yolah dans le but d'illustrer des techniques efficaces 
 
 Dans le livre, nous étudions l'implémentation du jeu Yolah en C++. Cette implémentation se veut efficace car il est important pour les IA de pouvoir jouer beaucoup de parties à la seconde ; leur niveau de jeu en dépend. Nous développons ensuite des joueurs artificiels de plus en plus compétents.
 
-Vous pouvez le lire [dans le navigateur](book/index.qmd) ou en PDF ([en français](../files/yolah-livre.pdf), [en anglais](../files/yolah-book.pdf)), ou voir [ce qui est déjà écrit](book.qmd).
+Vous pouvez le lire [dans le navigateur](book/index.qmd) ou en PDF ([en français](../files/yolah-livre.pdf), [en anglais](../files/yolah-book.pdf)).
 
 ***
 
@@ -40,7 +40,7 @@ L'application fonctionne sous Windows, macOS et Linux. Vous pouvez jouer contre 
 
 ## Nouvelles
 
-- **Décembre 2026** : ce site est en construction. Nous annoncerons ici les nouvelles versions, les nouveaux chapitres du livre et les nouveaux puzzles.
+- **Décembre 2026** : ce site est en construction. Nous annonçons ici les nouvelles versions, les nouveaux chapitres du livre et les nouveaux puzzles.
 
 ***
 

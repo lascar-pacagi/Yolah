@@ -22,9 +22,9 @@ We designed Yolah to illustrate effective techniques for implementing board game
 
 ## The book
 
-In the book, we study the implementation of the Yolah game in C++. This implementation is designed to be efficient because it is important for the artificial players to be able to play many games per second; their level of play depends on it. We will then be able to develop increasingly capable artificial players.
+In the book, we study the implementation of the Yolah game in C++. This implementation is designed to be efficient because it is important for the artificial players to be able to play many games per second; their level of play depends on it. We then develop increasingly capable artificial players.
 
-Read it [in the browser](book/index.qmd) or in PDF ([in English](files/yolah-book.pdf), [in French](files/yolah-livre.pdf)), or see [what is written so far](book.qmd).
+Read it [in the browser](book/index.qmd) or in PDF ([in English](files/yolah-book.pdf), [in French](files/yolah-livre.pdf)).
 
 ***
 
@@ -40,7 +40,7 @@ The application runs on Windows, macOS and Linux. You can play against fourteen 
 
 ## News
 
-- **December 2026**: this site is being built. We will announce the new versions, the new chapters of the book and the new puzzles here.
+- **December 2026**: this site is being built. Here we announce the new versions, the new chapters of the book and the new puzzles.
 
 ***
 
