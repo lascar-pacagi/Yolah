@@ -1,8 +1,8 @@
 // The interactive additions to the book. The pages of the book are made by book/web_pages.py;
 // an addition is placed here, next to the figure, the table or the listing that has the given id.
-import { FREE, BLACK, WHITE, HOLE, name } from './yolah.js';
+import { Yolah, FREE, BLACK, WHITE, HOLE, name, BOOK_GAME } from './yolah.js';
 import { Board } from './boards.js';
-import { t } from './lang.js';
+import { t, points } from './lang.js';
 
 const node = (tag, parent, text = '', cls = '') => {
   const e = document.createElement(tag);
@@ -12,6 +12,90 @@ const node = (tag, parent, text = '', cls = '') => {
   return e;
 };
 const binary = b => b.toString(2).padStart(64, '0');
+
+// Section 1.1.3: the example game, move by move, with the figure of the book for each move.
+function replay(box) {
+  node('p', box, t('The game of Figures 1.7 to 1.9, move by move: the buttons, the slider or the arrow keys.', 'La partie des figures 1.7 à 1.9, coup par coup\u00a0: avec les boutons, le curseur ou les flèches du clavier.'));
+  const view = node('div', box, '', 'replay');
+  const board = new Board(view);
+  view.tabIndex = 0;   // the arrow keys, once the board is clicked
+  view.setAttribute('aria-label', t('Example game: the arrow keys go from move to move', 'Partie d\u2019exemple\u00a0: les flèches vont de coup en coup'));
+  view.onclick = () => view.focus();
+  const slider = node('input', box, '', 'moves');
+  Object.assign(slider, { type: 'range', min: 0, max: BOOK_GAME.length, value: 0 });
+  slider.setAttribute('aria-label', t('Move', 'Coup'));
+  slider.oninput = () => { const n = Number(slider.value); stop(); go(n); };
+  const bar = node('div', box, '', 'board-bar steps');
+  const button = (text, label, f) => {
+    const b = node('button', bar, text);
+    b.type = 'button'; b.onclick = f;
+    if (label) b.setAttribute('aria-label', label);
+    return b;
+  };
+  const first = button('|◀', t('Initial position', 'Position initiale'), () => { stop(); go(0); });
+  const back = button('◀', t('Previous move', 'Coup précédent'), () => { stop(); go(ply - 1); });
+  const run = button('', '', () => {
+    if (timer) return stop();
+    if (ply === BOOK_GAME.length) go(0);
+    const step = () => { go(ply + 1, true); if (ply === BOOK_GAME.length) stop(); };
+    timer = setInterval(step, 1000);
+    step();
+  });
+  const next = button('▶', t('Next move', 'Coup suivant'), () => { stop(); go(ply + 1, true); });
+  const last = button('▶|', t('Last move', 'Dernier coup'), () => { stop(); go(BOOK_GAME.length); });
+  const status = node('p', box, '', 'status');
+  status.setAttribute('role', 'status');
+  let ply = 0, y = new Yolah(), timer = 0;
+  function stop() { clearInterval(timer); timer = 0; draw(); }
+  // the position after `n` moves; `slide`: the last piece moves to its square
+  function go(n, slide = false) {
+    if (n < 0 || n > BOOK_GAME.length) return;
+    y = new Yolah();
+    for (const [from, to] of BOOK_GAME.slice(0, n)) y.play(from, to);
+    ply = n;
+    draw();
+    if (slide && n) board.slide(...BOOK_GAME[n - 1]);
+  }
+  function draw() {
+    board.draw(y);
+    if (ply) {   // the last move: its square of arrival, and the hole it left
+      const [from, to] = BOOK_GAME[ply - 1];
+      board.cells[to].setAttribute('class', 'selected');
+      const r = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+      for (const [k, v] of Object.entries({ x: .6, y: .6, width: 8.8, height: 8.8, class: 'from' })) r.setAttribute(k, v);
+      board.cells[from].append(r);
+    }
+    slider.value = ply;
+    first.disabled = back.disabled = ply === 0;
+    next.disabled = last.disabled = ply === BOOK_GAME.length;
+    run.textContent = timer ? 'Pause' : t('Play', 'Lecture');
+    // the figure of the book for this position: "1.7k"
+    const sub = document.getElementById(ply ? `fig-game_example_move${ply}` : 'fig-game_example_init');
+    const number = sub?.parentElement.querySelector(':scope > figcaption .n')?.textContent.match(/\d+\.\d+/)?.[0];
+    const letter = sub?.querySelector('figcaption')?.textContent.match(/^\((\w)\)/)?.[1];
+    status.replaceChildren();
+    if (ply) {
+      const [from, to] = BOOK_GAME[ply - 1];
+      const side = sub?.querySelector('figcaption')?.textContent.match(/\((?:\w)\) .*\((.*)\)/)?.[1];
+      status.append(`${t('Move', 'Coup')} ${ply}${side ? ` (${side})` : ''}${t(':', '\u00a0:')} ${name(from)}:${name(to)}. ${points(y.score[BLACK], y.score[WHITE])}.`);
+      if (ply === BOOK_GAME.length) status.append(t(' White wins.', ' Les Blancs gagnent.'));
+    } else status.append(t('Initial position.', 'Position initiale.'));
+    if (number && letter) {
+      status.append(' ', t('See Figure ', 'Voir la figure '));
+      const a = node('a', status, number + letter);
+      a.href = '#' + sub.id;
+    }
+  }
+  box.addEventListener('keydown', e => {
+    if (e.target === slider) return;   // the slider has its own keys
+    const n = { ArrowLeft: ply - 1, ArrowRight: ply + 1, Home: 0, End: BOOK_GAME.length }[e.key];
+    if (n === undefined || n < 0 || n > BOOK_GAME.length) return;
+    e.preventDefault();
+    stop();
+    go(n, e.key === 'ArrowRight');
+  });
+  draw();
+}
 
 // Section 2.1: a board and its 64 bits. Each click on a square or on a bit changes both.
 function bitboards(box) {
@@ -210,6 +294,7 @@ function shifts(box) {
 
 // [id, the block that contains it and after which the addition is placed, the addition]
 const ADDITIONS = [
+  ['fig-game_example_end', 'figure.figure', replay],
   ['tab-empty_positions_game_example_move21', '.text > ul', bitboards],
   ['lst-files_and_ranks', 'figure', shifts],
 ];

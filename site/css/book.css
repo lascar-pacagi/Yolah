@@ -97,3 +97,8 @@ sub, sup { line-height: 0; }
 .try .masks { font-size: .9rem; } .try figure.side { margin: 0; } .try figure.side figcaption { text-align: center; font: .85rem Menlo, Consolas, monospace; color: var(--soft); }
 .yolah-board .star { font: 700 8px var(--sans); text-anchor: middle; fill: #1b1b1b; pointer-events: none; } .yolah-board .star.wrong { fill: #c00; }
 .try dl.stack dt { float: none; width: auto; } .try dl.stack dd { margin-left: 0; }
+.try .replay { max-width: 26rem; margin: .8rem auto 0; } .try input.moves { display: block; width: 100%; max-width: 26rem; margin: .4rem auto; accent-color: light-dark(#6b4423, #d8b27e); }
+.try .board-bar button:disabled { opacity: .45; cursor: default; }
+.try .replay:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+.yolah-board .from { fill: none; stroke: #f3d95b; stroke-width: .9; }
+.try .steps { gap: .4rem; } .try .steps button { padding: .3rem .65rem; }
