@@ -30,7 +30,7 @@ Read it [in the browser](book/index.qmd) or in PDF ([in English](files/yolah-boo
 
 ## The application
 
-The application runs on Windows, macOS and Linux. Its first version is not published yet. You play against twelve AIs, and each has a course that explains how it thinks. There are also [puzzles](puzzles.qmd) with their editor, [a campaign](campaign.qmd), and [a score](score.qmd) for your wins.
+The application runs on Windows, macOS and Linux. You can play against fourteen AIs. There are also [puzzles](puzzles.qmd) with their editor, [a campaign](campaign.qmd), and [a score](score.qmd) that reflects your various wins.
 
 ![Space, one of the eighteen boards.](img/game-space.webp){fig-alt="A game of Yolah in the application: robots and figurines on a metal board dotted with black holes, the Earth behind."}
 
@@ -46,4 +46,4 @@ The application runs on Windows, macOS and Linux. Its first version is not publi
 
 ## Take part
 
-Found a bug? Invented a puzzle? [Send it to us](contribute.qmd): a short form is enough. And if you like the project, you can [support it](support.qmd).
+If you find a bug, or if you invent puzzles (we would really love them!), [you can send them to us here](contribute.qmd).

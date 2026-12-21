@@ -16,13 +16,13 @@ pagetitle: "Yolah par Pascal Garcia"
 </div>
 ```
 
-Nous avons créé le jeu Yolah dans le but d'illustrer des techniques efficaces d'implémentation de jeux de plateaux et d'intelligences artificielles pour nos étudiants.
+Nous avons créé le jeu Yolah dans le but d'illustrer des techniques efficaces d'implémentation de jeux de plateau et d'intelligences artificielles pour nos étudiants.
 
 ***
 
 ## Le livre
 
-Dans le livre, nous étudions l'implémentation du jeu Yolah en C++. Cette implémentation se veut efficace car il sera important pour les IA de pouvoir jouer beaucoup de parties à la seconde ; leur niveau de jeu va en dépendre. Nous allons ensuite pouvoir développer des joueurs artificiels de plus en plus compétents.
+Dans le livre, nous étudions l'implémentation du jeu Yolah en C++. Cette implémentation se veut efficace car il est important pour les IA de pouvoir jouer beaucoup de parties à la seconde ; leur niveau de jeu en dépend. Nous développons ensuite des joueurs artificiels de plus en plus compétents.
 
 Vous pouvez le lire [dans le navigateur](book/index.qmd) ou en PDF ([en français](../files/yolah-livre.pdf), [en anglais](../files/yolah-book.pdf)), ou voir [ce qui est déjà écrit](book.qmd).
 
@@ -30,7 +30,7 @@ Vous pouvez le lire [dans le navigateur](book/index.qmd) ou en PDF ([en françai
 
 ## L'application
 
-L'application fonctionne sous Windows, macOS et Linux. Sa première version n'est pas encore publiée. Vous y jouez contre douze IA, et chacune a un cours qui explique comment elle réfléchit. Il y a aussi des [puzzles](puzzles.qmd) avec leur éditeur, [une campagne](campaign.qmd) et [un score](score.qmd) pour vos victoires.
+L'application fonctionne sous Windows, macOS et Linux. Vous pouvez jouer contre quatorze IA. Il y a aussi des [puzzles](puzzles.qmd) avec leur éditeur, [une campagne](campaign.qmd) et [un score](score.qmd) qui reflète vos différentes victoires.
 
 ![L'espace, un des dix-huit plateaux.](../img/fr/game-space.webp){fig-alt="Une partie de Yolah dans l'application : des robots et des figurines sur un plateau de métal parsemé de trous noirs, la Terre derrière."}
 
@@ -46,4 +46,4 @@ L'application fonctionne sous Windows, macOS et Linux. Sa première version n'es
 
 ## Participer
 
-Vous avez trouvé un bug ? Inventé un puzzle ? [Envoyez-le-nous](contribute.qmd) : un court formulaire suffit. Et si le projet vous plaît, vous pouvez [le soutenir](support.qmd).
+Si vous trouvez un bug, ou si vous inventez des puzzles (nous sommes vraiment preneur !), [vous pouvez nous les envoyer ici](contribute.qmd).
