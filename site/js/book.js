@@ -423,15 +423,183 @@ function gameOver(box) {
   draw();
 }
 
+// Section 2.3.1: Listing 7 with the MAGIC constant found for K = 7, run step by step for the bitboard whose bit is chosen on the board.
+const MAGIC_7 = 0x65e4d4ee86638416n;
+const POSITIONS_128 = [
+  63, -1, 54, -1, 49, 55, 33, -1, 50, -1, -1, 56, 34, -1, 43, -1,
+  51, -1, -1, 11, -1, -1, 57,  3, 39, 35, 14, -1, 44, 22, -1, -1,
+  52, 31, -1, -1, -1, -1, 12, 20, -1, 18, -1, -1, 58, -1, -1,  4,
+  60, 40,  0, 36, -1, 15, -1, -1, 45, -1, 27, 23,  6, -1, -1, -1,
+  62, 53, 48, 32, -1, -1, -1, 42, -1, 10, -1,  2, 38, 13, 21, -1,
+  30, -1, -1, 19, 17, -1, -1, -1, 59, -1, -1, -1, -1, 26,  5, -1,
+  61, 47, -1, 41,  9,  1, 37, -1, 29, -1, 16, -1, -1, -1, 25, -1,
+  46, -1,  8, -1, 28, -1, -1, 24, -1,  7, -1, -1, -1, -1, -1, -1];
+function magic(box) {
+  let bit = 3, step = 0;
+  const K = 7n;
+  // [line of listing 7, what is marked in the line, the sentence]
+  const STEPS = [
+    [3, 'uint64_t bitboard', t('The key: a bitboard with one set bit. Click a bit to choose it.', 'La clé\u00a0: un bitboard avec un seul bit à 1. Cliquez sur un bit pour le choisir.')],
+    [4, 'bitboard * MAGIC', t('We multiply the key by the `MAGIC` constant (modulo 2⁶⁴: the bits beyond bit 63 are lost).', 'On multiplie la clé par la constante `MAGIC` (modulo 2⁶⁴\u00a0: les bits au-delà du bit 63 sont perdus).')],
+    [4, '>> (64 - K)', t('Then we right-shift to keep only the `K` most significant bits of the result.', 'Ensuite on décale vers la droite pour ne garder que les `K` bits de poids forts du résultat.')],
+    [4, 'return', t('The index in decimal.', 'L\u2019index en décimal.')],
+    [0, '', t('The `positions` array gives the position of the set bit.', 'Le tableau `positions` donne la position du bit à 1.')],
+  ];
+
+  rich(node('p', box), t('Listing 7 with the `MAGIC` constant and `K == 7` found by the program of Listing 8, run step by step as above, for the set bit you choose.',
+    'Le listing 7 avec la constante `MAGIC` et `K == 7` trouvés par le programme du listing 8, exécuté pas à pas comme ci-dessus, pour le bit à 1 que vous choisissez.'));
+  const pair = node('div', box, '', 'code-pair');
+  const code = document.getElementById('lst-magic_perfect_hashing').querySelector('pre').cloneNode(true);
+  code.removeAttribute('id');
+  const lines = [...code.querySelectorAll('.l')];
+  // the values of the execution of listing 8 in place of //... and 6
+  const comment = lines[0].querySelector('.c1');
+  if (comment) {
+    const v = document.createElement('span'); v.className = 'mh'; v.textContent = '0x65e4d4ee86638416';
+    const semi = document.createElement('span'); semi.className = 'p'; semi.textContent = ';';
+    comment.replaceWith(v, semi);
+  }
+  const six = [...lines[1].querySelectorAll('.mi')].find(e => e.textContent === '6');
+  if (six) six.textContent = '7';
+  node('div', pair, '', 'side code-side').append(code);
+  // the 64 bits of the value just computed, bit 63 first; a click chooses the set bit of the key
+  const right = node('figure', box, '', 'bits64');
+  const strip = node('div', right, '', 'strip');
+  strip.setAttribute('role', 'group');
+  strip.setAttribute('aria-label', t('The 64 bits', 'Les 64 bits'));
+  const cells = [];
+  for (let i = 63; i >= 0; i--) {
+    const c = node('button', strip);
+    c.type = 'button';
+    node('span', c, '0', 'v');
+    node('span', c, String(i), 'n');
+    c.onclick = () => { bit = i; draw(); };
+    cells[i] = c;
+  }
+  const caption = node('figcaption', right);
+  const bar = node('div', box, '', 'board-bar steps');
+  const button = (text, label, f) => {
+    const b = node('button', bar, text);
+    b.type = 'button'; b.onclick = f;
+    b.setAttribute('aria-label', label);
+    return b;
+  };
+  const first = button('|◀', t('Beginning', 'Début'), () => go(0));
+  const back = button('◀', t('Previous step', 'Étape précédente'), () => go(step - 1));
+  const next = button('▶', t('Next step', 'Étape suivante'), () => go(step + 1));
+  const last = button('▶|', t('Last step', 'Dernière étape'), () => go(STEPS.length - 1));
+  const status = node('p', box, '', 'status code-status');
+  status.setAttribute('role', 'status');
+  const chain = node('pre', box, '', 'code chain');
+  const value = node('dl', box, '', 'stack');
+  const table = node('div', box, '', 'positions');
+  table.setAttribute('aria-label', 'positions[128]');
+  const slots = POSITIONS_128.map((p, i) => {
+    const c = node('span', table, String(p), p < 0 ? 'empty' : '');
+    c.title = `positions[${i}] == ${p}`;
+    return c;
+  });
+  box.addEventListener('keydown', e => {
+    const n = { ArrowLeft: step - 1, ArrowRight: step + 1, Home: 0, End: STEPS.length - 1 }[e.key];
+    if (n === undefined || e.target.closest('.strip')) return;
+    e.preventDefault();
+    go(n);
+  });
+
+  function go(n) {
+    if (n < 0 || n >= STEPS.length) return;
+    step = n;
+    draw();
+  }
+  function mark(line, text) {   // as in gameOver: across the spans of the colours
+    const at = line.textContent.indexOf(text);
+    if (at < 0) return;
+    let pos = 0;
+    const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT), nodes = [];
+    while (walker.nextNode()) nodes.push(walker.currentNode);
+    for (const n of nodes) {
+      const from = Math.max(at - pos, 0), to = Math.min(at + text.length - pos, n.length);
+      pos += n.length;
+      if (from >= to) continue;
+      const range = document.createRange();
+      range.setStart(n, from); range.setEnd(n, to);
+      range.surroundContents(document.createElement('mark'));
+    }
+  }
+  // 64 bits, the K most significant marked
+  function bits(dl, label, b, cls = '', top = false) {
+    const dt = node('dt', dl, '', cls);
+    node('code', dt, label);
+    const c = node('code', node('dd', dl, '', cls));
+    const s = binary(b);
+    c.append('0b');
+    s.match(/.{8}/g).forEach((x, i) => {
+      if (i) c.append("'", document.createElement('wbr'));
+      if (top && i === 0) { node('mark', c, x.slice(0, 7)); c.append(x.slice(7)); } else c.append(x);
+    });
+  }
+  function draw() {
+    const key = 1n << BigInt(bit);
+    const product = key * MAGIC_7 & FULL;
+    const index = product >> (64n - K);
+    const found = POSITIONS_128[Number(index)];
+    const [line, part, sentence] = STEPS[step];
+
+    code.querySelectorAll('mark').forEach(m => m.replaceWith(...m.childNodes));
+    code.normalize();
+    lines.forEach((l, i) => l.classList.toggle('cur', i + 1 === line));
+    if (part) mark(lines[line - 1], part);
+
+    // the strip: the value of the step, the K most significant bits of the product marked
+    const shown = step === 0 ? key : step === 1 ? product : step < 4 ? index : BigInt(found);   // the position itself, not the bitboard 1 << position
+    cells.forEach((c, i) => {
+      const on = (shown >> BigInt(i)) & 1n;
+      c.firstChild.textContent = on ? '1' : '0';
+      c.classList.toggle('on', !!on);
+      c.classList.toggle('top', step === 1 && i >= 57);
+      c.setAttribute('aria-label', `bit ${i}: ${on ? 1 : 0}`);
+    });
+    caption.textContent = ['bitboard', 'bitboard * MAGIC', 'bitboard * MAGIC >> (64 - K)', 'bitboard * MAGIC >> (64 - K)', `positions[${index}] == ${found}`][step];
+
+    status.replaceChildren();
+    rich(node('span', status), sentence);
+    if (step === 1) rich(node('span', status), t(`The ${K} most significant bits are bits 57 to 63.`, `Les ${K} bits de poids forts sont les bits 57 à 63.`));
+    if (step === 4) rich(node('span', status), t(`\`positions[${index}] == ${found}\`: the number ${found} (in binary above), the position of the set bit of the parameter.`, `\`positions[${index}] == ${found}\`\u00a0: le nombre ${found} (en binaire ci-dessus), la position du bit à 1 du paramètre.`));
+
+    // the computation as in the book, one line more at each step
+    const key_text = bit < 16 ? '0b1' + '0'.repeat(bit) : '0x' + key.toString(16);
+    chain.textContent = [
+      `   positions[${key_text} * 0x65e4d4ee86638416 >> (64 - 7)]`,
+      `== positions[0x${product.toString(16).padStart(16, '0')} >> 57]`,
+      `== positions[0x${index.toString(16)}]`,
+      `== positions[${index}]`,
+      `== ${found}`,
+    ].slice(0, step + 1).join('\n');
+
+    value.replaceChildren();
+    bits(value, 'bitboard', key, step === 0 ? 'cur' : '');
+    bits(value, 'MAGIC', MAGIC_7);
+    bits(value, 'bitboard * MAGIC', step >= 1 ? product : 0n, step < 1 ? 'todo' : step === 1 ? 'cur' : '', step >= 1);
+    bits(value, '>> (64 - K)', step >= 2 ? index : 0n, step < 2 ? 'todo' : step < 4 ? 'cur' : '');
+    bits(value, 'positions[index]', step >= 4 ? BigInt(found) : 0n, step < 4 ? 'todo' : 'cur');
+    slots.forEach((c, i) => c.classList.toggle('cur', step >= 3 && i === Number(index)));
+    first.disabled = back.disabled = step === 0;
+    next.disabled = last.disabled = step === STEPS.length - 1;
+  }
+  draw();
+}
+
 // [id, the block that contains it and after which the addition is placed, the addition]
 const ADDITIONS = [
   ['fig-game_example_end', 'figure.figure', replay],
   ['tab-empty_positions_game_example_move21', '.text > ul', bitboards],
   ['lst-files_and_ranks', 'figure', shifts],
   ['lst-game_over', 'figure', gameOver],
+  // the example of the positions array, after listing 8
+  [() => [...document.querySelectorAll('pre.code')].find(p => p.textContent.includes('0x2f26a774331c20b0')), '', magic],
 ];
 for (const [id, block, make] of ADDITIONS) {
-  const place = document.getElementById(id)?.closest(block);
+  const place = typeof id === 'function' ? id() : document.getElementById(id)?.closest(block);
   if (!place) continue;
   const box = node('aside', null, '', 'try');
   node('p', box, t('Try it', 'À vous de jouer'), 't');

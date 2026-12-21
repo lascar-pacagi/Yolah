@@ -1,11 +1,11 @@
 -- The top and the bottom of every page, in its language: the name of the site, the links
 -- between the pages, and the link to the same page in the other language.
 local TEXT = {
-  en = { subtitle = "A new board game and its artificial players, by Pascal Garcia", sponsor = "Sponsor", other = "Français", dark = "Dark mode", light = "Light mode",
+  en = { subtitle = "A new board game and its artificial players, by Pascal Garcia", sponsor = "Buy me a coffee", other = "Français", dark = "Dark mode", light = "Light mode",
     links = { {"Rules", "rules.qmd"}, {"Application", "features.qmd"}, {"Download", "download.qmd"}, {"Book", "book.qmd"}, {"Contribute", "contribute.qmd"} },
     app = { {"Overview", "features.qmd"}, {"Puzzles", "puzzles.qmd"}, {"Campaign", "campaign.qmd"}, {"The Exploit", "score.qmd"} },
     foot = { {"News", "index.qmd#news"}, {"Report a bug", "contribute.qmd#report-a-bug"}, {"Send a puzzle", "contribute.qmd#send-a-puzzle"}, {"Credits", "credits.qmd"} }, source = "Source code" },
-  fr = { subtitle = "Un nouveau jeu de plateau et ses joueurs artificiels, par Pascal Garcia", sponsor = "Soutenir", other = "English", dark = "Mode sombre", light = "Mode clair",
+  fr = { subtitle = "Un nouveau jeu de plateau et ses joueurs artificiels, par Pascal Garcia", sponsor = "Petit café", other = "English", dark = "Mode sombre", light = "Mode clair",
     links = { {"Règles", "rules.qmd"}, {"Application", "features.qmd"}, {"Télécharger", "download.qmd"}, {"Livre", "book.qmd"}, {"Contribuer", "contribute.qmd"} },
     app = { {"Présentation", "features.qmd"}, {"Puzzles", "puzzles.qmd"}, {"Campagne", "campaign.qmd"}, {"L'Exploit", "score.qmd"} },
     foot = { {"Nouvelles", "index.qmd#nouvelles"}, {"Signaler un bug", "contribute.qmd#signaler-un-bug"}, {"Envoyer un puzzle", "contribute.qmd#envoyer-un-puzzle"}, {"Crédits", "credits.qmd"} }, source = "Code source" },

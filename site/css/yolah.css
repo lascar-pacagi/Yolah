@@ -66,4 +66,4 @@ button:hover { background: var(--hover); }
 .calc .total + p { margin: 0; color: var(--soft); }
 .calc td:last-child { text-align: right; }
 @media (max-width: 560px) { .calc label { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .calc label span { grid-column: 2; } table { display: block; overflow-x: auto; } }
-@media (max-width: 400px) { .corner { gap: .5rem; } .theme { padding: .35rem .2rem; } .sponsor { padding: .3rem .5rem; } }
+@media (max-width: 400px) { .masthead { display: flex; flex-direction: column; } .corner { position: static; order: -1; justify-content: flex-end; gap: .5rem; } .theme { padding: .35rem .2rem; } .sponsor { padding: .3rem .5rem; } }
