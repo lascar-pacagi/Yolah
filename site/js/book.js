@@ -34,6 +34,59 @@ function rich(parent, text) {
   return parent;
 }
 
+// The line `line` (from 1) of a listing is the current one; `text` is marked in it, even across the spans of the colours.
+function showLine(code, line, text) {
+  code.querySelectorAll('mark').forEach(m => m.replaceWith(...m.childNodes));
+  code.normalize();
+  const lines = code.querySelectorAll('.l');
+  lines.forEach((l, i) => l.classList.toggle('cur', i + 1 === line));
+  const at = text ? lines[line - 1].textContent.indexOf(text) : -1;
+  if (at < 0) return;
+  let pos = 0;
+  const walker = document.createTreeWalker(lines[line - 1], NodeFilter.SHOW_TEXT), nodes = [];
+  while (walker.nextNode()) nodes.push(walker.currentNode);
+  for (const n of nodes) {
+    const from = Math.max(at - pos, 0), to = Math.min(at + text.length - pos, n.length);
+    pos += n.length;
+    if (from >= to) continue;
+    const range = document.createRange();
+    range.setStart(n, from); range.setEnd(n, to);
+    range.surroundContents(document.createElement('mark'));
+  }
+}
+// The buttons and the keys that go from step to step; `draw` shows the step `steps.at`.
+// In the elements `own`, the arrows have another use.
+function stepper(box, count, own, draw) {
+  const bar = node('div', box, '', 'board-bar steps');
+  const button = (text, label, to) => {
+    const b = node('button', bar, text);
+    b.type = 'button'; b.onclick = () => steps.go(to());
+    b.setAttribute('aria-label', label);
+    return b;
+  };
+  const steps = {
+    at: 0,
+    go(n) {
+      if (n < 0 || n >= count) return;
+      steps.at = n;
+      first.disabled = back.disabled = n === 0;
+      next.disabled = last.disabled = n === count - 1;
+      draw();
+    },
+  };
+  const first = button('|◀', t('Beginning', 'Début'), () => 0);
+  const back = button('◀', t('Previous step', 'Étape précédente'), () => steps.at - 1);
+  const next = button('▶', t('Next step', 'Étape suivante'), () => steps.at + 1);
+  const last = button('▶|', t('Last step', 'Dernière étape'), () => count - 1);
+  box.addEventListener('keydown', e => {
+    const n = { ArrowLeft: steps.at - 1, ArrowRight: steps.at + 1, Home: 0, End: count - 1 }[e.key];
+    if (n === undefined || e.target.closest(own)) return;
+    e.preventDefault();
+    steps.go(n);
+  });
+  return steps;
+}
+
 // Section 1.1.3: the example game, move by move, with the figure of the book for each move.
 function replay(box) {
   node('p', box, t('The game of Figures 1.7 to 1.9, move by move: the buttons, the slider or the arrow keys.', 'La partie des figures 1.7 à 1.9, coup par coup\u00a0: avec les boutons, le curseur ou les flèches du clavier.'));
@@ -319,7 +372,6 @@ function gameOver(box) {
       t('Lines 4 to 8 create the `around_players` bitboard with bits set at positions around each player\u2019s pieces.', 'Les lignes 4 à 8 permettent de créer le bitboard `around_players` qui contient des 1 aux positions autour de chacune des pièces des joueurs.')]),
     [9, '', t('Finally, on line 9, we test whether no free position exists adjacent to either player.', 'Enfin, à la ligne 9, on teste s\u2019il n\u2019existe aucune position libre à côté d\u2019un des joueurs.')],
   ];
-  let step = 0;
 
   node('p', box, t('Run the code of Listing 6 step by step; the board shows the bitboard just computed, with the number of each bit. Click a square to change the position.',
     'Exécutez le code du listing 6 pas à pas\u00a0; le plateau montre le bitboard qui vient d\u2019être calculé, avec le numéro de chaque bit. Cliquez sur une case pour changer la position.'));
@@ -327,21 +379,10 @@ function gameOver(box) {
   const code = document.getElementById('lst-game_over').querySelector('pre').cloneNode(true);
   code.removeAttribute('id');
   node('div', pair, '', 'side code-side').append(code);
-  const lines = [...code.querySelectorAll('.l')];
   const right = node('figure', pair, '', 'side');
   const board = editable(right, cells, () => draw());
   const caption = node('figcaption', right);
-  const bar = node('div', box, '', 'board-bar steps');
-  const button = (text, label, f) => {
-    const b = node('button', bar, text);
-    b.type = 'button'; b.onclick = f;
-    b.setAttribute('aria-label', label);
-    return b;
-  };
-  const first = button('|◀', t('Beginning', 'Début'), () => go(0));
-  const back = button('◀', t('Previous step', 'Étape précédente'), () => go(step - 1));
-  const next = button('▶', t('Next step', 'Étape suivante'), () => go(step + 1));
-  const last = button('▶|', t('Last step', 'Dernière étape'), () => go(STEPS.length - 1));
+  const steps = stepper(box, STEPS.length, 'svg', () => draw());
   const status = node('p', box, '', 'status code-status');
   status.setAttribute('role', 'status');
   const value = node('dl', box, '', 'stack');
@@ -354,37 +395,11 @@ function gameOver(box) {
     for (const sq of ['a1', 'b1', 'a2', 'b2']) cells[square(sq)] = BLACK;
     for (const sq of ['g7', 'h7', 'g8', 'h8']) cells[square(sq)] = WHITE;
     for (const sq of ['a3', 'b3', 'c3', 'c2', 'c1', 'f6', 'g6', 'h6', 'f7', 'f8']) cells[square(sq)] = HOLE;
-    go(STEPS.length - 1);
+    steps.go(STEPS.length - 1);
   };
-  box.addEventListener('keydown', e => {
-    const n = { ArrowLeft: step - 1, ArrowRight: step + 1, Home: 0, End: STEPS.length - 1 }[e.key];
-    if (n === undefined || e.target.closest('svg')) return;   // on the board, the arrows go from square to square
-    e.preventDefault();
-    go(n);
-  });
 
-  function go(n) {
-    if (n < 0 || n >= STEPS.length) return;
-    step = n;
-    draw();
-  }
-  // Marks `text` in a line of the code, even across the spans of the colours.
-  function mark(line, text) {
-    const at = line.textContent.indexOf(text);
-    if (at < 0) return;
-    let pos = 0;
-    const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT), nodes = [];
-    while (walker.nextNode()) nodes.push(walker.currentNode);
-    for (const n of nodes) {
-      const from = Math.max(at - pos, 0), to = Math.min(at + text.length - pos, n.length);
-      pos += n.length;
-      if (from >= to) continue;
-      const range = document.createRange();
-      range.setStart(n, from); range.setEnd(n, to);
-      range.surroundContents(document.createElement('mark'));
-    }
-  }
   function draw() {
+    const step = steps.at;
     const possible = ~bitsOf(cells, [HOLE]) & ~bitsOf(cells, [BLACK]) & ~bitsOf(cells, [WHITE]) & FULL;
     const players = bitsOf(cells, [BLACK, WHITE]);
     const terms = Math.min(Math.max(step - 2, 0), AROUND.length);   // the shifts already done
@@ -394,10 +409,7 @@ function gameOver(box) {
     const shown = step === 0 ? null : step === 1 ? ['possible', possible] : step === 2 ? ['players', players]
       : step < STEPS.length - 1 ? ['around_players', around] : ['around_players & possible', around & possible];
 
-    code.querySelectorAll('mark').forEach(m => m.replaceWith(...m.childNodes));
-    code.normalize();
-    lines.forEach((l, i) => l.classList.toggle('cur', i + 1 === line));
-    if (part) mark(lines[line - 1], part);
+    showLine(code, line, part);
     board.draw({ cells, reach: () => [] });
     bitNumbers(board, cells);
     if (shown) for (const sq of squares(shown[1])) star(board.cells[sq]);
@@ -417,10 +429,8 @@ function gameOver(box) {
     const end = STEPS.length - 1;
     [['possible', possible, 1, 1], ['players', players, 2, 2], ['around_players', around, 3, end - 1], ['around_players & possible', around & possible, end, end]]
       .forEach(([label, b, from, to]) => bitLine(value, label, step >= from ? b : 0n, step < from ? 'todo' : step <= to ? 'cur' : ''));
-    first.disabled = back.disabled = step === 0;
-    next.disabled = last.disabled = step === STEPS.length - 1;
   }
-  draw();
+  steps.go(0);
 }
 
 // Section 2.3.1: Listing 7 with the MAGIC constant found for K = 7, run step by step for the bitboard whose bit is chosen on the board.
@@ -435,7 +445,7 @@ const POSITIONS_128 = [
   61, 47, -1, 41,  9,  1, 37, -1, 29, -1, 16, -1, -1, -1, 25, -1,
   46, -1,  8, -1, 28, -1, -1, 24, -1,  7, -1, -1, -1, -1, -1, -1];
 function magic(box) {
-  let bit = 3, step = 0;
+  let bit = 3;
   const K = 7n;
   // [line of listing 7, what is marked in the line, the sentence]
   const STEPS = [
@@ -477,17 +487,7 @@ function magic(box) {
     cells[i] = c;
   }
   const caption = node('figcaption', right);
-  const bar = node('div', box, '', 'board-bar steps');
-  const button = (text, label, f) => {
-    const b = node('button', bar, text);
-    b.type = 'button'; b.onclick = f;
-    b.setAttribute('aria-label', label);
-    return b;
-  };
-  const first = button('|◀', t('Beginning', 'Début'), () => go(0));
-  const back = button('◀', t('Previous step', 'Étape précédente'), () => go(step - 1));
-  const next = button('▶', t('Next step', 'Étape suivante'), () => go(step + 1));
-  const last = button('▶|', t('Last step', 'Dernière étape'), () => go(STEPS.length - 1));
+  const steps = stepper(box, STEPS.length, '.strip', () => draw());
   const status = node('p', box, '', 'status code-status');
   status.setAttribute('role', 'status');
   const chain = node('pre', box, '', 'code chain');
@@ -499,33 +499,7 @@ function magic(box) {
     c.title = `positions[${i}] == ${p}`;
     return c;
   });
-  box.addEventListener('keydown', e => {
-    const n = { ArrowLeft: step - 1, ArrowRight: step + 1, Home: 0, End: STEPS.length - 1 }[e.key];
-    if (n === undefined || e.target.closest('.strip')) return;
-    e.preventDefault();
-    go(n);
-  });
 
-  function go(n) {
-    if (n < 0 || n >= STEPS.length) return;
-    step = n;
-    draw();
-  }
-  function mark(line, text) {   // as in gameOver: across the spans of the colours
-    const at = line.textContent.indexOf(text);
-    if (at < 0) return;
-    let pos = 0;
-    const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT), nodes = [];
-    while (walker.nextNode()) nodes.push(walker.currentNode);
-    for (const n of nodes) {
-      const from = Math.max(at - pos, 0), to = Math.min(at + text.length - pos, n.length);
-      pos += n.length;
-      if (from >= to) continue;
-      const range = document.createRange();
-      range.setStart(n, from); range.setEnd(n, to);
-      range.surroundContents(document.createElement('mark'));
-    }
-  }
   // 64 bits, the K most significant marked
   function bits(dl, label, b, cls = '', top = false) {
     const dt = node('dt', dl, '', cls);
@@ -539,16 +513,14 @@ function magic(box) {
     });
   }
   function draw() {
+    const step = steps.at;
     const key = 1n << BigInt(bit);
     const product = key * MAGIC_7 & FULL;
     const index = product >> (64n - K);
     const found = POSITIONS_128[Number(index)];
     const [line, part, sentence] = STEPS[step];
 
-    code.querySelectorAll('mark').forEach(m => m.replaceWith(...m.childNodes));
-    code.normalize();
-    lines.forEach((l, i) => l.classList.toggle('cur', i + 1 === line));
-    if (part) mark(lines[line - 1], part);
+    showLine(code, line, part);
 
     // the strip: the value of the step, the K most significant bits of the product marked
     const shown = step === 0 ? key : step === 1 ? product : step < 4 ? index : BigInt(found);   // the position itself, not the bitboard 1 << position
@@ -583,10 +555,68 @@ function magic(box) {
     bits(value, '>> (64 - K)', step >= 2 ? index : 0n, step < 2 ? 'todo' : step < 4 ? 'cur' : '');
     bits(value, 'positions[index]', step >= 4 ? BigInt(found) : 0n, step < 4 ? 'todo' : 'cur');
     slots.forEach((c, i) => c.classList.toggle('cur', step >= 3 && i === Number(index)));
-    first.disabled = back.disabled = step === 0;
-    next.disabled = last.disabled = step === STEPS.length - 1;
   }
-  draw();
+  steps.go(0);
+}
+
+// Section 2.3.2: from the board of figure 2.2 to the moves of figure 2.3, with the bitboards of tables 2.11 to 2.14 one after the other.
+function movesD3(box) {
+  box.classList.add('wide');
+  const D3 = 19;
+  const start = new Yolah();
+  for (const [from, to] of BOOK_GAME.slice(0, 23)) start.play(from, to);
+  const y = start.copy(), empty = start.copy();
+  empty.cells.fill(FREE);
+  const toBits = list => list.reduce((b, sq) => b | 1n << BigInt(sq), 0n);
+  const mask = toBits(empty.reach(D3));
+
+  rich(node('p', box), t('From the board to the possible moves of the piece at `d3`, one bitboard after the other. Click a square of the first board to change the obstacles.',
+    'Du plateau aux coups possibles de la pièce en `d3`, un bitboard après l\u2019autre. Cliquez sur une case du premier plateau pour changer les obstacles.'));
+  // [caption, sentence, bitboard; none for a real board]
+  const STEPS = [
+    [t('the board', 'le plateau'), t('The board, with the piece at `d3`.', 'Le plateau, avec la pièce en `d3`.')],
+    ['mask', t('`mask` isolates the board squares reachable by the piece at `d3` without considering obstacles.', '`mask` permet d\u2019isoler les cases du plateau atteignables par la pièce en `d3` sans prendre en considération les obstacles.'), () => mask],
+    ['board', t('In `board`, set bits represent the position of black or white pieces and holes.', 'Dans `board`, les bits à 1 représentent la position des pièces noires ou blanches et des trous.'), () => bitsOf([...y.cells], [BLACK, WHITE, HOLE])],
+    ['occupancies = mask & board', t('`occupancies` gives the obstacles on the possible trajectories of the piece at `d3`.', '`occupancies` donne les obstacles sur les trajectoires possibles de la pièce en `d3`.'), () => mask & bitsOf([...y.cells], [BLACK, WHITE, HOLE])],
+    ['MOVES_D3[occupancies * MAGIC >> (64 - K)]', t('With `occupancies`, we index `MOVES_D3` to obtain the bitboard of possible moves from square `d3`.', 'Grâce à `occupancies`, on indexe `MOVES_D3` pour obtenir le bitboard des coups possibles à partir de la case `d3`.'), () => toBits(y.reach(D3))],
+    [t('the possible moves', 'les coups possibles'), t('Each set bit is a square where the piece at `d3` can move (white crosses).', 'Chaque bit à 1 est une case où la pièce en `d3` peut se rendre (croix blanches).')],
+  ];
+  const grid = node('div', box, '', 'flow');
+  const views = STEPS.map(([label, , bits], i) => {
+    const figure = node('figure', grid, '', bits ? 'bitboard' : '');
+    const board = new Board(figure, i ? null : sq => { y.cells[sq] = (y.cells[sq] + 3) % 4; draw(); }, sq => sq !== D3);   // free, hole, white, black, free...
+    node('figcaption', figure, label);
+    return { figure, board };
+  });
+  const steps = stepper(box, STEPS.length, 'svg', () => draw());
+  const status = node('p', box, '', 'status flow-status');
+  status.setAttribute('role', 'status');
+  const end = node('div', box, '', 'board-bar');
+  node('button', end, t('Back to Figure 2.2', 'Revenir à la figure 2.2')).onclick = () => { y.cells.set(start.cells); draw(); };
+
+  function draw() {
+    STEPS.forEach(([, , bits], i) => {
+      const { figure, board } = views[i];
+      figure.classList.toggle('later', i > steps.at);
+      figure.classList.toggle('cur', i === steps.at);
+      board.draw(bits ? empty : y);
+      if (bits) {
+        const b = bits();
+        board.cells.forEach((g, sq) => {
+          const one = (b >> BigInt(sq)) & 1n;
+          g.classList.toggle('one', !!one);
+          svg('text', { x: 5, y: 7, class: 'digit' }, g).textContent = one;
+          g.setAttribute('aria-label', `${name(sq)}: ${one}`);
+        });
+        return;
+      }
+      board.cells[D3].firstChild.after(svg('rect', { width: 10, height: 10, class: 'origin' }));
+      if (i) for (const sq of y.reach(D3)) svg('path', { d: 'M2.8 2.8 7.2 7.2 M7.2 2.8 2.8 7.2', class: 'cross' }, board.cells[sq]);
+    });
+    status.replaceChildren();
+    rich(status, STEPS[steps.at][1]);
+  }
+  steps.go(0);
 }
 
 // [id, the block that contains it and after which the addition is placed, the addition]
@@ -597,6 +627,8 @@ const ADDITIONS = [
   ['lst-game_over', 'figure', gameOver],
   // the example of the positions array, after listing 8
   [() => [...document.querySelectorAll('pre.code')].find(p => p.textContent.includes('0x2f26a774331c20b0')), '', magic],
+  // the paragraph that ends with MOVES_D3[occupancies * MAGIC >> (64 - K)]
+  [() => [...document.querySelectorAll('.text > p')].find(p => p.textContent.includes('MOVES_D3[occupancies')), '', movesD3],
 ];
 for (const [id, block, make] of ADDITIONS) {
   const place = typeof id === 'function' ? id() : document.getElementById(id)?.closest(block);

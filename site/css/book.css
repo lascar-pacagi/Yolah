@@ -128,3 +128,10 @@ sub, sup { line-height: 0; }
 .try .strip button.on { background: light-dark(#6b4423, #d8b27e); color: light-dark(#fff, #222); } .try .strip button.on .n { color: inherit; }
 .try .strip button.top { box-shadow: inset 0 -3px #ff8c00; } .try .strip button.top:not(.on) { background: light-dark(#fde9c8, #4a3418); }
 @media (max-width: 500px) { .try .strip { grid-template-columns: repeat(8, 1fr); } .try .strip button:nth-child(8n+1) { margin-left: 0; } }
+.try .flow { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem 1.2rem; margin: 1rem 0; } .try .flow figure { margin: 0; min-width: 0; border-radius: 4px; }
+.try .flow figcaption { text-align: center; font: .8rem/1.35 Menlo, Consolas, monospace; min-height: 2.7em; color: var(--soft); overflow-wrap: anywhere; } .try .flow .cur figcaption { color: light-dark(#8a4a00, #ffb35c); font-weight: 700; }
+.try .flow .later { visibility: hidden; } .try .flow-status { min-height: 3em; text-align: center; }
+.yolah-board .origin { fill: #ff8c00; } .yolah-board .cross { fill: none; stroke: #fff; stroke-width: 1.3; stroke-linecap: round; }
+.bitboard .yolah-board .light, .bitboard .yolah-board .dark { fill: light-dark(#fff, #1b1813); stroke: light-dark(#bbb, #55514a); stroke-width: .15; }
+.bitboard .yolah-board .one .light, .bitboard .yolah-board .one .dark { fill: #ff8c00; } .yolah-board .digit { font: 5.5px Menlo, Consolas, monospace; text-anchor: middle; fill: light-dark(#999, #8a8378); pointer-events: none; } .yolah-board .one .digit { fill: #1b1b1b; font-weight: 700; }
+@media (max-width: 600px) { .try .flow { grid-template-columns: 1fr 1fr; gap: .6rem; } .try .flow figcaption { font-size: .68rem; min-height: 4.1em; } .try .flow-status { min-height: 6em; } }
