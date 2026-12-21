@@ -92,3 +92,8 @@ sub, sup { line-height: 0; }
 .text code .sx { color: light-dark(#C65D09, #d89762) }
 .text code .sr { color: light-dark(#235388, #7baadd) }
 .text code .ss { color: light-dark(#517918, #7db52d) }
+.shift-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1.5rem; margin: .8rem 0; }
+.compass { display: grid; grid-template-columns: repeat(3, auto); gap: 3px; } .compass button { font: .72rem Menlo, Consolas, monospace; padding: .3rem .4rem; }
+.try .masks { font-size: .9rem; } .try figure.side { margin: 0; } .try figure.side figcaption { text-align: center; font: .85rem Menlo, Consolas, monospace; color: var(--soft); }
+.yolah-board .star { font: 700 8px var(--sans); text-anchor: middle; fill: #1b1b1b; pointer-events: none; } .yolah-board .star.wrong { fill: #c00; }
+.try dl.stack dt { float: none; width: auto; } .try dl.stack dd { margin-left: 0; }

@@ -87,9 +87,131 @@ function bitboards(box) {
   draw();
 }
 
+// Section 2.2: shift<D>(players) on a board, with or without the masks FileABB and FileHBB.
+function shifts(box) {
+  const FULL = (1n << 64n) - 1n, FileABB = 0x0101010101010101n, FileHBB = FileABB << 7n;
+  const start = Array(64).fill(FREE);   // the board of table 2.9
+  for (const sq of [63, 49, 29, 0]) start[sq] = BLACK;
+  for (const sq of [56, 36, 11, 7]) start[sq] = WHITE;
+  for (const sq of [35, 27, 28]) start[sq] = HOLE;
+  // [name, step on the board (file, rank), the mask, the code of listing 4]
+  const DIRS = [
+    ['NORTH_WEST', -1, 1, 'FileABB', '<< NORTH_WEST'], ['NORTH', 0, 1, '', '<< NORTH'], ['NORTH_EAST', 1, 1, 'FileHBB', '<< NORTH_EAST'],
+    ['WEST', -1, 0, 'FileABB', '>> -WEST'], null, ['EAST', 1, 0, 'FileHBB', '<< EAST'],
+    ['SOUTH_WEST', -1, -1, 'FileABB', '>> -SOUTH_WEST'], ['SOUTH', 0, -1, '', '>> -SOUTH'], ['SOUTH_EAST', 1, -1, 'FileHBB', '>> -SOUTH_EAST'],
+  ].map(d => d && { name: d[0], df: d[1], dr: d[2], mask: d[3], op: d[4], step: BigInt(8 * d[2] + d[1]) });
+  const ALL = { name: 'ALL' };
+  let cells = [...start], dir = DIRS[5], masks = true, last = -1;
+
+  node('p', box, t('Click a square to put a black piece, a white piece or a hole on it, or to empty it. Then choose a direction: the stars of the second board show shift<D>(players), where players = black | white.',
+    'Cliquez sur une case pour y mettre un pion noir, un pion blanc ou un trou, ou pour la vider. Choisissez ensuite une direction\u00a0: les étoiles du second plateau montrent shift<D>(players), où players = black | white.'));
+  const bar = node('div', box, '', 'shift-bar');
+  const compass = node('div', bar, '', 'compass');
+  compass.setAttribute('role', 'group');
+  compass.setAttribute('aria-label', 'Direction');
+  for (const d of [...DIRS.slice(0, 4), ALL, ...DIRS.slice(5)]) {
+    d.button = node('button', compass, d === ALL ? t('All 8', 'Les 8') : d.name);
+    d.button.type = 'button';
+    d.button.onclick = () => { dir = d; draw(); };
+  }
+  const label = node('label', bar, '', 'masks');
+  const check = node('input', label);
+  check.type = 'checkbox'; check.checked = true;
+  check.onchange = () => { masks = check.checked; draw(); };
+  label.append(t(' With the masks FileABB and FileHBB', ' Avec les masques FileABB et FileHBB'));
+
+  const pair = node('div', box, '', 'pair');
+  const left = node('figure', pair, '', 'side'), right = node('figure', pair, '', 'side');
+  const board = new Board(left, sq => { cells[sq] = (cells[sq] + 1) % 4; last = sq; draw(); });
+  node('figcaption', left, t('players = black | white', 'players = black | white'));
+  const after = new Board(right);
+  const caption = node('figcaption', right);
+  const status = node('p', box, '', 'status');
+  status.setAttribute('role', 'status');
+  const value = node('dl', box, '', 'stack');
+  const end = node('div', box, '', 'board-bar');
+  node('button', end, t('Empty the board', 'Vider le plateau')).onclick = () => { cells = Array(64).fill(FREE); last = -1; draw(); };
+  node('button', end, t('Back to Table 2.9', 'Revenir à la table 2.9')).onclick = () => { cells = [...start]; last = -1; draw(); };
+
+  const bits = kinds => cells.reduce((b, c, sq) => kinds.includes(c) ? b | 1n << BigInt(sq) : b, 0n);
+  const mask = (d, on) => on && d.mask ? (d.mask === 'FileABB' ? FileABB : FileHBB) : 0n;
+  const shift = (b, d, on) => {
+    const x = b & ~mask(d, on);
+    return d.step > 0 ? (x << d.step) & FULL : x >> -d.step;
+  };
+  const squares = b => [...Array(64).keys()].filter(sq => (b >> BigInt(sq)) & 1n);
+  const write = (label, b, code = true) => {
+    node('dt', value, '').append(...(code ? [node('code', null, label)] : [label]));
+    const dd = node('code', node('dd', value));
+    dd.append('0b', ...binary(b).match(/.{8}/g).flatMap((x, i) => i ? ["'", document.createElement('wbr'), x] : [x]));
+  };
+
+  function draw() {
+    const players = bits([BLACK, WHITE]);
+    const dirs = dir === ALL ? DIRS.filter(Boolean) : [dir];
+    const result = dirs.reduce((r, d) => r | shift(players, d, masks), 0n);
+    const kept = dirs.reduce((r, d) => r | shift(players, d, true), 0n);   // what the masks keep
+    const wrong = result & ~kept;
+    // the pieces whose square in direction D is off the board
+    const gone = [], wrapped = [];
+    for (const d of dirs) for (const sq of squares(players)) {
+      const f = (sq & 7) + d.df, r = (sq >> 3) + d.dr;
+      if (r < 0 || r > 7) { if (dir !== ALL) gone.push(name(sq)); }
+      else if ((f < 0 || f > 7) && dir !== ALL) {
+        const to = sq + Number(d.step);   // without the mask, the bit goes to the other edge, if it is still in the 64 bits
+        if (masks || to < 0 || to > 63) gone.push(name(sq)); else wrapped.push([name(sq), name(to)]);
+      }
+    }
+    board.draw({ cells, reach: () => [] }, last);
+    after.draw({ cells: Array(64).fill(FREE), reach: () => [] });
+    after.cells.forEach((g, sq) => {
+      const on = (result >> BigInt(sq)) & 1n;
+      if (!on) return;
+      const bad = (wrong >> BigInt(sq)) & 1n;
+      const s = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+      s.setAttribute('x', 5); s.setAttribute('y', 8.4);
+      s.setAttribute('class', 'star' + (bad ? ' wrong' : ''));
+      s.textContent = '∗';
+      g.append(s);
+      g.setAttribute('aria-label', `${name(sq)}, ${bad ? t('wrong square', 'case incorrecte') : t('star', 'étoile')}`);
+    });
+    for (const d of [...DIRS.filter(Boolean), ALL]) d.button.setAttribute('aria-pressed', d === dir);
+    caption.textContent = dir === ALL ? 'around_players' : `shift<${dir.name}>(players)`;
+
+    const free = bits([FREE]);
+    if (dir === ALL) {
+      const n = squares(result & free).length;
+      status.textContent = (wrong ? t('Without the masks, some stars (in red) are on wrong squares. ', 'Sans les masques, certaines étoiles (en rouge) sont sur des cases incorrectes. ') : '') +
+        (n ? t(`around_players & possible: ${n} free ${n > 1 ? 'squares' : 'square'} next to a piece, game_over() returns false.`,
+               `around_players & possible\u00a0: ${n} ${n > 1 ? 'cases libres' : 'case libre'} à côté d'une pièce, game_over() renvoie false.`)
+           : t('around_players & possible == 0: no free square next to a piece, game_over() returns true.',
+               'around_players & possible == 0\u00a0: aucune case libre à côté d\u2019une pièce, game_over() renvoie true.'));
+    } else {
+      const parts = [];
+      if (gone.length) parts.push(t(`No longer on the board: ${gone.join(', ')}.`, `Ne ${gone.length > 1 ? 'sont' : 'est'} plus sur le plateau\u00a0: ${gone.join(', ')}.`));
+      for (const [from, to] of wrapped) parts.push(t(`Without the mask, the piece on ${from} ends up on ${to}.`, `Sans le masque, le pion en ${from} se retrouve en ${to}.`));
+      status.textContent = parts.join(' ') || t('Every piece has a square in this direction.', 'Chaque pièce a une case dans cette direction.');
+    }
+
+    value.replaceChildren();
+    write('players', players);
+    if (dir === ALL) {
+      write('around_players', result);
+      write('possible', free);
+      write('around_players & possible', result & free);
+    } else {
+      const m = masks && dir.mask;
+      if (m) write(`~${dir.mask}`, ~mask(dir, true) & FULL);
+      write(m ? `(players & ~${dir.mask}) ${dir.op}` : `players ${dir.op}`, result);
+    }
+  }
+  draw();
+}
+
 // [id, the block that contains it and after which the addition is placed, the addition]
 const ADDITIONS = [
   ['tab-empty_positions_game_example_move21', '.text > ul', bitboards],
+  ['lst-files_and_ranks', 'figure', shifts],
 ];
 for (const [id, block, make] of ADDITIONS) {
   const place = document.getElementById(id)?.closest(block);

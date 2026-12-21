@@ -15,8 +15,10 @@ h3 { font-size: 1.1rem; margin: 1.4rem 0 .4rem; }
 .masthead > p { margin: .3rem 0 1rem; font-size: 1.1rem; color: var(--soft); }
 .masthead + h1, .masthead + section > h1 { font-size: 1.6rem; margin-top: 1.8rem; }
 .corner { position: absolute; top: .4rem; right: 0; font: .9rem var(--sans); display: flex; gap: 1rem; align-items: center; }
-.sponsor { font-weight: 700; color: light-dark(#b3246b, #ff9ccb); text-decoration: none; background: light-dark(#fff5fa, #3a1c2b); border: 1px solid light-dark(#d98cb3, #8c4468); border-radius: 4px; padding: .35rem .8rem; }
-.sponsor:hover { background: light-dark(#fde6f1, #4d2439); }
+.sponsor { display: inline-flex; align-items: center; gap: .45rem; font-weight: 600; color: var(--text); text-decoration: none; background: var(--panel); border: 1px solid var(--button); border-radius: 6px; padding: .35rem .8rem; }
+.sponsor .heart { fill: light-dark(#bf3989, #db61a2); transition: transform .15s ease-out; }
+.sponsor:hover { background: var(--hover); }
+.sponsor:hover .heart { transform: scale(1.2); }
 .theme { background: none; border: 0; padding: .35rem; font-size: 1.1rem; line-height: 1; color: var(--soft); }
 .links { font-size: .85rem; line-height: 1.75; }
 .foot { border-top: 1px solid var(--line); margin-top: 2.5rem; padding-top: .9rem; }
