@@ -39,7 +39,7 @@ TT_BITS="${TT_BITS:-27}"        # 2^27 entries of 16 bytes: 2 GB
 MEM="${MEM:-4G}"
 TIME="${TIME:-30-00:00:00}"   # the partition's limit: the hardest tasks pass 7 days (2026-12-13)
 CONCURRENT="${CONCURRENT:-200}"
-EXCLUDE="${EXCLUDE:-crn02,crn03,crn04,crn05,crn06,crn07,crn13,crn14,crn15}"   # broken for containers / no AVX2; crn02-03 fail every task in a second (2026-12-09)
+EXCLUDE="${EXCLUDE:-crn01,crn02,crn03,crn04,crn05,crn06,crn07,crn13,crn14,crn15}"   # broken for containers / no AVX2; crn01-03 fail every task in seconds (crn02-03: 2026-12-09, crn01: 2026-12-15 on)
 STAGE="${STAGE:-${1:-submit}}"
 mkdir -p "${OUT_DIR}/logs" "${OUT_DIR}/results"
 
