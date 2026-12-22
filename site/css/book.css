@@ -135,3 +135,25 @@ sub, sup { line-height: 0; }
 .bitboard .yolah-board .light, .bitboard .yolah-board .dark { fill: light-dark(#fff, #1b1813); stroke: light-dark(#bbb, #55514a); stroke-width: .15; }
 .bitboard .yolah-board .one .light, .bitboard .yolah-board .one .dark { fill: #ff8c00; } .yolah-board .digit { font: 5.5px Menlo, Consolas, monospace; text-anchor: middle; fill: light-dark(#999, #8a8378); pointer-events: none; } .yolah-board .one .digit { fill: #1b1b1b; font-weight: 700; }
 @media (max-width: 600px) { .try .flow { grid-template-columns: 1fr 1fr; gap: .6rem; } .try .flow figcaption { font-size: .68rem; min-height: 4.1em; } .try .flow-status { min-height: 6em; } }
+.try .masks-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1rem; margin: 1rem 0 .4rem; } .try .masks-row figure { margin: 0; min-width: 0; }
+.try .masks-row figcaption { text-align: center; font-size: .9rem; margin: .2rem 0; font-variant-numeric: tabular-nums; } .try .masks-row .name { font-weight: 700; } .try sup { line-height: 0; }
+.try .total { text-align: center; } @media (max-width: 500px) { .try .total { min-height: 6em; } }
+.yolah-board .piece-square { fill: light-dark(#bfbfbf, #6a665f); }
+@media (max-width: 760px) { .try .masks-row { grid-template-columns: 1fr 1fr; gap: 1rem .7rem; } }
+.try .search { display: flex; flex-wrap: wrap; gap: .5rem 2rem; margin-top: .6rem; } .try .search-board { flex: 0 1 17rem; margin: 0 auto; min-width: 0; } .try .search-side { flex: 1 1 26rem; min-width: 0; }
+.try .search-caption { text-align: center; margin: .2rem 0; min-height: 1.6em; color: var(--soft); } .try .search .maybe { fill: none; stroke: #ff8c00; stroke-width: 1; stroke-dasharray: 1.6 1; }
+.try .search-status { min-height: 9.6em; } .try .search-status p { margin: 0 0 .35rem; } .try .search-status .wrong { color: light-dark(#b3130e, #ff938c); } .try .search-status .fine { color: light-dark(#1d6b2c, #7fce8d); } .try .search-status .verdict { font-weight: 700; }
+.try pre.search-chain { min-height: 7.4em; margin: .4rem 0; } .try .search-chain mark { background: light-dark(#ffcf8a, #7a4f12); color: inherit; border-radius: 2px; }
+.try .search-table { display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; margin: .7rem 0; } .try .slot { min-width: 0; text-align: center; }
+.try .slot .inside { aspect-ratio: 1; display: grid; align-content: center; background: light-dark(#fff, #1b1813); border: 2px solid light-dark(#cfc4b3, #55514a); border-radius: 4px; overflow: hidden; } .try .slot .four { grid-template-columns: 1fr 1fr; } .try .slot .nine { grid-template-columns: 1fr 1fr 1fr; } .try .slot .label { display: none; }
+.try .slot .index { font: .85rem Menlo, Consolas, monospace; color: var(--soft); } .try .slot.cur .index { background: #ff8c00; color: #000; font-weight: 700; padding: 0 .4em; border-radius: 2px; }
+.try .slot.cur .inside { border-color: #ff8c00; } .try .slot.same .inside { border-color: #2f9e44; } .try .slot.bad .inside { border-color: #e0201b; background: light-dark(#fbdcda, #4a1f1d); }
+@media (max-width: 600px) { .try .search-table { grid-template-columns: repeat(4, 1fr); } .try .search-side { flex-basis: 100%; } .try .search-board { flex-basis: 13rem; } .try .search-status { min-height: 13em; } }
+@media (max-width: 360px) { .try .search-status { min-height: 16em; } }
+
+/* The lines of a listing that the text speaks of */
+.text a.line { text-decoration-style: dotted; } .text a.line.from { background: light-dark(#fde9c8, #4a3418); box-shadow: 0 0 0 3px light-dark(#fde9c8, #4a3418); }
+.text .l.here { display: block; background: light-dark(#fde9c8, #4a3418); box-shadow: inset 3px 0 #ff8c00; }
+.back-to-text { position: fixed; bottom: 1.2rem; left: 50%; transform: translateX(-50%); z-index: 5; padding: .5rem 1rem; font: .95rem var(--sans); color: var(--text); background: var(--back); border: 1px solid #ff8c00; border-radius: 2rem; box-shadow: 0 2px 8px #0004; cursor: pointer; } .back-to-text[hidden] { display: none; }
+@media (min-width: 1000px) { .back-to-text { left: auto; right: 1.2rem; transform: none; } }
+@media print { .back-to-text { display: none; } }

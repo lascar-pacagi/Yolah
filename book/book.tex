@@ -2929,7 +2929,7 @@ The \mintinline{c++}{Move} class, presented in listing \ref{lst:move_struct}, re
 % \item On représente le fait de passer son tour, ce qui arrive quand on ne peut plus jouer mais que l'adversaire possède encore des coups à sa disposition, par le coup fictif {\ttfamily a1:a1}. La fonction \mintinline{c++}{Move none()}, décrite à la ligne 14, rend ce coup. La case de départ et la case d'arrivée sont \mintinline{c++}{SQ_A1 == 0}.
 \item We represent passing one's turn, which occurs when a player can no longer move but the opponent still has moves available, by the fictitious move {\ttfamily a1:a1}. The function \mintinline{c++}{Move none()}, described on line 14, returns this move. The departure square and arrival square are both \mintinline{c++}{SQ_A1 == 0}.
 
-% \item À la ligne 25, la fonction \mintinline{c++}{ostream& operator<<(std::ostream& os, const Move& m)} permet d'afficher un coup au format~: {\ttfamily case de départ:case d'arrivée}.
+% \item À la ligne 27, la fonction \mintinline{c++}{ostream& operator<<(std::ostream& os, const Move& m)} permet d'afficher un coup au format~: {\ttfamily case de départ:case d'arrivée}.
 \item On line 27, the function \mintinline{c++}{ostream& operator<<(std::ostream& os, const Move& m)} displays a move in the format: {\ttfamily departure square:arrival square}.
 
 \end{itemize}
@@ -2966,7 +2966,7 @@ The list of possible moves in a given game configuration is represented by the \
        [0]     [1]     [2]     [3]           [74]
 \end{verbatim}
 
-% \item Aux lignes 6 à 9, les fonctions \mintinline{c++}{begin} et \mintinline{c++}{end} vont nous permettre d'itérer sur un objet de type \mintinline{c++}{MoveList}. Nous pourrons faire par exemple~:
+% \item Aux lignes 6 à 11, les fonctions \mintinline{c++}{begin} et \mintinline{c++}{end} vont nous permettre d'itérer sur un objet de type \mintinline{c++}{MoveList}. Nous pourrons faire par exemple~:
 \item On lines 6 to 11, the \mintinline{c++}{begin} and \mintinline{c++}{end} functions let us iterate over a \mintinline{c++}{MoveList} object. For example, we can write:
 \begin{minted}[breaklines,fontsize=\small,frame=none]{c++}
 MoveList list;
@@ -2976,7 +2976,7 @@ for (Move m : list) {
 }
 \end{minted}
 
-% \item Le reste des fonctions vont nous permettre de récupérer la taille (\mintinline{c++}{size} à la ligne 10), de pouvoir indexer la liste comme un tableau (\mintinline{c++}{operator[]} aux lignes 11 à 14) et de récupérer directement le pointeur sur le début du tableau \mintinline{c++}{move_list} (\mintinline{c++}{data} à la ligne 15).
+% \item Le reste des fonctions vont nous permettre de récupérer la taille (\mintinline{c++}{size} aux lignes 12 à 14), de pouvoir indexer la liste comme un tableau (\mintinline{c++}{operator[]} aux lignes 15 à 18) et de récupérer directement le pointeur sur le début du tableau \mintinline{c++}{move_list} (\mintinline{c++}{data} à la ligne 19).
 \item The remaining functions allow us to retrieve the size (\mintinline{c++}{size} on lines 12 to 14), index the list like an array (\mintinline{c++}{operator[]} on lines 15 to 18), and directly obtain the pointer to the beginning of the \mintinline{c++}{move_list} array (\mintinline{c++}{data} on line 19).
 
 \end{itemize}

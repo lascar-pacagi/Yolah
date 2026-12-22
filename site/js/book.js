@@ -3,6 +3,7 @@
 import { Yolah, FREE, BLACK, WHITE, HOLE, name, square, BOOK_GAME } from './yolah.js';
 import { Board } from './boards.js';
 import { t, points } from './lang.js';
+import { showLines } from './lines.js';
 
 const node = (tag, parent, text = '', cls = '') => {
   const e = document.createElement(tag);
@@ -65,21 +66,21 @@ function stepper(box, count, own, draw) {
     return b;
   };
   const steps = {
-    at: 0,
+    at: 0, count,
     go(n) {
-      if (n < 0 || n >= count) return;
+      if (n < 0 || n >= steps.count) return;
       steps.at = n;
       first.disabled = back.disabled = n === 0;
-      next.disabled = last.disabled = n === count - 1;
+      next.disabled = last.disabled = n === steps.count - 1;
       draw();
     },
   };
   const first = button('|◀', t('Beginning', 'Début'), () => 0);
   const back = button('◀', t('Previous step', 'Étape précédente'), () => steps.at - 1);
   const next = button('▶', t('Next step', 'Étape suivante'), () => steps.at + 1);
-  const last = button('▶|', t('Last step', 'Dernière étape'), () => count - 1);
+  const last = button('▶|', t('Last step', 'Dernière étape'), () => steps.count - 1);
   box.addEventListener('keydown', e => {
-    const n = { ArrowLeft: steps.at - 1, ArrowRight: steps.at + 1, Home: 0, End: count - 1 }[e.key];
+    const n = { ArrowLeft: steps.at - 1, ArrowRight: steps.at + 1, Home: 0, End: steps.count - 1 }[e.key];
     if (n === undefined || e.target.closest(own)) return;
     e.preventDefault();
     steps.go(n);
@@ -619,6 +620,185 @@ function movesD3(box) {
   steps.go(0);
 }
 
+// Section 2.3.2: the masks of tables 2.12 and 2.15 and of figure 2.5, for any square, with their numbers of configurations.
+function masks(box) {
+  box.classList.add('wide');
+  const D3 = 19;
+  let piece = D3;
+  const empty = new Yolah();
+  empty.cells.fill(FREE);
+  const file = sq => sq % 8, rank = sq => sq >> 3, border = n => n === 0 || n === 7;
+  // the edges of the listing that finds the constants: not those the piece is on
+  const edge = sq => (border(rank(sq)) && rank(sq) !== rank(piece)) || (border(file(sq)) && file(sq) !== file(piece));
+  const straight = sq => file(sq) === file(piece) || rank(sq) === rank(piece);
+  const number = n => n.toLocaleString(t('en-US', 'fr-FR'));
+  const power = (parent, k) => { parent.append('2'); node('sup', parent, String(k)); };
+
+  node('p', box, t('The masks and the number of obstacle configurations to enumerate for each of them. Click a square to put the piece there.',
+    'Les masques et, pour chacun, le nombre de configurations d\u2019obstacles à énumérer. Cliquez sur une case pour y placer la pièce.'));
+  const grid = node('div', box, '', 'masks-row');
+  const views = [
+    [t('with the edges', 'avec les bords'), () => true],
+    [t('without the edges', 'sans les bords'), sq => !edge(sq)],
+    [t('orthogonal', 'orthogonal'), sq => !edge(sq) && straight(sq)],
+    [t('diagonal', 'diagonal'), sq => !edge(sq) && !straight(sq)],
+  ].map(([label, keep]) => {
+    const figure = node('figure', grid, '', 'bitboard');
+    node('figcaption', figure, label, 'name');
+    const board = new Board(figure, sq => { piece = sq; draw(); });
+    return { keep, board, caption: node('figcaption', figure) };
+  });
+  const total = node('p', box, '', 'total');
+  total.setAttribute('role', 'status');
+  const status = node('p', box, '', 'status flow-status');
+  const end = node('div', box, '', 'board-bar steps');
+  node('button', end, t('Back to d3', 'Revenir en d3')).onclick = () => { piece = D3; draw(); };
+
+  function draw() {
+    const reach = empty.reach(piece);
+    const [all, , orthogonal, diagonal] = views.map(({ keep, board, caption }) => {
+      const mask = reach.filter(keep);
+      board.draw(empty);
+      board.cells.forEach((g, sq) => {
+        const one = mask.includes(sq);
+        g.classList.toggle('one', one);
+        if (sq === piece) g.firstChild.after(svg('rect', { width: 10, height: 10, class: 'piece-square' }));
+        svg('text', { x: 5, y: 7, class: 'digit' }, g).textContent = one ? 1 : 0;
+        g.setAttribute('aria-label', `${name(sq)}: ${one ? 1 : 0}`);
+      });
+      caption.replaceChildren();
+      power(caption, mask.length);
+      caption.append(` = ${number(2 ** mask.length)}`);
+      return mask.length;
+    });
+    const split = 2 ** orthogonal + 2 ** diagonal;
+    total.replaceChildren();
+    rich(total, t(`For \`${name(piece)}\`, by splitting without the edges: `, `Pour \`${name(piece)}\`, en scindant sans les bords\u00a0: `));
+    power(total, orthogonal); total.append(' + '); power(total, diagonal);
+    total.append(t(` = ${number(split)} configurations instead of ${number(2 ** all)}, about ${number(Math.round(2 ** all / split))} times fewer.`,
+      ` = ${number(split)} configurations au lieu de ${number(2 ** all)}, soit environ ${number(Math.round(2 ** all / split))} fois moins.`));
+    status.textContent = border(file(piece)) || border(rank(piece))
+      ? t('The piece is on an edge: we do not exclude the squares of this edge, except the corners.', 'La pièce est sur un bord\u00a0: nous n\u2019excluons pas les cases de ce bord, sauf les coins.') : '';
+  }
+  draw();
+}
+
+// Section 2.3.3: the idea of listing 12 on a board of 4 × 4 squares, for the orthogonal moves of a piece at a2:
+// one thing after the other, then the obstacle configurations one by one, each in the slot of its index.
+function searchMagic(box) {
+  box.classList.add('wide');
+  const K = 3, PIECE = 4, MASK = [5, 6, 8];   // a2; b2, c2 and a3
+  const RAYS = [[5, 6, 7], [8, 12], [0]];
+  const occupancies = [...Array(2 ** K).keys()].map(n => MASK.reduce((occ, sq, i) => n >> i & 1 ? occ | 1 << sq : occ, 0));   // in the order of the listing
+  const possible = occupancies.map(occ => {
+    let moves = 0;
+    for (const ray of RAYS) for (const sq of ray) { if (occ >> sq & 1) break; moves |= 1 << sq; }
+    return moves;
+  });
+  const hex = n => '0x' + n.toString(16).padStart(4, '0');
+  const hash = occ => (magic * occ & 0xffff) >> 16 - K;
+  const names = b => [...Array(16).keys()].filter(sq => b >> sq & 1).map(sq => '`' + 'abcd'[sq % 4] + (1 + (sq >> 2)) + '`');
+  const list = b => names(b).join(', ').replace(/, ([^,]*)$/, t(' and $1', ' et $1'));
+  const number = n => n.toLocaleString(t('en-US', 'fr-FR'));
+  const FIRST = 0x03d0;   // configurations 2 and 4 share an index (same moves), 5 and 7 collide
+  let magic = FIRST, tries = 0;
+
+  // A small board: the piece, the mask, or a configuration and its possible moves.
+  function small(host, j, mask) {
+    const s = svg('svg', { viewBox: '-4 -1 45 46', class: 'yolah-board', 'aria-hidden': 'true' }, host);
+    for (let sq = 0; sq < 16; sq++) {
+      const f = sq % 4, r = sq >> 2;
+      const g = svg('g', { transform: `translate(${10 * f} ${30 - 10 * r})` }, s);
+      svg('rect', { width: 10, height: 10, class: (f + r) % 2 ? 'light' : 'dark' }, g);
+      if (sq === PIECE) svg('rect', { width: 10, height: 10, class: 'origin' }, g);
+      if (mask && MASK.includes(sq)) svg('rect', { x: 3, y: 3, width: 6, height: 6, class: 'maybe' }, g);
+      const hole = j !== undefined && occupancies[j] >> sq & 1;
+      if (hole) svg('rect', { width: 10, height: 10, class: 'hole' }, g);
+      if (host === view) svg('text', { x: .7, y: 2.7, class: 'bit' + (hole ? ' light-bit' : '') }, g).textContent = sq;   // the number of its bit
+      if (j === undefined) continue;
+      if (possible[j] >> sq & 1) svg('path', { d: host === view ? 'M4.4 4.4 8 8 M8 4.4 4.4 8' : 'M2.8 2.8 7.2 7.2 M7.2 2.8 2.8 7.2', class: 'cross' }, g);
+    }
+    for (let i = 0; i < 4; i++) {
+      svg('text', { x: 10 * i + 5, y: 43.5, class: 'label' }, s).textContent = 'abcd'[i];
+      svg('text', { x: -2.4, y: 36.2 - 10 * i, class: 'label' }, s).textContent = i + 1;
+    }
+  }
+
+  rich(node('p', box), t('Before we detail Listing 12, here is a small example to gain some intuition about the method used to find a `MAGIC` constant.',
+    'Avant de détailler le listing 12, voici un petit exemple pour gagner en intuition sur la méthode qu\u2019il utilise pour trouver une constante `MAGIC`.'));
+  const pair = node('div', box, '', 'search');
+  const left = node('div', pair, '', 'search-board');
+  const view = node('div', left);
+  const caption = node('p', left, '', 'search-caption');
+  const steps = stepper(left, 3 + occupancies.length, 'svg', () => draw());
+  const right = node('div', pair, '', 'search-side');
+  const status = node('div', right, '', 'status search-status');
+  status.setAttribute('role', 'status');
+  const later = node('div', right);
+  const chain = node('pre', later, '', 'code chain search-chain');
+  const table = node('div', later, '', 'search-table');
+  const slots = occupancies.map((_, index) => {
+    const slot = node('div', table, '', 'slot');
+    const inside = node('div', slot, '', 'inside');
+    node('span', slot, String(index), 'index');
+    return { slot, inside };
+  });
+  const bar = node('div', later, '', 'board-bar');
+  const button = (label, action) => { const b = node('button', bar, label); b.type = 'button'; b.onclick = action; };
+  const few = () => { const r = () => Math.floor(Math.random() * 65536); return r() & r() & r(); };
+  const different = (i, j) => hash(occupancies[i]) === hash(occupancies[j]) && possible[i] !== possible[j];
+  const suits = () => occupancies.every((_, j) => occupancies.every((_, i) => !different(i, j)));
+  button(t('Another random MAGIC', 'Un autre MAGIC au hasard'), () => { magic = few(); tries = 0; steps.go(2); });
+  button(t('Search until one is found', 'Chercher jusqu\u2019à en trouver un'), () => { tries = 0; do { magic = few(); tries++; } while (!suits()); steps.go(2); });
+
+  function draw() {
+    const j = steps.at - 3, shown = j >= 0;
+    view.replaceChildren();
+    small(view, shown ? j : undefined, steps.at === 1 || steps.at === 2);
+    caption.textContent = shown ? t(`Configuration ${j + 1} of ${occupancies.length}`, `Configuration ${j + 1} sur ${occupancies.length}`) : '';
+    later.style.visibility = steps.at < 2 ? 'hidden' : '';
+
+    // the table: the configurations seen so far, each in the slot of its index
+    const index = shown ? hash(occupancies[j]) : -1;
+    const seen = slots.map((_, i) => occupancies.map((_, n) => n).filter(n => n <= j && hash(occupancies[n]) === i));
+    slots.forEach(({ slot, inside }, i) => {
+      const bad = seen[i].some(n => different(seen[i][0], n));
+      slot.className = 'slot' + (i === index ? ' cur' : '') + (bad ? ' bad' : seen[i].length > 1 ? ' same' : '');
+      inside.className = 'inside' + (seen[i].length > 4 ? ' nine' : seen[i].length > 1 ? ' four' : '');
+      inside.replaceChildren();
+      seen[i].forEach(n => small(inside, n));
+      slot.setAttribute('aria-label', t(`index ${i}: ${seen[i].length} configuration(s)`, `indice ${i}\u00a0: ${seen[i].length} configuration(s)`));
+    });
+
+    chain.replaceChildren();
+    if (shown) {
+      const product = (magic * occupancies[j] & 0xffff).toString(2).padStart(16, '0');
+      chain.append(`   occupancies * MAGIC >> (16 - K)\n== ${hex(occupancies[j])} * ${hex(magic)} >> (16 - ${K})\n== 0b`);
+      node('mark', chain, product.slice(0, K));
+      chain.append(`${product.slice(K)} >> ${16 - K}\n== `);
+      node('mark', chain, String(index));
+    } else chain.append(`   occupancies * MAGIC >> (16 - K)\n\nMAGIC = ${hex(magic)}\nK = ${K}`);
+
+    status.replaceChildren();
+    const say = (text, cls) => rich(node('p', status, '', cls), text);
+    if (steps.at === 0) say(t('A board of 4 × 4 squares, with a piece at `a2`. Its bitboards have only 16 bits. We consider the orthogonal moves of the piece.', 'Un plateau de 4 × 4 cases, avec une pièce en `a2`. Ses bitboards n\u2019ont que 16 bits. On considère les coups orthogonaux de la pièce.'));
+    if (steps.at === 1) say(t('Without the edges, there can be an obstacle on 3 squares: `b2`, `c2` and `a3`. There are 2³ = 8 obstacle configurations, and `K` is 3.', 'Sans les bords, il peut y avoir un obstacle sur 3 cases\u00a0: `b2`, `c2` et `a3`. Il y a 2³ = 8 configurations d\u2019obstacles, et `K` vaut 3.'));
+    if (steps.at === 2) {
+      say(tries ? t(`After ${number(tries)} random numbers, here is a \`MAGIC\`: \`${hex(magic)}\`.`, `Au bout de ${number(tries)} nombres aléatoires, voici un \`MAGIC\`\u00a0: \`${hex(magic)}\`.`) : t(`We test a random \`MAGIC\`: \`${hex(magic)}\`.`, `On teste un \`MAGIC\` au hasard\u00a0: \`${hex(magic)}\`.`));
+      say(t('Once the formula is applied, each obstacle configuration must have its own index in the table. Only configurations with the same possible moves can share one.', 'Une fois la formule appliquée, chaque configuration d\u2019obstacles doit avoir son indice dans la table. Seules des configurations qui ont les mêmes coups possibles peuvent en partager un.'));
+    }
+    if (!shown) return;
+    const occ = occupancies[j], before = seen[index].filter(n => n < j), clash = before.find(n => different(n, j));
+    say(occ ? t(`Obstacles: ${list(occ)}. The index is ${index}.`, `Obstacles\u00a0: ${list(occ)}. L\u2019indice est ${index}.`) : t(`No obstacle. The index is ${index}.`, `Aucun obstacle. L\u2019indice est ${index}.`));
+    if (!before.length) say(t('This slot is free.', 'Cette case de la table est libre.'));
+    else if (clash === undefined) say(t(`The slot is already taken by configuration ${before[0] + 1}, but the possible moves are the same: it is not a collision.`, `La case est déjà prise par la configuration ${before[0] + 1}, mais les coups possibles sont les mêmes\u00a0: ce n\u2019est pas une collision.`), 'fine');
+    else say(t(`The slot is already taken by configuration ${clash + 1}, whose possible moves are different: it is a collision.`, `La case est déjà prise par la configuration ${clash + 1}, dont les coups possibles sont différents\u00a0: c\u2019est une collision.`), 'wrong');
+    const wrong = seen.map((list, i) => list.some(n => different(list[0], n)) ? i : -1).filter(i => i >= 0).join(', ');
+    if (j === occupancies.length - 1) say(suits() ? t('There is no collision: we have found a `MAGIC` for `a2`!', 'Il n\u2019y a pas de collision\u00a0: on a trouvé un `MAGIC` pour `a2`\u00a0!') : t(`Collision at index ${wrong}: this \`MAGIC\` is not suitable, we try another one.`, `Collision à l\u2019indice ${wrong}\u00a0: ce \`MAGIC\` ne convient pas, on en essaie un autre.`), 'verdict');
+  }
+  steps.go(0);
+}
+
 // [id, the block that contains it and after which the addition is placed, the addition]
 const ADDITIONS = [
   ['fig-game_example_end', 'figure.figure', replay],
@@ -629,6 +809,9 @@ const ADDITIONS = [
   [() => [...document.querySelectorAll('pre.code')].find(p => p.textContent.includes('0x2f26a774331c20b0')), '', magic],
   // the paragraph that ends with MOVES_D3[occupancies * MAGIC >> (64 - K)]
   [() => [...document.querySelectorAll('.text > p')].find(p => p.textContent.includes('MOVES_D3[occupancies')), '', movesD3],
+  ['fig-diagonal_orthogonal_masks_d3', 'figure.figure', masks],
+  // just before listing 12
+  [() => document.getElementById('lst-find_magic')?.previousElementSibling, '', searchMagic],
 ];
 for (const [id, block, make] of ADDITIONS) {
   const place = typeof id === 'function' ? id() : document.getElementById(id)?.closest(block);
@@ -640,3 +823,4 @@ for (const [id, block, make] of ADDITIONS) {
 }
 // what was asked for in the address has moved down
 if (location.hash.length > 1) document.getElementById(decodeURIComponent(location.hash.slice(1)))?.scrollIntoView();
+showLines();
