@@ -2360,9 +2360,9 @@ int main() {
     for (MoveType mt : {ORTHOGONAL, DIAGONAL}) {
         stringstream ss_k, ss_magic;
         ss_k << format("int {}_K[64] = {{",
-                        mt == ORTHOGONAL ? "H" : "D");
+                        mt == ORTHOGONAL ? "O" : "D");
         ss_magic << format("uint64_t {}_MAGIC[64] = {{",
-                            mt == ORTHOGONAL ? "H" : "D");
+                            mt == ORTHOGONAL ? "O" : "D");
         for (int sq = SQ_A1; sq <= SQ_H8; sq++) {
             const auto [k, magic] = magic_for_square(mt, Square(sq));
             ss_k << dec << k << ',';
@@ -4054,8 +4054,8 @@ The results are presented in Listing~\ref{lst:perf_chapter02_1}.
 \item The \texttt{L1-dcache-load-misses} counter indicates the number of reads that did not find the data in the first-level cache. These reads had to be fetched from higher-level caches or from main memory. Here we have an L1 cache miss rate of $4.71\%$. Our program accesses the magic bitboard tables in a way that is unpredictable for the processor, and these tables cannot fit entirely in the L1 cache. Given these considerations, this miss rate seems reasonable.
 % \item Le compteur \texttt{LLC-loads} mesure les accès au cache de dernier niveau, celui placé juste avant la mémoire principale.
 \item The \texttt{LLC-loads} counter measures accesses to the last-level cache, the one placed just before main memory.
-% \item Le compteur \texttt{LLC-load-misses} indique le nombre de lectures qui n'ont pas trouvé les données dans le cache de dernier niveau (\gls{llc}). On constate que ce nombre est très faible~: sur les $147\,175\,205$ accès ayant échoué dans le cache L1, seulement $24\,898$ ont nécessité un accès à la mémoire principale. Cela s'explique facilement, car les tables des magic bitboards peuvent tenir entièrement dans le cache de dernier niveau.
-\item The \texttt{LLC-load-misses} counter indicates the number of reads that did not find the data in the last-level cache (\gls{llc}). We observe that this number is very low: out of the $147{,}175{,}205$ accesses that missed in the L1 cache, only $24{,}898$ required an access to main memory. This is easily explained, as the magic bitboard tables can fit entirely in the last-level cache.
+% \item Le compteur \texttt{LLC-load-misses} indique le nombre de lectures qui n'ont pas trouvé les données dans le cache de dernier niveau (\gls{llc}). On constate que ce nombre est très faible~: sur les $147\,715\,205$ accès ayant échoué dans le cache L1, seulement $24\,898$ ont nécessité un accès à la mémoire principale. Cela s'explique facilement, car les tables des magic bitboards peuvent tenir entièrement dans le cache de dernier niveau.
+\item The \texttt{LLC-load-misses} counter indicates the number of reads that did not find the data in the last-level cache (\gls{llc}). We observe that this number is very low: out of the $147{,}715{,}205$ accesses that missed in the L1 cache, only $24{,}898$ required an access to main memory. This is easily explained, as the magic bitboard tables can fit entirely in the last-level cache.
 % \item Concernant les deux prochains compteurs, nous étions curieux d'étudier le parallélisme des accès à la mémoire \gls{mlp} présente dans les processeurs modernes et étudier cette caractéristique dans notre programme.
 \item Regarding the next two counters, we were curious to study the memory-level parallelism \gls{mlp} present in modern processors and to examine this characteristic in our program.
 % \item Le compteur \texttt{l1d\_pend\_miss.pending} comptabilise, à chaque cycle, le nombre de requêtes mémoire en attente suite à des défauts de cache L1. C'est une somme cumulée~: si pendant 100 cycles il y a 3 requêtes en vol, ce compteur s'incrémente de 300.
@@ -4619,7 +4619,6 @@ The complete board code is given in listings \ref{lst:board_code_1}, \ref{lst:bo
 #include <iostream>
 #include <optional>
 #include <random>
-#include <set>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -5019,11 +5018,9 @@ pair<int, uint64_t> magic_for_square(MoveType mt, Square sq) {
     vector<uint64_t> occupancies;
     vector<uint64_t> possible_moves;
     uint64_t b = 0;
-    int size = 0;
     do {
         occupancies.push_back(b);
         possible_moves.push_back(reachable_squares(mt, sq, b));
-        size++;
         b = (b - moves_bb) & moves_bb;
     } while (b);
     int k = popcount(moves_bb);
@@ -5061,9 +5058,9 @@ pair<int, uint64_t> magic_for_square(MoveType mt, Square sq) {
 //   for (MoveType mt : {ORTHOGONAL, DIAGONAL}) {
 //     stringstream ss_k, ss_magic;
 //     ss_k << format("int {}_K[64] = {{",
-//                     mt == ORTHOGONAL ? "H" : "D");
+//                     mt == ORTHOGONAL ? "O" : "D");
 //     ss_magic << format("uint64_t {}_MAGIC[64] = {{",
-//                         mt == ORTHOGONAL ? "H" : "D");
+//                         mt == ORTHOGONAL ? "O" : "D");
 //     for (int sq = SQ_A1; sq <= SQ_H8; sq++) {
 //       const auto [k, magic] = magic_for_square(mt, Square(sq));
 //       ss_k << dec << k << ',';
@@ -5555,7 +5552,7 @@ void play_random_games(size_t nb_games,
             if constexpr (STEP_BY_STEP) {
                 cout << m << '\n';
                 string _;
-                getline(std::cin, _);
+                getline(cin, _);
             }
             yolah.play(m);
         }
@@ -5622,8 +5619,6 @@ void play_random_games_fast(size_t nb_games,
 // reversibility and game-over detection
 namespace test {
     namespace {
-        using format;
-
         constexpr string_view RED    = "\033[1;31m";
         constexpr string_view GREEN  = "\033[1;32m";
         constexpr string_view YELLOW = "\033[1;33m";
@@ -5909,7 +5904,7 @@ int main() {
 \begin{verbatim} 
 $ g++ -std=c++23 -O3 -march=native -Wall -Wpedantic chapter02.cpp\
 -o chapter02
-$ ./chapter02
+$ time ./chapter02
 === Game Statistics ===
 Total games: 1000000
 Black wins:  499124 (49.9%)

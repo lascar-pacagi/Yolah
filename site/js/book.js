@@ -4,6 +4,7 @@ import { Yolah, FREE, BLACK, WHITE, HOLE, name, square, BOOK_GAME } from './yola
 import { Board } from './boards.js';
 import { t, points } from './lang.js';
 import { showLines } from './lines.js';
+import { processor } from './cpu.js';
 
 const node = (tag, parent, text = '', cls = '') => {
   const e = document.createElement(tag);
@@ -55,18 +56,27 @@ function showLine(code, line, text) {
     range.surroundContents(document.createElement('mark'));
   }
 }
+// A move: an orange arrow, as in the figures of the book.
+function arrow(board, from, to) {
+  const at = sq => [10 * (sq & 7) + 5, 75 - 10 * (sq >> 3)];
+  const [x1, y1] = at(from), [x2, y2] = at(to), d = Math.hypot(x2 - x1, y2 - y1), ux = (x2 - x1) / d, uy = (y2 - y1) / d;
+  const g = svg('g', { class: 'last-move' }, board.svg);
+  const hx = x2 - 3 * ux, hy = y2 - 3 * uy;   // the base of the head
+  svg('line', { x1: x1 - ux, y1: y1 - uy, x2: hx, y2: hy }, g);
+  svg('polygon', { points: `${x2},${y2} ${hx - 1.6 * uy},${hy + 1.6 * ux} ${hx + 1.6 * uy},${hy - 1.6 * ux}` }, g);
+}
 // The buttons and the keys that go from step to step; `draw` shows the step `steps.at`.
-// In the elements `own`, the arrows have another use.
-function stepper(box, count, own, draw) {
+// In the elements `own`, the arrows have another use. With `period` (ms), a button goes through the steps by itself.
+function stepper(box, count, own, draw, period = 0) {
   const bar = node('div', box, '', 'board-bar steps');
   const button = (text, label, to) => {
     const b = node('button', bar, text);
-    b.type = 'button'; b.onclick = () => steps.go(to());
+    b.type = 'button'; b.onclick = () => { steps.stop(); steps.go(to()); };
     b.setAttribute('aria-label', label);
     return b;
   };
   const steps = {
-    at: 0, count,
+    at: 0, count, bar,
     go(n) {
       if (n < 0 || n >= steps.count) return;
       steps.at = n;
@@ -74,15 +84,28 @@ function stepper(box, count, own, draw) {
       next.disabled = last.disabled = n === steps.count - 1;
       draw();
     },
+    stop() { clearInterval(timer); timer = 0; if (run) run.textContent = t('Play', 'Lecture'); },
   };
+  let timer = 0, run = null;
   const first = button('|◀', t('Beginning', 'Début'), () => 0);
   const back = button('◀', t('Previous step', 'Étape précédente'), () => steps.at - 1);
+  if (period) {
+    run = node('button', bar, t('Play', 'Lecture'), 'play');
+    run.type = 'button';
+    run.onclick = () => {
+      if (timer) return steps.stop();
+      if (steps.at === steps.count - 1) steps.go(0);
+      timer = setInterval(() => { steps.go(steps.at + 1); if (steps.at === steps.count - 1) steps.stop(); }, period);
+      run.textContent = 'Pause';
+    };
+  }
   const next = button('▶', t('Next step', 'Étape suivante'), () => steps.at + 1);
   const last = button('▶|', t('Last step', 'Dernière étape'), () => steps.count - 1);
   box.addEventListener('keydown', e => {
     const n = { ArrowLeft: steps.at - 1, ArrowRight: steps.at + 1, Home: 0, End: steps.count - 1 }[e.key];
     if (n === undefined || e.target.closest(own)) return;
     e.preventDefault();
+    steps.stop();
     steps.go(n);
   });
   return steps;
@@ -135,15 +158,7 @@ function replay(box) {
   function draw() {
     board.svg.querySelectorAll('.over, .last-move').forEach(g => g.remove());   // the slide and the arrow of a move already passed
     board.draw(y);
-    if (ply) {   // the last move: an orange arrow, as in the figures of the book
-      const [from, to] = BOOK_GAME[ply - 1];
-      const at = sq => [10 * (sq & 7) + 5, 75 - 10 * (sq >> 3)];
-      const [x1, y1] = at(from), [x2, y2] = at(to), d = Math.hypot(x2 - x1, y2 - y1), ux = (x2 - x1) / d, uy = (y2 - y1) / d;
-      const g = svg('g', { class: 'last-move' }, board.svg);
-      const hx = x2 - 3 * ux, hy = y2 - 3 * uy;   // the base of the head
-      svg('line', { x1: x1 - ux, y1: y1 - uy, x2: hx, y2: hy }, g);
-      svg('polygon', { points: `${x2},${y2} ${hx - 1.6 * uy},${hy + 1.6 * ux} ${hx + 1.6 * uy},${hy - 1.6 * ux}` }, g);
-    }
+    if (ply) arrow(board, ...BOOK_GAME[ply - 1]);
     slider.value = ply;
     first.disabled = back.disabled = ply === 0;
     next.disabled = last.disabled = ply === BOOK_GAME.length;
@@ -272,12 +287,20 @@ const shift = (b, d, on = true) => {
 };
 const bitsOf = (cells, kinds) => cells.reduce((b, c, sq) => kinds.includes(c) ? b | 1n << BigInt(sq) : b, 0n);
 const squares = b => [...Array(64).keys()].filter(sq => (b >> BigInt(sq)) & 1n);
-// One line of a <dl>: the name of a bitboard, then its 64 bits.
-function bitLine(dl, label, b, cls = '') {
+// One line of a <dl>: the name of a bitboard, then its 64 bits; the bit `marked` stands out.
+function bitLine(dl, label, b, cls = '', marked = -1) {
   const dt = node('dt', dl, '', cls);
   node('code', dt, label);
   const dd = node('dd', dl, '', cls);
-  node('code', dd).append('0b', ...binary(b).match(/.{8}/g).flatMap((x, i) => i ? ["'", document.createElement('wbr'), x] : [x]));
+  const c = node('code', dd);
+  c.append('0b', ...binary(b).match(/.{8}/g).flatMap((x, i) => i ? ["'", document.createElement('wbr'), x] : [x]));
+  if (marked < 0) return;
+  const at = 63 - marked, range = document.createRange();
+  const byte = [...c.childNodes].filter(n => n.length === 8)[at >> 3];
+  range.setStart(byte, at & 7); range.setEnd(byte, (at & 7) + 1);
+  const m = document.createElement('mark');
+  m.className = 'chosen';
+  range.surroundContents(m);
 }
 // The squares of the board where the position can be changed: free, black, white, hole, free...
 function editable(host, cells, changed) {
@@ -799,7 +822,147 @@ function searchMagic(box) {
   steps.go(0);
 }
 
-// [id, the block that contains it and after which the addition is placed, the addition]
+// Section 2.3.4: Yolah::moves of listing 21 run step by step for Black, in two positions of the example game.
+function generateMoves(box) {
+  box.classList.add('wide');
+  const FIRST = 19, LAST = 34;   // the lines of the function in the listing
+  const SLOTS = 10;              // the cells of the array that are shown
+  const POSITIONS = [38, 48];    // after these moves: Black has 9 moves; Black has none
+  let ply, cells, STEPS;
+
+  // moves_bb(from, occupied): the last square of each line is always there, even with an obstacle on it (the edges are ignored)
+  function movesBb(from, occupied) {
+    let b = 0n;
+    for (const { df, dr } of Object.values(BY_NAME))
+      for (let f = (from & 7) + df, r = (from >> 3) + dr; f >= 0 && f < 8 && r >= 0 && r < 8; f += df, r += dr) {
+        const bit = 1n << BigInt(8 * r + f), inside = f + df >= 0 && f + df < 8 && r + dr >= 0 && r + dr < 8;
+        if (occupied & bit && inside) break;
+        b |= bit;
+      }
+    return b;
+  }
+  const list = b => squares(b).map(sq => `\`${name(sq)}\``).join(', ');
+
+  // The execution of the function: one object a step, with the values of the variables after it.
+  function run() {
+    const steps = [], array = [];
+    const occupied = bitsOf([...cells], [BLACK, WHITE, HOLE]);
+    let bb = bitsOf([...cells], [BLACK]), b, from = -1;
+    // `stars`: the bitboard shown on the board, `bad`: those of its bits that are occupied squares
+    const step = (line, part, say, more = {}) => steps.push({ line, part, say, bb, b, from, array: [...array], ...more });
+    const none = { bb: undefined, pointer: false };
+    step(19, 'uint8_t player', [t(`The position after move ${ply} of the example game. We generate the moves of the black player: \`player\` is \`BLACK\`.`, `La position après le coup ${ply} de la partie d\u2019exemple. On génère les coups du joueur noir\u00a0: \`player\` vaut \`BLACK\`.`)], none);
+    step(20, 'move_list = moves.move_list', [t('The pointer `move_list` points to the beginning of the `moves.move_list` array.', 'Le pointeur `move_list` pointe sur le début du tableau `moves.move_list`.')], { bb: undefined });
+    step(21, 'occupied', [t('In `occupied`, set bits represent the position of black or white pieces and holes.', 'Dans `occupied`, les bits à 1 représentent la position des pièces noires ou blanches et des trous.')], { bb: undefined, occupied, shown: 'occupied', stars: occupied });
+    step(22, 'bb', [t('The bitboard `bb` gives the positions of the pieces of player `player`.', 'Le bitboard `bb` donne les positions des pièces du joueur `player`.')], { shown: 'bb', stars: bb });
+    while (bb) {
+      from = squares(bb)[0];
+      b = undefined;
+      const piece = name(from);
+      step(24, 'pop_lsb(bb)', [t(`We retrieve the square corresponding to the position of the rightmost set bit in \`bb\`: bit ${from}, so \`from\` is \`${piece}\`.`, `On récupère la case correspondant à la position du bit à 1 le plus à droite dans \`bb\`\u00a0: le bit ${from}, donc \`from\` vaut \`${piece}\`.`)], { shown: 'bb', stars: bb, chosen: ['bb', from] });
+      bb &= bb - 1n;
+      step(24, 'pop_lsb(bb)', [t(`\`pop_lsb\` also clears bit ${from} of \`bb\`.`, `De plus, \`pop_lsb\` met un 0 à la place du 1 dans le bit ${from} de \`bb\`.`)], { shown: 'bb', stars: bb, chosen: ['bb', from] });
+      b = movesBb(from, occupied);
+      const bad = b & occupied;
+      step(25, 'moves_bb(from, occupied)', [t(`\`moves_bb\` generates the bitboard of the moves of the piece at \`${piece}\`.`, `\`moves_bb\` génère le bitboard des coups de la pièce en \`${piece}\`.`),
+        bad ? t('As the obstacles on the edges are ignored, some moves land on occupied squares (red stars).', 'Comme les obstacles sur les bords sont ignorés, des coups arrivent sur des cases occupées (étoiles rouges).') : ''],
+        { shown: 'moves_bb(from, occupied)', stars: b, bad });
+      b &= ~occupied;
+      step(25, '& ~occupied', [bad ? t(`We remove the moves that land on occupied squares: ${list(bad)}.`, `On élimine les coups qui sont sur des cases occupées\u00a0: ${list(bad)}.`)
+        : t('We remove the moves that land on occupied squares: here, there are none.', 'On élimine les coups qui sont sur des cases occupées\u00a0: ici, il n\u2019y en a pas.'),
+        b ? '' : t('`b` is 0: this piece has no possible move.', '`b` vaut 0\u00a0: cette pièce n\u2019a aucun coup possible.')], { shown: 'b', stars: b });
+      while (b) {
+        const to = squares(b)[0];
+        b &= b - 1n;
+        array.push(`${piece}:${name(to)}`);
+        step(27, '*move_list++ = Move(from, pop_lsb(b))', [t(`We retrieve the destination square \`${name(to)}\` with \`pop_lsb\`, and place the move \`${array.at(-1)}\` in the array.`, `On récupère la case d\u2019arrivée \`${name(to)}\` avec \`pop_lsb\`, et on place le coup \`${array.at(-1)}\` dans le tableau.`),
+          b ? '' : t('`b` is 0: all the moves of this piece are in the array.', '`b` vaut 0\u00a0: tous les coups de cette pièce sont dans le tableau.')], { shown: 'b', stars: b, to, chosen: ['b', to] });
+      }
+    }
+    b = undefined; from = -1;
+    step(23, 'bb', [t('`bb` is 0: we have iterated over each piece of the player, the loop ends.', '`bb` vaut 0\u00a0: on a parcouru chaque pièce du joueur, la boucle se termine.')], { shown: 'bb', stars: 0n });
+    step(30, 'move_list == moves.move_list', [array.length ? t('The pointer `move_list` no longer points to the beginning of the array: the player has at least one move available.', 'Le pointeur `move_list` ne pointe plus sur le début du tableau\u00a0: le joueur a au moins un coup à sa disposition.')
+      : t('The pointer `move_list` still points to the beginning of the array: the player has no move available.', 'Le pointeur `move_list` pointe toujours sur le début du tableau\u00a0: le joueur n\u2019a aucun coup à sa disposition.')]);
+    if (!array.length) {
+      array.push('none()');
+      step(31, '*move_list++ = Move::none()', [t('We add the pass move, `Move::none()`, as the only possible move for the player.', 'On ajoute le coup indiquant que le joueur passe, `Move::none()`, comme unique coup possible pour le joueur.')]);
+    }
+    step(33, 'moves.last = move_list', [t('We set the end pointer `moves.last` to the cell just after the one containing the last move.', 'On place le pointeur de fin `moves.last` sur la case juste après celle contenant le dernier coup.'),
+      array[0] === 'none()' ? '' : t(`The black player has ${array.length} possible moves.`, `Le joueur noir a ${array.length} coups possibles.`)], { last: true });
+    // `occupied` is known from line 21
+    steps.forEach((s, i) => { if (i > 1) s.occupied = occupied; });
+    return steps;
+  }
+
+  rich(node('p', box), t('Run the function `Yolah::moves` of Listing 21 step by step: the board shows the bitboard just computed, and the array `moves.move_list` fills up move after move.',
+    'Exécutez la fonction `Yolah::moves` du listing 21 pas à pas\u00a0: le plateau montre le bitboard qui vient d\u2019être calculé, et le tableau `moves.move_list` se remplit coup après coup.'));
+  const pair = node('div', box, '', 'pair code-pair');
+  const code = document.getElementById('lst-get_moves').querySelector('pre').cloneNode(true);
+  code.removeAttribute('id');
+  code.querySelectorAll('.l').forEach((l, i) => { if (i + 1 < FIRST || i + 1 > LAST) l.remove(); });
+  code.querySelector('code').style.counterReset = `line ${FIRST - 1}`;   // the numbers of the listing
+  node('div', pair, '', 'side code-side').append(code);
+  const right = node('figure', pair, '', 'side');
+  const board = new Board(right);
+  const caption = node('figcaption', right);
+  node('p', box, 'moves.move_list', 'array-name');
+  const table = node('div', box, '', 'move-array');
+  const slots = [...Array(SLOTS).keys()].map(i => {
+    const slot = node('div', table);
+    return { slot, index: node('span', slot, String(i), 'index'), move: node('span', slot, '', 'move'), pointer: node('span', slot, '', 'pointer') };
+  });
+  const steps = stepper(box, 1, 'svg', () => draw());
+  const status = node('p', box, '', 'status code-status');
+  status.setAttribute('role', 'status');
+  const value = node('dl', box, '', 'stack');
+  const end = node('div', box, '', 'board-bar');
+  const choices = [t('Position with possible moves', 'Position avec des coups possibles'), t('Position without any possible move', 'Position sans aucun coup possible')].map((label, i) => {
+    const b = node('button', end, label);
+    b.type = 'button'; b.onclick = () => choose(i);
+    return b;
+  });
+
+  function choose(i) {
+    const y = new Yolah();
+    ply = POSITIONS[i];
+    for (const [from, to] of BOOK_GAME.slice(0, ply)) y.play(from, to);
+    cells = y.cells;
+    choices.forEach((b, j) => b.setAttribute('aria-pressed', i === j));
+    STEPS = run();
+    steps.count = STEPS.length;
+    steps.go(0);
+  }
+  function draw() {
+    const s = STEPS[steps.at], before = STEPS[steps.at - 1];
+    showLine(code, s.line - FIRST + 1, s.part);
+    board.svg.querySelectorAll('.last-move').forEach(g => g.remove());
+    board.draw({ cells, reach: () => [] });
+    bitNumbers(board, cells);
+    if (s.from >= 0) {   // the piece under consideration: an orange square, the number of its bit on the piece
+      const g = board.cells[s.from];
+      g.classList.add('picked');
+      g.querySelector('.bit').remove();
+      if (s.to === undefined) svg('text', { x: 5, y: 6.5, class: 'picked-bit' }, g).textContent = s.from;
+    }
+    for (const sq of squares(s.stars ?? 0n)) if (sq !== s.from) star(board.cells[sq], (s.bad ?? 0n) >> BigInt(sq) & 1n ? 'wrong' : '');
+    if (s.to !== undefined) arrow(board, s.from, s.to);
+    caption.textContent = s.shown ?? 'black, white, holes';
+
+    slots.forEach(({ slot, move, pointer }, i) => {
+      const here = s.pointer !== false && i === s.array.length;
+      move.textContent = s.array[i] ?? '';
+      slot.classList.toggle('new', i === s.array.length - 1 && s.array.length > (before?.array.length ?? 0));
+      slot.classList.toggle('here', here);
+      pointer.textContent = here ? (s.last ? '▲ moves.last' : '▲ move_list') : '';
+    });
+    status.replaceChildren(...s.say.filter(Boolean).map(text => rich(node('span'), text)));
+    value.replaceChildren();
+    for (const v of ['occupied', 'bb', 'b']) bitLine(value, v, s[v] ?? 0n, s[v] === undefined ? 'todo' : s.shown === v || (v === 'b' && s.bad !== undefined) ? 'cur' : '', s.chosen?.[0] === v ? s.chosen[1] : -1);
+  }
+  choose(0);
+}
+
+// [id, the block that contains it and after which the addition is placed, the addition, the title of a leaflet that is closed at first]
 const ADDITIONS = [
   ['fig-game_example_end', 'figure.figure', replay],
   ['tab-empty_positions_game_example_move21', '.text > ul', bitboards],
@@ -812,12 +975,15 @@ const ADDITIONS = [
   ['fig-diagonal_orthogonal_masks_d3', 'figure.figure', masks],
   // just before listing 12
   [() => document.getElementById('lst-find_magic')?.previousElementSibling, '', searchMagic],
+  ['lst-get_moves', 'figure', generateMoves],
+  // after the list that explains the counters of listing 32
+  [() => document.getElementById('lst-perf_chapter02_1')?.nextElementSibling, '', box => processor(box, stepper), t('To go further: what happens inside the processor?', 'Pour aller plus loin\u00a0: que se passe-t-il dans le processeur\u00a0?')],
 ];
-for (const [id, block, make] of ADDITIONS) {
+for (const [id, block, make, leaflet] of ADDITIONS) {
   const place = typeof id === 'function' ? id() : document.getElementById(id)?.closest(block);
   if (!place) continue;
-  const box = node('aside', null, '', 'try');
-  node('p', box, t('Try it', 'À vous de jouer'), 't');
+  const box = node(leaflet ? 'details' : 'aside', null, '', leaflet ? 'try wide leaflet' : 'try');
+  node(leaflet ? 'summary' : 'p', box, leaflet ?? t('Try it', 'À vous de jouer'), 't');
   place.after(box);
   make(box);
 }

@@ -6,7 +6,6 @@
 #include <iostream>
 #include <optional>
 #include <random>
-#include <set>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -400,11 +399,9 @@ pair<int, uint64_t> magic_for_square(MoveType mt, Square sq) {
     vector<uint64_t> occupancies;
     vector<uint64_t> possible_moves;
     uint64_t b = 0;
-    int size = 0;
     do {
         occupancies.push_back(b);
         possible_moves.push_back(reachable_squares(mt, sq, b));
-        size++;
         b = (b - moves_bb) & moves_bb;
     } while (b);
     int k = popcount(moves_bb);
@@ -442,9 +439,9 @@ pair<int, uint64_t> magic_for_square(MoveType mt, Square sq) {
 //   for (MoveType mt : {ORTHOGONAL, DIAGONAL}) {
 //     stringstream ss_k, ss_magic;
 //     ss_k << format("int {}_K[64] = {{",
-//                     mt == ORTHOGONAL ? "H" : "D");
+//                     mt == ORTHOGONAL ? "O" : "D");
 //     ss_magic << format("uint64_t {}_MAGIC[64] = {{",
-//                         mt == ORTHOGONAL ? "H" : "D");
+//                         mt == ORTHOGONAL ? "O" : "D");
 //     for (int sq = SQ_A1; sq <= SQ_H8; sq++) {
 //       const auto [k, magic] = magic_for_square(mt, Square(sq));
 //       ss_k << dec << k << ',';

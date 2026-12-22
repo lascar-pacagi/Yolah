@@ -17,7 +17,6 @@ title: "2.5 What’s Next"
 </span><span class="l"><span class="cp">#include</span><span class="w"> </span><span class="cpf">&lt;iostream&gt;</span>
 </span><span class="l"><span class="cp">#include</span><span class="w"> </span><span class="cpf">&lt;optional&gt;</span>
 </span><span class="l"><span class="cp">#include</span><span class="w"> </span><span class="cpf">&lt;random&gt;</span>
-</span><span class="l"><span class="cp">#include</span><span class="w"> </span><span class="cpf">&lt;set&gt;</span>
 </span><span class="l"><span class="cp">#include</span><span class="w"> </span><span class="cpf">&lt;sstream&gt;</span>
 </span><span class="l"><span class="cp">#include</span><span class="w"> </span><span class="cpf">&lt;string&gt;</span>
 </span><span class="l"><span class="cp">#include</span><span class="w"> </span><span class="cpf">&lt;string_view&gt;</span>
@@ -411,11 +410,9 @@ title: "2.5 What’s Next"
 </span><span class="l"><span class="w">    </span><span class="n">vector</span><span class="o">&lt;</span><span class="kt">uint64_t</span><span class="o">&gt;</span><span class="w"> </span><span class="n">occupancies</span><span class="p">;</span>
 </span><span class="l"><span class="w">    </span><span class="n">vector</span><span class="o">&lt;</span><span class="kt">uint64_t</span><span class="o">&gt;</span><span class="w"> </span><span class="n">possible_moves</span><span class="p">;</span>
 </span><span class="l"><span class="w">    </span><span class="kt">uint64_t</span><span class="w"> </span><span class="n">b</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span><span class="p">;</span>
-</span><span class="l"><span class="w">    </span><span class="kt">int</span><span class="w"> </span><span class="n">size</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span><span class="p">;</span>
 </span><span class="l"><span class="w">    </span><span class="k">do</span><span class="w"> </span><span class="p">{</span>
 </span><span class="l"><span class="w">        </span><span class="n">occupancies</span><span class="p">.</span><span class="n">push_back</span><span class="p">(</span><span class="n">b</span><span class="p">);</span>
 </span><span class="l"><span class="w">        </span><span class="n">possible_moves</span><span class="p">.</span><span class="n">push_back</span><span class="p">(</span><span class="n">reachable_squares</span><span class="p">(</span><span class="n">mt</span><span class="p">,</span><span class="w"> </span><span class="n">sq</span><span class="p">,</span><span class="w"> </span><span class="n">b</span><span class="p">));</span>
-</span><span class="l"><span class="w">        </span><span class="n">size</span><span class="o">++</span><span class="p">;</span>
 </span><span class="l"><span class="w">        </span><span class="n">b</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">(</span><span class="n">b</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="n">moves_bb</span><span class="p">)</span><span class="w"> </span><span class="o">&amp;</span><span class="w"> </span><span class="n">moves_bb</span><span class="p">;</span>
 </span><span class="l"><span class="w">    </span><span class="p">}</span><span class="w"> </span><span class="k">while</span><span class="w"> </span><span class="p">(</span><span class="n">b</span><span class="p">);</span>
 </span><span class="l"><span class="w">    </span><span class="kt">int</span><span class="w"> </span><span class="n">k</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">popcount</span><span class="p">(</span><span class="n">moves_bb</span><span class="p">);</span>
@@ -453,9 +450,9 @@ title: "2.5 What’s Next"
 </span><span class="l"><span class="c1">//   for (MoveType mt : {ORTHOGONAL, DIAGONAL}) {</span>
 </span><span class="l"><span class="c1">//     stringstream ss_k, ss_magic;</span>
 </span><span class="l"><span class="c1">//     ss_k &lt;&lt; format(&quot;int {}_K[64] = &#123;&#123;&quot;,</span>
-</span><span class="l"><span class="c1">//                     mt == ORTHOGONAL ? &quot;H&quot; : &quot;D&quot;);</span>
+</span><span class="l"><span class="c1">//                     mt == ORTHOGONAL ? &quot;O&quot; : &quot;D&quot;);</span>
 </span><span class="l"><span class="c1">//     ss_magic &lt;&lt; format(&quot;uint64_t {}_MAGIC[64] = &#123;&#123;&quot;,</span>
-</span><span class="l"><span class="c1">//                         mt == ORTHOGONAL ? &quot;H&quot; : &quot;D&quot;);</span>
+</span><span class="l"><span class="c1">//                         mt == ORTHOGONAL ? &quot;O&quot; : &quot;D&quot;);</span>
 </span><span class="l"><span class="c1">//     for (int sq = SQ_A1; sq &lt;= SQ_H8; sq++) {</span>
 </span><span class="l"><span class="c1">//       const auto [k, magic] = magic_for_square(mt, Square(sq));</span>
 </span><span class="l"><span class="c1">//       ss_k &lt;&lt; dec &lt;&lt; k &lt;&lt; &#39;,&#39;;</span>
@@ -935,7 +932,7 @@ title: "2.5 What’s Next"
 </span><span class="l"><span class="w">            </span><span class="k">if</span><span class="w"> </span><span class="k">constexpr</span><span class="w"> </span><span class="p">(</span><span class="n">STEP_BY_STEP</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
 </span><span class="l"><span class="w">                </span><span class="n">cout</span><span class="w"> </span><span class="o">&lt;&lt;</span><span class="w"> </span><span class="n">m</span><span class="w"> </span><span class="o">&lt;&lt;</span><span class="w"> </span><span class="sc">&#39;\n&#39;</span><span class="p">;</span>
 </span><span class="l"><span class="w">                </span><span class="n">string</span><span class="w"> </span><span class="n">_</span><span class="p">;</span>
-</span><span class="l"><span class="w">                </span><span class="n">getline</span><span class="p">(</span><span class="n">std</span><span class="o">::</span><span class="n">cin</span><span class="p">,</span><span class="w"> </span><span class="n">_</span><span class="p">);</span>
+</span><span class="l"><span class="w">                </span><span class="n">getline</span><span class="p">(</span><span class="n">cin</span><span class="p">,</span><span class="w"> </span><span class="n">_</span><span class="p">);</span>
 </span><span class="l"><span class="w">            </span><span class="p">}</span>
 </span><span class="l"><span class="w">            </span><span class="n">yolah</span><span class="p">.</span><span class="n">play</span><span class="p">(</span><span class="n">m</span><span class="p">);</span>
 </span><span class="l"><span class="w">        </span><span class="p">}</span>
@@ -1002,8 +999,6 @@ title: "2.5 What’s Next"
 </span><span class="l"><span class="c1">// reversibility and game-over detection</span>
 </span><span class="l"><span class="k">namespace</span><span class="w"> </span><span class="nn">test</span><span class="w"> </span><span class="p">{</span>
 </span><span class="l"><span class="w">    </span><span class="k">namespace</span><span class="w"> </span><span class="p">{</span>
-</span><span class="l"><span class="w">        </span><span class="k">using</span><span class="w"> </span><span class="n">format</span><span class="p">;</span>
-</span><span class="l">
 </span><span class="l"><span class="w">        </span><span class="k">constexpr</span><span class="w"> </span><span class="n">string_view</span><span class="w"> </span><span class="n">RED</span><span class="w">    </span><span class="o">=</span><span class="w"> </span><span class="s">&quot;</span><span class="se">\033</span><span class="s">[1;31m&quot;</span><span class="p">;</span>
 </span><span class="l"><span class="w">        </span><span class="k">constexpr</span><span class="w"> </span><span class="n">string_view</span><span class="w"> </span><span class="n">GREEN</span><span class="w">  </span><span class="o">=</span><span class="w"> </span><span class="s">&quot;</span><span class="se">\033</span><span class="s">[1;32m&quot;</span><span class="p">;</span>
 </span><span class="l"><span class="w">        </span><span class="k">constexpr</span><span class="w"> </span><span class="n">string_view</span><span class="w"> </span><span class="n">YELLOW</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">&quot;</span><span class="se">\033</span><span class="s">[1;33m&quot;</span><span class="p">;</span>
@@ -1281,7 +1276,7 @@ title: "2.5 What’s Next"
 <figcaption><span class="n">Listing 42: </span>Complete game board code (part 4/4 – display, random games, tests and main)</figcaption></figure>
 <figure class="listing" id="lst-chapter02_exec"><pre class="out"><code>$ g++ -std=c++23 -O3 -march=native -Wall -Wpedantic chapter02.cpp\
 -o chapter02
-$ ./chapter02
+$ time ./chapter02
 === Game Statistics ===
 Total games: 1000000
 Black wins:  499124 (49.9%)
