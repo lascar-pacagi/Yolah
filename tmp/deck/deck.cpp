@@ -269,6 +269,53 @@ struct Rules {
 };
 Rules RULES;
 
+// The AI of one side in a match between two AIs (--ai-a, --ai-b). A spec is a kind, then options:
+//     ab        the alpha-beta with the network; with ms, deeper and deeper until the time is over
+//     mcts      the MCTS, a leaf valued by ordinary slides at random to the end
+//     mctsnet   the MCTS, a leaf valued by the network (net_result)
+//     mctsmix   the MCTS, the mean of both
+//     ms=M  milliseconds a move    it=N  iterations a move    d=D  depth of ab (without ms)
+//     c=C   exploration            t=T  net_result's temperature, × T  kc=K, ke=K  actions kept (0: all)
+// e.g. "mctsnet,ms=300,c=0.3". Without a match (ME null), RULES holds the settings of both sides.
+struct Player {
+    int kind = 0;         // 0 alpha-beta, 1 MCTS
+    int leaf = 0;         // MCTS: 0 random slides, 1 network, 2 both
+    int ms = 0, it = 0, depth = 3;
+    double c = 0.7, t = 1;
+    int kc = 10, ke = 8;
+};
+thread_local const Player* ME = nullptr;   // the side to move's, set by play_game
+Player parse_player(const std::string& spec) {
+    Player p;
+    for (size_t i = 0, first = 1; i <= spec.size(); first = 0) {
+        size_t j = std::min(spec.find(',', i), spec.size());
+        std::string tok = spec.substr(i, j - i);
+        size_t e = tok.find('=');
+        if (first) {
+            if (tok == "ab") p.kind = 0;
+            else if (tok == "mcts") p.kind = 1;
+            else if (tok == "mctsnet") p.kind = p.leaf = 1;
+            else if (tok == "mctsmix") p.kind = 1, p.leaf = 2;
+            else { fprintf(stderr, "unknown AI \"%s\"\n", tok.c_str()); exit(1); }
+            if (p.kind == 1) p.kc = p.ke = 0;
+        } else {
+            std::string k = tok.substr(0, e);
+            double v = e == std::string::npos ? 0 : std::atof(tok.c_str() + e + 1);
+            if (k == "ms") p.ms = int(v);
+            else if (k == "it") p.it = int(v);
+            else if (k == "d") p.depth = int(v);
+            else if (k == "c") p.c = v;
+            else if (k == "t") p.t = v;
+            else if (k == "kc") p.kc = int(v);
+            else if (k == "ke") p.ke = int(v);
+            else { fprintf(stderr, "unknown option \"%s\"\n", tok.c_str()); exit(1); }
+        }
+        i = j + 1;
+    }
+    if (p.kind == 1 && !p.ms && !p.it) p.it = 100000;
+    return p;
+}
+
 int free_count(const St& s) { return std::popcount(s.p.free_squares()); }
 
 // The squares of a slide from a (excluded) to b (included).
@@ -590,7 +637,7 @@ struct Gen {
     std::vector<Child>& out;
     uint64_t forbid;   // the shield, Zone interdite and Cadrans against this side
     uint64_t off;      // Cadrans: the inactive squares, where this side's pieces cannot move
-    int KE = RULES.ke, KC = RULES.kc;   // 0: no limit
+    int KE = ME ? ME->ke : RULES.ke, KC = ME ? ME->kc : RULES.kc;   // 0: no limit
 
     Gen(const St& s_, const Hist& h_, std::vector<Child>& o) : s(s_), h(h_), out(o) {
         side = s.p.current_player(); opp = 1 - side;
@@ -1740,6 +1787,13 @@ double playout(St s, std::mt19937_64& rng) {
     }
     return result_black(s);
 }
+// The result for Black that the network expects from s, from 0 to 1: the static value (the network,
+// the score, the cards in hand, the objectives; 1000 = a point) through a logistic curve. Its
+// temperature falls with the free squares: 2900 at 46, 1900 at 28, 1500 at 10 in the mode calib
+// (60 games with 26 cards, depth 2, 3374 positions).
+double net_result(const St& s) {
+    return 1 / (1 + std::exp(-stat(s, Yolah::BLACK) / (ME->t * (1000 + 38 * free_count(s)))));
+}
 // The actions of a node of the tree in one world, sorted (the actions sharing the values of the
 // decisions taken so far are then a range, its values at the next decision ascending).
 struct MEntry {
@@ -1799,7 +1853,11 @@ Child mcts_search(const St& real, const St& pub, const Hist& game, std::mt19937_
     std::vector<int> path;
     std::vector<std::array<int, 3>> vals;   // value, range begin, range end
     Hist h;
-    for (int it = 0; it < RULES.mcts; it++) {
+    const int its = !ME ? RULES.mcts : ME->it ? ME->it : INT_MAX, leaf = ME ? ME->leaf : 0;
+    const double explore = ME ? ME->c : RULES.mcts_c;
+    const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(ME && ME->ms ? ME->ms : 1 << 30);
+    for (int it = 0; it < its; it++) {
+        if (ME && ME->ms && it % 32 == 31 && std::chrono::steady_clock::now() >= end) break;
         St s = real;
         s.blind = 2;
         if (RULES.hidden) {   // a possible world: the opponent's hand drawn among the public cards
@@ -1867,7 +1925,7 @@ Child mcts_search(const St& real, const St& pub, const Hist& game, std::mt19937_
                         MNode& x = T[kids[k]];
                         x.avail++;
                         if (!nfresh && !expanded) {
-                            double u = x.w / x.n + RULES.mcts_c * std::sqrt(std::log(double(x.avail)) / x.n);
+                            double u = x.w / x.n + explore * std::sqrt(std::log(double(x.avail)) / x.n);
                             if (u > best) { best = u; chosen = int(q); }
                         }
                     } else if (++nfresh == 1 || rng() % nfresh == 0) chosen = int(q), chosen_val = 1;   // a fresh value, uniformly
@@ -1893,7 +1951,8 @@ Child mcts_search(const St& real, const St& pub, const Hist& game, std::mt19937_
             h.push_back(s);
             s = e->ch[lo].s;
         }
-        double r = terminal(s) ? result_black(s) : playout(s, rng);
+        double r = terminal(s) ? result_black(s) : leaf == 0 ? playout(s, rng) : leaf == 1 ? net_result(s)
+                 : (playout(s, rng) + net_result(s)) / 2;
         for (size_t k = 1; k < path.size(); k++) { MNode& x = T[path[k]]; x.n++; x.w += x.side == Yolah::BLACK ? r : 1 - r; }
         T[0].n++;
         nodes++;
@@ -1923,8 +1982,14 @@ struct AI {
     std::vector<std::vector<Child>> buf;
     Hist hist;
 
+    struct Timeout {};
+    bool timed = false;    // ab with ms: value() throws Timeout after `end`
+    std::chrono::steady_clock::time_point end;
+    long depths = 0;       // the sum of the depths finished, a move at a time
+
     int value(const St& s, int d, int alpha, int beta, int ply) {
         nodes++;
+        if (timed && nodes % 32 == 0 && std::chrono::steady_clock::now() >= end) throw Timeout{};
         int side = s.p.current_player();
         if (terminal(s)) return terminal_value(s);
         if (d == 0) {
@@ -1947,7 +2012,7 @@ struct AI {
         }
         if (int(buf.size()) <= ply) buf.resize(ply + 1);
         auto& ch = buf[ply];
-        children(s, hist, ply < RULES.card_plies, ch);
+        children(s, hist, ME || ply < RULES.card_plies, ch);
         if (d >= 2 && ch.size() > 1) {
             std::vector<std::pair<int, int>> ord;
             for (size_t i = 0; i < ch.size(); i++) ord.push_back({-stat(ch[i].s, side), int(i)});
@@ -1974,7 +2039,8 @@ struct AI {
         int side = real.p.current_player();
         St s = real;
         if (RULES.hidden) s.blind = uint8_t(1 - side);
-        Child c = RULES.mcts > 0 ? mcts_search(real, s, game, rng, nodes)
+        Child c = ME && ME->kind == 0 ? search_timed(s, game, rng)
+                : ME || RULES.mcts > 0 ? mcts_search(real, s, game, rng, nodes)
                 : RULES.hidden && RULES.pimc > 0 && hpop(real.hand[1 - side]) > 0 ? search_pimc(s, game, rng) : search(s, game, rng);
         c.s.blind = 2;
         if (RULES.hidden && (blindage_for(c.card, real.hand[1 - side]) || blindage_for(c.copy, real.hand[1 - side]))) {
@@ -2040,6 +2106,24 @@ struct AI {
         }
         return ch[bests[rng() % bests.size()]];
     }
+    // The AI "ab" of a match: at its depth, or the deepest search finished in its time.
+    Child search_timed(const St& s, const Hist& game, std::mt19937_64& rng) {
+        depth = ME->ms ? 1 : ME->depth;
+        timed = false;     // depth 1 is always finished
+        end = std::chrono::steady_clock::now() + std::chrono::milliseconds(ME->ms);
+        Child best = search(s, game, rng);
+        depths += depth;
+        if (!ME->ms) return best;
+        timed = true;
+        try {
+            for (depth = 2; depth <= 60 && std::chrono::steady_clock::now() < end; depth++) {
+                best = search(s, game, rng);
+                depths++;
+            }
+        } catch (Timeout) {}
+        timed = false;
+        return best;
+    }
     Child search(const St& s, const Hist& game, std::mt19937_64& rng) {
         hist = game;
         std::vector<Child> ch;
@@ -2069,6 +2153,9 @@ struct Result {
     std::string cards;     // the cards played: "side:card@action", "!" when stopped by a Blindage
     long nodes = 0, ext = 0;
     double ms = 0;
+    // a match between two AIs, per colour: moves, time in ms, nodes or iterations, sum of ab's depths
+    long moves[2] = {0, 0}, work[2] = {0, 0}, depths[2] = {0, 0};
+    double time[2] = {0, 0};
 };
 
 std::string describe(const Child& c) {
@@ -2092,7 +2179,8 @@ void deal(St& s, Hand hb, Hand hw) {
 
 // ev: the evaluation of each side (-1: RULES.eval).
 // salt: the colour of the hands in a duel (0 or 1); with --split-tie 1 the two colours break ties differently.
-Result play_game(Hand hb, Hand hw, uint64_t seed, int depth, int opening, bool verbose = false, int ev_b = -1, int ev_w = -1, int salt = 0) {
+Result play_game(Hand hb, Hand hw, uint64_t seed, int depth, int opening, bool verbose = false, int ev_b = -1, int ev_w = -1, int salt = 0,
+                 const Player* black = nullptr, const Player* white = nullptr) {
     auto t0 = std::chrono::steady_clock::now();
     std::mt19937_64 rng(seed);
     St s;
@@ -2105,14 +2193,22 @@ Result play_game(Hand hb, Hand hw, uint64_t seed, int depth, int opening, bool v
         s.p.play(ml[rng() % ml.size()]);
     }
     if (!RULES.open_hist) deal(s, hb, hw);
-    AI ai; ai.depth = depth;
+    AI ais[2]; ais[0].depth = ais[1].depth = depth;
+    const Player* pl[2] = {black, white};
+    Result r;
     int ev[2] = {ev_b < 0 ? RULES.eval : ev_b, ev_w < 0 ? RULES.eval : ev_w};
     std::mt19937_64 tie(seed * 7 + 1 + (RULES.split_tie ? uint64_t(salt) * 0x9E3779B97F4A7C15ULL : 0));
     int n = 0;
     std::string log;
     while (!terminal(s) && n < 200) {
-        g_eval = ev[s.p.current_player()];
+        int who = s.p.current_player();
+        g_eval = ev[who];
+        ME = pl[who];
+        AI& ai = ais[who];
+        auto t1 = std::chrono::steady_clock::now();
         Child c = ai.choose(s, game, tie);
+        r.moves[who]++;
+        r.time[who] += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t1).count();
         if (c.card != NONE)
             log += (log.empty() ? "" : ";") + std::to_string(s.p.current_player()) + ":" + std::to_string(c.card) + "@" + std::to_string(n) + (c.failed ? "!" : "");
         if (verbose) printf("%3d %s %s\n", s.p.nb_plies(), s.p.current_player() ? "B" : "N", describe(c).c_str());
@@ -2120,7 +2216,7 @@ Result play_game(Hand hb, Hand hw, uint64_t seed, int depth, int opening, bool v
         s = c.s;
         n++;
     }
-    Result r;
+    ME = nullptr;
     r.diff = final_diff(s, Yolah::BLACK);
     // "played" for a permanent objective: reached
     r.used[0] = s.used[0] + std::popcount(s.obj_done[0]) + ((s.obj[0] & O_DERNIER) && s.last_actor == 0);
@@ -2128,7 +2224,8 @@ Result play_game(Hand hb, Hand hw, uint64_t seed, int depth, int opening, bool v
     r.plies = n;
     r.end = s.hunt_won >= 0 ? 1 : terminal(s) ? 0 : 2;
     r.cards = log;
-    r.nodes = ai.nodes; r.ext = ai.ext;
+    r.nodes = ais[0].nodes + ais[1].nodes; r.ext = ais[0].ext + ais[1].ext;
+    for (int t = 0; t < 2; t++) r.work[t] = ais[t].nodes, r.depths[t] = ais[t].depths;
     r.ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     return r;
 }
@@ -2264,7 +2361,7 @@ int main(int argc, char** argv) {
     RULES.split_tie = int(opt("--split-tie", 0));
     GAMES = sopt("--games", "");
     std::string net = sopt("--net", "../../models/nnue_persp_k8_them_g046_qat_ib4f_ref2u_az20_distill.quantized.txt");   // from tmp/deck
-    if (RULES.eval || mode == "evalduel") NET = std::make_unique<NNUE_Persp>(net);
+    if (RULES.eval || mode == "evalduel" || mode == "match" || mode == "calib") NET = std::make_unique<NNUE_Persp>(net);
     omp_set_num_threads(int(opt("--threads", 8)));
 
     if (mode == "check") {
@@ -2423,6 +2520,22 @@ int main(int argc, char** argv) {
                 }
             }
             report("mcts: no card loses its actions without limits", bad.empty() && tried > 0, std::to_string(tried) + " cases" + (bad.empty() ? "" : ", failed:" + bad));
+            RULES = keep;
+        }
+        { // 1e. the AIs of a match: ab at depth 2 is the alpha-beta of the other modes; a MCTS with a
+          // number of iterations plays the same game again
+            Rules keep = RULES;
+            RULES.card_plies = 99;
+            const Player ab = parse_player("ab,d=2"), mc = parse_player("mcts,it=300");
+            int same = 0, total = 0;
+            for (uint64_t sd = 1; sd <= 6; sd++) {
+                Hand h = hbit(sd % 2 ? 36 : 11);
+                Result a = play_game(h, h, sd, 2, 4), b = play_game(h, h, sd, 3, 4, false, -1, -1, 0, &ab, &ab);
+                same += a.diff == b.diff && a.plies == b.plies && a.cards == b.cards && a.nodes == b.nodes; total++;
+                Result c = play_game(h, h, sd, 3, 4, false, -1, -1, 0, &mc, &ab), d = play_game(h, h, sd, 3, 4, false, -1, -1, 0, &mc, &ab);
+                same += c.diff == d.diff && c.cards == d.cards && c.work[0] == d.work[0]; total++;
+            }
+            report("match: ab as in the other modes, the MCTS repeatable", same == total, std::to_string(same) + "/" + std::to_string(total));
             RULES = keep;
         }
         { // 2. --react: extended leaves in visible hands, none in hidden hands
@@ -2613,6 +2726,86 @@ int main(int argc, char** argv) {
         }
         printf("%zu pairs, %d openings x 2 colours, %.0f s\n", P, n,
                std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
+    } else if (mode == "match") {
+        // Two AIs, the same cards on both sides: --ai-a SPEC --ai-b SPEC (see Player),
+        // --hands "0;11;50,36;..." (0: no card), --n openings per hand, both colours.
+        // --games: a line per game, "hand seed colour_of_a result_for_a diff_for_a end plies cards",
+        // then for A and for B: moves, ms, nodes or iterations, sum of the depths.
+        const Player A = parse_player(sopt("--ai-a", "ab")), B = parse_player(sopt("--ai-b", "mcts"));
+        std::vector<Hand> hands;
+        std::string spec = sopt("--hands", "0");
+        for (size_t i = 0; i <= spec.size();) {
+            size_t j = std::min(spec.find(';', i), spec.size());
+            hands.push_back(parse_hand(spec.substr(i, j - i)));
+            i = j + 1;
+        }
+        long jobs = long(hands.size()) * n * 2;
+        std::vector<Result> res(jobs);
+#pragma omp parallel for schedule(dynamic)
+        for (long job = 0; job < jobs; job++) {
+            Hand h = hands[size_t(job / (2 * n))];
+            uint64_t sd = seed + uint64_t(job / 2 % n);
+            bool w = job % 2;   // A plays White
+            res[job] = play_game(h, h, sd, depth, opening, false, 1, 1, int(w), w ? &B : &A, w ? &A : &B);
+        }
+        FILE* f = GAMES.empty() ? nullptr : fopen(GAMES.c_str(), "a");
+        double tot = 0, time[2] = {0, 0}, moves[2] = {0, 0}, work[2] = {0, 0}, depths[2] = {0, 0};
+        for (size_t h = 0; h < hands.size(); h++) {
+            double v = 0, gain = 0;
+            for (int i = 0; i < 2 * n; i++) {
+                const Result& r = res[h * size_t(2 * n) + size_t(i)];
+                int w = i % 2, d = w ? -r.diff : r.diff;
+                double x = d > 0 ? 1 : d == 0 ? 0.5 : 0;
+                v += x; gain += d;
+                for (int k = 0; k < 2; k++) {
+                    int col = k ^ w;
+                    time[k] += r.time[col]; moves[k] += double(r.moves[col]); work[k] += double(r.work[col]); depths[k] += double(r.depths[col]);
+                }
+                if (f) fprintf(f, "%s\t%llu\t%c\t%.1f\t%d\t%d\t%d\t%s\t%ld\t%.0f\t%ld\t%ld\t%ld\t%.0f\t%ld\t%ld\n", hand_str(hands[h]).c_str(),
+                               (unsigned long long)(seed + uint64_t(i / 2)), w ? 'W' : 'B', x, d, r.end, r.plies, r.cards.empty() ? "-" : r.cards.c_str(),
+                               r.moves[w], r.time[w], r.work[w], r.depths[w], r.moves[1 - w], r.time[1 - w], r.work[1 - w], r.depths[1 - w]);
+            }
+            tot += v;
+            printf("%-12s A %5.1f%%, %+.2f points\n", hand_str(hands[h]).c_str(), 100 * v / (2 * n), gain / (2 * n));
+        }
+        if (f) fclose(f);
+        printf("A = %s against B = %s: A %.1f%% of %ld games\n", sopt("--ai-a", "ab").c_str(), sopt("--ai-b", "mcts").c_str(), 100 * tot / double(jobs), jobs);
+        for (int k = 0; k < 2; k++)
+            printf("%c: %.0f ms a move, %.0f nodes or iterations, mean depth %.1f\n", 'A' + k, time[k] / moves[k], work[k] / moves[k], depths[k] / moves[k]);
+    } else if (mode == "calib") {
+        // The temperature of net_result: games of ab against itself at --depth, a slide in five at
+        // random; --dump gets "free network score rest result" for Black at each position.
+        const Player A = parse_player("ab,d=" + std::to_string(depth));
+        std::string hs = sopt("--hands", "0");
+        FILE* f = fopen(DUMP.c_str(), "w");
+        if (!f) { fprintf(stderr, "calib: --dump\n"); return 1; }
+#pragma omp parallel for schedule(dynamic)
+        for (int i = 0; i < n; i++) {
+            std::mt19937_64 rng(seed + uint64_t(i));
+            St s;
+            std::vector<int> cs;
+            for (Hand h = parse_hand(hs); h; h &= h - 1) cs.push_back(hctz(h));
+            deal(s, cs.empty() ? Hand(0) : hbit(cs[rng() % cs.size()]), cs.empty() ? Hand(0) : hbit(cs[rng() % cs.size()]));
+            g_eval = 1; ME = &A;
+            AI ai;
+            Hist game;
+            std::vector<std::array<int, 4>> seen;
+            for (int k = 0; !terminal(s) && k < 200; k++) {
+                int net = position_value(s.p, Yolah::BLACK), sc = 1000 * s.p.score(uint8_t(Yolah::BLACK));
+                seen.push_back({free_count(s), net, sc, stat(s, Yolah::BLACK) - net - sc});
+                Child c;
+                if (rng() % 5 == 0) { std::vector<Child> ch; children(s, game, false, ch); c = ch[rng() % ch.size()]; }
+                else c = ai.choose(s, game, rng);
+                c.s.blind = 2;
+                game.push_back(s);
+                s = c.s;
+            }
+            ME = nullptr;
+            double res = result_black(s);
+#pragma omp critical
+            for (auto& [fr, net, sc, rest] : seen) fprintf(f, "%d\t%d\t%d\t%d\t%.1f\n", fr, net, sc, rest, res);
+        }
+        fclose(f);
     } else if (mode == "tournament") {
         // Format: --decks "nom1:1,2,3;nom2:4,5,6;..."
         std::string spec = sopt("--decks", "");

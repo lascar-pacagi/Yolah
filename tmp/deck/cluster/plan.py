@@ -503,6 +503,28 @@ def phase_m2():
     write("m2", rows)
 
 
+# Which AI measures the cards? Matches between two AIs at the same time a move (deck.cpp, Player):
+# without cards, then with the same card on both sides, hands visible.
+AI_HANDS = [0, 1, 3, 6, 8, 10, 11, 14, 19, 25, 28, 35, 36, 39, 41, 47, 50, 62, 68, 73, 79, 82, 85, 90, 92, 98, 111]
+AI_N = 16                # openings a hand (× 2 colours)
+AI_SEED = 900001
+AI_MATCHES = [("mctsnet,ms=500,c=0.3", "mcts,ms=500"),
+              ("mcts,ms=500", "ab,ms=500"),
+              ("mctsnet,ms=500,c=0.3", "ab,ms=500"),
+              ("mctsnet,ms=500,c=0.15", "ab,ms=500"),
+              ("mctsnet,ms=500,c=0.6", "ab,ms=500"),
+              ("mctsnet,ms=500,c=0.3,t=0.6", "ab,ms=500"),
+              ("mctsmix,ms=500,c=0.4", "ab,ms=500"),
+              ("ab,ms=500,kc=30,ke=20", "ab,ms=500"),
+              ("mctsnet,ms=2000,c=0.3", "ab,ms=2000")]
+
+
+def phase_ai():
+    hands = "0;" + ";".join(map(str, AI_HANDS[1:]))
+    write("ai", [(f"{a}_vs_{b}", f"match --ai-a {a} --ai-b {b} --hands {hands} --n {AI_N} --seed {AI_SEED} --mcts-mem 128 --split-tie 1")
+                 for a, b in AI_MATCHES])
+
+
 if __name__ == "__main__":
     what = sys.argv[1] if len(sys.argv) > 1 else ""
     if what == "prices":
@@ -511,7 +533,7 @@ if __name__ == "__main__":
             for c in sorted(p):
                 f.write(f"{c}\t{names[c]}\t{p[c]}\n")
         print(open(os.path.join(HERE, "prices.tsv")).read())
-    elif what in ("a", "ar", "tp", "tpb", "b", "b2", "b3", "c", "d", "pilot", "m", "m2"):
+    elif what in ("a", "ar", "tp", "tpb", "b", "b2", "b3", "c", "d", "pilot", "m", "m2", "ai"):
         globals()["phase_" + what]()
     else:
         print(__doc__)

@@ -170,6 +170,12 @@ In phase m, Cibles (77) and the Zones interdites (82-85) could not be played: wi
     bash cluster/run.sh submit m2
     python3 cluster/bilan.py           # takes these duels from m2, the others from m
 
+**Which AI measures the cards (phase ai).** Mode `match` opposes two AIs, one per side, at the same time a move, with the same cards on both sides (`--hands "0;11;50,36"`): `--ai-a "mctsnet,ms=500,c=0.3" --ai-b "ab,ms=500"`. The AIs: `ab`, the alpha-beta with the network, deeper and deeper until the time is over; `mcts`, the MCTS of phase m; `mctsnet`, the same MCTS whose leaves are valued by the network (`net_result`: the static value turned into a chance to win, on a scale fitted with mode `calib`) instead of random slides; `mctsmix`, the mean of both.
+
+    python3 cluster/plan.py ai         # 9 matches of 864 games: 27 hands (no card, 26 cards), 16 openings, both colours
+    bash cluster/run.sh submit ai      # some 45 minutes a match, 3 hours for the one at 2 s a move
+    python3 cluster/bilan.py           # last section
+
 Mode `pairs` plays many duels in one run, all their games shared by the threads: `--pairs "k:a-b,..."` (a, b: one card each, 0 for an empty hand).
 
 Once a and b are done:

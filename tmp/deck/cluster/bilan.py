@@ -320,3 +320,43 @@ if os.path.exists(os.path.join(plan.MAN, "m.tsv")):
             row += [f"{R[m][c]:+.0f}", f"{100 * s[c] / k[c]:.1f}", f"{100 * u[c] / k[c]:.0f}"] if c in R[m] else ["", "", ""]
         row.append(f"{R['h'][c] - R['v'][c]:+.0f}" if c in R["v"] and c in R["h"] else "")
         print("| " + " | ".join(row) + " |")
+
+if os.path.exists(os.path.join(plan.MAN, "ai.tsv")):
+    import math
+    print("\n## Quelle IA pour mesurer les cartes ? (même temps par coup, même carte des deux côtés)\n")
+    print("A % : points de A (demi-point par nul), ± IC 95 % (par ouverture, les deux couleurs ensemble). Temps et coups réels par coup joué.\n")
+    print("| A | B | parties | A % | Elo de A | sans carte | avec carte | gain (points) | ms A / B |")
+    print("|---|---|---|---|---|---|---|---|---|")
+    per = {}
+    for l in open(os.path.join(plan.MAN, "ai.tsv")):
+        i, label, _ = l.rstrip("\n").split("\t")
+        t, g = (os.path.join(plan.RES, "ai", i + e) for e in (".txt", ".games"))
+        a, b = label.split("_vs_")
+        if not os.path.exists(t) or "# STATUS=OK" not in open(t).read():
+            print(f"| {a} | {b} | en attente | | | | | | |")
+            continue
+        op, card, gain, ms = {}, {}, 0, [0, 0, 0, 0]
+        rows = [x.rstrip("\n").split("\t") for x in open(g)]
+        for hand, seed, _, res, diff, _, _, _, ma, ta, _, _, mb, tb, _, _ in rows:
+            op.setdefault((hand, seed), []).append(float(res))
+            card.setdefault(int(hand), []).append(float(res))
+            gain += float(diff)
+            ms = [x + float(y) for x, y in zip(ms, (ma, ta, mb, tb))]
+        x = [sum(v) / len(v) for v in op.values()]
+        m = sum(x) / len(x)
+        ci = 1.96 * math.sqrt(sum((v - m) ** 2 for v in x) / (len(x) - 1) / len(x))
+        elo = 400 * math.log10(m / (1 - m)) if 0 < m < 1 else math.inf
+        w = [v for c, vs in card.items() if c for v in vs]
+        z = card.get(0, [])
+        print(f"| {a} | {b} | {len(rows)} | {100 * m:.1f} ± {100 * ci:.1f} | {elo:+.0f} | {100 * sum(z) / max(1, len(z)):.0f} | {100 * sum(w) / max(1, len(w)):.1f} | "
+              f"{gain / len(rows):+.2f} | {ms[1] / ms[0]:.0f} / {ms[3] / ms[2]:.0f} |")
+        per[f"{a} / {b}"] = {c: 100 * sum(v) / len(v) for c, v in card.items()}
+    if per:
+        print("\n### A % par carte (32 parties chacune : ± 15 environ)\n")
+        ks = list(per)
+        for n, k in enumerate(ks, 1):
+            print(f"{n}. {k}")
+        print("\n| Carte | " + " | ".join(str(n) for n in range(1, len(ks) + 1)) + " |")
+        print("|---" * (len(ks) + 1) + "|")
+        for c in plan.AI_HANDS:
+            print(f"| {nm(c) if c else '0 (sans carte)'} | " + " | ".join(f"{per[k][c]:.0f}" if c in per[k] else "" for k in ks) + " |")
