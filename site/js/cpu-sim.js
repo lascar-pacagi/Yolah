@@ -3,7 +3,7 @@
 
 export const SIZE = { width: 2, queue: 4, rob: 12, rs: 8, alu: 2, line: 8, hit: 2, miss: 10 };
 
-// The program: t[0] + t[1] + t[2] + t[3], written after the array.
+// The program: t[0] + t[1] + t[2] + t[3], written after the array, then the mean.
 export const CODE = 0x1000, DATA = 0x2000, END = 0x2010, RESULT = 0x2020;
 export const PROGRAM = [
   { op: 'addi', rd: 5, rs1: 0, imm: 0 },
@@ -12,11 +12,12 @@ export const PROGRAM = [
   { op: 'addi', rd: 10, rs1: 10, imm: 4 },
   { op: 'bne', rs1: 10, rs2: 11, imm: -12 },
   { op: 'sw', rs1: 12, rs2: 5, imm: 0 },
+  { op: 'srai', rd: 7, rs1: 5, imm: 2 },
 ].map((x, i) => ({ ...x, pc: CODE + 4 * i }));
 export const VALUES = [1000, 20, 300, 4];
 export const at = pc => PROGRAM[(pc - CODE) / 4];
 export const text = i => {
-  const x = n => `x${n}`;
+  const x = n => typeof n === 'number' ? `x${n}` : n;   // a renamed register comes with its name
   if (i.op === 'lw') return `lw ${x(i.rd)}, ${i.imm}(${x(i.rs1)})`;
   if (i.op === 'sw') return `sw ${x(i.rs2)}, ${i.imm}(${x(i.rs1)})`;
   if (i.op === 'bne') return `bne ${x(i.rs1)}, ${x(i.rs2)}, loop`;
@@ -27,6 +28,7 @@ export function fields(i) {
   const f = (name, v, n) => [name, v & (2 ** n - 1), n], imm = i.imm;
   if (i.op === 'add') return [f('funct7', 0, 7), f('rs2', i.rs2, 5), f('rs1', i.rs1, 5), f('funct3', 0, 3), f('rd', i.rd, 5), f('opcode', 0x33, 7)];
   if (i.op === 'addi') return [f('imm', imm, 12), f('rs1', i.rs1, 5), f('funct3', 0, 3), f('rd', i.rd, 5), f('opcode', 0x13, 7)];
+  if (i.op === 'srai') return [f('funct7', 0x20, 7), f('shamt', imm, 5), f('rs1', i.rs1, 5), f('funct3', 5, 3), f('rd', i.rd, 5), f('opcode', 0x13, 7)];
   if (i.op === 'lw') return [f('imm', imm, 12), f('rs1', i.rs1, 5), f('funct3', 2, 3), f('rd', i.rd, 5), f('opcode', 0x03, 7)];
   if (i.op === 'sw') return [f('imm', imm >> 5, 7), f('rs2', i.rs2, 5), f('rs1', i.rs1, 5), f('funct3', 2, 3), f('imm', imm, 5), f('opcode', 0x23, 7)];
   return [f('imm', (imm >> 12 & 1) << 6 | (imm >> 5 & 63), 7), f('rs2', i.rs2, 5), f('rs1', i.rs1, 5), f('funct3', 1, 3), f('imm', (imm >> 1 & 15) << 1 | (imm >> 11 & 1), 5), f('opcode', 0x63, 7)];
@@ -43,13 +45,13 @@ export function memory() {
 }
 const lineOf = a => a - a % SIZE.line;
 
-// options: ooo (out-of-order issue), predict (branch prediction), warm (the array is already in the cache)
-export function simulate({ ooo = true, predict = true, warm = false } = {}) {
+// options: ooo (out-of-order issue), predict (branch prediction), cache (data cache; without it, each access goes to the RAM)
+export function simulate({ ooo = true, predict = true, cache = true } = {}) {
   const mem = memory(), read = a => [3, 2, 1, 0].reduce((w, k) => w * 256 + (mem.get(a + k) ?? 0), 0);
   const all = [], states = [];
-  let regs = { 0: 0, 5: 0, 6: 0, 10: DATA, 11: END, 12: RESULT }, rat = {};
+  let regs = { 0: 0, 5: 0, 6: 0, 7: 0, 10: DATA, 11: END, 12: RESULT }, rat = {};
   let pc = CODE, queue = [], rob = [], rs = [], flying = [], buffer = [];
-  const icache = [], dcache = warm ? [DATA, DATA + SIZE.line] : [], coming = new Map();   // the lines on their way: address -> cycle
+  const icache = [], dcache = [], coming = new Map();   // the lines on their way: address -> cycle
   let codeComing = [], counter = 2, blocked = null, restart = 0;
   const n = { instructions: 0, branches: 0, branchMisses: 0, loads: 0, loadMisses: 0, pending: 0, pendingCycles: 0 };
   let finished = 0;
@@ -104,8 +106,9 @@ export function simulate({ ooo = true, predict = true, warm = false } = {}) {
     // the oldest store goes to the data cache, once its line is there
     if (buffer.length && !out.some(i => i === buffer[0].i)) {
       const s = buffer[0], line = lineOf(s.address);
-      if (dcache.includes(line)) { bytes(s.value).forEach((b, k) => mem.set(s.address + k, b)); buffer.shift(); tell('written', { i: s.i, address: s.address, value: s.value }); finished = c; }
-      else if (!coming.has(line)) { coming.set(line, c + SIZE.miss); tell('storeMiss', { i: s.i, line }); }
+      if (!cache) s.written ??= c + SIZE.miss;
+      if (cache ? dcache.includes(line) : s.written === c) { bytes(s.value).forEach((b, k) => mem.set(s.address + k, b)); buffer.shift(); tell('written', { i: s.i, address: s.address, value: s.value }); finished = c; }
+      else if (cache && !coming.has(line)) { coming.set(line, c + SIZE.miss); tell('storeMiss', { i: s.i, line }); }
     }
 
     // 3. to the units: the oldest instructions whose data are ready
@@ -120,12 +123,14 @@ export function simulate({ ooo = true, predict = true, warm = false } = {}) {
       i.start = c; i.done = c + 1; started.push(i); flying.push(i);
       if (i.op === 'add') i.value = s.vj + s.vk;
       if (i.op === 'addi') i.value = s.vj + i.imm;
+      if (i.op === 'srai') i.value = s.vj >> i.imm;
       if (i.op === 'bne') { i.taken = s.vj !== s.vk; i.next = i.taken ? i.pc + i.imm : i.pc + 4; }
       if (i.op === 'sw') { i.address = s.vj + i.imm; i.value = s.vk; }
       if (isLoad) {
         i.address = s.vj + i.imm;
         const line = lineOf(i.address);
-        if (dcache.includes(line)) { i.done = c + SIZE.hit; tell('hit', { i, line }); }
+        if (!cache) { i.done = c + SIZE.miss; i.missed = true; }
+        else if (dcache.includes(line)) { i.done = c + SIZE.hit; tell('hit', { i, line }); }
         else if (coming.has(line)) { i.done = Math.max(coming.get(line), c + SIZE.hit); i.merged = true; tell('merge', { i, line }); }
         else { i.done = c + SIZE.miss; i.missed = true; coming.set(line, i.done); tell('miss', { i, line }); }
       }
@@ -145,6 +150,7 @@ export function simulate({ ooo = true, predict = true, warm = false } = {}) {
         if (r === undefined) return;
         if (!p) s[v] = regs[r]; else if (p.ready) s[v] = p.value; else s[q] = p.id;
       };
+      i.from = [rat[i.rs1], rat[i.rs2]];   // the instructions that produce its operands; nothing: the value is in the register
       operand(i.rs1, 'vj', 'qj'); operand(i.rs2, 'vk', 'qk');
       if (i.rd) { if (rat[i.rd] !== undefined) tell('renamed', { i, before: all[rat[i.rd]] }); rat = { ...rat, [i.rd]: i.id }; }
       i.named = c; rob.push(i); rs.push(s); named.push(i);
@@ -174,11 +180,11 @@ export function simulate({ ooo = true, predict = true, warm = false } = {}) {
       }
     }
 
-    const waiting = [...coming].filter(([line, when]) => when > c && all.some(i => i.missed && lineOf(i.address) === line)).length;   // the lines that loads are waiting for
-    if (rob.length || queue.length) { n.pending += waiting; if (waiting) n.pendingCycles++; }
+    const waiting = [...coming].filter(([line, when]) => when > c && all.some(i => i.missed && lineOf(i.address) === line)).map(([line]) => line);   // the lines that loads are waiting for
+    if (rob.length || queue.length || out.length) { n.pending += waiting.length; if (waiting.length) n.pendingCycles++; }
     states.push({
       cycle: c, pc, fetched, queue: [...queue], rat: { ...rat }, regs: { ...regs }, rob: [...rob], rs: rs.map(s => ({ ...s })), flying: flying.map(i => ({ i, start: i.start, done: i.done })),
-      started, bus, out, buffer: buffer.map(b => ({ ...b })), icache: [...icache], dcache: [...dcache], coming: new Map(coming), codeComing: [...codeComing], counter, events, n: { ...n },
+      started, bus, out, buffer: buffer.map(b => ({ ...b })), icache: [...icache], dcache: [...dcache], coming: new Map(coming), codeComing: [...codeComing], waiting, counter, events, n: { ...n },
       gone: flush ? all.filter(x => x.killed === c) : [],
     });
     if (!at(pc) && !queue.length && !rob.length && !buffer.length && !blocked) break;
