@@ -46,4 +46,4 @@ L'application fonctionne sous Windows, macOS et Linux. Vous pouvez jouer contre 
 
 ## Participer
 
-Si vous trouvez un bug, ou si vous inventez des puzzles (nous sommes vraiment preneur !), [vous pouvez nous les envoyer ici](contribute.qmd).
+Si vous trouvez un bug, ou si vous inventez des puzzles (nous sommes vraiment preneurs !), [vous pouvez nous les envoyer ici](contribute.qmd).
