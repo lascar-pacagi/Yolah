@@ -248,22 +248,32 @@ if header("pilot", "Pilote des duels (32 ouvertures × 2 couleurs par tâche)"):
                 print(f"| {k} | {d} | {summary(x)[0]:.1f} | {summary(y)[0]:.1f} | "
                       f"{f'{100 * dd[0]:+.1f} ± {100 * dd[1]:.1f}' if dd else ''} |")
 
-if header("m", "Duels avec le MCTS (une carte chacun, toutes les paires)"):
-    import glob as _glob, math as _math
+if os.path.exists(os.path.join(plan.MAN, "m.tsv")):
+    print("\n## Duels avec le MCTS (une carte chacun, toutes les paires)\n")
+    import math as _math
     names = plan.cards()
     names[0] = "(main vide)"
     keys = ["seed", "a", "b", "colour", "result", "diff", "end", "plies", "cards", "nodes", "ext", "ms"]
-    lab = {l.split("\t")[0]: l.split("\t")[1] for l in open(os.path.join(plan.MAN, "m.tsv"))}
     G = {"v": [], "h": []}
-    for f in sorted(_glob.glob(os.path.join(plan.RES, "m", "*.games"))):
-        i = os.path.basename(f).split(".")[0]
-        if not os.path.exists(os.path.join(plan.RES, "m", i + ".txt")) or "# STATUS=OK" not in open(os.path.join(plan.RES, "m", i + ".txt")).read():
+    files = []
+    for ph in ("m", "m2"):
+        if not os.path.exists(os.path.join(plan.MAN, ph + ".tsv")):
             continue
-        mode = lab[i][1]
+        lab = {l.split("\t")[0]: l.split("\t")[1] for l in open(os.path.join(plan.MAN, ph + ".tsv"))}
+        done = 0
+        for i in lab:
+            t = os.path.join(plan.RES, ph, i + ".txt")
+            if os.path.exists(t) and "# STATUS=OK" in open(t).read():
+                done += 1
+                files.append((ph, lab[i][1], os.path.join(plan.RES, ph, i + ".games")))
+        print(f"Phase {ph} : {done}/{len(lab)} tâches terminées.\n")
+    for ph, mode, f in files:
         for l in open(f):
             g = dict(zip(keys, l.rstrip("\n").split("\t")))
             a = int(g["a"]) if g["a"] != "-" else 0
             b = int(g["b"]) if g["b"] != "-" else 0
+            if ph == "m" and plan.M_REDONE & {a, b}:   # these duels are in m2
+                continue
             G[mode].append((a, b, float(g["result"]), g["colour"], g["cards"]))
 
     def bt(games):

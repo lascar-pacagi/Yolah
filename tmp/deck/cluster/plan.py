@@ -485,6 +485,24 @@ def phase_m():
     write("m", rows)
 
 
+# Phase m had a fault: without limits (--ke 0), Cibles and the Zones interdites had no action at
+# all, so their duels were those of a card that cannot be played. m2 plays these duels again (the
+# same openings); bilan.py takes them from m2 instead of m.
+M_REDONE = {77, 82, 83, 84, 85}
+M2_CHUNK = 50
+
+
+def phase_m2():
+    pairs = [(i, a, b) for i, (a, b) in enumerate(m_pairs()) if M_REDONE & {a, b}]
+    prior = ",".join(map(str, m_cards()))
+    rows = []
+    for mode, extra in (("v", ""), ("h", f" --hidden 1 --prior {prior}")):
+        for c0 in range(0, len(pairs), M2_CHUNK):
+            spec = ",".join(f"{i}:{a}-{b}" for i, a, b in pairs[c0:c0 + M2_CHUNK])
+            rows.append((f"m{mode}2_{c0 // M2_CHUNK:03d}", f"pairs --pairs {spec} --n {M_N} --seed {M_SEED} {M_COMMON}{extra}"))
+    write("m2", rows)
+
+
 if __name__ == "__main__":
     what = sys.argv[1] if len(sys.argv) > 1 else ""
     if what == "prices":
@@ -493,7 +511,7 @@ if __name__ == "__main__":
             for c in sorted(p):
                 f.write(f"{c}\t{names[c]}\t{p[c]}\n")
         print(open(os.path.join(HERE, "prices.tsv")).read())
-    elif what in ("a", "ar", "tp", "tpb", "b", "b2", "b3", "c", "d", "pilot", "m"):
+    elif what in ("a", "ar", "tp", "tpb", "b", "b2", "b3", "c", "d", "pilot", "m", "m2"):
         globals()["phase_" + what]()
     else:
         print(__doc__)

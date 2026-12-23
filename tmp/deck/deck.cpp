@@ -1401,7 +1401,7 @@ struct Gen {
                     pairs.push_back({-(std::popcount(AROUND8[x] & fr) + std::popcount(AROUND8[y2] & fr)), bit(x) | bit(y2)});
                 }
             std::sort(pairs.begin(), pairs.end());
-            if (int(pairs.size()) > KE) pairs.resize(KE);
+            if (KE > 0 && int(pairs.size()) > KE) pairs.resize(KE);
             for (auto& [v, tg] : pairs)
                 with_slide([&](Raw& q, int a, int b, int) {
                     Child ch = make(q, c, 1, a, b, std::countr_zero(tg), 63 - std::countl_zero(tg));
@@ -1459,7 +1459,7 @@ struct Gen {
                     else for (int k = j + 1; k < n; k++) add(z | bit(one[k].second));
                 }
             std::sort(zones.begin(), zones.end());
-            if (int(zones.size()) > KE) zones.resize(KE);
+            if (KE > 0 && int(zones.size()) > KE) zones.resize(KE);
             for (auto& [v, z] : zones)
                 with_slide([&](Raw& q, int a, int b, int) {
                     if (q.pc[side] & z) return;   // our piece stopped on it: not a free square any more
@@ -1703,7 +1703,12 @@ constexpr int MLEVELS = 5;
 struct MAct { int v[MLEVELS]; };
 MAct act_of(const Child& c) {
     if (c.failed) return {{c.card * 256, -2, -2, -2, -2}};   // a counter stopped by a Blindage of that world
-    return {{c.card * 256 + c.copy, c.x, c.y, c.a, c.b}};
+    int y = c.y, id = c.copy ? c.copy : c.card;
+    if (id == ZONE3_3 || id == ZONE3_5) {   // x and y are the first and last squares: the middle one too
+        uint64_t z = c.s.zone[c.s.p.current_player()] & ~(bit(c.x) | bit(c.y));
+        y += 64 * std::countr_zero(z);
+    }
+    return {{c.card * 256 + c.copy, c.x, y, c.a, c.b}};
 }
 struct MNode {
     int v = 0;            // the value of its decision
@@ -2386,6 +2391,38 @@ int main(int argc, char** argv) {
                 }
             }
             report("mcts: lazy generation == full generation", ok == total, std::to_string(ok) + "/" + std::to_string(total) + " (" + std::to_string(acts) + " actions)");
+            RULES = keep;
+        }
+        { // 1d. no limit (--kc 0 --ke 0): every card with actions under the limits has at least as many
+          // without them, and the MCTS tells all of them apart
+            Rules keep = RULES;
+            int tried = 0;
+            std::string bad;
+            for (uint64_t sd = 1; sd <= 5; sd++) {
+                St s = position(sd + 100);
+                if (s.p.game_over()) continue;
+                int side = s.p.current_player();
+                for (int c = 1; c <= 115; c++) {
+                    if (permanent_objective(c)) continue;
+                    St t = s; t.hand[side] = hbit(c);
+                    auto count = [&](int kc, int ke) {
+                        RULES.kc = kc; RULES.ke = ke;
+                        std::vector<Child> ch;
+                        children(t, Hist{}, true, ch);
+                        size_t n = 0;
+                        std::vector<std::array<int, MLEVELS>> acts;
+                        for (const Child& x : ch) if (x.card == c) { n++; acts.push_back(std::to_array(act_of(x).v)); }
+                        std::sort(acts.begin(), acts.end());
+                        bool twice = std::adjacent_find(acts.begin(), acts.end()) != acts.end();
+                        return std::make_pair(n, twice);
+                    };
+                    size_t capped = count(10, 8).first;
+                    auto [all, twice] = count(0, 0);
+                    if (capped > 0) tried++;
+                    if (all < capped || ((c == CIBLES || (c >= ZONE2_3 && c <= ZONE3_5)) && twice)) bad += " " + std::to_string(c);
+                }
+            }
+            report("mcts: no card loses its actions without limits", bad.empty() && tried > 0, std::to_string(tried) + " cases" + (bad.empty() ? "" : ", failed:" + bad));
             RULES = keep;
         }
         { // 2. --react: extended leaves in visible hands, none in hidden hands

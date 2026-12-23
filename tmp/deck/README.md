@@ -164,6 +164,12 @@ The Joker 94 reads the opponent's hand to choose its copy, even in hidden hands:
     python3 cluster/bilan.py           # section "Duels avec le MCTS": Bradley-Terry strength of each card
                                        # (Elo above the empty hand), visible and hidden, and the score
 
+In phase m, Cibles (77) and the Zones interdites (82-85) could not be played: with no limit (`--ke 0`), they had no action at all. The fault is fixed (`selftest` checks it), and phase m2 plays their duels again:
+
+    python3 cluster/plan.py m2         # 22 tasks: the 530 pairs with one of these 5 cards, the same openings
+    bash cluster/run.sh submit m2
+    python3 cluster/bilan.py           # takes these duels from m2, the others from m
+
 Mode `pairs` plays many duels in one run, all their games shared by the threads: `--pairs "k:a-b,..."` (a, b: one card each, 0 for an empty hand).
 
 Once a and b are done:
