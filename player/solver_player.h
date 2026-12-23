@@ -48,6 +48,7 @@ class SolverPlayer : public Player {
     bool over(const Yolah& y) const { return walled ? rules.over(y) : y.game_over(); }
     std::unique_ptr<Player> fallback;
     std::atomic_bool stop_proof{false};   // the proof's stop: its watchdog or request_stop
+    std::atomic_bool stop_asked{false};   // request_stop: no fallback after the proof
     std::string last;   // what the last move came from (info)
     // What the board does not tell (set by the game, set_state): "all", the sides that can
     // no longer take all their targets; "keys", the key pieces and the plies left.
@@ -71,7 +72,7 @@ public:
     void set_state(uint8_t dead, const KeyState& keys) { state = {dead, keys}; }
     explicit SolverPlayer(const json& j);
     Move play(Yolah yolah) override;
-    void request_stop() override { stop_proof = true; if (fallback) fallback->request_stop(); }
+    void request_stop() override { stop_asked = true; stop_proof = true; if (fallback) fallback->request_stop(); }
     std::string info() override { return last; }
     json config() override { return cfg; }
 };

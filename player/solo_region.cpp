@@ -166,7 +166,10 @@ int Solver::cluster_value(uint64_t free, uint64_t pieces) {
         }
     }
     if (over) return 0;   // unfinished: kept nowhere
-    if (keep_full || best < most) memo.emplace(k, int8_t(best));
+    if (keep_full || best < most) {
+        if (memo.size() >= memo_limit) memo.clear();
+        memo.emplace(k, int8_t(best));
+    }
     return best;
     }();
     if (over) return 0;

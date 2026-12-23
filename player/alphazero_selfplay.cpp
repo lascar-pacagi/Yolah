@@ -144,7 +144,7 @@ TrainingSample make_sample(const Yolah& y, const SearchResult& r, uint32_t model
     s.turn = y.current_player();
     s.root_q = r.root_value;
     s.model_step = model_step;
-    const size_t n = std::min<size_t>(r.children.size(), Yolah::MAX_NB_MOVES);
+    const size_t n = std::min<size_t>(r.children.size(), SAMPLE_MOVES);
     s.nb_moves = static_cast<uint8_t>(n);
     for (size_t i = 0; i < n; i++) {
         s.action[i] = static_cast<uint16_t>(nn::action_index(r.children[i].move));

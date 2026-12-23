@@ -1423,7 +1423,6 @@
  "je me demandais si un jour quelqu'un viendrait": "I was wondering if someday someone would come",
  "me rendre visite dans ce recoin de l'application :-)": "and visit me in this corner of the application :-)",
  "C'est ma salle favorite, j'y suis tout le temps.": "It's my favourite room, I'm here all the time.",
- "Trop de coups possibles pour les %s (%d, au plus %d) : ajoutez des trous.": "Too many possible moves for %s (%d, at most %d): add holes.",
  "Placez au moins une cible sur une case libre (pinceau Cible).": "Put at least one target on a free square (Target brush).",
  "Toutes les cibles : il faut au moins une cible au joueur (la sienne ou à personne).": "All targets: the player needs at least one target (their own or nobody's).",
  "Difficulté (mesure arrêtée) : au moins %d coup%s forcé%s : %s": "Difficulty (measure stopped): at least %d forced move%s%.0s: %s",

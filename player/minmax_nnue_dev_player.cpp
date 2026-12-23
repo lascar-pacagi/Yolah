@@ -38,7 +38,10 @@ MinMaxNNUE_DevPlayer::MinMaxNNUE_DevPlayer(uint64_t microseconds, size_t tt_size
       nnue_q_parameters_filename(nnue_q_parameters_filename), options(options), verbose(verbose),
       nb_threads(std::max<size_t>(1, nb_threads)) {
     for (size_t i = 0; i < this->nb_threads; i++) workers.push_back(std::make_unique<Worker>());
-    for (size_t i = 0; i < this->nb_threads; i++) solos.push_back(std::make_unique<solo::Solver>());
+    for (size_t i = 0; i < this->nb_threads; i++) {
+        solos.push_back(std::make_unique<solo::Solver>());
+        solos.back()->memo_limit = size_t(1) << 19;   // the player lives from game to game
+    }
     if (NNUE_Persp::is_persp_file(nnue_q_parameters_filename))
         persp = std::make_unique<NNUE_Persp>(nnue_q_parameters_filename);
     else
@@ -278,6 +281,11 @@ Move MinMaxNNUE_DevPlayer::play(Yolah yolah) {
         cout << "tt load: " << (table ? table->load() : yolah_table->load()) << '\n';
         print_pv(yolah, zobrist::hash(yolah), r.depth);
         cout << '\n';
+    }
+    if (r.move == Move::none()) {   // too little time for one move of depth 1: a legal move all the same
+        Yolah::MoveList moves;
+        yolah.moves(moves);
+        r.move = moves[0];          // (Move::none() if the side to move must pass)
     }
     return r.move;
 }

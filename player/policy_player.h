@@ -25,6 +25,7 @@
 #include "player.h"
 #include "nn_evaluator.h"
 #include <array>
+#include <atomic>
 #include <memory>
 #include <vector>
 #include <random>
@@ -34,6 +35,7 @@ class PolicyPlayer : public Player {
 public:
     explicit PolicyPlayer(const json& config);
     Move play(Yolah) override;
+    void request_stop() override { stop = true; }   // two plies: between two batches
     std::string info() override;
     json config() override;
 
@@ -58,6 +60,7 @@ public:
 
 private:
     json cfg;
+    std::atomic_bool stop{false};
     std::unique_ptr<nn::Evaluator> net;
     double temperature;
     int temperature_cutoff;

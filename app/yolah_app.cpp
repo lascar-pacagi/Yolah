@@ -106,6 +106,10 @@
 #include <SDL3/SDL_main.h>
 
 #define STB_IMAGE_IMPLEMENTATION
+#define STBI_ONLY_PNG    // the formats of the file browser; not GIF (its decoder has known flaws: CVE-2026-5185)
+#define STBI_ONLY_JPEG
+#define STBI_ONLY_BMP
+#define STBI_ONLY_TGA
 #include "stb_image.h"
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "stb_image_write.h"
@@ -440,8 +444,25 @@ json load_json(const fs::path& p) {
 std::string jstr(const json& j, const char* key, const std::string& def = "") {
     return j.is_object() && j.contains(key) && j[key].is_string() ? j[key].get<std::string>() : def;
 }
+bool jbool(const json& j, const char* key, bool def) {
+    return j.is_object() && j.contains(key) && j[key].is_boolean() ? j[key].get<bool>() : def;
+}
 float jnum(const json& j, const char* key, float def) {
     return j.is_object() && j.contains(key) && j[key].is_number() ? j[key].get<float>() : def;
+}
+// The images read from files that may come from someone else (a puzzle received, an image
+// dropped on the window): a side of 8192 pixels at most, 32 million pixels in all, checked
+// before decoding (a few kilobytes of PNG can hold gigabytes of pixels).
+bool image_size_ok(int w, int h) { return w > 0 && h > 0 && w <= 8192 && h <= 8192 && int64_t(w) * h <= 32'000'000; }
+// The pixels (RGBA; stbi_image_free), nullptr if the file cannot be read or is too large.
+unsigned char* load_image(const fs::path& p, int& w, int& h) {
+    int n;
+    if (!stbi_info(p.string().c_str(), &w, &h, &n) || !image_size_ok(w, h)) return nullptr;
+    return stbi_load(p.string().c_str(), &w, &h, &n, 4);
+}
+// A file name alone (no folder, no "..", no drive): what a puzzle or a theme may name.
+bool plain_file_name(const std::string& s) {
+    return !s.empty() && s[0] != '.' && s.find_first_of("/\\:") == std::string::npos;
 }
 Rgba jcolor(const json& j, const char* key, Rgba def) {
     return j.is_object() && j.contains(key) && j[key].is_string() ? parse_color(j[key].get<std::string>(), def) : def;
@@ -780,9 +801,9 @@ std::vector<AiSpec> load_roster(const fs::path& file) {
         if (e.contains("elo by depth") && e["elo by depth"].is_object()) s.elo_by = e["elo by depth"];
         s.time_factor = jnum(e, "time factor", 1);
         s.random_moves = jnum(e, "random moves", 0);
-        s.puzzles_only = e.value("puzzles only", false);
-        s.no_search = e.value("no search", false);
-        s.baby_only = e.value("baby only", false);
+        s.puzzles_only = jbool(e, "puzzles only", false);
+        s.no_search = jbool(e, "no search", false);
+        s.baby_only = jbool(e, "baby only", false);
         s.config = load_json(g_paths.root / "config" / s.config_file);
         if (!s.config.is_object()) {
             s.reason = tr("configuration introuvable : config/") + s.config_file;
@@ -812,12 +833,12 @@ std::vector<AiSpec> load_roster(const fs::path& file) {
 #ifdef ENABLE_ONNX
         // Without its .onnx file: the CPU backend and its .bin, as before.
         if (e.contains("onnx overrides") && e["onnx overrides"].is_object()
-            && (e.value("torch only", false) || (fs::exists(resolve_engine_path(jstr(e["onnx overrides"], "weights"))) && nn::onnx_gpu()))) {
+            && (jbool(e, "torch only", false) || (fs::exists(resolve_engine_path(jstr(e["onnx overrides"], "weights"))) && nn::onnx_gpu()))) {
             apply("onnx overrides");
             onnx = true;
         }
 #endif
-        if (!onnx && e.value("torch only", false)) {   // a network the CPU backend cannot run (the from-to policy head)
+        if (!onnx && jbool(e, "torch only", false)) {   // a network the CPU backend cannot run (the from-to policy head)
             s.reason = tr("demande la version de l'application avec libtorch (GPU)");
             list.push_back(s);
             continue;
@@ -1731,14 +1752,14 @@ Theme parse_theme(const json& j) {
     t.hole_art = jstr(j, "hole art");
     t.frame_art = jstr(j, "frame art");
     t.bg_image = jstr(j, "background image");
-    t.stars = j.value("stars", false);
-    t.embers = j.value("embers", false);
-    t.petals = j.value("petals", false);
-    t.smoke = j.value("smoke", false);
-    t.snow = j.value("snow", false);
-    t.aurora = j.value("aurora", false);
-    t.cranes = j.value("cranes", false);
-    t.motes = j.value("motes", false);
+    t.stars = jbool(j, "stars", false);
+    t.embers = jbool(j, "embers", false);
+    t.petals = jbool(j, "petals", false);
+    t.smoke = jbool(j, "smoke", false);
+    t.snow = jbool(j, "snow", false);
+    t.aurora = jbool(j, "aurora", false);
+    t.cranes = jbool(j, "cranes", false);
+    t.motes = jbool(j, "motes", false);
     t.break_fx = jstr(j, "break fx", t.break_fx);
     t.piece_set = jstr(j, "piece set");
     return t;
@@ -1792,9 +1813,9 @@ SDL_Texture* scenery_texture(const std::string& file) {
     auto it = cache.find(file);
     if (it != cache.end()) return it->second;
     SDL_Texture* tex = nullptr;
-    int w, h, n;
+    int w, h;
     fs::path p = g_paths.assets / "backgrounds" / file;
-    if (unsigned char* px = stbi_load(p.string().c_str(), &w, &h, &n, 4)) {
+    if (unsigned char* px = plain_file_name(file) ? load_image(p, w, h) : nullptr) {
         tex = SDL_CreateTexture(draw::R, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STATIC, w, h);
         SDL_UpdateTexture(tex, nullptr, px, w * 4);
         SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_BLEND);
@@ -2090,9 +2111,9 @@ std::vector<PieceSet> load_piece_sets(const fs::path& file) {
             ps.id = jstr(e, "id");
             ps.name = jstr(e, "name", ps.id);
             ps.description = jstr(e, "description");
-            ps.players = e.value("players", false);
+            ps.players = jbool(e, "players", false);
             ps.human = jstr(e, "human");
-            ps.grow = e.value("grow", 0.0f);
+            ps.grow = jnum(e, "grow", 0.0f);
             if (e.contains("cast") && e["cast"].is_object())
                 for (auto& [k, v] : e["cast"].items())
                     if (v.is_string()) ps.cast[k] = v.get<std::string>();
@@ -2151,14 +2172,14 @@ std::vector<SpriteDef> load_sprites(const fs::path& file) {
             s.ring_bottom = jcolor(e, "ring bottom", s.ring_bottom);
             s.emblem_color = jcolor(e, "emblem color", s.emblem_color);
             s.tier = int(jnum(e, "tier", 0));
-            s.halo = e.value("halo", false);
+            s.halo = jbool(e, "halo", false);
             s.halo_color = jcolor(e, "halo color", s.halo_color);
             s.style = jstr(e, "style");
             s.art = jstr(e, "art");      // a drawing of assets/art (a rendered figurine)
             if (!s.image.empty()) {
-                int w, h, n;
+                int w, h;
                 fs::path p = file.parent_path() / s.image;
-                if (unsigned char* px = stbi_load(p.string().c_str(), &w, &h, &n, 4)) {
+                if (unsigned char* px = load_image(p, w, h)) {
                     s.texture = SDL_CreateTexture(draw::R, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STATIC, w, h);
                     SDL_UpdateTexture(s.texture, nullptr, px, w * 4);
                     SDL_SetTextureBlendMode(s.texture, SDL_BLENDMODE_BLEND);
@@ -2531,6 +2552,15 @@ struct Art {
     bool dirty = true;
     bool lazy = false;             // rendered sheet whose pixels stay on disk: read from the PNG when the texture is made, then dropped (the frames are empty vectors)
     int cols = 1;                  // frames per row in the texture
+    // A lazy sheet's textures come and go (g_art_stream):
+    size_t bytes = 0;              // their size on the graphics card
+    double used = 0, shown_at = 0; // last drawn; arrived
+    bool loading = false, failed = false;
+    bool wanted = false;           // a drawing waited for it: it fades in
+    // Can be drawn now; else a lazy sheet is asked for, and will be in a few frames.
+    bool ready();
+    float fade() const;            // its opacity, 0 to 1
+    void drop_textures();
 
     ArtAnim* anim(const std::string& n) {
         for (auto& a : anims)
@@ -2556,8 +2586,8 @@ struct Art {
         int rows = std::max(1, int(anims.size()));
         std::vector<Pixel> sheet(size_t(cols) * size * rows * size, 0);
         if (lazy) {   // the sheet as saved: rows = animations, columns = frames
-            int w = 0, h = 0, n = 0;
-            if (unsigned char* px = stbi_load((art_dir() / (id + ".png")).string().c_str(), &w, &h, &n, 4)) {
+            int w = 0, h = 0;
+            if (unsigned char* px = load_image(art_dir() / (id + ".png"), w, h)) {
                 const int cw = std::min(w, cols * size);
                 for (int y = 0; y < std::min(h, rows * size); y++)
                     std::memcpy(&sheet[size_t(y) * cols * size], px + size_t(y) * w * 4, size_t(cw) * 4);
@@ -2622,7 +2652,8 @@ struct Art {
         int k = int(std::floor(std::max(0.0, t) * a->fps));
         int nf = int(a->frames.size());
         k = a->loop ? k % nf : std::min(k, nf - 1);
-        update_texture();
+        if (!ready()) return std::nullopt;
+        if (!lazy) update_texture();
         int row = int(a - anims.data());
         return SDL_FRect{float(k * size), float(row * size), float(size), float(size)};
     }
@@ -2634,11 +2665,16 @@ struct PlacedDecor {
     float x = 4, y = 4, scale = 1;    // its centre, in squares from the top-left corner of the board (a8 side); its size in squares
 };
 
-// All the drawings, by id (loaded at start, changed by the workshop).
+// All the drawings, by id (load_arts; changed by the workshop).
 std::map<std::string, std::unique_ptr<Art>> g_arts;
 Art* find_art(const std::string& id) {
     auto it = g_arts.find(id);
     return it == g_arts.end() ? nullptr : it->second.get();
+}
+// A drawing that can be drawn now, or nullptr (none, or still loading: the caller draws the plain look).
+Art* ready_art(const std::string& id) {
+    Art* art = id.empty() ? nullptr : find_art(id);
+    return art && art->ready() ? art : nullptr;
 }
 
 // Draws frame `t` of animation `n` of `art` in box `b`.
@@ -2647,6 +2683,7 @@ Rgba g_tint{255, 255, 255, 255};
 void draw_art(Art& art, const std::string& n, double t, Box b, float alpha = 1, bool flip_h = false) {
     auto src = art.frame_rect(n, t);
     if (!src) return;
+    alpha *= art.fade();
     SDL_FRect dst = b.frect();
     SDL_Texture* tex = art.tex;
     if (art.smooth) {   // the smallest level still at least as large as the box
@@ -2680,21 +2717,21 @@ fs::path art_dir() {          // by value: load_arts and the stream call it from
     return g_paths.assets / "art";
 }
 
-// lazy: a rendered sheet (smooth) keeps no frames in memory (all of them decoded
-// take 2.2 GB): load_arts reads its PNG and makes its textures at once.
+// lazy: a rendered sheet (smooth) keeps no frames in memory: only its description is read
+// here, its PNG when it is needed (g_art_stream).
 bool load_art(const std::string& id, Art& out, bool lazy = false) {
     json j = load_json(art_dir() / (id + ".json"));
     if (!j.is_object()) return false;
     out.id = id;
     out.name = jstr(j, "name", id);
     out.kind = jstr(j, "kind", "piece");
-    out.smooth = j.value("smooth", false);
+    out.smooth = jbool(j, "smooth", false);
     out.size = std::clamp(int(jnum(j, "size", 32)), 4, out.smooth ? 512 : 128);
-    out.on_stone = j.value("on stone", true);
+    out.on_stone = jbool(j, "on stone", true);
     out.box = jnum(j, "box", 1.0f);
     if (j.contains("anchor") && j["anchor"].is_array() && j["anchor"].size() == 2) {
-        out.ax = j["anchor"][0].get<float>();
-        out.ay = j["anchor"][1].get<float>();
+        if (j["anchor"][0].is_number()) out.ax = j["anchor"][0].get<float>();
+        if (j["anchor"][1].is_number()) out.ay = j["anchor"][1].get<float>();
     }
     out.white = jstr(j, "white");
     out.variant_of = jstr(j, "variant of");
@@ -2702,16 +2739,16 @@ bool load_art(const std::string& id, Art& out, bool lazy = false) {
     out.stars = int(jnum(j, "stars", 0));
     out.theme = jstr(j, "theme");
     out.lazy = lazy && out.smooth;
-    int w = 0, h = 0, n = 0;
-    unsigned char* px = out.lazy ? nullptr : stbi_load((art_dir() / (id + ".png")).string().c_str(), &w, &h, &n, 4);
+    int w = 0, h = 0;
+    unsigned char* px = out.lazy ? nullptr : load_image(art_dir() / (id + ".png"), w, h);
     if (j.contains("animations") && j["animations"].is_array()) {
         int row = 0;
         for (auto& e : j["animations"]) {
             ArtAnim a;
             a.name = jstr(e, "name", "idle");
             a.fps = std::clamp(jnum(e, "fps", 8), 0.5f, 60.0f);
-            a.loop = e.value("loop", true);
-            int nf = int(jnum(e, "frames", 0));
+            a.loop = jbool(e, "loop", true);
+            int nf = int(std::clamp(jnum(e, "frames", 0), 0.0f, 256.0f));
             if (out.lazy) a.frames.resize(nf);   // the count only
             else for (int c = 0; c < nf; c++) {
                 std::vector<Pixel> f(size_t(out.size) * out.size, 0);
@@ -2758,21 +2795,125 @@ bool save_art(Art& art) {
     return ok && write_file(art_dir() / (art.id + ".json"), j.dump(2));
 }
 
-// The drawings of assets/art. Decoding the PNG sheets (about 365, 200 MB) was most of
-// the start-up time (4.3 s): now only what the first screens need is loaded before the
-// menu (load_arts: the workshop's small drawings, the default theme, the AIs' and the
-// player's figurines), on every core (load_art and build_levels make no SDL call); the
-// rest streams in the background (start_art_stream), theme after theme in the order of
-// the themes' list (the player reaches the lower ones later), and the main thread puts
-// the finished ones on the graphics card a few milliseconds per frame (pump_arts). A
-// drawing not there yet: find_art gives nullptr, its sprite is drawn the plain way.
-// The rendered sheets keep no pixels in memory; the workshop's drawings keep theirs (it
-// edits them) and make their texture at the first draw.
-void load_arts(const std::vector<std::string>& ids) {
+// The rendered sheets (figurines, decorations) on the graphics card. All of them together
+// would take 4.5 GB, and a board shows one set (about 350 MB): a sheet is loaded when a
+// drawing first needs it (Art::ready), or a little ahead (request_art: the chosen board's
+// set, App::prefetch_arts). Worker threads decode the PNG and make its halved levels, the
+// main thread sends them to the graphics card a few milliseconds per frame (pump_arts).
+// Beyond ART_BUDGET bytes, the sheets not drawn for ART_KEEP seconds are dropped, the
+// oldest first; they come back the same way. A sheet that arrives after it was needed
+// fades in (Art::fade).
+constexpr size_t ART_BUDGET = size_t(768) << 20;
+constexpr double ART_KEEP = 5;
+struct ArtStream {
+    std::mutex m;
+    std::condition_variable cv;
+    std::deque<std::string> queue;   // to decode: what is drawn now first, then what may come
+    std::deque<std::pair<std::string, std::unique_ptr<Art>>> ready;   // decoded, waiting for their texture (nullptr: failed)
+    bool stop = false;
+    int waiting = 0;                 // asked for, not yet on the graphics card (main thread)
+    size_t bytes = 0;                // on the graphics card (main thread)
+    std::vector<std::jthread> pool;
+} g_art_stream;
+bool g_art_sync = false;             // the tests' screenshots: a sheet is loaded at once, the picture must not depend on the timing
+
+// A sheet decoded, with its levels, in an Art of its own (any thread); nullptr if it cannot be read.
+std::unique_ptr<Art> decode_art(const std::string& id) {
+    auto art = std::make_unique<Art>();
+    int w, h, n;
+    if (!load_art(id, *art, true) || !stbi_info((art_dir() / (id + ".png")).string().c_str(), &w, &h, &n)) return nullptr;
+    art->build_levels();
+    return art;
+}
+// Main thread: textures made for the sheet `id` (its size in bytes), into the table.
+void place_art(const std::string& id, std::vector<SDL_Texture*> made, size_t bytes) {
+    Art* art = find_art(id);
+    if (!art || !art->lazy || art->tex) {   // erased or replaced meanwhile (the workshop, an import)
+        for (SDL_Texture* t : made) SDL_DestroyTexture(t);
+        return;
+    }
+    art->tex = made[0];
+    art->levels.assign(made.begin() + 1, made.end());
+    art->dirty = false;
+    art->loading = false;
+    art->bytes = bytes;
+    art->used = art->shown_at = now_seconds();
+    g_art_stream.bytes += bytes;
+}
+// Main thread: asks for the textures of a sheet; urgent: it is being drawn.
+void request_art(Art& art, bool urgent) {
+    if (!art.lazy || art.tex || art.failed) return;
+    auto& st = g_art_stream;
+    if (g_art_sync) {
+        auto d = decode_art(art.id);
+        if (!d) { art.failed = true; return; }
+        size_t bytes = 0;
+        for (auto& L : d->pending) bytes += L.px.size() * sizeof(Pixel);
+        d->update_texture();
+        std::vector<SDL_Texture*> made{d->tex};
+        made.insert(made.end(), d->levels.begin(), d->levels.end());
+        place_art(art.id, made, bytes);
+        art.shown_at = 0;
+        return;
+    }
+    if (art.loading) {
+        if (!urgent || art.wanted) return;
+        std::lock_guard lock(st.m);   // asked for ahead, needed now: before the others
+        if (auto it = std::find(st.queue.begin(), st.queue.end(), art.id); it != st.queue.end()) {
+            st.queue.erase(it);
+            st.queue.push_front(art.id);
+        }
+        art.wanted = true;
+        return;
+    }
+    art.loading = true;
+    art.wanted = urgent;
+    st.waiting++;
+    if (st.pool.empty()) {   // half the cores: the interface and the AIs keep the others
+        const unsigned nt = std::clamp(std::thread::hardware_concurrency() / 2, 1u, 8u);
+        for (unsigned t = 0; t < nt; t++)
+            st.pool.emplace_back([&st] {
+                std::unique_lock lock(st.m);
+                for (;;) {
+                    st.cv.wait(lock, [&] { return st.stop || !st.queue.empty(); });
+                    if (st.stop) return;
+                    const std::string id = std::move(st.queue.front());
+                    st.queue.pop_front();
+                    lock.unlock();
+                    auto art = decode_art(id);
+                    lock.lock();
+                    st.ready.push_back({id, std::move(art)});
+                }
+            });
+    }
+    {
+        std::lock_guard lock(st.m);
+        if (urgent) st.queue.push_front(art.id);
+        else st.queue.push_back(art.id);
+    }
+    st.cv.notify_one();
+}
+bool Art::ready() {
+    if (!lazy) return true;
+    if (!tex) request_art(*this, true);
+    if (!tex) return false;
+    used = now_seconds();
+    return true;
+}
+float Art::fade() const {
+    return lazy && wanted ? float(std::clamp((now_seconds() - shown_at) / 0.2, 0.0, 1.0)) : 1.0f;
+}
+// The table of the drawings, at start-up: their descriptions, and the pixels of the
+// workshop's small drawings (it edits them). The rendered sheets keep no pixels.
+void load_arts() {
+    std::vector<std::string> ids;
+    std::error_code ec;
+    for (auto& e : fs::directory_iterator(art_dir(), ec))
+        if (e.path().extension() == ".json") ids.push_back(e.path().stem().string());
     std::vector<std::unique_ptr<Art>> arts(ids.size());
     std::vector<char> ok(ids.size(), 0);
     std::atomic<size_t> next{0};
-    const unsigned nt = std::clamp(std::thread::hardware_concurrency(), 1u, 16u);
+    const unsigned nt = std::clamp(std::thread::hardware_concurrency() / 2, 1u, 8u);
     {
         std::vector<std::jthread> pool;
         for (unsigned t = 0; t < nt; t++)
@@ -2780,54 +2921,24 @@ void load_arts(const std::vector<std::string>& ids) {
                 for (size_t i; (i = next.fetch_add(1)) < ids.size();) {
                     arts[i] = std::make_unique<Art>();
                     ok[i] = load_art(ids[i], *arts[i], true);
-                    if (ok[i] && arts[i]->lazy) arts[i]->build_levels();   // decoded and halved here, uploaded below
                 }
             });
     }
     for (size_t i = 0; i < ids.size(); i++)
-        if (ok[i]) {
-            if (arts[i]->lazy) arts[i]->update_texture();   // on the graphics card now; the pixels are dropped
-            g_arts[ids[i]] = std::move(arts[i]);
-        }
+        if (ok[i]) g_arts[ids[i]] = std::move(arts[i]);
 }
-struct ArtStream {
-    std::vector<std::string> ids;    // in the order of priority
-    std::atomic<size_t> next{0};
-    std::atomic<bool> stop{false};
-    std::mutex m;
-    std::deque<std::pair<std::string, std::unique_ptr<Art>>> ready;   // decoded, waiting for their texture
-    size_t placed = 0;               // put in g_arts (main thread)
-    std::vector<std::jthread> pool;
-} g_art_stream;
-void start_art_stream(std::vector<std::string> ids) {
-    auto& st = g_art_stream;
-    st.ids = std::move(ids);
-    // half the cores: the interface and the AIs keep the others
-    const unsigned nt = std::clamp(std::thread::hardware_concurrency() / 2, 1u, 8u);
-    for (unsigned t = 0; t < nt; t++)
-        st.pool.emplace_back([&st] {
-            for (size_t i; !st.stop && (i = st.next.fetch_add(1)) < st.ids.size();) {
-                auto art = std::make_unique<Art>();
-                if (!load_art(st.ids[i], *art, true)) art.reset();
-                else if (art->lazy) art->build_levels();
-                std::lock_guard lock(st.m);
-                st.ready.push_back({st.ids[i], std::move(art)});
-            }
-        });
-}
-// Main thread, each frame: the decoded drawings onto the graphics card, for about
-// `budget` seconds. A big sheet (a figurine's: up to 60 ms in one go under WSL) is sent
-// in bands of ~1.5 MB over several frames (big enough for an efficient transfer, small
-// enough for a smooth frame); it joins g_arts once complete. True once everything is in.
+// Main thread, each frame: the decoded sheets onto the graphics card, for about `budget`
+// seconds. A big sheet (up to 60 ms in one go under WSL) is sent in bands of ~1.5 MB over
+// several frames (big enough for an efficient transfer, small enough for a smooth frame).
+// Then the oldest sheets are dropped, beyond ART_BUDGET. True when nothing is on its way.
 bool pump_arts(double budget) {
     auto& st = g_art_stream;
     static std::pair<std::string, std::unique_ptr<Art>> cur;   // the sheet being sent
-    static size_t level = 0;
+    static size_t level = 0, bytes = 0;
     static int row = 0;
     static std::vector<SDL_Texture*> made;
-    if (st.placed >= st.ids.size()) return true;
     const double t0 = now_seconds();
-    while (now_seconds() - t0 < budget) {
+    while (st.waiting > 0 && now_seconds() - t0 < budget) {
         if (!cur.second) {
             {
                 std::lock_guard lock(st.m);
@@ -2835,13 +2946,12 @@ bool pump_arts(double budget) {
                 cur = std::move(st.ready.front());
                 st.ready.pop_front();
             }
-            if (!cur.second || !cur.second->lazy) {   // failed, or a workshop drawing (its texture at its first draw)
-                if (cur.second && !g_arts.count(cur.first)) g_arts[cur.first] = std::move(cur.second);
-                cur = decltype(cur){};
-                st.placed++;
+            if (!cur.second) {
+                if (Art* art = find_art(cur.first)) { art->failed = true; art->loading = false; }
+                st.waiting--;
                 continue;
             }
-            level = 0;
+            level = bytes = 0;
             row = 0;
             made.clear();
         }
@@ -2850,8 +2960,9 @@ bool pump_arts(double budget) {
         if (row == 0) {
             SDL_Texture* t = SDL_CreateTexture(draw::R, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STATIC, L.w, L.h);
             SDL_SetTextureBlendMode(t, SDL_BLENDMODE_BLEND);
-            SDL_SetTextureScaleMode(t, art.smooth ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_NEAREST);
+            SDL_SetTextureScaleMode(t, SDL_SCALEMODE_LINEAR);
             made.push_back(t);
+            bytes += L.px.size() * sizeof(Pixel);
         }
         const int band = std::max(16, int((1536 * 1024) / (size_t(L.w) * sizeof(Pixel))));
         const int n = std::min(band, L.h - row);
@@ -2861,28 +2972,41 @@ bool pump_arts(double budget) {
         if (row < L.h) continue;
         row = 0;
         if (++level < art.pending.size()) continue;
-        // complete: its textures, its pixels dropped, into the table
-        art.tex = made[0];
-        art.levels.assign(made.begin() + 1, made.end());
-        art.pending.clear();
-        art.pending.shrink_to_fit();
-        art.dirty = false;
-        if (!g_arts.count(cur.first)) g_arts[cur.first] = std::move(cur.second);
-        else for (SDL_Texture* t : made) SDL_DestroyTexture(t);   // (the workshop made it meanwhile)
+        place_art(cur.first, std::move(made), bytes);   // complete
+        made.clear();
         cur = decltype(cur){};
-        st.placed++;
-    }
-    if (st.placed >= st.ids.size()) {
-        st.pool.clear();   // all finished: joined
+        st.waiting--;
 #ifdef __GLIBC__
-        malloc_trim(0);    // the freed pixels go back to the system (glibc keeps them otherwise)
+        if (st.waiting == 0) malloc_trim(0);   // the freed pixels go back to the system (glibc keeps them otherwise)
 #endif
-        return true;
     }
-    return false;
+    if (st.bytes > ART_BUDGET) {
+        std::vector<Art*> old;
+        for (auto& [id, art] : g_arts)
+            if (art->lazy && art->tex && t0 - art->used > ART_KEEP) old.push_back(art.get());
+        std::sort(old.begin(), old.end(), [](Art* x, Art* y) { return x->used < y->used; });
+        for (Art* art : old) {
+            if (st.bytes <= ART_BUDGET) break;
+            art->drop_textures();
+        }
+    }
+    return st.waiting == 0;
+}
+void Art::drop_textures() {
+    if (tex) SDL_DestroyTexture(tex);
+    for (SDL_Texture* l : levels) SDL_DestroyTexture(l);
+    tex = nullptr;
+    levels.clear();
+    dirty = true;
+    g_art_stream.bytes -= bytes;
+    bytes = 0;
 }
 void stop_art_stream() {
-    g_art_stream.stop = true;
+    {
+        std::lock_guard lock(g_art_stream.m);
+        g_art_stream.stop = true;
+    }
+    g_art_stream.cv.notify_all();
     g_art_stream.pool.clear();
 }
 // The drawings of a kind, by name (smooth_too: also the rendered ones, which
@@ -3165,10 +3289,10 @@ void draw_piece(const SpriteDef& sp, int side, V2 c, float r, float lift = 0, do
     }
     r *= 1 + 0.08f * lift;
     Art* art = sp.art.empty() ? nullptr : find_art(sp.art);
-    if (art && art->smooth) {   // a rendered figurine: its own base and shadow, the white side's drawing
-        Art* drawn = art;
-        if (side == WHITE && !art->white.empty())
-            if (Art* w = find_art(art->white)) drawn = w;
+    Art* drawn = art;
+    if (art && side == WHITE && !art->white.empty())   // a rendered figurine: the white side's drawing
+        if (Art* w = find_art(art->white)) drawn = w;
+    if (art && art->smooth && !drawn->failed) {   // it has its own base and shadow
         float size = 2.5f * r * art->box;      // r = 0.4 square
         float ay = art->ay;
         if (state_t >= 0) size *= sp.grow;     // on the board, the weak small, the strong imposing
@@ -4944,7 +5068,7 @@ public:
         // Frame and shadow.
         Box frame = area.inset(-26 * s);
         shadow({frame.x, frame.y + 14 * s, frame.w, frame.h}, 22 * s, 46 * s, hex(0x000000, 150));
-        if (Art* fa = t.frame_art.empty() ? nullptr : find_art(t.frame_art)) {
+        if (Art* fa = ready_art(t.frame_art)) {
             draw_art_frame(*fa, now, frame, 26 * s);
         } else {
             round_box(frame, 22 * s, t.frame_top, t.frame_bottom);
@@ -4957,15 +5081,15 @@ public:
         SDL_FRect dst = area.frect(), src{lo * full / 8.0f, lo * full / 8.0f, n * full / 8.0f, n * full / 8.0f};
         SDL_RenderTextureRotated(R, tex, &src, &dst, flipped ? 180.0 : 0.0, nullptr, SDL_FLIP_NONE);
         // Squares drawn in the workshop: the theme's, then the puzzle's special ones.
-        Art* tl = t.tile_light.empty() ? nullptr : find_art(t.tile_light);
-        Art* td = t.tile_dark.empty() ? nullptr : find_art(t.tile_dark);
+        Art* tl = ready_art(t.tile_light);
+        Art* td = ready_art(t.tile_dark);
         for (int s2 = 0; s2 < 64; s2++) {
             if (!shown(s2)) continue;
             Art* ta = (sq_file(s2) + sq_rank(s2)) % 2 == 1 ? tl : td;   // a1 is dark
             if (look.tiles) {
                 auto it = look.tiles->find(s2);
                 if (it != look.tiles->end())
-                    if (Art* pa = find_art(it->second)) ta = pa;
+                    if (Art* pa = ready_art(it->second)) ta = pa;
             }
             if (ta) draw_art(*ta, "idle", now, square(s2));
         }
@@ -5249,7 +5373,7 @@ private:
         using namespace draw;
         // A drawing: the puzzle's ("art:<id>"), or the theme's for the default style.
         std::string art_id = style.rfind("art:", 0) == 0 ? style.substr(4) : (style == "pit" ? t.hole_art : "");
-        if (Art* ha = art_id.empty() ? nullptr : find_art(art_id)) {
+        if (Art* ha = ready_art(art_id)) {
             double age = now - hole_since[sq];
             const ArtAnim* open = ha->anim("open");
             if (open && !open->frames.empty() && age < open->duration()) draw_art(*ha, "open", age, b);
@@ -5523,17 +5647,18 @@ Puzzle puzzle_from_json(const json& j, const std::string& id) {
         }
     p.end_win = std::clamp(int(jnum(j, "end on win", -1)), -1, MAX_END_DELAY);
     p.end_loss = std::clamp(int(jnum(j, "end on loss", -1)), -1, MAX_END_DELAY);
-    p.stop_short = j.value("stop when targets short", false);
-    p.stop_blocked = j.value("stop when blocked", false) || j.value("win when blocked", false) || j.value("lose when blocked", false);   // (older names)
-    p.stop_ai_blocked = j.value("stop when ai blocked", false);
-    p.stop_no_target = j.value("stop when no target", false);
+    p.stop_short = jbool(j, "stop when targets short", false);
+    p.stop_blocked = jbool(j, "stop when blocked", false) || jbool(j, "win when blocked", false) || jbool(j, "lose when blocked", false);   // (older names)
+    p.stop_ai_blocked = jbool(j, "stop when ai blocked", false);
+    p.stop_no_target = jbool(j, "stop when no target", false);
     p.goal_custom = jstr(j, "goal text");
-    p.goal_hidden = j.value("hide goal", false);
+    p.goal_hidden = jbool(j, "hide goal", false);
     p.theme = jstr(j, "theme");
     p.hole_style = jstr(j, "hole style", "pit");
     p.sprite_black = jstr(j, "sprite black");
     p.sprite_white = jstr(j, "sprite white");
     p.background = jstr(j, "background");
+    if (!plain_file_name(p.background)) p.background.clear();
     if (j.contains("tiles") && j["tiles"].is_object())
         for (auto& [k, v] : j["tiles"].items())
             if (k.size() == 2 && k[0] >= 'a' && k[0] <= 'h' && k[1] >= '1' && k[1] <= '8' && v.is_string())
@@ -5584,14 +5709,6 @@ const TargetRules* walls_or_null(const TargetRules& r) { return r.active() ? &r 
 // Whether y is over: both sides blocked (with the walls of a target puzzle, if any).
 bool over_with(const Yolah& y, const TargetRules* walls) { return walls ? walls->over(y) : y.game_over(); }
 uint64_t all_targets_of(const Puzzle& p, int side);   // (below, with targets_taken)
-// The moves of `side`, counted without a move list (Yolah::MoveList holds MAX_NB_MOVES
-// moves: an open board of the editor can give a side more).
-int side_mobility(const Yolah& y, int side) {
-    const uint64_t occupied = ~y.free_squares();
-    int n = 0;
-    for (uint64_t bb = y.bitboard(uint8_t(side)); bb;) n += std::popcount(attacks_bb(pop_lsb(bb), occupied) & ~occupied);
-    return n;
-}
 // 4 pieces a side: any AI may play it. Fewer: only the exact solver (start_puzzle).
 bool puzzle_full(const Puzzle& p) { return p.count('B') == 4 && p.count('W') == 4; }
 std::string puzzle_opponent(const Puzzle& p);
@@ -5604,9 +5721,6 @@ std::string puzzle_problem(const Puzzle& p) {
     if (p.count(p.human == BLACK ? 'B' : 'W') == 0) return "Le joueur doit avoir au moins un pion.";
     if (!puzzle_full(p) && puzzle_opponent(p) != "solver")
         return "Moins de 4 pions dans un camp : choisissez l'adversaire \xC2\xAB Solveur exact \xC2\xBB (page R\xC3\xA8gles).";
-    for (int side : {BLACK, WHITE})   // the move lists of the engines hold Yolah::MAX_NB_MOVES moves
-        if (const int n = side_mobility(puzzle_position(p), side); n > Yolah::MAX_NB_MOVES)
-            return strf("Trop de coups possibles pour les %s (%d, au plus %d) : ajoutez des trous.", side_name(side), n, int(Yolah::MAX_NB_MOVES));
     if (over_with(puzzle_position(p), walls_or_null(walls))) return "Personne ne peut bouger : la partie serait d\xC3\xA9j\xC3\xA0 finie.";
     if (p.goal == Puzzle::Keys) {
         const KeyState k = puzzle_keys(p);
@@ -6484,23 +6598,29 @@ std::variant<Puzzle, std::string> puzzle_import(const fs::path& path) {
         auto cur = read_file(f);
         return cur && *cur == data;
     };
+    // A picture that the application can read (whatever the name says).
+    auto is_image = [](const std::string& data) {
+        int w, h, n;
+        return data.size() < (size_t(1) << 30)
+            && stbi_info_from_memory(reinterpret_cast<const unsigned char*>(data.data()), int(data.size()), &w, &h, &n) && image_size_ok(w, h);
+    };
     std::vector<std::tuple<fs::path, std::string, bool>> writes;   // file, content, is JSON (references to rewrite)
     for (auto& [k, v] : files.items()) {
         const auto slash = k.find('/');
         if (slash == std::string::npos) continue;
         const std::string folder = k.substr(0, slash), name = k.substr(slash + 1);
-        if (name.empty() || name.find_first_of("/\\:") != std::string::npos || name.find("..") != std::string::npos || name[0] == '.') continue;
+        if (!plain_file_name(name)) continue;
         if (folder != "art" && folder != "themes" && folder != "backgrounds") continue;
         auto data = content_of(v);
         if (!data) continue;
         fs::path dir = g_paths.assets / folder;
         if (folder == "art") {
             // A drawing is two files (.json, .png) under one id: decided once, from its .json.
-            if (fs::path(name).extension() != ".json") continue;
+            if (fs::path(name).extension() != ".json" || !json::parse(*data, nullptr, false).is_object()) continue;
             const std::string id = fs::path(name).stem().string();
             std::string png;
             const std::string pk = "art/" + id + ".png";
-            if (files.contains(pk)) if (auto d = content_of(files[pk])) png = *d;
+            if (files.contains(pk)) if (auto d = content_of(files[pk]); d && is_image(*d)) png = *d;
             std::string nid = id;
             for (int n = 2; fs::exists(dir / (nid + ".json")) &&
                             !(same(dir / (nid + ".json"), *data, true) && (png.empty() || same(dir / (nid + ".png"), png, false))); n++)
@@ -6509,6 +6629,7 @@ std::variant<Puzzle, std::string> puzzle_import(const fs::path& path) {
             if (!png.empty()) writes.push_back({dir / (nid + ".png"), png, false});   // the image first: loading the .json reads it
             writes.push_back({dir / (nid + ".json"), *data, true});
         } else if (folder == "themes") {
+            if (fs::path(name).extension() != ".json") continue;
             // Matched by its id (inside the file), not by its file name.
             json t = json::parse(*data, nullptr, false);
             if (!t.is_object()) continue;   // not a theme
@@ -6527,6 +6648,9 @@ std::variant<Puzzle, std::string> puzzle_import(const fs::path& path) {
             writes.push_back({dir / file, t.dump(2), true});
         } else {
             const fs::path f(name);
+            std::string ext = f.extension().string();
+            for (auto& c : ext) c = char(std::tolower(uint8_t(c)));
+            if ((ext != ".png" && ext != ".jpg" && ext != ".jpeg" && ext != ".bmp" && ext != ".tga") || !is_image(*data)) continue;
             std::string nn = name;
             for (int n = 2; fs::exists(dir / nn) && !same(dir / nn, *data, false); n++)
                 nn = f.stem().string() + "_" + std::to_string(n) + f.extension().string();
@@ -6542,6 +6666,8 @@ std::variant<Puzzle, std::string> puzzle_import(const fs::path& path) {
         std::string s = x.get<std::string>();
         if (key == "background") { if (bg_ren.count(s)) x = bg_ren[s]; return; }
         if (key == "theme") { if (theme_ren.count(s)) x = theme_ren[s]; return; }
+        for (const char* k : {"name", "text", "goal", "goal text", "opponent", "player", "to move", "id", "kind"})
+            if (key == k) return;   // words, not drawings (an opponent and a drawing may both be "dev")
         const bool prefixed = s.rfind("art:", 0) == 0;
         const std::string id = prefixed ? s.substr(4) : s;
         if (art_ren.count(id)) x = (prefixed ? "art:" : "") + art_ren[id];
@@ -6556,7 +6682,7 @@ std::variant<Puzzle, std::string> puzzle_import(const fs::path& path) {
         // A drawing written: known to the app at once.
         if (f.parent_path() == art_dir() && f.extension() == ".json") {
             auto art = std::make_unique<Art>();
-            if (load_art(f.stem().string(), *art)) g_arts[f.stem().string()] = std::move(art);
+            if (load_art(f.stem().string(), *art, true)) g_arts[f.stem().string()] = std::move(art);
         }
     }
     fix(pj, "");
@@ -6672,7 +6798,7 @@ struct CourseLibrary {
                         else if (v.is_array())
                             for (auto& l : v) k.lines.push_back(l.is_string() ? l.get<std::string>() : l.dump());
                         if (k.kind == "anim") {
-                            k.height = b.value("height", 260.0f);
+                            k.height = jnum(b, "height", 260.0f);
                             k.text = jstr(b, "caption");
                         }
                         ch.blocks.push_back(std::move(k));
@@ -6848,6 +6974,7 @@ struct Audio {
     }
     // The length of a sound in seconds (0 if there is none).
     float length(const std::string& name) const {
+        if (state != READY) return 0.0f;   // `starter` is still filling clips
         auto it = clips.find(name);
         return it == clips.end() ? 0.0f : float(it->second.size()) / RATE;
     }
@@ -7223,9 +7350,9 @@ struct App {
         auto it = backgrounds.find(file);
         if (it != backgrounds.end()) return it->second;
         SDL_Texture* tex = nullptr;
-        int w, h, n;
+        int w, h;
         fs::path p = g_paths.assets / "backgrounds" / file;
-        if (unsigned char* px = stbi_load(p.string().c_str(), &w, &h, &n, 4)) {
+        if (unsigned char* px = plain_file_name(file) ? load_image(p, w, h) : nullptr) {
             tex = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STATIC, w, h);
             SDL_UpdateTexture(tex, nullptr, px, w * 4);
             SDL_SetTextureScaleMode(tex, SDL_SCALEMODE_LINEAR);
@@ -7255,7 +7382,7 @@ struct App {
         browser.open = true;
         browser.purpose = purpose;
         browser.title = "Choisir une image";
-        browser.exts = {".png", ".jpg", ".jpeg", ".bmp", ".gif", ".tga"};
+        browser.exts = {".png", ".jpg", ".jpeg", ".bmp", ".tga"};
         open_browser_dir();
     }
     // The file browser of the app (file_browser): to export a puzzle (save
@@ -7320,7 +7447,7 @@ struct App {
         std::string ext = src.extension().string();
         for (auto& c : ext) c = char(std::tolower(uint8_t(c)));
         int w, h, n;
-        if (!stbi_info(path.c_str(), &w, &h, &n)) { notify(tr("Ce fichier n'est pas une image lisible : ") + src.filename().string()); return ""; }
+        if (!stbi_info(path.c_str(), &w, &h, &n) || !image_size_ok(w, h)) { notify(tr("Ce fichier n'est pas une image lisible : ") + src.filename().string()); return ""; }
         fs::path dir = g_paths.assets / folder;
         std::error_code ec;
         fs::create_directories(dir, ec);
@@ -7457,6 +7584,31 @@ struct App {
     // The figurine of a player in the current theme's set (menus, the choice
     // of the players, the tutorial): the pieces follow the board everywhere.
     const SpriteDef& themed_sprite(const std::string& who, int side = BLACK) const { return *board_units(theme(), side, who).front(); }
+    // The rendered sheets that board theme t may show, asked for ahead (request_art).
+    void prefetch_arts(const Theme& t) const {
+        if (g_art_sync) return;
+        auto want = [](const std::string& id) { if (Art* art = id.empty() ? nullptr : find_art(id)) request_art(*art, false); };
+        for (const std::string* id : {&t.tile_light, &t.tile_dark, &t.hole_art, &t.frame_art}) want(*id);
+        auto units = [&](const std::string& who) {
+            for (int side : {BLACK, WHITE})
+                for (const SpriteDef* sp : board_units(t, side, who)) {
+                    const Art* art = sp->art.empty() ? nullptr : find_art(sp->art);
+                    if (art) want(side == WHITE && !art->white.empty() ? art->white : sp->art);
+                }
+        };
+        units("human");
+        for (auto& ai_ : roster) units(ai_.id);
+    }
+    // Each frame: when the board changes, or a game begins.
+    std::string prefetched;
+    void prefetch_board() {
+        const bool playing = scene == Scene::Game;
+        const Theme& t = playing ? game_theme() : theme();
+        const std::string key = t.id + "/" + active_set(t).id + "/" + std::to_string(armor_level) + (playing ? "/game" : "");
+        if (key == prefetched) return;
+        prefetched = key;
+        prefetch_arts(t);
+    }
     // Fills look.sprite and look.units for two players on theme t; a puzzle's
     // sprite (or set) for a side wins when given.
     void set_look(BoardView::Look& look, const Theme& t, const std::string& who_black, const std::string& who_white,
@@ -11307,7 +11459,7 @@ void scene_game(App& a) {
         PuzzleHint& h = *g.hint_job;
         // a hint counts (@@MEDALS) once it gives a move: not when it finds none in time
         auto count_hint = [&] {
-            if (h.counted || h.keys.empty()) return;
+            if (h.counted || (h.keys.empty() && h.ai_move == Move::none())) return;
             h.counted = true;
             g.hints_used++;
             if (!g.from_editor) { a.settings.hints_pending[g.puzzle.id]++; a.save_settings(); }
@@ -11561,18 +11713,18 @@ void scene_themes(App& a) {
         draw::round_box(cc, 18 * s, t.bg_top, t.bg_bottom);
         if (ks > 0.01f) draw::round_frame(cc, 18 * s, 3 * s, with_alpha(t.accent, ks));
         Box b{cc.x + 28 * s, cc.y + 22 * s, 180 * s, 180 * s};
-        if (Art* fa = t.frame_art.empty() ? nullptr : find_art(t.frame_art)) draw_art_frame(*fa, a.time, b.inset(-10 * s), 10 * s);
+        if (Art* fa = ready_art(t.frame_art)) draw_art_frame(*fa, a.time, b.inset(-10 * s), 10 * s);
         else draw::round_box(b.inset(-10 * s), 10 * s, t.frame_top, t.frame_bottom);
         SDL_FRect dst = b.frect();
         SDL_RenderTexture(a.renderer, a.board_textures.get(t, int(b.w)), nullptr, &dst);
         float q = b.w / 8;
-        Art* tl = t.tile_light.empty() ? nullptr : find_art(t.tile_light);
-        Art* td = t.tile_dark.empty() ? nullptr : find_art(t.tile_dark);
+        Art* tl = ready_art(t.tile_light);
+        Art* td = ready_art(t.tile_dark);
         if (tl || td)
             for (int y = 0; y < 8; y++)
                 for (int x = 0; x < 8; x++)
                     if (Art* ta = (x + y) % 2 == 0 ? tl : td) draw_art(*ta, "idle", a.time, {b.x + x * q, b.y + y * q, q, q});
-        Art* ha = t.hole_art.empty() ? nullptr : find_art(t.hole_art);
+        Art* ha = ready_art(t.hole_art);
         for (V2 hsq : {V2{3, 3}, V2{4, 2}, V2{2, 5}}) {
             Box hb{b.x + hsq.x * q, b.y + hsq.y * q, q, q};
             if (ha) draw_art(*ha, "idle", a.time + hsq.x, hb);
@@ -11585,6 +11737,7 @@ void scene_themes(App& a) {
         }
         a.text.draw(Font::Bold, 18 * s, t.name, {cc.center().x, cc.bottom() - 56 * s}, pal::text, Align::Center);
         a.text.draw(Font::Regular, 13 * s, sel ? "th\xC3\xA8me actuel" : "cliquer pour choisir", {cc.center().x, cc.bottom() - 30 * s}, sel ? t.accent : pal::dim, Align::Center);
+        if (h && k > 0.9f) a.prefetch_arts(t);   // probably the next board
         if (h && a.in.released) a.settings.theme = t.id;
     }
     draw::clip(nullptr);
@@ -12248,7 +12401,7 @@ void scene_campaign(App& a) {
     a.ui.panel(L);
     draw::circle(L.center(), 200 * s, with_alpha(a.theme().accent, 0.14f + 0.05f * float(std::sin(a.time * 1.5))), with_alpha(a.theme().accent, 0), 0);
     const std::string hd = a.armor_level > 0 ? "fig_human_a" + std::to_string(a.armor_level) + "_hd" : "fig_human_hd";
-    if (Art* art = find_art(hd)) {
+    if (Art* art = find_art(hd); art && !art->failed) {
         const float size = std::min(L.w * 1.12f, L.h * 1.0f);
         Box b{L.center().x - size / 2, L.center().y - size * 0.5f, size, size};
         draw::clip(&L);
@@ -14517,8 +14670,8 @@ std::vector<Pixel> fit_image(const unsigned char* px, int w, int h, int x0, int 
 // current frame.
 void studio_import(App& a, const std::string& path) {
     auto& st = a.studio;
-    int w, h, n;
-    unsigned char* px = stbi_load(path.c_str(), &w, &h, &n, 4);
+    int w, h;
+    unsigned char* px = load_image(path, w, h);
     if (!px) { a.notify(tr("Image illisible : ") + fs::path(path).filename().string()); return; }
     studio_push_undo(a);
     ArtAnim& an = studio_anim(a);
@@ -15241,54 +15394,6 @@ bool arg_flag(int argc, char** argv, const char* name) {
 }
 }   // namespace
 
-// The drawings by priority (load_arts / start_art_stream): first, before the menu, the
-// workshop's small drawings (not rendered sheets: the workshop and its sprites need them),
-// the AIs' own figurines, the player's (and its armour), the default theme's; then the
-// rest, theme after theme in the order of the themes' list, then the campaign's close-ups,
-// then all the others. A rendered sheet's white variant follows it.
-std::pair<std::vector<std::string>, std::vector<std::string>> art_priorities(const App& a) {
-    std::vector<std::string> all;
-    std::error_code ec;
-    for (auto& e : fs::directory_iterator(art_dir(), ec))
-        if (e.path().extension() == ".json") all.push_back(e.path().stem().string());
-    std::sort(all.begin(), all.end());
-    const std::set<std::string> exists(all.begin(), all.end());
-    std::set<std::string> taken;
-    std::vector<std::string> first, rest;
-    auto add = [&](std::vector<std::string>& v, const std::string& id) {
-        if (id.empty() || !exists.count(id) || taken.count(id)) return;
-        taken.insert(id);
-        v.push_back(id);
-        if (exists.count(id + "_blanc") && !taken.count(id + "_blanc")) { taken.insert(id + "_blanc"); v.push_back(id + "_blanc"); }
-    };
-    auto sprite_art = [&](const std::string& sid) -> std::string {
-        for (auto& sp : a.sprites) if (sp.id == sid) return sp.art;
-        return "";
-    };
-    auto theme_arts = [&](std::vector<std::string>& v, const Theme& t) {
-        for (const std::string* id : {&t.tile_light, &t.tile_dark, &t.hole_art, &t.frame_art}) add(v, *id);
-        const PieceSet* ps = a.piece_set(t.piece_set.empty() ? "classique" : t.piece_set);
-        if (!ps) return;
-        if (ps->players) for (auto& ai : a.roster) add(v, sprite_art(ai.sprite));
-        for (auto& id : ps->black) add(v, sprite_art(id));
-        for (auto& id : ps->white) add(v, sprite_art(id));
-        for (auto& [who, id] : ps->cast) add(v, sprite_art(id));
-        add(v, sprite_art(ps->human));
-    };
-    for (auto& id : all)
-        if (!load_json(art_dir() / (id + ".json")).value("smooth", false)) add(first, id);
-    for (auto& ai : a.roster) add(first, sprite_art(ai.sprite));
-    for (auto& id : all)
-        if (id.rfind("fig_human", 0) == 0 && id.find("_hd") == std::string::npos) add(first, id);
-    for (auto& t : a.themes)
-        if (t.id == Settings{}.theme) theme_arts(first, t);
-    for (auto& t : a.themes) theme_arts(rest, t);
-    for (auto& id : all)
-        if (id.rfind("fig_human", 0) == 0) add(rest, id);
-    for (auto& id : all) add(rest, id);
-    return {first, rest};
-}
-
 SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[]) {
 #ifdef ENABLE_ONNX
     if (nn::openvino_main(argc, argv)) return SDL_APP_FAILURE;   // a trial does not come back
@@ -15356,15 +15461,12 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[]) {
     a->sprites = load_sprites(g_paths.assets / "sprites" / "sprites.json");
     a->piece_sets = load_piece_sets(g_paths.assets / "sprites" / "sets.json");
     add_set_sprites(a->sprites, a->piece_sets);
-    a->roster = load_roster(g_paths.assets / "ai_roster.json");   // (before the drawings: their order of loading)
+    a->roster = load_roster(g_paths.assets / "ai_roster.json");
     {
         const double t0 = now_seconds();
-        auto [first, rest] = art_priorities(*a);
-        load_arts(first);
-        if (std::getenv("YOLAH_FPS")) std::fprintf(stderr, "drawings: %zu loaded in %.2f s, %zu streaming\n", first.size(), now_seconds() - t0, rest.size());
-        // a screenshot (tests) waits for all of them: the picture must not depend on the timing
-        if (!arg_value(argc, argv, "--screenshot").empty()) load_arts(rest);
-        else start_art_stream(std::move(rest));
+        g_art_sync = !arg_value(argc, argv, "--screenshot").empty();
+        load_arts();
+        if (std::getenv("YOLAH_FPS")) std::fprintf(stderr, "drawings: %zu described in %.2f s\n", g_arts.size(), now_seconds() - t0);
     }
     register_art_sprites(a->sprites);
     for (int k = 1; k <= ARMOR_LEVELS; k++) {   // the armours (App::sprite maps fig_human onto them)
@@ -15398,8 +15500,10 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[]) {
         }
     }
     try {
-        a->settings.from_json(load_json(g_paths.prefs / "settings.json"));
-    } catch (const std::exception& e) {   // valid JSON, a field of the wrong type: the defaults, the file kept aside
+        const json j = load_json(g_paths.prefs / "settings.json");
+        if (!j.is_object() && fs::exists(g_paths.prefs / "settings.json")) throw std::runtime_error("not readable");
+        a->settings.from_json(j);
+    } catch (const std::exception& e) {   // damaged, or a field of the wrong type: the defaults, the file kept aside
         SDL_Log("settings.json: %s; default settings (the file is kept as settings.json.bad)", e.what());
         std::error_code ec;
         fs::copy_file(g_paths.prefs / "settings.json", g_paths.prefs / "settings.json.bad", fs::copy_options::overwrite_existing, ec);
@@ -15606,6 +15710,11 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[]) {
     }
     a->time = now_seconds();
     a->scene_t0 = a->time - 10;
+    // The board's figurines, before the first image (at most 2 s: the others will come in).
+    const double art_t0 = now_seconds();
+    a->prefetch_board();
+    while (!pump_arts(0.05) && now_seconds() - art_t0 < 2) SDL_Delay(1);
+    if (std::getenv("YOLAH_FPS")) std::fprintf(stderr, "drawings: the board's in %.2f s, %zu MB\n", now_seconds() - art_t0, g_art_stream.bytes >> 20);
     return SDL_APP_CONTINUE;
 }
 
@@ -15679,9 +15788,9 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
     a->ui.dt = float(a->dt);
     a->ui.hovering = false;
     g_graveyard.reap();
-    // the drawings still streaming in: onto the graphics card in bands of ~1.5 MB (no
-    // small requests), about 4 ms of this frame
-    pump_arts(0.004);
+    // the sheets asked for: onto the graphics card in bands of ~1.5 MB, about 4 ms of this frame
+    a->prefetch_board();
+    const bool arts_done = pump_arts(0.004);
     a->in.files = a->take_files();
     for (const auto& c : a->script_clicks) {   // --clicks
         const bool drag = c.x2 >= 0;
@@ -15803,12 +15912,15 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
     }
     // At rest (a scene without a game, no effect, nothing touched for a second):
     // 30 images/s instead of 60, the figurines' animations run at 8 to 20.
-    const bool calm = (a->scene == Scene::Menu || a->scene == Scene::Setup || a->scene == Scene::Themes || a->scene == Scene::Puzzles)
+    const bool calm = arts_done && (a->scene == Scene::Menu || a->scene == Scene::Setup || a->scene == Scene::Themes || a->scene == Scene::Puzzles)
                       && a->course.empty() && a->fx.empty() && a->time - a->last_input > 1.0 && a->time - a->scene_t0 > 0.5 && a->frames_left < 0;
     if (calm) {
         const double left = 1.0 / 30 - (now_seconds() - a->time) - 0.012;   // the present waits for the next refresh (~1/60 s)
         if (left > 0) SDL_Delay(Uint32(left * 1000));
     }
+    // Minimised, or hidden behind another window: 10 images/s, for the game to go on. (The
+    // present may no longer wait for the screen: without this, the loop would run flat out.)
+    if (a->frames_left < 0 && (SDL_GetWindowFlags(a->window) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN | SDL_WINDOW_OCCLUDED))) SDL_Delay(100);
     SDL_RenderPresent(a->renderer);
     if (static const bool show_fps = std::getenv("YOLAH_FPS") != nullptr; show_fps) {   // YOLAH_FPS=1: images per second on stderr, every 2 s
         static double t0 = a->time; static int n = 0;
@@ -15827,7 +15939,7 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
     return SDL_APP_CONTINUE;
 }
 
-void SDL_AppQuit(void* appstate, SDL_AppResult) {
+void SDL_AppQuit(void* appstate, SDL_AppResult result) {
     App* a = static_cast<App*>(appstate);
     if (!a) return;
     if (a->screenshot.empty()) a->save_settings();   // test runs leave the user's settings alone
@@ -15841,7 +15953,7 @@ void SDL_AppQuit(void* appstate, SDL_AppResult) {
     // above all a sound server that answers badly (WSL's, after a while: closing the stream
     // or SDL's audio waited some 20 s). The system frees the memory, the threads, the window.
     // The test runs (screenshots) still stop everything in order.
-    if (a->screenshot.empty()) { std::cout.flush(); std::cerr.flush(); std::fflush(nullptr); std::_Exit(0); }
+    if (a->screenshot.empty()) { std::cout.flush(); std::cerr.flush(); std::fflush(nullptr); std::_Exit(result == SDL_APP_FAILURE); }
     a->audio.close();
     const bool audio_stuck = a->audio.stuck();
     a->leave_game();

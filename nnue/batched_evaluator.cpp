@@ -49,6 +49,7 @@ void BatchingEvaluator::evaluate(std::span<const Request> in, std::span<Result> 
     ++waiting_clients;
     cv_worker.notify_one();
     cv_clients.wait(lock, [&] { return job.done; });
+    if (job.error) std::rethrow_exception(job.error);
     // (waiting_clients was decremented by the worker when the job was done:
     // decremented here, after the wake-up, the worker could already be
     // deciding on the next batch with the finished clients still counted.)
@@ -85,10 +86,15 @@ void BatchingEvaluator::worker_loop() {
         if (batch_out.size() < batch_in.size()) batch_out.resize(batch_in.size());
 
         // Run the backend without holding the lock so clients can keep queueing.
+        std::exception_ptr error;
         if (!batch_in.empty()) {
             evaluating = true;
             lock.unlock();
-            impl->evaluate(batch_in, std::span<Result>(batch_out.data(), batch_in.size()));
+            try {
+                impl->evaluate(batch_in, std::span<Result>(batch_out.data(), batch_in.size()));
+            } catch (...) {   // (a GPU lost, out of memory…) for the callers, not for this thread
+                error = std::current_exception();
+            }
             lock.lock();
             evaluating = false;
             cv_idle.notify_all();
@@ -96,7 +102,8 @@ void BatchingEvaluator::worker_loop() {
 
         size_t offset = 0;
         for (Job* j : taken) {
-            std::copy_n(batch_out.begin() + offset, j->in.size(), j->out.begin());
+            if (error) j->error = error;
+            else std::copy_n(batch_out.begin() + offset, j->in.size(), j->out.begin());
             offset += j->in.size();
             j->done = true;
         }

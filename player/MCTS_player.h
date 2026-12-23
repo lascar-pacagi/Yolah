@@ -42,7 +42,6 @@ template<typename EvalLeaf = Playout>
 class MCTSPlayer : public Player {
     std::atomic_bool stop_requested{false};   // request_stop: think() ends at its next time check
     struct Node {
-        static size_t NB_NODES;
         static constexpr float C = std::numbers::sqrt2_v<float>;
         std::atomic<uint32_t> nb_visits = 1;
         std::atomic<uint32_t> virtual_loss = 0;
@@ -55,7 +54,6 @@ class MCTSPlayer : public Player {
         explicit Node(allocator_type alloc = {}) : Node(Move::none(), alloc) {
         }
         explicit Node(Move action, allocator_type alloc = {}) : action(action), nodes(alloc) {
-            ++Node::NB_NODES;
         }
         Node(Node&& n, allocator_type) noexcept
             : nb_visits(n.nb_visits.load()), virtual_loss(n.virtual_loss.load()), value(n.value.load()),
@@ -72,7 +70,6 @@ class MCTSPlayer : public Player {
                 Yolah::MoveList moves;
                 yolah.moves(moves);
                 nodes.resize(moves.size());
-                NB_NODES += moves.size();
                 for (size_t i = 0; i < moves.size(); i++) {
                     nodes[i].action = moves[i];
                 }
@@ -163,7 +160,6 @@ class MCTSPlayer : public Player {
     }
 
     void reset() {
-        Node::NB_NODES = 1;
         root.nb_visits = 1;
         root.value = 0;
         root.expanded = false;
@@ -216,7 +212,6 @@ public:
             }
         }
         //std::cout << root;
-        //std::cout << Node::NB_NODES << '\n';
         reset();
         return res;
     }
@@ -237,8 +232,5 @@ public:
         return j;
     }
 };
-
-template<typename EvalLeaf>
-size_t MCTSPlayer<EvalLeaf>::Node::NB_NODES = 0;
 
 #endif

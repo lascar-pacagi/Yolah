@@ -32,7 +32,8 @@ int32_t BasicMinMaxPlayer::negamax(Yolah& yolah, int32_t alpha, int32_t beta, ui
     nb_nodes++;
     if (yolah.game_over()) {
         int32_t score = yolah.score(yolah.current_player());
-        return score + (score >= 0 ? heuristic::MAX_VALUE : heuristic::MIN_VALUE);
+        if (score == 0) return 0;
+        return score + (score > 0 ? heuristic::MAX_VALUE : heuristic::MIN_VALUE);
     }
     if (depth == 0) {
         return heuristic(yolah.current_player(), yolah);
@@ -44,6 +45,7 @@ int32_t BasicMinMaxPlayer::negamax(Yolah& yolah, int32_t alpha, int32_t beta, ui
         yolah.play(m);
         int32_t v = -negamax(yolah, -beta, -alpha, depth - 1);
         yolah.undo(m);
+        if (stop) return alpha;   // (play returns the best move of those finished)
         if (v >= beta) {
             return v;
         }
@@ -64,10 +66,12 @@ int32_t BasicMinMaxPlayer::search(Yolah& yolah, Move& res) {
     int32_t alpha = -std::numeric_limits<int32_t>::max();
     int32_t beta = std::numeric_limits<int32_t>::max();
     sort_moves(yolah, moves);
+    res = moves[0];   // if the search is stopped before its first value
     for (const Move& m : moves) {
         yolah.play(m);
         int32_t v = -negamax(yolah, -beta, -alpha, depth - 1);
-        yolah.undo(m);        
+        yolah.undo(m);
+        if (stop) break;
         if (v > alpha) {
             alpha = v;
             res = m;
@@ -78,6 +82,7 @@ int32_t BasicMinMaxPlayer::search(Yolah& yolah, Move& res) {
 
 Move BasicMinMaxPlayer::play(Yolah yolah) {
     Move m;
+    stop = false;
     nb_nodes = 0;
     auto value = search(yolah, m);
     std::cout << "value  : " << value << '\n';

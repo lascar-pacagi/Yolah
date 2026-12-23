@@ -221,6 +221,7 @@ Move SolverPlayer::keys_guess(const Yolah& y, const Yolah::MoveList& moves) cons
 }
 
 Move SolverPlayer::play(Yolah yolah) {
+    stop_asked = false;
     Yolah::MoveList moves;
     gen_moves(yolah, moves);
     if (moves.size() == 0) return Move::none();
@@ -250,6 +251,7 @@ Move SolverPlayer::play(Yolah yolah) {
             return chosen;
         }
     }
+    if (stop_asked) { last = "stopped"; return moves[0]; }
     if (options.goal == EndgameGoal::Keys) {   // no proof: two plies on the key pieces' room (keys_guess)
         last = "no proof (key pieces' room)";
         return keys_guess(yolah, moves);

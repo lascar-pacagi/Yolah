@@ -508,7 +508,7 @@ int position_value(const Yolah& y, int side) {
         return int(NET_SCALE * (y.current_player() == side ? v : -v));
     }
     // L'heuristique liste les coups des deux camps dans la MoveList du moteur
-    // (MAX_NB_MOVES = 75) ; une carte peut en créer plus (des pièces au centre encore
+    // (MAX_NB_MOVES) ; une carte peut en créer plus (des pièces au centre encore
     // vide, tôt dans la partie) : alors la mobilité seule, 0,1 point par coup d'écart.
     Raw r(y);
     uint64_t occ = r.occ(), fr = r.free();

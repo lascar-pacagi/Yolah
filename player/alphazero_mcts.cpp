@@ -709,12 +709,28 @@ SearchResult Search::search(const Yolah& state) {
     if (root->state.load(std::memory_order_acquire) == EXPANDED) {
         apply_root_noise(*workers[0]);
         deadline = prm.microseconds ? start + microseconds(prm.microseconds) : steady_clock::time_point::max();
+        // The network failed in a thread (nn::Evaluator throws: a GPU lost…): all stop, the
+        // tree goes (leaves were waiting for their values), and the caller gets the error.
+        std::exception_ptr error;
+        std::mutex error_mutex;
+        auto run = [&](size_t t) {
+            try {
+                run_worker(*workers[t], state);
+            } catch (...) {
+                std::lock_guard lock(error_mutex);
+                if (!error) error = std::current_exception();
+                stop.store(true, std::memory_order_relaxed);
+            }
+        };
         if (prm.nb_threads == 1) {
-            run_worker(*workers[0], state);
+            run(0);
         } else {
             std::vector<std::jthread> threads;
-            for (size_t t = 0; t < prm.nb_threads; t++)
-                threads.emplace_back([this, &workers, t, &state] { run_worker(*workers[t], state); });
+            for (size_t t = 0; t < prm.nb_threads; t++) threads.emplace_back(run, t);
+        }
+        if (error) {
+            reset();
+            std::rethrow_exception(error);
         }
     }
     const double seconds = duration<double>(steady_clock::now() - start).count();

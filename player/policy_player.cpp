@@ -21,6 +21,7 @@ PolicyPlayer::PolicyPlayer(const json& j) : cfg(j) {
 }
 
 Move PolicyPlayer::play(Yolah yolah) {
+    stop = false;
     if (yolah.game_over()) return Move::none();
     Yolah::MoveList moves;
     yolah.moves(moves);   // a blocked side gets the single move Move::none() (the pass)
@@ -89,6 +90,7 @@ Move PolicyPlayer::play_two_plies(const Yolah& y, const Yolah::MoveList& moves, 
     std::vector<nn::Request> req;
     std::vector<nn::Result> res;
     for (size_t a = 0; a < leaves.size(); a += eval_batch) {
+        if (stop) return moves[std::max_element(logits, logits + n) - logits];   // the policy's move
         const size_t b = std::min(leaves.size(), a + eval_batch);
         req.clear();
         for (size_t k = a; k < b; k++) req.push_back({&leaves[k], &none, 1});

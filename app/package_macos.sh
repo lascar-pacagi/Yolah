@@ -99,6 +99,7 @@ cp "$BUILD/_deps/onnxruntime-src/LICENSE" "$RES/licenses/onnxruntime.txt"
 cp "$BUILD/_deps/onnxruntime-src/ThirdPartyNotices.txt" "$RES/licenses/onnxruntime-third-party.txt"
 cp "$BUILD/_deps/sdl3-src/LICENSE.txt" "$RES/licenses/SDL3.txt"
 cp "$OMP/info/licenses/openmp/LICENSE.TXT" "$RES/licenses/libomp.txt"
+cp app/packaging/licenses/all/*.txt "$RES/licenses/"
 echo "$VERSION $(git rev-parse --short HEAD) $(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$RES/BUILD_ID"
 
 # ── the icon and the description ──

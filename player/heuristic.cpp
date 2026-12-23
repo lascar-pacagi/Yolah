@@ -1,4 +1,5 @@
 #include "heuristic.h"
+#include <algorithm>
 #include <utility>
 #include <bitset>
 #include <bit>
@@ -148,8 +149,8 @@ namespace heuristic {
      
         res += freedom(Yolah::BLACK, yolah, weights) - freedom(Yolah::WHITE, yolah, weights);
 
-        int16_t value = static_cast<int16_t>(res * (player == Yolah::BLACK ? 1 : -1));
-        return std::max(MIN_VALUE, std::min(MAX_VALUE, value));
+        // Clamped before the conversion: beyond ±32767 a cast to int16_t is undefined (on x86 the sign changes).
+        return static_cast<int16_t>(std::clamp<double>(player == Yolah::BLACK ? res : -res, MIN_VALUE, MAX_VALUE));
     }
 
     int16_t evaluation(uint8_t player, const Yolah& yolah) {

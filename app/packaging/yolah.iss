@@ -10,7 +10,8 @@ DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
-MinVersion=10.0.17763
+; Windows 10 1903: the first to read the manifest's activeCodePage (accents in the folders' names).
+MinVersion=10.0.18362
 SetupIconFile=yolah.ico
 UninstallDisplayIcon={app}\Yolah.exe
 OutputDir={#Source}\..
@@ -31,6 +32,9 @@ Type: filesandordirs; Name: "{app}\assets"
 Type: filesandordirs; Name: "{app}\config"
 Type: filesandordirs; Name: "{app}\models"
 Type: filesandordirs; Name: "{app}\nnue"
+Type: filesandordirs; Name: "{app}\licenses"
+Type: filesandordirs; Name: "{app}\D3D12"
+Type: files; Name: "{app}\*.dll"
 
 [Files]
 Source: "{#Source}\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion

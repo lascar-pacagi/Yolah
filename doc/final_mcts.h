@@ -339,7 +339,7 @@ namespace final_mcts {
 struct Request {
     const Yolah* state;     // position à évaluer (vit dans le tampon du thread, Worker::Leaf)
     const Move*  moves;     // coups légaux dans l'ordre de Yolah::moves (au moins 1, la passe sinon)
-    uint16_t     nb_moves;  // nombre de coups légaux (≤ Yolah::MAX_NB_MOVES = 75)
+    uint16_t     nb_moves;  // nombre de coups légaux (≤ Yolah::MAX_NB_MOVES)
 };
 
 // Sortie brute du réseau pour une requête (taille fixe pour éviter toute

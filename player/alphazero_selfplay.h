@@ -39,6 +39,8 @@ namespace az {
 
 // ── On-disk format (little-endian). Mirrored by SAMPLE_DTYPE in
 //    nnue/alphazero_learn.py — change both together. ─────────────────────────
+constexpr size_t SAMPLE_MOVES = 75;      // the file's; a position with more moves (rare) keeps the most visited ones
+
 struct TrainingSample {
     uint64_t black, white, empty;        // bitboards (the network input, see nn::encode_planes)
     uint8_t  turn;                       // 0 = black to move, 1 = white
@@ -47,8 +49,8 @@ struct TrainingSample {
     uint8_t  flags;                      // SAMPLE_FAST | SAMPLE_EXACT (0 in the learning loop's rows)
     float    root_q;                     // search value of the root, side to move
     uint32_t model_step;                 // trainer step of the network that searched
-    uint16_t action[Yolah::MAX_NB_MOVES];  // policy index from*64+to (nn::action_index)
-    uint16_t prob[Yolah::MAX_NB_MOVES];    // π(action) · 65535, rounded
+    uint16_t action[SAMPLE_MOVES];  // policy index from*64+to (nn::action_index)
+    uint16_t prob[SAMPLE_MOVES];    // π(action) · 65535, rounded
 };
 static_assert(sizeof(TrainingSample) == 336, "keep in sync with alphazero_learn.py");
 

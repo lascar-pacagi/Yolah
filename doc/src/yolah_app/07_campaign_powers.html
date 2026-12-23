@@ -37,7 +37,7 @@
 </table></div>
 
 <h3><span class="n">30.1</span>Changing the rules without breaking the engines</h3>
-<p>A power edits the position (<code>Yolah::set_state</code>) between two moves; the AIs simply see a new position and search it. One rule had to hold: <strong>always four pieces per side</strong>. The move generator takes exactly four pieces from each bitboard and the move lists have a fixed size (<code>MAX_NB_MOVES</code> = 75); a fifth piece would overflow them. That is why the strongest power is the prison and not a reinforcement piece. When you add a feature to a game, list the invariants the rest of the code relies on before you write it.</p>
+<p>A power edits the position (<code>Yolah::set_state</code>) between two moves; the AIs simply see a new position and search it. One rule had to hold: <strong>always four pieces per side</strong>. The move generator takes exactly four pieces from each bitboard and the move lists have a fixed size (<code>MAX_NB_MOVES</code> = 100, the most that four pieces can have); a fifth piece would overflow them. That is why the strongest power is the prison and not a reinforcement piece. When you add a feature to a game, list the invariants the rest of the code relies on before you write it.</p>
 <p>Two more invariants: nothing before a power can be undone (<code>GameState::undo_floor</code>: the history is cut there), and the freeze is made of ordinary <em>passes</em> (<code>Move::none()</code>), so that the game record keeps alternating sides as every other part of the program expects.</p>
 
 <h3><span class="n">30.2</span>Aiming: a small state machine</h3>
@@ -119,15 +119,15 @@
 <section id="loading">
 <h2><span class="n">33</span>Loading without waiting</h2>
 
-<p>The application has about 365 drawings (200 MB of PNG sheets) and networks of 140 MB. Loading everything at start took 4.3 s; loading a network at the start of a game froze the window for a second. Three techniques remove the waits.</p>
+<p>The application has about 445 drawings (200 MB of PNG sheets) and networks of 140 MB. Loading everything at start took 4.3 s, and 4.5 GB on the graphics card; loading a network at the start of a game froze the window for a second. A few techniques remove the waits and the waste.</p>
 
-<h3><span class="n">33.1</span>Load first what is seen first</h3>
-<p>Before the menu, only 48 drawings are loaded (the workshop's small drawings, the default theme, the AIs' and the player's figurines): 0.35 s. The rest is ordered <em>by when the player can reach it</em>, theme after theme in the order of the themes' list (the lower ones take longer to reach), and decoded in the background by half the cores:</p>
-<pre data-extract="std::pair<std::vector<std::string>, std::vector<std::string>> art_priorities(const App& a) {" data-file="app/yolah_app.cpp"></pre>
-<p>A drawing not there yet is simply absent (<code>find_art</code> returns nothing) and its sprite is drawn the plain way: a fallback for every asset makes progressive loading safe.</p>
+<h3><span class="n">33.1</span>Load what is shown, a little ahead</h3>
+<p>A board shows one set of figurines (about 350 MB on the graphics card), so only the <em>descriptions</em> of the drawings are read at start. A sheet is asked for in two ways: when a drawing needs it (<code>Art::ready</code>), or a little ahead, for the whole set of the chosen board (<code>App::prefetch_arts</code>: at start, when the board changes, when the mouse rests on a board in the list). Half the cores decode what is asked for, what is being drawn first:</p>
+<pre data-extract="void request_art(Art&amp; art, bool urgent) {" data-file="app/yolah_app.cpp"></pre>
+<p>A sheet that arrives after it was needed fades in; one that cannot be read has its sprite drawn the plain way. Beyond a budget (<code>ART_BUDGET</code>), the sheets that were not drawn for the longest time are dropped: going back to an earlier board loads them again.</p>
 
 <h3><span class="n">33.2</span>A budget per frame, and transfers that are not too small</h3>
-<p>Decoding a PNG can run on any thread, but SDL's renderer can only be used from the main one: the decoded sheets wait in a queue, and each frame the main thread sends some of them to the graphics card for about 4 ms. A figurine's sheet took up to 60 ms to send in one piece (a visible hitch), so big sheets are sent in bands of about 1.5 MB over several frames, large enough for an efficient transfer (many tiny uploads are slow too), small enough to keep the frame smooth. A sheet joins the table only once complete.</p>
+<p>Decoding a PNG can run on any thread, but SDL's renderer can only be used from the main one: the decoded sheets wait in a queue, and each frame the main thread sends some of them to the graphics card for about 4 ms. A figurine's sheet took up to 60 ms to send in one piece (a visible hitch), so big sheets are sent in bands of about 1.5 MB over several frames, large enough for an efficient transfer (many tiny uploads are slow too), small enough to keep the frame smooth. A sheet is used only once complete.</p>
 <pre data-extract="bool pump_arts(double budget) {" data-file="app/yolah_app.cpp" data-max="50"></pre>
 
 <h3><span class="n">33.3</span>Keep what was expensive to make</h3>

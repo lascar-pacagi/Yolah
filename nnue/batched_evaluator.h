@@ -26,6 +26,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <deque>
+#include <exception>
 #include <memory>
 #include <mutex>
 #include <thread>
@@ -58,6 +59,7 @@ private:
         std::span<const Request> in;
         std::span<Result> out;
         bool done = false;
+        std::exception_ptr error;   // the backend failed on this job's batch: thrown again in evaluate()
     };
     void worker_loop();
 

@@ -51,8 +51,8 @@ def version():
     return re.search(r'APP_VERSION = "(.*?)"', (ROOT / "app/yolah_app.cpp").read_text(encoding="utf-8")).group(1)
 
 
-def copy_content(out, build):
-    """Into out, the folder of the executable."""
+def copy_content(out, build, system):
+    """Into out, the folder of the executable; system: linux or windows."""
     files = roster_files()
     # The cards are the deck builder's: the application does not read them.
     shutil.copytree(ROOT / "app/assets", out / "assets", ignore=shutil.ignore_patterns("cards", ".DS_Store"))
@@ -67,6 +67,9 @@ def copy_content(out, build):
                          ("webgpu-src/onnxruntime_ep_webgpu-0.6.0.dist-info/licenses/ThirdPartyNotices.txt", "onnxruntime-webgpu-third-party.txt"),
                          ("sdl3-src/LICENSE.txt", "SDL3.txt")]:
         shutil.copy2(build / "_deps" / source, licenses / name)
+    # The libraries compiled into the application, and those of this system's package.
+    for folder in ["all", system]:
+        shutil.copytree(ROOT / "app/packaging/licenses" / folder, licenses, dirs_exist_ok=True)
     commit = subprocess.run(["git", "-C", ROOT, "rev-parse", "--short", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
     # Its presence tells the application that it is packaged (init_paths).
     (out / "BUILD_ID").write_text(f"{version()} {commit} {time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}\n")

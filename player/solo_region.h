@@ -3,6 +3,7 @@
 #include "game.h"
 #include <atomic>
 #include <cstdint>
+#include <limits>
 #include <unordered_map>
 #include <vector>
 
@@ -109,6 +110,8 @@ public:
     uint64_t nodes() const { return nb_nodes; }
     // The table: canonical cluster → value (for saving, or filling from a file).
     std::unordered_map<Key, int8_t, KeyHash> memo;
+    // Beyond this number of clusters (about 60 bytes each), the table starts again from empty.
+    size_t memo_limit = std::numeric_limits<size_t>::max();
 private:
     uint64_t nb_nodes = 0;
     int64_t budget_left = -1;   // value_budget: new clusters still allowed (−1: no budget)

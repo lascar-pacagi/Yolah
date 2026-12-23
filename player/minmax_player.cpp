@@ -60,6 +60,11 @@ Move MinMaxPlayer::play(Yolah yolah) {
             nb_hits += s.nb_hits;            
         }
     }
+    if (depth == 0) {   // too little time for depth 1 (or stopped at once): a legal move all the same
+        Yolah::MoveList moves;
+        yolah.moves(moves);
+        res = moves[0];
+    }
     cout << "##########\n";
     cout << "depth  : " << int(depth) << '\n';
     cout << "value  : " << value << '\n';

@@ -48,8 +48,12 @@ class Yolah {
     uint16_t ply = 0;
 
 public:
-    static constexpr uint16_t MAX_NB_MOVES = 75;
-    static constexpr int MAX_NB_PLIES = 120;
+    // The most moves that 4 pieces can have on the 8 × 8 board, over all their placements
+    // (c2 e3 d5 f6 on an empty board; other pieces and holes only take moves away).
+    static constexpr uint16_t MAX_NB_MOVES = 100;
+    // Every move leaves a hole and a pass is always followed by a move: with a single piece on
+    // an empty board (the app's puzzles), 63 moves and as many passes, from ply 0 or 1.
+    static constexpr int MAX_NB_PLIES = 128;
     class MoveList {
       Move moveList[MAX_NB_MOVES], *last;
     public:

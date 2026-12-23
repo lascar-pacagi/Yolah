@@ -43,7 +43,7 @@ def main():
     for dll in [*args.build.glob("*.dll"), *crt.glob("*.dll")]:
         shutil.copy2(dll, out)
     shutil.copytree(args.build / "D3D12", out / "D3D12")   # Microsoft's Direct3D 12, for WebGPU
-    copy_content(out, args.build)
+    copy_content(out, args.build, "windows")
 
     content = [p for p in out.rglob("*") if p.is_file()]
     print(f"{out}: {len(content)} files, {sum(p.stat().st_size for p in content) / 1e6:.0f} MB")
