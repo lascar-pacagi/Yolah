@@ -3,17 +3,17 @@ title: "L'application"
 description: "Les adversaires, les plateaux, les leçons, l'analyse et le fonctionnement des IA."
 ---
 
-L'application est en français et en anglais. Vous changez de langue en haut à droite du menu. La première version n'est pas encore publiée : voir [comment la télécharger et la lancer](download.qmd).
+L'application est en français et en anglais. Vous changez de langue en haut à droite du menu.
 
 ## Jouer
 
-Jouez contre une IA ou à deux sur le même ordinateur, ou regardez deux IA s'affronter. Vous choisissez leur temps pour chaque coup, et vous pouvez donner un handicap à un camp : jusqu'à trois de ses pions enfermés dès le départ.
+Jouez contre une IA ou à deux sur le même ordinateur, ou regardez deux IA s'affronter. Vous choisissez leur temps pour chaque coup, et vous pouvez donner un handicap à un camp.
 
 Pendant une partie, vous pouvez demander un indice, reprendre des coups, afficher une barre d'évaluation, ou suivre l'analyse du minimax le plus fort. Ces aides font baisser [votre Exploit](score.qmd).
 
 ![Minimax NNUE dev sur le plateau des vitraux.](../img/fr/game-stained-glass.webp){fig-alt="Le plateau des vitraux : des séraphins contre des figurines, des trous comme du verre brisé."}
 
-## Douze adversaires
+## Quatorze adversaires
 
 | IA | Sa façon de jouer | Elo |
 |---|---|---|
@@ -32,11 +32,13 @@ Pendant une partie, vous pouvez demander un indice, reprendre des coups, affiche
 
 Les valeurs Elo comparent ces IA entre elles.
 
+Deux autres IA ont leur propre terrain : le solveur exact dans [les puzzles](puzzles.qmd), et le Joueur parfait sur [Baby Yolah](#baby-yolah).
+
 ## Comprendre une IA
 
-Chaque IA a son cours : l'idée, le pseudo-code, des animations, et ce qu'elle doit aux précédentes.
+Chaque IA du tableau a une petite présentation de son fonctionnement (les détails sont dans [le livre](book.qmd)) : l'idée, le pseudo-code, des animations, et ce qu'elle doit aux précédentes.
 
-![Le cours de Minimax NNUE dev.](../img/fr/course.webp){fig-alt="Un chapitre sur le minimax, avec un arbre de recherche animé."}
+![La présentation de Minimax NNUE dev.](../img/fr/course.webp){fig-alt="Un chapitre sur le minimax, avec un arbre de recherche animé."}
 
 ## Apprendre à jouer
 
@@ -44,14 +46,14 @@ Neuf courtes leçons sur le plateau enseignent les règles et les premières id�
 
 ## Campagne, pouvoirs et puzzles
 
-[La campagne](campaign.qmd) vous fait affronter tous les adversaires et débloque les pouvoirs. [Les puzzles](puzzles.qmd) sont livrés avec un éditeur et un solveur exact.
+[La campagne](campaign.qmd) vous fait affronter les douze IA du tableau et débloque les pouvoirs. Un éditeur de puzzle permet de mettre au point [vos propres puzzles](puzzles.qmd).
 
 ## Dix-huit plateaux
 
-Le bois, le marbre, l'espace, la banquise, l'origami, les vitraux : chaque plateau a son décor et ses trous, et beaucoup ont leurs propres figurines, avec un personnage par IA.
+Le bois, le marbre, l'espace, la banquise, l'origami, les vitraux : chaque plateau a son décor, et beaucoup ont leurs propres figurines, avec un personnage par IA.
 
 ![Quelques plateaux.](../img/fr/themes.webp){fig-alt="L'écran qui liste les plateaux et les pions."}
 
 ## Baby Yolah
 
-Un Yolah plus petit, sur 6 × 6 cases, pour des parties plus courtes.
+Un Yolah plus petit, sur 6 × 6 cases, pour des parties plus courtes. Avec un joueur optimal.

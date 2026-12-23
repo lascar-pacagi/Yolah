@@ -14,7 +14,7 @@ Dites ce que vous avez fait, ce que vous attendiez et ce qui s'est passé. Une c
 ## Envoyer un puzzle
 
 1. Dans l'éditeur, cliquez sur **Vérifier** pour vous assurer que votre puzzle peut être résolu, et jouez-le une fois.
-2. Cliquez sur **Exporter**. Vous obtenez un seul fichier `.json`, avec les dessins et le plateau qu'il utilise.
+2. Cliquez sur **Exporter**. Vous obtenez un seul fichier `.json`, avec les dessins et le plateau qu'il utilise. Pour un niveau entier, cliquez sur **Exporter le niveau** : vous obtenez un fichier `.zip` à son nom, avec tous ses puzzles.
 3. Ouvrez le formulaire et glissez le fichier dedans.
 
 [Envoyer un puzzle](https://github.com/lascar-pacagi/Yolah/issues/new?template=puzzle.yml)

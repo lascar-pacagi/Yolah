@@ -19,7 +19,7 @@ A target can belong to one side only. It is then a wall for the other.
 
 ## The opponent
 
-The puzzle's author chooses it. It can be one of the AIs, or the exact solver, which computes the rest of the game to the very end and does not make mistakes.
+The puzzle's author chooses it. It can be one of the AIs, or the exact solver, which computes the rest of the game to the very end and does not make mistakes, but which cannot be run on positions that are too open (too many possibilities).
 
 ## Hints and medals
 
@@ -31,7 +31,7 @@ The Hint button shows the good moves. When you finish a level, you get a medal t
 | Silver | at most one for every two puzzles |
 | Bronze | more |
 
-Only your best run of each puzzle counts, so you can come back for the gold.
+Hints count until you first solve the puzzle. Playing it again does not change the medal.
 
 ## Invent your own
 
@@ -39,4 +39,4 @@ Only your best run of each puzzle counts, so you can come back for the gold.
 
 The editor lets you paint the holes, the pieces and the targets, choose the goal, the opponent and the look of the board. **Verify** runs the exact solver on your position: it tells you whether the puzzle can be solved, and how precisely it must be played. On a very open board, the proof can take a long time.
 
-**Export** then makes a single file. [Send it to me](contribute.qmd#send-a-puzzle): I may add it to the application.
+**Export** then makes a single file. **Export the level** makes a zip file named after the level, with all its puzzles. [Send them to us](contribute.qmd#send-a-puzzle): we may add them to the application.

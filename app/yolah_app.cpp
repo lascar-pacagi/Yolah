@@ -87,6 +87,8 @@
 //   --verbose             let the AI players print to the terminal
 //   --export-puzzle ID --out FILE   write the puzzle's export file (puzzle_export) and quit
 //   --import-puzzle FILE  import a puzzle file (puzzle_import) and quit
+//   --export-level ID --out FILE.zip   write a level and its puzzles (level_export) and quit
+//   --import-level FILE.zip   import a level (level_import) and quit
 //   --verify-puzzle ID|FILE.json   the editor's "Vérifier" without a window: print the verdict and quit
 //   --browse export|import|image  the file browser open (over any --scene)
 // ════════════════════════════════════════════════════════════════════════════
@@ -6531,6 +6533,101 @@ namespace base64 {
     }
 }
 
+// ── A .zip in memory (a level is sent as one: level_export) ──
+// Written with the compression of stb_image_write, read with that of stb_image: plain zip
+// files (no encryption, no zip64), which every system opens and makes.
+namespace zip {
+    struct Entry { std::string name, data; };
+    constexpr size_t MAX_ENTRIES = 2000, MAX_BYTES = size_t(512) << 20;   // what a received file may hold, unpacked
+    uint32_t crc(const std::string& s) { return stbiw__crc32(reinterpret_cast<unsigned char*>(const_cast<char*>(s.data())), int(s.size())); }
+    std::string write(const std::vector<Entry>& entries) {
+        std::string out, dir;
+        auto put = [](std::string& o, uint32_t v, int bytes) { for (int i = 0; i < bytes; i++) o += char(v >> 8 * i & 0xff); };
+        for (const Entry& e : entries) {
+            int n = 0;
+            unsigned char* z = stbi_zlib_compress(reinterpret_cast<unsigned char*>(const_cast<char*>(e.data.data())), int(e.data.size()), &n, 8);
+            // a zip holds the bare compressed data: without zlib's header (2 bytes) and checksum (4)
+            const bool packed = z && n > 6 && size_t(n - 6) < e.data.size();
+            const std::string body = packed ? std::string(reinterpret_cast<char*>(z) + 2, size_t(n - 6)) : e.data;
+            STBIW_FREE(z);
+            // What the file's own header and the directory at the end both say of it.
+            std::string h;
+            put(h, 20, 2);                 // zip version needed
+            put(h, 0x800, 2);              // the name is in UTF-8
+            put(h, packed ? 8 : 0, 2);     // 8: compressed, 0: stored
+            put(h, 0, 2);                  // time: none
+            put(h, 0x21, 2);               // date: 1 January 1980, the first one (the same level gives the same file)
+            put(h, crc(e.data), 4);
+            put(h, uint32_t(body.size()), 4);
+            put(h, uint32_t(e.data.size()), 4);
+            put(h, uint32_t(e.name.size()), 2);
+            put(h, 0, 2);                  // no extra field
+            const uint32_t at = uint32_t(out.size());
+            put(out, 0x04034b50, 4);
+            out += h + e.name + body;
+            put(dir, 0x02014b50, 4);
+            put(dir, 20, 2);               // zip version of the writer
+            dir += h;
+            for (int bytes : {2, 2, 2, 4}) put(dir, 0, bytes);   // comment, disk, attributes
+            put(dir, at, 4);
+            dir += e.name;
+        }
+        const uint32_t start = uint32_t(out.size());
+        out += dir;
+        put(out, 0x06054b50, 4);
+        put(out, 0, 4);
+        put(out, uint32_t(entries.size()), 2);
+        put(out, uint32_t(entries.size()), 2);
+        put(out, uint32_t(dir.size()), 4);
+        put(out, start, 4);
+        put(out, 0, 2);
+        return out;
+    }
+    // The files of a zip (folders left out); nullopt if it is damaged, encrypted or too large.
+    // Every offset and size read is checked: the file may come from anyone.
+    std::optional<std::vector<Entry>> read(const std::string& in) {
+        auto get = [&](size_t at, int bytes) {
+            uint32_t v = 0;
+            for (int i = 0; i < bytes; i++) v |= uint32_t(uint8_t(in[at + size_t(i)])) << 8 * i;
+            return v;
+        };
+        if (in.size() < 22 || in.size() > MAX_BYTES) return std::nullopt;
+        // The end record, after which only a comment of 65535 bytes at most may come.
+        size_t end = in.size() - 22;
+        const size_t lowest = end > 65535 ? end - 65535 : 0;
+        while (get(end, 4) != 0x06054b50) if (end-- == lowest) return std::nullopt;
+        const size_t count = get(end + 10, 2);
+        size_t at = get(end + 16, 4), total = 0;
+        if (count > MAX_ENTRIES) return std::nullopt;
+        std::vector<Entry> entries;
+        for (size_t k = 0; k < count; k++) {
+            if (at + 46 > in.size() || get(at, 4) != 0x02014b50) return std::nullopt;
+            const uint32_t flags = get(at + 8, 2), method = get(at + 10, 2), sum = get(at + 16, 4);
+            const size_t packed = get(at + 20, 4), size = get(at + 24, 4), name_len = get(at + 28, 2), local = get(at + 42, 4);
+            if (at + 46 + name_len > in.size()) return std::nullopt;
+            Entry e;
+            e.name = in.substr(at + 46, name_len);
+            at += 46 + name_len + get(at + 30, 2) + get(at + 32, 2);
+            if (e.name.empty() || e.name.back() == '/') continue;   // a folder
+            total += size;
+            if ((flags & 1) || (method != 0 && method != 8) || total > MAX_BYTES) return std::nullopt;
+            if (local + 30 > in.size() || get(local, 4) != 0x04034b50) return std::nullopt;
+            const size_t data = local + 30 + get(local + 26, 2) + get(local + 28, 2);
+            if (data + packed > in.size()) return std::nullopt;
+            if (method == 0) {
+                if (packed != size) return std::nullopt;
+                e.data = in.substr(data, size);
+            } else if (size > 0) {
+                e.data.resize(size);
+                if (stbi_zlib_decode_noheader_buffer(e.data.data(), int(size), in.data() + data, int(packed)) != int(size)) return std::nullopt;
+            }
+            if (crc(e.data) != sum) return std::nullopt;
+            entries.push_back(std::move(e));
+        }
+        return entries;
+    }
+}
+
 // The files a puzzle uses (see above), keyed "folder/name".
 json puzzle_files(const Puzzle& p) {
     json files = json::object();
@@ -6580,8 +6677,7 @@ json puzzle_export(const Puzzle& p) {
 
 // Imports an exported puzzle (or a bare puzzle JSON): writes its files, then
 // the puzzle under a new id. Returns the puzzle (its id set) or an error message.
-std::variant<Puzzle, std::string> puzzle_import(const fs::path& path) {
-    json j = load_json(path);
+std::variant<Puzzle, std::string> puzzle_import(const json& j) {
     if (!j.is_object()) return std::string("Ce fichier n'est pas un puzzle Yolah (JSON illisible).");
     json pj = j.contains("puzzle") ? j["puzzle"] : j;
     if (!pj.is_object() || !pj.contains("board")) return std::string("Ce fichier n'est pas un puzzle Yolah (pas de plateau).");
@@ -6641,8 +6737,14 @@ std::variant<Puzzle, std::string> puzzle_import(const fs::path& path) {
                 if (e.path().extension() == ".json") { json x = load_json(e.path()); if (x.is_object()) by_id[jstr(x, "id")] = e.path(); }
             if (by_id.count(id) && same(by_id[id], *data, true)) continue;   // already there, identical
             std::string nid = id;
-            for (int n = 2; by_id.count(nid); n++) nid = id + "_" + std::to_string(n);
-            if (nid != id) { theme_ren[id] = nid; t["id"] = nid; }
+            bool there = false;   // already imported under that other name (by another puzzle of the same level)
+            for (int n = 2; by_id.count(nid) && !there; n++) {
+                nid = id + "_" + std::to_string(n);
+                t["id"] = nid;
+                there = by_id.count(nid) && load_json(by_id[nid]) == t;
+            }
+            if (nid != id) theme_ren[id] = nid;
+            if (there) continue;
             std::string file = name;
             for (int n = 2; fs::exists(dir / file); n++) file = fs::path(name).stem().string() + "_" + std::to_string(n) + ".json";
             writes.push_back({dir / file, t.dump(2), true});
@@ -6738,6 +6840,64 @@ bool save_level(Level& l) {
         l.id = id;
     }
     return write_file(dir / (l.id + ".json"), json{{"name", l.name}, {"text", l.text}, {"puzzles", l.puzzles}}.dump(2));
+}
+// ── Exporting and importing a level (a .zip with the level's name) ──
+//   <name>/level.json       {"format": "yolah-level", "version": 1, "name": …, "text": …,
+//                            "puzzles": ["01_<title>.json", …]}: their order
+//   <name>/01_<title>.json  each puzzle, as "Exporter" writes it (puzzle_export)
+std::string level_export(const Level& l, const std::vector<Puzzle>& puzzles) {
+    const std::string folder = slug(l.name) + "/";
+    std::vector<zip::Entry> files;
+    json names = json::array();
+    for (const Puzzle& p : puzzles) {
+        const std::string name = strf("%02zu_", names.size() + 1) + slug(p.name) + ".json";
+        names.push_back(name);
+        files.push_back({folder + name, puzzle_export(p).dump(1)});
+    }
+    const json about = {{"format", "yolah-level"}, {"version", 1}, {"name", l.name}, {"text", l.text}, {"puzzles", names}};
+    files.insert(files.begin(), {folder + "level.json", about.dump(2)});
+    return zip::write(files);
+}
+// Imports a level: its puzzles (puzzle_import), then the level that holds them, after the
+// others. A zip made by hand, of exported puzzles without a level.json, is accepted: the
+// level takes the zip's name, the puzzles come by file name. A file that is not a puzzle is
+// left out (`skipped`). Returns the level or an error message.
+std::variant<Level, std::string> level_import(const fs::path& path, int& skipped) {
+    skipped = 0;
+    std::error_code ec;
+    if (fs::file_size(path, ec) > zip::MAX_BYTES || ec) return std::string("Ce fichier zip est illisible.");
+    const auto data = read_file(path);
+    const auto files = data ? zip::read(*data) : std::nullopt;
+    if (!files) return std::string("Ce fichier zip est illisible.");
+    std::map<std::string, json> found;   // by file name, without the folders
+    json about;
+    for (const zip::Entry& e : *files) {
+        const std::string name = e.name.substr(e.name.find_last_of('/') + 1);
+        if (!name.ends_with(".json") || name[0] == '.') continue;   // ("._x.json": what macOS adds to its zips)
+        json j = json::parse(e.data, nullptr, false);
+        if (name == "level.json") about = std::move(j);
+        else found[name] = std::move(j);
+    }
+    std::vector<std::string> order;
+    if (about.is_object() && about.contains("puzzles") && about["puzzles"].is_array())
+        for (const auto& x : about["puzzles"])
+            if (x.is_string() && found.count(x.get<std::string>())) order.push_back(x.get<std::string>());
+    if (order.empty()) for (const auto& [name, j] : found) order.push_back(name);
+    Level l;
+    l.name = jstr(about, "name");
+    if (l.name.empty()) l.name = path.stem().string();
+    l.text = jstr(about, "text");
+    for (const std::string& name : order) {
+        const auto r = puzzle_import(found[name]);
+        if (const Puzzle* p = std::get_if<Puzzle>(&r)) l.puzzles.push_back(p->id);
+        else skipped++;
+    }
+    if (l.puzzles.empty()) return std::string("Ce fichier zip ne contient aucun puzzle Yolah.");
+    std::vector<Level> levels = load_levels();
+    if (!save_level(l)) return std::string("Impossible d'enregistrer le niveau.");
+    levels.push_back(l);
+    save_level_order(levels);
+    return l;
 }
 std::vector<std::string> list_backgrounds() {
     std::vector<std::string> files;
@@ -6851,12 +7011,13 @@ struct Settings {
     double ai_seconds() const { return time_index >= 0 && time_index < int(TIMES.size()) ? TIMES[time_index] : custom_time; }
     std::vector<int> tutorial_done;           // lessons completed in this session (not saved: the tutorial starts over at each launch)
     std::vector<std::string> puzzles_done;    // puzzles solved
-    // @@MEDALS: the fewest hints ("Indice") asked in a successful run of each puzzle (a puzzle
-    // solved before they were counted: none), and the best medal of each level (1 bronze,
-    // 2 silver, 3 gold), to celebrate a level finished, or finished again with fewer hints.
+    // @@MEDALS: the hints ("Indice") asked for each puzzle until it was first solved (a puzzle
+    // solved before they were counted: none): playing it again changes nothing, or a hint
+    // would cost nothing. And the best medal of each level (1 bronze, 2 silver, 3 gold), to
+    // celebrate a level finished (or a better medal, once its list of puzzles has changed).
     std::map<std::string, int> puzzle_hints;
     std::map<std::string, int> level_medals;
-    std::map<std::string, int> hints_pending; // the hints asked since the puzzle's last success (a retry does not wipe them)
+    std::map<std::string, int> hints_pending; // the hints asked for a puzzle not solved yet (a retry does not wipe them)
     json ai_options = json::object();         // AI id → {setting: value} (AiParam), games only
     std::string piece_set = "auto";           // "auto": the board's set (Theme::piece_set), else a set's id
     std::string lang = "fr";                  // language of the interface (@@I18N): "fr", "en"
@@ -7147,7 +7308,8 @@ struct App {
         // The puzzle's "Indice": the job on the position it was asked in, and whether it is shown.
         std::unique_ptr<PuzzleHint> hint_job;
         bool hint_on = false;
-        int hints_used = 0;               // the hints asked in this run of the puzzle (one per position: asking again is free)
+        int hints_used = 0;               // the hints asked for the puzzle until it is solved (one per position: asking again is free)
+        bool replayed = false;            // the puzzle was solved before this run (the end card says so)
         int medal = 0;                    // this run finished a level (or won it a better medal): 1 bronze, 2 silver, 3 gold
         std::string medal_level;          // that level's name
         bool medal_first = false;         // its first medal (else a better one)
@@ -7268,6 +7430,7 @@ struct App {
         bool confirm_delete = false;
         std::set<std::string> marked;     // the puzzles selected by shift + click in the list: "Supprimer" deletes them all
         std::string confirm_level;        // the level whose deletion waits for a second click
+        std::string export_level;         // the level being exported, while the browser asks where
         // The "new puzzle" dialog: start from the starting position or from any puzzle.
         bool choose_new = false;
         // The decoration window ("Décor" brush): open, the theme shown ("" = all), its scroll.
@@ -7414,8 +7577,20 @@ struct App {
         browser.open = true;
         browser.save = save;
         browser.purpose = save ? "puzzle-export" : "puzzle-import";
-        browser.title = save ? "Exporter le puzzle" : "Importer un puzzle";
+        browser.title = save ? "Exporter le puzzle" : "Importer un puzzle ou un niveau";
         browser.name = default_file;
+        if (!save) browser.exts = {".json", ".zip"};
+        open_browser_dir();
+    }
+    // Where to write a level's .zip ("level-export").
+    void choose_level_export(const std::string& default_file) {
+        browser = {};
+        browser.open = true;
+        browser.save = true;
+        browser.purpose = "level-export";
+        browser.title = "Exporter le niveau";
+        browser.name = default_file;
+        browser.exts = {".zip"};
         open_browser_dir();
     }
     // The browser in save mode, opened in `dir` with `name` proposed (not remembered as the
@@ -8028,7 +8203,7 @@ App* g_app = nullptr;
 void start_lesson(App& a, int i);
 int first_lesson_to_do(const App& a);
 // @@MEDALS ─ A level's medal, once every puzzle of it is solved (0 before), from the hints
-// asked (the fewest of a successful run of each puzzle, summed over the level): gold with
+// asked (until each puzzle was first solved, summed over the level): gold with
 // none, silver with at most one hint for every two puzzles, bronze beyond.
 int level_medal(const App& a, const Level& l, int* hints_out = nullptr);
 void start_puzzle(App& a, const Puzzle& p, const std::string& level, int pos, bool from_editor, const std::string& player_ai = "",
@@ -10497,13 +10672,12 @@ void game_logic(App& a) {
                 bool ok = puzzle_goal_met(a);
                 int medal_event = 0;   // a level finished, or finished better (@@MEDALS)
                 if (ok && !g.from_editor) {
-                    if (!a.solved(g.puzzle.id)) a.settings.puzzles_done.push_back(g.puzzle.id);
-                    // the hints of this attempt (since the last success, retries included; a success
-                    // after an undo keeps them: GameState::hints_used is not reset by the undo)
-                    const int used = g.hints_used;
-                    a.settings.hints_pending.erase(g.puzzle.id);
-                    auto it = a.settings.puzzle_hints.find(g.puzzle.id);   // the fewest hints of a success
-                    if (it == a.settings.puzzle_hints.end() || used < it->second) a.settings.puzzle_hints[g.puzzle.id] = used;
+                    if (!a.solved(g.puzzle.id)) {
+                        // the hints asked up to this first success (retries and undone moves included)
+                        a.settings.puzzles_done.push_back(g.puzzle.id);
+                        a.settings.puzzle_hints[g.puzzle.id] = g.hints_used;
+                        a.settings.hints_pending.erase(g.puzzle.id);
+                    }
                     for (const Level& l : a.levels) {   // every level that holds the puzzle
                         if (std::find(l.puzzles.begin(), l.puzzles.end(), g.puzzle.id) == l.puzzles.end()) continue;
                         int hints = 0;
@@ -10911,8 +11085,11 @@ void draw_puzzle_over(App& a, Box area, float k) {
     Box card{area.center().x - 250 * s, area.center().y - 160 * s - (hint_line ? 18 : 0) * s + (1 - k) * 40 * s, 500 * s, (320 + (hint_line ? 36 : 0)) * s};
     a.ui.panel(card, 22, with_alpha(pal::panel, k));
     if (hint_line) {
-        const std::string hints = g.hints_used == 0 ? tr("Sans indice") : g.hints_used == 1 ? tr("Avec 1 indice") : trf("Avec {} indices", g.hints_used);
-        std::string line = hints;
+        // what counts for the medal: the hints of the first success
+        const auto it = a.settings.puzzle_hints.find(p.id);
+        const int hints = it == a.settings.puzzle_hints.end() ? 0 : it->second;
+        std::string line = g.replayed ? tr("Premi\xC3\xA8re r\xC3\xA9ussite : ") + (hints == 0 ? tr("sans indice") : hints == 1 ? tr("1 indice") : trf("{} indices", hints))
+                                      : hints == 0 ? tr("Sans indice") : hints == 1 ? tr("Avec 1 indice") : trf("Avec {} indices", hints);
         int medal = 0;
         for (const Level& l : a.levels)
             if (l.id == g.level) medal = level_medal(a, l);
@@ -11462,7 +11639,7 @@ void scene_game(App& a) {
             if (h.counted || (h.keys.empty() && h.ai_move == Move::none())) return;
             h.counted = true;
             g.hints_used++;
-            if (!g.from_editor) { a.settings.hints_pending[g.puzzle.id]++; a.save_settings(); }
+            if (!g.from_editor && !a.solved(g.puzzle.id)) { a.settings.hints_pending[g.puzzle.id]++; a.save_settings(); }
         };
         // On a goal in points without walls, the analysis engine (the dev minimax, which knows
         // neither targets nor walls) searches at the same time as the proof: its move is shown
@@ -12553,8 +12730,9 @@ void start_puzzle(App& a, const Puzzle& p, const std::string& level, int pos, bo
     g.short_of_targets = false;
     g.hint_job.reset();
     g.hint_on = false;
-    // the hints of this attempt: those asked since the puzzle's last success (a retry keeps them)
-    if (const auto it = a.settings.hints_pending.find(p.id); it != a.settings.hints_pending.end() && !from_editor) g.hints_used = it->second;
+    g.replayed = !from_editor && a.solved(p.id);
+    // the hints that count: those asked until the puzzle is first solved (a retry keeps them)
+    if (const auto it = a.settings.hints_pending.find(p.id); it != a.settings.hints_pending.end() && !from_editor && !g.replayed) g.hints_used = it->second;
     else g.hints_used = 0;
     g.blocked_checked = 0;
     g.no_target_checked = 0;
@@ -13045,7 +13223,7 @@ void file_browser(App& a) {
             for (auto [n, sub] : {std::pair<const char*, const char*>{"Documents", "Documents"}, {"Bureau", "Desktop"}, {"T\xC3\xA9l\xC3\xA9" "chargements", "Downloads"}})
                 place(std::string("Windows : ") + n + " (" + u + ")", e.path() / sub);
         }
-    if (b.exts.size() == 1 && b.exts[0] == ".json") place("Puzzles de l'app", g_paths.assets / "puzzles");
+    if (b.exts[0] == ".json") place("Puzzles de l'app", g_paths.assets / "puzzles");
     b.places = places;
     }
     Box side{p.x + 20 * s, p.y + 116 * s, 250 * s, p.h - 136 * s - (b.save ? 70 * s : 60 * s)};
@@ -13127,9 +13305,9 @@ void file_browser(App& a) {
     Box bot{p.x + 20 * s, p.bottom() - (b.save ? 64 * s : 56 * s), p.w - 40 * s, 44 * s};
     if (b.save) {
         a.text.draw(Font::Bold, 15 * s, "Nom du fichier", {bot.x, bot.y + 12 * s}, pal::dim);
-        if (a.ui.text_field("fb_name", {bot.x + 150 * s, bot.y, bot.w - 150 * s - 230 * s, 44 * s}, b.name, "puzzle.json", 16)) b.confirm_replace = false;
+        if (a.ui.text_field("fb_name", {bot.x + 150 * s, bot.y, bot.w - 150 * s - 230 * s, 44 * s}, b.name, "puzzle" + b.exts[0], 16)) b.confirm_replace = false;
         std::string n = b.name;
-        if (!n.empty() && fs::path(n).extension() != ".json") n += ".json";
+        if (!n.empty() && fs::path(n).extension() != b.exts[0]) n += b.exts[0];
         const bool ok = !n.empty() && n.find('/') == std::string::npos && n.find('\\') == std::string::npos;
         const fs::path target = b.dir / n;
         const bool exists = ok && fs::exists(target, ec) && !(!b.own.empty() && fs::equivalent(target, b.own, ec));
@@ -13139,7 +13317,7 @@ void file_browser(App& a) {
             else choose(target);
         }
     } else {
-        a.text.draw(Font::Regular, 14 * s, b.selected.empty() ? (b.purpose == "puzzle-import" ? "Choisissez un fichier .json (un puzzle export\xC3\xA9)" : "Choisissez une image") : b.selected,
+        a.text.draw(Font::Regular, 14 * s, b.selected.empty() ? (b.purpose == "puzzle-import" ? "Choisissez un puzzle (.json) ou un niveau (.zip) export\xC3\xA9" : "Choisissez une image") : b.selected,
                     {bot.x, bot.y + 12 * s}, b.selected.empty() ? pal::faint : pal::text);
         if (a.ui.button("fb_open", {bot.right() - 210 * s, bot.y, 210 * s, 44 * s}, b.purpose == "puzzle-import" ? "Importer" : "Ouvrir", Style::Primary, !b.selected.empty(), 16) ||
             (!b.selected.empty() && a.in.key(SDLK_RETURN)))
@@ -13295,10 +13473,10 @@ const std::vector<HelpStep>& editor_help_steps() {
          "\xC2\xAB Moi contre l'IA \xC2\xBB : tu joues le puzzle comme un joueur. \xC2\xAB IA contre IA \xC2\xBB : deux IA de ton choix le jouent, pour voir s'il est trop facile ou trop dur. Tester enregistre le puzzle.",
          "tests", ""},
         {"Enregistrer et partager",
-         "Enregistrer, Dupliquer (une copie \xC3\xA0 modifier), Exporter (un seul fichier avec ses dessins et son th\xC3\xA8me, \xC3\xA0 envoyer), Supprimer. Le puzzle s'enregistre aussi quand tu en ouvres un autre ou que tu le testes.",
+         "Enregistrer, Dupliquer (une copie \xC3\xA0 modifier), Exporter (un seul fichier avec ses dessins et son th\xC3\xA8me, \xC3\xA0 envoyer), Supprimer. Le puzzle s'enregistre aussi quand tu en ouvres un autre ou que tu le testes. Pour envoyer un niveau entier, choisis-le \xC3\xA0 gauche puis \xC2\xAB Exporter le niveau \xC2\xBB : un fichier .zip \xC3\xA0 son nom, avec tous ses puzzles.",
          "files", ""},
         {"Recevoir un puzzle",
-         "\xC2\xAB Importer un puzzle\xE2\x80\xA6 \xC2\xBB ouvre un fichier re\xC3\xA7u ; tu peux aussi le faire glisser sur la fen\xC3\xAAtre.",
+         "\xC2\xAB Importer un fichier\xE2\x80\xA6 \xC2\xBB ouvre un puzzle re\xC3\xA7u, ou un niveau entier (.zip) ; tu peux aussi le faire glisser sur la fen\xC3\xAAtre.",
          "import", ""},
         {"\xC3\x80 toi !",
          "Cr\xC3\xA9" "e un puzzle, v\xC3\xA9rifie-le, teste-le, puis range-le dans un niveau. Ce guide reste dans le bouton Aide.",
@@ -13406,8 +13584,8 @@ void scene_editor(App& a) {
     }
     const bool over_help = ed.help >= 0 && !modal && ed.help_card.contains(a.in.mouse);   // the guide's card takes the clicks
     draw_image_background(a, p.background, 120, true, &a.puzzle_theme(p));
-    // Import, at the top (next to "Retour"): a puzzle file received from someone.
-    if (!modal && a.ui.button("ed_import", {a.w - 440 * s, 40 * s, 220 * s, 50 * s}, "Importer un puzzle\xE2\x80\xA6", Style::Normal, true, 15))
+    // Import, at the top (next to "Retour"): a puzzle or a level received from someone.
+    if (!modal && a.ui.button("ed_import", {a.w - 440 * s, 40 * s, 220 * s, 50 * s}, "Importer un fichier\xE2\x80\xA6", Style::Normal, true, 15))
         a.choose_puzzle_file(false);
     ed.spots["import"] = {a.w - 440 * s, 40 * s, 220 * s, 50 * s};
     if (!modal && a.ui.button("ed_help", {a.w - 560 * s, 40 * s, 106 * s, 50 * s}, "Aide", ed.help >= 0 ? Style::Primary : Style::Normal, true, 15)) {
@@ -13609,7 +13787,13 @@ void scene_editor(App& a) {
     } else {
         a.text.paragraph(Font::Regular, 13 * s, "Cliquez sur un niveau pour l'ouvrir, le renommer et le d\xC3\xA9placer (\xE2\x86\x91 \xE2\x86\x93 : l'ordre de jeu).", {tree.x + 16 * s, by + 4 * s, tree.w - 32 * s, 40 * s}, pal::faint);
     }
-    if (a.ui.button("lv_new", {tree.x + 12 * s, tree.bottom() - 60 * s, tree.w - 24 * s, 48 * s}, "+ Nouveau niveau", Style::Normal, true, 16)) action = "newlevel";
+    const float lw = lsel ? (tree.w - 32 * s) / 2 : tree.w - 24 * s;
+    if (a.ui.button("lv_new", {tree.x + 12 * s, tree.bottom() - 60 * s, lw, 48 * s}, "+ Nouveau niveau", Style::Normal, true, lsel ? 14 : 16)) action = "newlevel";
+    // The selected level in one file, with its puzzles (level_export), to send.
+    if (lsel && a.ui.button("lv_export", {tree.x + 20 * s + lw, tree.bottom() - 60 * s, lw, 48 * s}, "Exporter le niveau", Style::Normal, !lsel->puzzles.empty(), 14)) {
+        action = "exportlevel";
+        action_level = lsel->id;
+    }
 
     // ── middle: brushes and board ──
     const char* names[8] = {"Libre", "Trou", "Noir", "Blanc", "Case", "D\xC3\xA9" "cor", "Cible", "Roi"};
@@ -14281,9 +14465,34 @@ void scene_editor(App& a) {
     }
     for (auto& [purpose, path] : a.in.files) {
         // A puzzle file: chosen in the import dialog (editor_new_dialog), or dropped on the window.
-        const bool json_file = fs::path(path).extension() == ".json";
-        if (purpose == "puzzle-import" || (purpose == "drop" && json_file)) {
-            auto r = puzzle_import(fs::path(path));
+        const std::string ext = fs::path(path).extension().string();
+        const bool received = purpose == "puzzle-import" || purpose == "drop";
+        if (received && ext == ".zip") {   // a level
+            int skipped = 0;
+            auto r = level_import(fs::path(path), skipped);
+            if (auto* err = std::get_if<std::string>(&r)) { a.notify(*err); continue; }
+            const Level& l = std::get<Level>(r);
+            register_art_sprites(a.sprites);
+            a.reload_puzzles();
+            a.themes = load_themes(g_paths.assets / "themes");
+            if (const Puzzle* first = a.find_puzzle(l.puzzles.front())) editor_open(a, Puzzle(*first), l.id);
+            ed.open_levels.insert(l.id);
+            ed.level_selected = l.id;
+            a.notify(tr("Niveau import\xC3\xA9 : ") + l.name + strf(" (%zu puzzles)", l.puzzles.size())
+                     + (skipped ? trf(", {} fichier(s) laiss\xC3\xA9(s) de c\xC3\xB4t\xC3\xA9", skipped) : ""));
+            continue;
+        }
+        if (purpose == "level-export") {
+            for (const Level& l : a.levels) {
+                if (l.id != ed.export_level) continue;
+                std::vector<Puzzle> list;
+                for (const auto& id : l.puzzles) if (const Puzzle* q = a.find_puzzle(id)) list.push_back(*q);
+                a.notify((write_file(fs::path(path), level_export(l, list)) ? tr("Niveau export\xC3\xA9 : ") : tr("Impossible d'\xC3\xA9" "crire ")) + path);
+            }
+            continue;
+        }
+        if (received && (ext == ".json" || purpose == "puzzle-import")) {
+            auto r = puzzle_import(load_json(fs::path(path)));
             if (auto* err = std::get_if<std::string>(&r)) { a.notify(*err); continue; }
             Puzzle imported = std::get<Puzzle>(r);
             register_art_sprites(a.sprites);   // the pieces drawn that it brought ("art:<id>")
@@ -14305,7 +14514,7 @@ void scene_editor(App& a) {
     // An image given to the editor (dialog or dropped on the window): the puzzle's background.
     for (auto& [purpose, path] : a.in.files) {
         if (purpose == "dialog-error") { a.notify("Pas de s\xC3\xA9lecteur de fichiers ici : glissez le fichier sur la fen\xC3\xAAtre."); continue; }
-        if (purpose == "drop" && fs::path(path).extension() == ".json") continue;   // a puzzle, above
+        if (purpose == "drop" && (fs::path(path).extension() == ".json" || fs::path(path).extension() == ".zip")) continue;   // a puzzle or a level, above
         if (purpose != "puzzle-background" && purpose != "drop") continue;
         std::string name = a.import_image(path, "backgrounds");
         if (!name.empty()) { p.background = name; a.notify(tr("Image de fond : ") + name + tr(" (copi\xC3\xA9" "e dans assets/backgrounds)")); }
@@ -14387,6 +14596,18 @@ void scene_editor(App& a) {
                 if (j >= 0 && j < int(a.levels.size())) { std::swap(a.levels[i], a.levels[j]); save_level_order(a.levels); }
                 break;
             }
+    } else if (action == "exportlevel") {
+        if (editor_dirty(a) && !p.id.empty()) editor_save(a);
+        for (const Level& l : a.levels) {
+            if (l.id != action_level) continue;
+            std::string problem;   // the first puzzle that cannot be played
+            for (const auto& id : l.puzzles)
+                if (const Puzzle* q = a.find_puzzle(id); q && problem.empty())
+                    if (const std::string why = puzzle_problem(*q); !why.empty()) problem = q->name + " : " + tr(why);
+            if (!problem.empty()) { a.notify(tr("\xC3\x80 corriger avant d'exporter le niveau : ") + problem); break; }
+            ed.export_level = l.id;
+            a.choose_level_export(slug(l.name) + ".zip");
+        }
     } else if (action == "newlevel") {
         Level l;
         save_level(l);
@@ -15547,8 +15768,30 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[]) {
         if (!job->details.empty()) std::printf("%s\n", job->details.c_str());
         return SDL_APP_SUCCESS;
     }
+    if (const std::string id = arg_value(argc, argv, "--export-level"); !id.empty()) {
+        const std::string out = arg_value(argc, argv, "--out", "level.zip");
+        for (const Level& l : load_levels()) {
+            if (l.id != id) continue;
+            std::vector<Puzzle> list;
+            for (const auto& pid : l.puzzles)
+                if (json j = load_json(g_paths.assets / "puzzles" / (pid + ".json")); j.is_object()) list.push_back(puzzle_from_json(j, pid));
+            const bool ok = write_file(out, level_export(l, list));
+            std::fprintf(stderr, ok ? "exported %s to %s\n" : "cannot write %s to %s\n", id.c_str(), out.c_str());
+            return ok ? SDL_APP_SUCCESS : SDL_APP_FAILURE;
+        }
+        std::fprintf(stderr, "no level %s\n", id.c_str());
+        return SDL_APP_FAILURE;
+    }
+    if (const std::string file = arg_value(argc, argv, "--import-level"); !file.empty()) {
+        int skipped = 0;
+        auto r = level_import(fs::path(file), skipped);
+        if (auto* err = std::get_if<std::string>(&r)) { std::fprintf(stderr, "%s\n", err->c_str()); return SDL_APP_FAILURE; }
+        const Level& l = std::get<Level>(r);
+        std::fprintf(stderr, "imported as assets/levels/%s.json: %zu puzzles, %d files left out\n", l.id.c_str(), l.puzzles.size(), skipped);
+        return SDL_APP_SUCCESS;
+    }
     if (!arg_value(argc, argv, "--import-puzzle").empty()) {
-        auto r = puzzle_import(fs::path(arg_value(argc, argv, "--import-puzzle")));
+        auto r = puzzle_import(load_json(fs::path(arg_value(argc, argv, "--import-puzzle"))));
         if (auto* err = std::get_if<std::string>(&r)) { std::fprintf(stderr, "%s\n", err->c_str()); return SDL_APP_FAILURE; }
         std::fprintf(stderr, "imported as assets/puzzles/%s.json\n", std::get<Puzzle>(r).id.c_str());
         return SDL_APP_SUCCESS;

@@ -14,7 +14,7 @@ Say what you did, what you expected and what happened. A screenshot helps a lot.
 ## Send a puzzle
 
 1. In the editor, click **Verify** to check that your puzzle can be solved, and play it once.
-2. Click **Export**. You get a single `.json` file, with the drawings and the board it uses.
+2. Click **Export**. You get a single `.json` file, with the drawings and the board it uses. For a whole level, click **Export the level**: you get a `.zip` file with its name, holding all its puzzles.
 3. Open the form and drag the file into it.
 
 [Send a puzzle](https://github.com/lascar-pacagi/Yolah/issues/new?template=puzzle.yml)

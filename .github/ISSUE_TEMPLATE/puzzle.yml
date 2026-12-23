@@ -5,12 +5,12 @@ labels: [puzzle]
 body:
   - type: markdown
     attributes:
-      value: "In the editor, click **Verify**, play your puzzle once, then click **Export**. You can write in English or in French."
+      value: "In the editor, click **Verify**, play your puzzle once, then click **Export** (or **Export the level** for all the puzzles of a level). You can write in English or in French."
   - type: textarea
     id: file
     attributes:
       label: The puzzle
-      description: Drag the exported .json file here. A screenshot is welcome too.
+      description: Drag the exported file here (.json for a puzzle, .zip for a level). A screenshot is welcome too.
     validations: { required: true }
   - type: input
     id: author

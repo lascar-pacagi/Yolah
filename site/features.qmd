@@ -3,17 +3,17 @@ title: "The application"
 description: "Opponents, boards, lessons, analysis, and a look inside the AIs."
 ---
 
-The application is in English and in French. You switch at the top right of the menu. The first version is not published yet: see [how to download and launch it](download.qmd).
+The application is in English and in French. You switch at the top right of the menu.
 
 ## Play
 
-Play against an AI or against a friend on the same computer, or watch two AIs play each other. You choose the time they have for each move, and you can give either side a handicap: up to three of its pieces shut in from the start.
+Play against an AI or against a friend on the same computer, or watch two AIs play each other. You choose the time they have for each move, and you can give either side a handicap.
 
 During a game you can ask for a hint, take back moves, show an evaluation bar, or follow the analysis of the strongest minimax player. These aids lower [your Exploit](score.qmd).
 
 ![Minimax NNUE dev in the stained glass set.](img/game-stained-glass.webp){fig-alt="The stained glass board: seraphs against figurines, holes like broken glass."}
 
-## Twelve opponents
+## Fourteen opponents
 
 | AI | How it plays | Elo |
 |---|---|---|
@@ -32,11 +32,13 @@ During a game you can ask for a hint, take back moves, show an evaluation bar, o
 
 The Elo values compare these AIs with each other.
 
+Two other AIs have their own ground: the exact solver in [the puzzles](puzzles.qmd), and the Perfect player on [Baby Yolah](#baby-yolah).
+
 ## Understand an AI
 
-Each AI has its own course: the idea, the pseudo-code, animations, and how it descends from the previous ones.
+Each AI of the table has a short presentation of how it works (the details are in [the book](book.qmd)): the idea, the pseudo-code, animations, and how it descends from the previous ones.
 
-![The course on Minimax NNUE dev.](img/course.webp){fig-alt="A chapter on minimax, with an animated search tree."}
+![The presentation of Minimax NNUE dev.](img/course.webp){fig-alt="A chapter on minimax, with an animated search tree."}
 
 ## Learn to play
 
@@ -44,14 +46,14 @@ Nine short lessons on the board teach the rules and the first ideas: room, zones
 
 ## Campaign, powers and puzzles
 
-[The campaign](campaign.qmd) takes you through all the opponents and unlocks the powers. [The puzzles](puzzles.qmd) come with an editor and an exact solver.
+[The campaign](campaign.qmd) takes you through the twelve AIs of the table and unlocks the powers. A puzzle editor lets you create [your own puzzles](puzzles.qmd).
 
 ## Eighteen boards
 
-Wood, marble, space, sea ice, origami, stained glass: each board has its scenery and its holes, and many have their own set of figurines, with one character per AI.
+Wood, marble, space, sea ice, origami, stained glass: each board has its own scenery, and many have their own set of figurines, with one character per AI.
 
 ![Some of the boards.](img/themes.webp){fig-alt="The screen that lists the boards and the pieces."}
 
 ## Baby Yolah
 
-A smaller Yolah on 6 × 6 squares, for shorter games.
+A smaller Yolah on 6 × 6 squares, for shorter games. With an optimal player.

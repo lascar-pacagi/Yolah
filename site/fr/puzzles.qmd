@@ -19,7 +19,7 @@ Une cible peut n'appartenir qu'à un seul camp. C'est alors un mur pour l'autre.
 
 ## L'adversaire
 
-L'auteur du puzzle le choisit. Ce peut être une des IA, ou le solveur exact, qui calcule la suite de la partie jusqu'au bout et ne se trompe pas.
+L'auteur du puzzle le choisit. Ce peut être une des IA, ou le solveur exact, qui calcule la suite de la partie jusqu'au bout et qui ne fait pas d'erreur, mais qui ne peut pas être lancé sur des positions trop ouvertes (trop de possibilités).
 
 ## Indices et médailles
 
@@ -31,7 +31,7 @@ Le bouton Indice montre les bons coups. Quand vous terminez un niveau, vous rece
 | Argent | au plus un pour deux puzzles |
 | Bronze | plus |
 
-Seul votre meilleur essai de chaque puzzle compte : vous pouvez donc revenir chercher l'or.
+Les indices comptent jusqu'à votre première réussite du puzzle. Le rejouer ensuite ne change plus la médaille.
 
 ## Inventer les vôtres
 
@@ -39,4 +39,4 @@ Seul votre meilleur essai de chaque puzzle compte : vous pouvez donc revenir che
 
 L'éditeur vous permet de peindre les trous, les pions et les cibles, de choisir l'objectif, l'adversaire et l'aspect du plateau. **Vérifier** lance le solveur exact sur votre position : il vous dit si le puzzle peut être résolu, et avec quelle précision il faut jouer. Sur un plateau très ouvert, la preuve peut être longue.
 
-**Exporter** crée ensuite un seul fichier. [Envoyez-le-moi](contribute.qmd#envoyer-un-puzzle) : je l'ajouterai peut-être à l'application.
+**Exporter** crée ensuite un seul fichier. **Exporter le niveau** crée un fichier zip au nom du niveau, avec tous ses puzzles. [Envoyez-les-nous](contribute.qmd#envoyer-un-puzzle) : nous les ajouterons peut-être à l'application.
