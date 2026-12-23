@@ -20,7 +20,7 @@ Ces fichiers ne se compilent pas seuls : la référence reste `app/yolah_app.cpp
 | `04_pouvoirs.cpp` | `@@POWERS` | une règle qui change en cours de partie, des animations en séquence |
 | `05_campagne.cpp` | `@@SCENE_CAMPAIGN` | progression, récompenses, sauvegarde |
 | `06_effets.cpp` | `@@FX` | particules, effets différés, célébrations |
-| `07_chargement.cpp` | `@@ART` | charger sans attendre : priorités, budget par image |
+| `07_chargement.cpp` | `@@ART` | charger ce qui se voit, un peu en avance : files entre fils, budget par image, cache |
 
 La documentation HTML de l'application (`doc/yolah_app.html`, en anglais)
 présente les mêmes sujets de plus haut ; ces fichiers en sont le détail ligne

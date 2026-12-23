@@ -167,12 +167,14 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
 
     // 2. Les tâches de fond. Les fils d'IA abandonnés (partie quittée pendant
     //    qu'une IA réfléchit) sont « enterrés » dans le Graveyard et rejoints ici
-    //    quand ils ont fini (03_ia.cpp). Les dessins encore en chargement sont
-    //    envoyés à la carte graphique pendant ~4 ms (07_chargement.cpp). Les
+    //    quand ils ont fini (03_ia.cpp). Les dessins du plateau choisi sont
+    //    demandés, et ceux qui sont décodés sont envoyés à la carte graphique
+    //    pendant ~4 ms (07_chargement.cpp). Les
     //    fichiers choisis dans une boîte de dialogue (qui répond depuis un autre
     //    fil) sont récupérés.
     g_graveyard.reap();
-    pump_arts(0.004);
+    a->prefetch_board();
+    const bool arts_done = pump_arts(0.004);
     a->in.files = a->take_files();
 
     // 3. Effacer. Une scène qui serait sortie entre draw::clip(&boîte) et
@@ -287,7 +289,7 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
     // par seconde au lieu de 60. L'œil ne voit pas la différence sur des
     // figurines qui s'animent à 8–20 images/s, mais le processeur et le GPU
     // travaillent deux fois moins (ventilateurs, batterie).
-    const bool calm = (a->scene == Scene::Menu || a->scene == Scene::Setup || a->scene == Scene::Themes || a->scene == Scene::Puzzles)
+    const bool calm = arts_done && (a->scene == Scene::Menu || a->scene == Scene::Setup || a->scene == Scene::Themes || a->scene == Scene::Puzzles)
                       && a->course.empty() && a->fx.empty() && a->time - a->last_input > 1.0 && a->time - a->scene_t0 > 0.5;
     if (calm) {
         // On attend le temps qu'il reste pour faire 1/30 s, moins 12 ms : la
@@ -299,6 +301,10 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
 
     // 6. Afficher : l'image dessinée « en coulisse » (double tampon) devient
     //    visible d'un coup, jamais à moitié dessinée.
+    // Fenêtre réduite, ou cachée derrière une autre : 10 images/s, pour que la
+    // partie continue. (L'affichage n'attend peut-être plus l'écran : sans cette
+    // pause, la boucle tournerait à plein régime.)
+    if (a->frames_left < 0 && (SDL_GetWindowFlags(a->window) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN | SDL_WINDOW_OCCLUDED))) SDL_Delay(100);
     SDL_RenderPresent(a->renderer);
 
     // 7. Les fronts ne valent que pour UNE image : on les remet à zéro. Les
@@ -321,7 +327,7 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
 // qu'ils utilisent. Un fil qui survivrait à l'objet qu'il lit planterait le
 // programme à la fermeture — le genre de bogue qui n'arrive « qu'une fois sur
 // cent ».
-void SDL_AppQuit(void* appstate, SDL_AppResult) {
+void SDL_AppQuit(void* appstate, SDL_AppResult result) {
     App* a = static_cast<App*>(appstate);
     if (!a) return;
     if (a->screenshot.empty()) a->save_settings();       // réglages, campagne, records (les tests n'y touchent pas)
@@ -342,7 +348,7 @@ void SDL_AppQuit(void* appstate, SDL_AppResult) {
     // la fenêtre. On vide d'abord les tampons d'écriture (cout, cerr, stdio).
     // Les captures d'écran (tests) gardent l'arrêt complet ci-dessous, qui
     // vérifie à chaque essai que tout s'arrête bien dans l'ordre.
-    if (a->screenshot.empty()) { std::cout.flush(); std::cerr.flush(); std::fflush(nullptr); std::_Exit(0); }
+    if (a->screenshot.empty()) { std::cout.flush(); std::cerr.flush(); std::fflush(nullptr); std::_Exit(result == SDL_APP_FAILURE); }
     a->audio.close();                                    // le son d'abord : son fil lit nos échantillons
     // Le son démarre dans un fil à lui (Audio::open) : un serveur de son qui ne
     // répond pas fait attendre SDL 30 s avant d'abandonner, et la fenêtre ne doit
