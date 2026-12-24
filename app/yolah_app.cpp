@@ -78,6 +78,7 @@
 //   --scene studio        the workshop (--tab 1: the boards; --art ID: open a drawing)
 //   --black ID --white ID players of the game scene (human or an AI id)
 //   --plies N             random moves played before the game scene starts
+//   --moves "a1a2 h1f3"   moves played when the game scene starts, listed in its panel
 //   --hint                show the hint (game scene)
 //   --tab N               tab of the game scene (0 moves, 1 analysis, 2 AI)
 //   --mouse X,Y           the mouse at that point (to show a hover)
@@ -173,7 +174,7 @@ namespace yapp {
 constexpr float DESIGN_W = 1600.0f;
 constexpr float DESIGN_H = 900.0f;
 constexpr const char* APP_NAME = "Yolah";
-constexpr const char* APP_VERSION = "0.1";
+constexpr const char* APP_VERSION = "1.0";
 
 #ifndef YOLAH_APP_ASSETS
 #define YOLAH_APP_ASSETS "assets"
@@ -1513,7 +1514,7 @@ public:
                       // the pseudo-code and formulas of the AI courses (only the fonts that have them: the others draw '?')
                       0x3B1, 0x3B2, 0x3B5, 0x3BC, 0x3B7, 0x3C0, 0x3C4, 0x3BB, 0x3C0, 0x3C3, 0x394, 0x3A3, 0x2200, 0x2208, 0x2211, 0x221A, 0x221E,
                       0x2260, 0x2264, 0x2265, 0x2227, 0x2228, 0x22C5, 0x2016, 0x2500, 0x2502, 0x251C, 0x2514, 0x25CF, 0x25CB,
-                      0x2080, 0x2081, 0x2082, 0x2083, 0x1D62, 0x2C7C, 0x23F8, 0x27F2, 0x2193, 0x21BB})
+                      0x2080, 0x2081, 0x2082, 0x2083, 0x2084, 0x2074, 0x2076, 0x2207, 0x16B, 0x1D62, 0x2C7C, 0x23F8, 0x27F2, 0x2193, 0x21BB})
             if (std::find(codepoints_.begin(), codepoints_.end(), c) == codepoints_.end()) codepoints_.push_back(c);
         return true;
     }
@@ -7376,11 +7377,16 @@ struct App {
     std::map<std::string, float> course_clock; // the clock of each animation
     float course_t_offset = 0;                 // tests: the animations start this many seconds in
     std::string course_seek;                   // tests: scroll to this animation
+    // Step by step: an animation gives, while it is drawn, the times at which its steps start
+    // (course::steps) and its period. A step played alone stops just before the next one.
+    struct CourseSteps { std::vector<float> at; float period = 0; } course_steps;   // of the animation drawn last
+    std::map<std::string, float> course_stop;  // the clock at which an animation played by one step pauses
     void open_course(const std::string& id) {
         course = id;
         course_scroll = course_target = 0;
         course_clock.clear();
         course_paused.clear();
+        course_stop.clear();
     }
     struct Picker {
         bool open = false;
@@ -8337,7 +8343,17 @@ float smooth(float x) { x = clamp01(x); return x * x * (3 - 2 * x); }
 void label(App& a, const std::string& s, V2 p, Rgba c, float size = 14, Font f = Font::Regular, Align al = Align::Left) {
     a.text.draw(f, size * a.s, s, p, c, al);
 }
+// The coordinates of a small board: the letters of the files under it, the ranks on its left.
+void coords(App& a, Box b, float alpha = 1) {
+    const float q = b.w / 8, size = std::clamp(q / a.s * 0.36f, 9.0f, 12.0f);
+    for (int i = 0; i < 8; i++) {
+        label(a, std::string(1, char('a' + i)), {b.x + (i + 0.5f) * q, b.bottom() + 5 * a.s}, with_alpha(pal::dim, alpha), size, Font::Regular, Align::Center);
+        label(a, std::string(1, char('8' - i)), {b.x - 13 * a.s, b.y + (i + 0.5f) * q - size * 0.65f * a.s}, with_alpha(pal::dim, alpha), size, Font::Regular, Align::Center);
+    }
+}
 // A caption box in the corner of an animation (the step being shown).
+// The steps of the animation being drawn: the start of each (the first is 0), and the period.
+void steps(App& a, std::vector<float> at, float period) { a.course_steps = {std::move(at), period}; }
 void step_title(App& a, Box b, const std::string& s, float alpha = 1) {
     float fs = 15 * a.s, w = a.text.width(Font::Bold, fs, s) + 24 * a.s;
     Box r{b.x + 12 * a.s, b.y + 10 * a.s, w, 28 * a.s};
@@ -8376,17 +8392,22 @@ void anim_random(App& a, Box b, float t) {
     const float P = 7;
     int loop = int(t / P);
     t = std::fmod(t, P);
+    steps(a, {0, 1.5f, 3, 5}, P);
     auto mv = legal(y0);
-    float side = std::min(b.h - 30 * a.s, b.w * 0.5f);
-    Box bd{b.x + 30 * a.s, b.y + (b.h - side) / 2 + 10 * a.s, side - 20 * a.s, side - 20 * a.s};
+    const float side = std::min(b.h - 72 * a.s, b.w * 0.45f);
+    Box bd{b.x + 34 * a.s, b.y + 48 * a.s, side, side};
     int pick = int((loop * 7919u + 3) % mv.size());
     Yolah y = y0;
     if (t > 5.0f) y.play(mv[pick]);
     mini_board(bd, y);
+    coords(a, bd);
     float q = bd.w / 8;
     const bool black = y0.current_player() == BLACK;
+    // the draw: the moves go by, slower and slower, down to the chosen one
+    const float u = phase(t, 3.0f, 4.6f);
+    const int shown = u >= 1 ? pick : int((loop * 7919u + 3 + int(40 * (1 - (1 - u) * (1 - u)))) % mv.size());
     if (t < 1.5f) {
-        step_title(a, b, "1. Mes pions");
+        step_title(a, b, "1. Nos pi\xC3\xA8" "ces");
         uint64_t mine = y0.bitboard(y0.current_player());
         for (int s = 0; s < 64; s++)
             if (mine >> s & 1) draw::ring(mini_c(bd, s), q * 0.45f, 3 * a.s, with_alpha(pal::accent, 0.5f + 0.5f * std::sin(t * 6)));
@@ -8396,12 +8417,10 @@ void anim_random(App& a, Box b, float t) {
         for (size_t i = 0; i < mv.size(); i++) move_arrow(bd, mv[i], with_alpha(pal::accent2, 0.55f * k), 0.06f);
     } else if (t < 5.0f) {
         step_title(a, b, "3. Tirage au sort");
-        float u = phase(t, 3.0f, 4.6f);
-        int shown = u >= 1 ? pick : int((loop * 7919u + 3 + int(40 * (1 - (1 - u) * (1 - u)))) % mv.size());
         for (size_t i = 0; i < mv.size(); i++) move_arrow(bd, mv[i], with_alpha(pal::accent2, 0.18f), 0.05f);
         move_arrow(bd, mv[shown], u >= 1 ? pal::accent : with_alpha(pal::accent2, 0.9f), 0.13f);
     } else {
-        step_title(a, b, "4. Je le joue : +1 point");
+        step_title(a, b, "4. Nous le jouons : +1 point");
         draw::ring(mini_c(bd, mv[pick].to_sq()), q * 0.45f, 3 * a.s, pal::accent);
     }
     // Right: the pseudo-random choice, as numbers.
@@ -8411,9 +8430,9 @@ void anim_random(App& a, Box b, float t) {
     label(a, strf("coups = %zu coups l\xC3\xA9gaux", mv.size()), {x, yy}, pal::text, 15, Font::Mono);
     yy += 26 * a.s;
     if (t >= 3.0f) {
-        label(a, strf("i = hasard() mod %zu = %d", mv.size(), pick), {x, yy}, pal::text, 15, Font::Mono);
+        label(a, strf("i = hasard() mod %zu = %d", mv.size(), shown), {x, yy}, pal::text, 15, Font::Mono);
         yy += 26 * a.s;
-        label(a, tr("jouer coups[i] = ") + sq_name(mv[pick].from_sq()) + "\xE2\x86\x92" + sq_name(mv[pick].to_sq()), {x, yy}, pal::accent, 15, Font::Mono);
+        label(a, tr("jouer coups[i] = ") + sq_name(mv[shown].from_sq()) + "\xE2\x86\x92" + sq_name(mv[shown].to_sq()), {x, yy}, u >= 1 ? pal::accent : pal::accent2, 15, Font::Mono);
     }
 }
 
@@ -8462,8 +8481,18 @@ void anim_monte_carlo(App& a, Box b, float t) {
     const float SLOW = 3.2f, T0 = 1.2f, T1 = T0 + 3 * SLOW, T2 = T1 + 5.0f, P = T2 + 3.0f;
     t = std::fmod(t, P);
     float side = std::min(b.h - 40 * a.s, b.w * 0.42f);
-    Box bd{b.x + 24 * a.s, b.y + 46 * a.s, side - 20 * a.s, side - 20 * a.s};
+    Box bd{b.x + 34 * a.s, b.y + 46 * a.s, side - 28 * a.s, side - 28 * a.s};
     const size_t n = d.moves.size();
+    // the steps: each move of the playouts shown, then their result
+    std::vector<float> at{0};
+    for (int k = 0; k < 3; k++) {
+        const size_t len = d.shown[k].size();
+        for (size_t i = 0; i < len; i++) at.push_back(T0 + (k + 0.75f * i / len) * SLOW);
+        at.push_back(T0 + (k + 0.755f) * SLOW);
+    }
+    at.push_back(T1);
+    at.push_back(T2);
+    steps(a, at, P);
     // how many playouts of each move are counted at time t
     std::vector<int> counted(n, 0);
     Yolah shown = d.pos;
@@ -8483,18 +8512,19 @@ void anim_monte_carlo(App& a, Box b, float t) {
         if (u > 0.78f) {
             float r = d.results[k][0];
             label(a, r > 0 ? strf("gagn\xC3\xA9" "e de %d points", int(r)) : r < 0 ? strf("perdue de %d points", int(-r)) : std::string("nulle"),
-                  {bd.center().x, bd.bottom() + 8 * a.s}, r > 0 ? pal::good : r < 0 ? pal::bad : pal::dim, 15, Font::Bold, Align::Center);
+                  {bd.center().x, bd.bottom() + 20 * a.s}, r > 0 ? pal::good : r < 0 ? pal::bad : pal::dim, 15, Font::Bold, Align::Center);
         }
     } else if (t < T2) {
         float u = smooth(phase(t, T1, T2));
         title = "Et ainsi de suite, des milliers de fois...";
         for (size_t i = 0; i < n; i++) counted[i] = std::max(i < 3 ? 1 : 0, int(u * d.results[i].size()));
     } else {
-        title = "On joue le coup au meilleur \xC3\xA9" "cart de points moyen";
+        title = "Nous jouons le coup au meilleur \xC3\xA9" "cart de points moyen";
         for (size_t i = 0; i < n; i++) counted[i] = int(d.results[i].size());
     }
     step_title(a, b, title);
     mini_board(bd, shown);
+    coords(a, bd);
     // bars
     float x = bd.right() + 36 * a.s, w = b.right() - x - 30 * a.s, rh = std::min(44 * a.s, (b.h - 70 * a.s) / n);
     int best = 0;
@@ -8573,7 +8603,7 @@ int mm_value(const std::vector<TNode>& t, int n) {
     return v;
 }
 void level_labels(App& a, Box b, const std::vector<TNode>& t, int depth_max) {
-    const char* names[4] = {"MAX (moi)", "MIN (lui)", "MAX (moi)", "feuilles : h(position)"};
+    const char* names[4] = {"MAX (nous)", "MIN (l'adversaire)", "MAX (nous)", "feuilles : h(position)"};
     for (int d = 0; d <= depth_max; d++) {
         float y = b.y + b.h * (d + 0.5f) / (depth_max + 1);
         label(a, names[std::min(d, 3)], {b.x + 8 * a.s, y - 8 * a.s}, d % 2 == 0 ? C_BLACK : C_WHITE, 13, Font::Bold);
@@ -8591,11 +8621,14 @@ void anim_minimax(App& a, Box b, float t) {
         for (size_t i = 0; i < tr.size(); i++) if (tr[i].depth == d) order.push_back(int(i));
     const float T0 = 1.5f, STEP = 0.7f, P = T0 + order.size() * STEP + 4.0f;
     t = std::fmod(t, P);
+    std::vector<float> at{0};
+    for (size_t k = 0; k <= order.size(); k++) at.push_back(T0 + k * STEP);
+    steps(a, at, P);
     std::vector<float> shown(tr.size(), 0);
     for (size_t i = 0; i < tr.size(); i++) if (tr[i].kids.empty()) shown[i] = phase(t, 0, T0);
     for (size_t k = 0; k < order.size(); k++) shown[order[k]] = phase(t, T0 + k * STEP, T0 + k * STEP + 0.3f);
     bool done = t > T0 + order.size() * STEP;
-    step_title(a, b, t < T0 ? "Les feuilles sont \xC3\xA9valu\xC3\xA9" "es par l'heuristique" : !done ? "On remonte : MAX prend le plus grand, MIN le plus petit" : "Valeur de la racine : 7, on joue le troisi\xC3\xA8me coup");
+    step_title(a, b, t < T0 ? "Les feuilles sont \xC3\xA9valu\xC3\xA9" "es par l'heuristique" : !done ? "Nous remontons : MAX prend le plus grand, MIN le plus petit" : "Valeur de la racine : 7, nous jouons le troisi\xC3\xA8me coup");
     // the best path once done
     std::vector<bool> best(tr.size(), false);
     if (done) {
@@ -8654,6 +8687,9 @@ void anim_alphabeta(App& a, Box b, float t) {
     ab_trace(tr, 0, -99, 99, ev, val, pruned_by);
     const float STEP = 0.55f, P = ev.size() * STEP + 4.5f;
     t = std::fmod(t, P);
+    std::vector<float> at;
+    for (size_t k = 0; k <= ev.size(); k++) at.push_back(k * STEP);
+    steps(a, at, P);
     int cur = std::min(int(t / STEP), int(ev.size()) - 1);
     bool done = t > ev.size() * STEP;
     // 0 unseen, 1 entered, 2 valued (its last event, the value, is reached)
@@ -8787,6 +8823,12 @@ void anim_mcts(App& a, Box b, float t) {
     for (size_t i = 0; i < d.it.size(); i++) total += dur(i);
     const float P = total + 4.0f;
     t = std::fmod(t, P);
+    std::vector<float> at;   // the four phases of each iteration, then the move played
+    float start = 0;
+    for (size_t i = 0; i < d.it.size(); start += dur(i++))
+        for (float u : {0.0f, 0.3f, 0.45f, 0.7f}) at.push_back(start + u * dur(i));
+    at.push_back(total);
+    steps(a, at, P);
     size_t k = 0;
     float t0 = 0;
     while (k < d.it.size() && t >= t0 + dur(k)) { t0 += dur(k); k++; }
@@ -8812,7 +8854,7 @@ void anim_mcts(App& a, Box b, float t) {
         a.text.draw(Font::Bold, 14 * a.s, names[i], {r.x + 11 * a.s, r.y + 6 * a.s}, on ? hex(0x1a1206) : pal::dim);
         lx += w + 8 * a.s;
     }
-    label(a, done ? strf("%zu it\xC3\xA9rations : on joue le coup le plus visit\xC3\xA9", d.it.size()) : strf("it\xC3\xA9ration %zu", k + 1),
+    label(a, done ? strf("%zu it\xC3\xA9rations : nous jouons le coup le plus visit\xC3\xA9", d.it.size()) : strf("it\xC3\xA9ration %zu", k + 1),
           {lx + 10 * a.s, b.y + 17 * a.s}, pal::dim, 14);
     // which nodes exist, which labels
     int exist = before ? before->created : 1;
@@ -8880,7 +8922,6 @@ void anim_mcts(App& a, Box b, float t) {
     label(a, "bleu : exploitation    orange : exploration", {pnl.x + 14 * a.s, pnl.bottom() - 26 * a.s}, pal::faint, 12);
 }
 
-// ── basic minimax heuristic: what it measures on a position ──
 int king_dist_fill(uint64_t from, uint64_t free, int out[64]) {   // BFS by king steps through free squares
     for (int i = 0; i < 64; i++) out[i] = 99;
     std::vector<int> q;
@@ -8898,79 +8939,547 @@ int king_dist_fill(uint64_t from, uint64_t free, int out[64]) {   // BFS by king
     }
     return 0;
 }
-void anim_heuristic(App& a, Box b, float t) {
-    static Yolah y = sample_position(23, 18, 8, 14);
-    const float P = 16;
-    t = std::fmod(t, P);
-    int f = int(t / 4);
-    float side = std::min(b.h - 60 * a.s, b.w * 0.45f);
-    Box bd{b.x + 24 * a.s, b.y + 50 * a.s, side - 10 * a.s, side - 10 * a.s};
-    mini_board(bd, y);
-    float q = bd.w / 8;
-    uint64_t bl = y.bitboard(BLACK), wh = y.bitboard(WHITE), free = y.free_squares();
-    int vb = 0, vw = 0;
-    const char* titles[4] = {"Mobilit\xC3\xA9 : le nombre de coups", "Premier arriv\xC3\xA9 : les cases o\xC3\xB9 j'arrive avant lui",
-                             "Libert\xC3\xA9 : les cases libres autour de chaque pion", "Bloqu\xC3\xA9 : un pion qui ne peut plus bouger"};
-    step_title(a, b, titles[f]);
-    float k = smooth(phase(std::fmod(t, 4), 0, 0.8f));
-    if (f == 0) {
-        for (int side_ : {BLACK, WHITE}) {
-            Yolah yy = y;
+// ── the heuristic of the minimax: its eight features, on a position ──
+// The numbers and the weights are those of player/heuristic.cpp. The animation shows the features
+// one after the other; the lab lets the reader change the board and see each contribution.
+constexpr int NB_FEATURES = 8;
+const char* const FEATURE_NAMES[NB_FEATURES] = {"Blocage", "Mobilit\xC3\xA9", "Connexit\xC3\xA9 des pi\xC3\xA8" "ces", "Connexit\xC3\xA9 du camp",
+                                                "Territoire", "Cases exclusives", "Influence", "Libert\xC3\xA9"};
+const char* const FEATURE_TITLES[NB_FEATURES] = {
+    "Blocage : un camp n'a plus aucun coup",
+    "Mobilit\xC3\xA9 : le nombre de coups possibles",
+    "Connexit\xC3\xA9 des pi\xC3\xA8" "ces : les cases libres reli\xC3\xA9" "es \xC3\xA0 chaque pi\xC3\xA8" "ce, additionn\xC3\xA9" "es",
+    "Connexit\xC3\xA9 du camp : les m\xC3\xAAmes cases, compt\xC3\xA9" "es une seule fois",
+    "Territoire : les cases que l'adversaire ne peut plus atteindre",
+    "Cases exclusives : un seul camp peut y aller en un coup",
+    "Influence : les cases dont un camp est le plus proche, pas \xC3\xA0 pas",
+    "Libert\xC3\xA9 : les cases libres autour de chaque pi\xC3\xA8" "ce"};
+const char* const PHASE_NAMES[3] = {"ouverture", "milieu", "fin"};
+// The first weight of each feature (the opening's; the next two are the middle's and the end's).
+const int FEATURE_WEIGHT[NB_FEATURES] = {heuristic::NO_MOVE_WEIGHT, heuristic::NB_MOVES_OPENING_WEIGHT, heuristic::CONNECTIVITY_OPENING_WEIGHT,
+                                         heuristic::CONNECTIVITY_SET_OPENING_WEIGHT, heuristic::ALONE_OPENING_WEIGHT, heuristic::FIRST_OPENING_WEIGHT,
+                                         heuristic::INFLUENCE_OPENING_WEIGHT, heuristic::FREEDOM_0_OPENING_WEIGTH};
+
+struct Features {
+    int phase = 0;                    // 0 opening, 1 middle, 2 end
+    int n[NB_FEATURES][2] = {};       // the count of each side (0 Black, 1 White); not used by "Liberté"
+    float part[NB_FEATURES] = {};     // the contribution to h, seen from Black
+    float h = 0;
+    uint64_t zone[NB_FEATURES][2] = {};   // the squares counted, for those drawn as zones
+};
+std::vector<int> squares_of(uint64_t bb) {
+    std::vector<int> v;
+    for (; bb; bb &= bb - 1) v.push_back(std::countr_zero(bb));
+    return v;
+}
+int liberties(int sq, uint64_t free) { return std::popcount(AROUND[sq] & free); }
+
+Features measure(const Yolah& y) {
+    Features F;
+    const uint64_t side[2] = {y.bitboard(BLACK), y.bitboard(WHITE)}, free = y.free_squares();
+    const int nfree = std::popcount(free);
+    F.phase = nfree <= int(heuristic::END_GAME) ? 2 : nfree <= int(heuristic::MIDDLE_GAME) ? 1 : 0;
+    Yolah::MoveList ml[2];
+    y.moves(uint8_t(BLACK), ml[0]);
+    y.moves(uint8_t(WHITE), ml[1]);
+    const auto [first_b, first_w] = heuristic::first(ml[0], ml[1]);
+    const auto [infl_b, infl_w] = heuristic::influence(y);
+    const uint64_t first[2] = {first_b, first_w}, infl[2] = {infl_b, infl_w};
+    float freedom[2] = {};
+    for (int c = 0; c < 2; c++) {
+        const uint8_t player = c == 0 ? BLACK : WHITE;
+        F.n[0][c] = ml[c][0] == Move::none();
+        F.n[1][c] = int(ml[c].size());
+        F.n[2][c] = heuristic::connectivity(player, y);
+        F.zone[3][c] = heuristic::floodfill(side[c], free);
+        F.n[3][c] = std::popcount(F.zone[3][c]);
+        const uint64_t other = heuristic::floodfill(side[1 - c], free);
+        for (int sq : squares_of(side[c]))
+            if (uint64_t z = heuristic::floodfill(1ULL << sq, free); !(z & other)) F.zone[4][c] |= z;
+        F.n[4][c] = heuristic::alone(player, y);
+        F.zone[5][c] = first[c] & free;
+        F.n[5][c] = std::popcount(first[c]);
+        F.zone[6][c] = infl[c] & free;
+        F.n[6][c] = std::popcount(F.zone[6][c]);
+        for (int sq : squares_of(side[c])) freedom[c] += float(heuristic::WEIGHTS[FEATURE_WEIGHT[7] + 9 * F.phase + liberties(sq, free)]);
+    }
+    for (int f = 0; f < NB_FEATURES; f++) {
+        F.part[f] = f == 7 ? freedom[0] - freedom[1]
+                           : float(heuristic::WEIGHTS[FEATURE_WEIGHT[f] + (f == 0 ? 0 : F.phase)]) * float(F.n[f][0] - F.n[f][1]);
+        F.h += F.part[f];
+    }
+    F.h = std::clamp(F.h, float(heuristic::MIN_VALUE), float(heuristic::MAX_VALUE));
+    return F;
+}
+
+// The feature f drawn on the board; t: seconds since it is shown (the zones spread).
+void draw_feature(App& a, Box bd, const Yolah& y, const Features& F, int f, float t) {
+    const float q = bd.w / 8, k = smooth(phase(t, 0, 0.8f));
+    const uint64_t side[2] = {y.bitboard(BLACK), y.bitboard(WHITE)}, free = y.free_squares();
+    const Rgba col[2] = {C_BLACK, C_WHITE}, both = hex(0x9aa6b6);
+    auto badge = [&](int s, int n, Rgba c) {
+        V2 p = mini_c(bd, s) + V2{q * 0.3f, -q * 0.3f};
+        draw::circle(p, q * 0.23f, with_alpha(c, k));
+        a.text.draw(Font::Bold, q * 0.28f, std::to_string(n), {p.x, p.y - q * 0.17f}, with_alpha(hex(0x0b0f16), k), Align::Center);
+    };
+    auto tint = [&](uint64_t bb, Rgba c) { for (int s : squares_of(bb)) draw::rect(mini_sq(bd, s).inset(2), with_alpha(c, 0.5f * k)); };
+    for (int c = 0; c < 2; c++) {
+        if (f == 0) {
+            for (int s : squares_of(side[c])) {
+                V2 p = mini_c(bd, s);
+                if (liberties(s, free) > 0) { draw::ring(p, q * 0.42f, 3 * a.s, with_alpha(C_GOOD, k)); continue; }
+                for (int d : {-1, 1}) draw::line(p + V2{-q * 0.3f, -d * q * 0.3f}, p + V2{q * 0.3f, d * q * 0.3f}, 4 * a.s, with_alpha(C_BAD, k));
+            }
+        } else if (f == 1) {
             Yolah::MoveList ml;
-            yy.moves(uint8_t(side_), ml);
-            for (size_t i = 0; i < ml.size(); i++) {
-                draw::circle(mini_c(bd, ml[i].to_sq()) + V2{(side_ == BLACK ? -1 : 1) * q * 0.15f, 0}, q * 0.11f, with_alpha(side_ == BLACK ? C_BLACK : C_WHITE, k));
-            }
-            (side_ == BLACK ? vb : vw) = int(ml.size());
+            y.moves(uint8_t(c == 0 ? BLACK : WHITE), ml);
+            for (size_t i = 0; i < ml.size(); i++)
+                if (ml[i] != Move::none()) draw::circle(mini_c(bd, ml[i].to_sq()) + V2{(c == 0 ? -1 : 1) * q * 0.15f, 0}, q * 0.11f, with_alpha(col[c], k));
+        } else if (f == 2) {   // the region of one piece after the other, and the count of each
+            const auto v = squares_of(side[0] | side[1]);
+            const int s0 = v[size_t(t / 0.55f) % v.size()];
+            if (side[c] >> s0 & 1) { tint(heuristic::floodfill(1ULL << s0, free), col[c]); draw::ring(mini_c(bd, s0), q * 0.42f, 3 * a.s, col[c]); }
+            for (int s : squares_of(side[c])) badge(s, std::popcount(heuristic::floodfill(1ULL << s, free)), col[c]);
+        } else if (f == 6) {
+            int dist[64];
+            king_dist_fill(side[c], free, dist);
+            for (int s : squares_of(F.zone[6][c])) if (dist[s] <= int(t / 0.4f)) draw::rect(mini_sq(bd, s).inset(2), with_alpha(col[c], 0.5f));
+        } else if (f == 7) {
+            for (int s : squares_of(side[c])) badge(s, liberties(s, free), col[c]);
+        } else {
+            tint(F.zone[f][c] & ~F.zone[f][1 - c], col[c]);
         }
-    } else if (f == 1) {
-        int db[64], dw[64];
-        king_dist_fill(bl, free, db);
-        king_dist_fill(wh, free, dw);
-        int wave = int(std::fmod(t, 4) / 0.45f);
-        for (int s = 0; s < 64; s++) {
-            if (!(free >> s & 1)) continue;
-            int m = std::min(db[s], dw[s]);
-            if (m > wave || m >= 99) continue;
-            Rgba c = db[s] < dw[s] ? C_BLACK : dw[s] < db[s] ? C_WHITE : hex(0x9aa6b6);
-            draw::rect(mini_sq(bd, s).inset(2), with_alpha(c, 0.45f));
-            if (db[s] < dw[s]) vb++; else if (dw[s] < db[s]) vw++;
+    }
+    if (f == 3) tint(F.zone[3][0] & F.zone[3][1], both);
+}
+std::string signed_int(float v) { const int n = int(std::lround(v)); return n == 0 ? "0" : strf("%+d", n); }
+
+// A position of the middle game where every feature but the first has something to show.
+const Yolah& heuristic_position() {
+    static const Yolah y = [] {
+        for (uint32_t seed = 1; seed < 4000; seed++) {
+            Yolah p = sample_position(seed, 24 + int(seed % 10), 6, 30);
+            const Features F = measure(p);
+            bool stuck = false;
+            for (int s : squares_of(p.bitboard(BLACK) | p.bitboard(WHITE))) stuck |= liberties(s, p.free_squares()) == 0;
+            if (F.phase == 1 && stuck && !F.n[0][0] && !F.n[0][1] && F.n[4][0] + F.n[4][1] >= 2 && F.n[4][0] != F.n[4][1]
+                && F.n[3][0] != F.n[3][1] && F.n[5][0] > 0 && F.n[5][1] > 0) return p;
         }
-    } else if (f == 2) {
-        for (int s = 0; s < 64; s++) {
-            if (!((bl | wh) >> s & 1)) continue;
-            int lib = 0;
-            for (int df = -1; df <= 1; df++) for (int dr = -1; dr <= 1; dr++) {
-                int ff = sq_file(s) + df, r = sq_rank(s) + dr;
-                if ((df || dr) && ff >= 0 && ff < 8 && r >= 0 && r < 8 && (free >> (r * 8 + ff) & 1)) lib++;
-            }
-            (bl >> s & 1 ? vb : vw) += lib;
-            V2 c = mini_c(bd, s) + V2{q * 0.3f, -q * 0.3f};
-            draw::circle(c, q * 0.2f, with_alpha(lib == 0 ? C_BAD : bl >> s & 1 ? C_BLACK : C_WHITE, k));
-            a.text.draw(Font::Bold, q * 0.26f, std::to_string(lib), {c.x, c.y - q * 0.16f}, with_alpha(hex(0x0b0f16), k), Align::Center);
-        }
-    } else {
-        for (int s = 0; s < 64; s++) {
-            if (!((bl | wh) >> s & 1)) continue;
-            bool stuck = true;   // it slides like a queen: stuck when no neighbouring square is free
-            for (int df = -1; df <= 1; df++) for (int dr = -1; dr <= 1; dr++) {
-                int ff = sq_file(s) + df, r = sq_rank(s) + dr;
-                if ((df || dr) && ff >= 0 && ff < 8 && r >= 0 && r < 8 && (free >> (r * 8 + ff) & 1)) stuck = false;
-            }
-            if (stuck) {
-                (bl >> s & 1 ? vb : vw)++;
-                V2 c = mini_c(bd, s);
-                draw::line(c + V2{-q * 0.3f, -q * 0.3f}, c + V2{q * 0.3f, q * 0.3f}, 4 * a.s, with_alpha(C_BAD, k));
-                draw::line(c + V2{-q * 0.3f, q * 0.3f}, c + V2{q * 0.3f, -q * 0.3f}, 4 * a.s, with_alpha(C_BAD, k));
+        return Yolah();
+    }();
+    return y;
+}
+
+void anim_heuristic(App& a, Box b, float t) {
+    const Yolah& y = heuristic_position();
+    static const Features F = measure(y);
+    const float STEP = 5.5f;
+    const int f = int(t / STEP) % NB_FEATURES;
+    std::vector<float> at;
+    for (int k = 0; k < NB_FEATURES; k++) at.push_back(k * STEP);
+    steps(a, at, NB_FEATURES * STEP);
+    const float side = std::min(b.h - 60 * a.s, b.w * 0.45f) - 10 * a.s;
+    Box bd{b.x + 34 * a.s, b.y + 50 * a.s, side, side};
+    mini_board(bd, y);
+    coords(a, bd);
+    draw_feature(a, bd, y, F, f, std::fmod(t, STEP));
+    step_title(a, b, FEATURE_TITLES[f]);
+    const float x = bd.right() + 36 * a.s, y0 = bd.y + 4 * a.s, w = b.right() - 24 * a.s - x;
+    if (f != 7) {
+        label(a, strf("Noirs  : %d", F.n[f][0]), {x, y0}, C_BLACK, 18, Font::Bold);
+        label(a, strf("Blancs : %d", F.n[f][1]), {x + w * 0.45f, y0}, C_WHITE, 18, Font::Bold);
+    } else label(a, "Un poids pour chaque nombre, de 0 \xC3\xA0 8 :", {x, y0}, pal::text, 16, Font::Bold);
+    // the weights: a line per phase, the one of the position lit
+    label(a, f == 0 ? "poids, le m\xC3\xAAme dans les trois phases" : "poids appris pour chaque phase", {x, y0 + 38 * a.s}, pal::dim, 14);
+    const float rh = 44 * a.s, y1 = y0 + 66 * a.s;
+    for (int p = 0; p < (f == 0 ? 1 : 3); p++) {
+        const bool on = f == 0 || p == F.phase;
+        const float ry = y1 + p * rh, bx = x + 86 * a.s, bw = w - 86 * a.s;
+        if (f != 0) label(a, PHASE_NAMES[p], {x, ry + 8 * a.s}, on ? pal::accent : pal::dim, 15, on ? Font::Bold : Font::Regular);
+        const int nw = f == 7 ? 9 : 1;
+        for (int i = 0; i < nw; i++) {
+            const float v = float(heuristic::WEIGHTS[FEATURE_WEIGHT[f] + p * nw + i]);
+            const Rgba c = with_alpha(v >= 0 ? pal::good : pal::bad, on ? 0.95f : 0.35f);
+            if (f == 7) {   // nine small bars, up or down
+                const float cw = bw / 9, h = std::abs(v) / 1100 * rh * 0.46f, mid = ry + rh * 0.42f;
+                draw::rect({bx + i * cw + 2 * a.s, v >= 0 ? mid - h : mid, cw - 4 * a.s, std::max(h, 1.0f)}, c);
+                if (p == 2) label(a, std::to_string(i), {bx + (i + 0.5f) * cw, ry + rh}, pal::dim, 13, Font::Mono, Align::Center);
+            } else {
+                draw::round_box({bx, ry + 8 * a.s, std::max(3 * a.s, std::abs(v) / 1100 * (bw - 70 * a.s)), 18 * a.s}, 4 * a.s, c);
+                label(a, signed_int(v), {bx + std::abs(v) / 1100 * (bw - 70 * a.s) + 10 * a.s, ry + 8 * a.s}, on ? pal::text : pal::dim, 14, Font::Mono);
             }
         }
     }
-    float x = bd.right() + 36 * a.s, yy0 = bd.y + 10 * a.s;
-    label(a, strf("Noirs  : %d", vb), {x, yy0}, C_BLACK, 18, Font::Bold);
-    label(a, strf("Blancs : %d", vw), {x, yy0 + 30 * a.s}, C_WHITE, 18, Font::Bold);
-    label(a, "h = \xCE\xA3 poids(phase) \xC3\x97 (f(moi) \xE2\x88\x92 f(lui))", {x, yy0 + 90 * a.s}, pal::text, 15, Font::Mono);
-    label(a, "les poids sont appris (m\xC3\xA9thode CEM)", {x, yy0 + 118 * a.s}, pal::dim, 14);
-    for (int i = 0; i < 4; i++) draw::circle({x + i * 18 * a.s, yy0 + 160 * a.s}, 5 * a.s, i == f ? pal::accent : hex(0xffffff, 40));
+    const float y2 = y1 + 3 * rh + 26 * a.s;
+    const std::string part = signed_int(F.part[f]);
+    if (f == 7) label(a, strf("ici, les Noirs moins les Blancs : %s", part.c_str()), {x, y2}, pal::text, 15, Font::Bold);
+    else label(a, strf("ici : %s \xC3\x97 (%d \xE2\x88\x92 %d) = %s", strf("%+.1f", float(heuristic::WEIGHTS[FEATURE_WEIGHT[f] + (f == 0 ? 0 : F.phase)])).c_str(),
+                       F.n[f][0], F.n[f][1], part.c_str()), {x, y2}, pal::text, 15, Font::Bold);
+    for (int i = 0; i < NB_FEATURES; i++) draw::circle({x + (6 + i * 18) * a.s, y2 + 40 * a.s}, 5 * a.s, i == f ? pal::accent : hex(0xffffff, 40));
+}
+
+// A board that the reader changes with the mouse, shared by the labs: the pieces are dragged, a
+// click on a square makes or fills a hole.
+struct BoardLab {
+    Yolah y;
+    Box bd{};
+    int over = -1;    // the square under the mouse
+    int from = -1;    // the piece being dragged
+    float bottom = 0; // the top of the buttons, under the board
+
+    // The mouse and the buttons. first: the position to start from, when the lab (re)starts.
+    void edit(App& a, Box b, const std::string& id, const Yolah* first, bool turn_button) {
+        if (first) { y = *first; from = -1; }
+        const float side = std::min(b.h - 116 * a.s, b.w * 0.42f);
+        bd = {b.x + 34 * a.s, b.y + 46 * a.s, side, side};
+        over = -1;
+        for (int s = 0; s < 64; s++) if (mini_sq(bd, s).contains(a.in.mouse)) over = s;
+        uint64_t bl = y.bitboard(BLACK), wh = y.bitboard(WHITE), holes = y.empty_bitboard();
+        if (over >= 0) a.ui.hovering = true;
+        if (a.in.pressed && over >= 0) {
+            if (has(bl | wh)) from = over;
+            else holes ^= 1ULL << over;
+        }
+        if (from >= 0 && !a.in.down) {   // dropped: on a free square, the piece moves
+            if (over >= 0 && !has(bl | wh | holes)) (bl >> from & 1 ? bl : wh) ^= 1ULL << from | 1ULL << over;
+            from = -1;
+        }
+        int turn = y.current_player();
+        const int nb = turn_button ? 3 : 2;
+        const float gap = 8 * a.s, bw = (side - (nb - 1) * gap) / nb;
+        bottom = bd.bottom() + 26 * a.s;   // under the letters of the files
+        auto button = [&](int i, const char* name, const char* text) {
+            return a.ui.button(id + name, {bd.x + i * (bw + gap), bottom, bw, 34 * a.s}, text, Style::Ghost, true, turn_button ? 13 : 14);
+        };
+        if (turn_button && button(2, "_turn", turn == BLACK ? "Trait : Noirs" : "Trait : Blancs")) turn = 1 - turn;
+        y.set_state(bl, wh, holes, 0, 0, uint16_t(turn == BLACK ? 0 : 1));
+        if (button(0, "_start", "D\xC3\xA9" "but de partie")) y = Yolah();
+        if (button(1, "_random", "Au hasard")) {
+            static uint32_t seed = 0;
+            seed++;
+            y = sample_position(seed * 31, 6 + int(seed * 17 % 38), 1, 75);
+        }
+        step_title(a, b, "Glisse une pi\xC3\xA8" "ce, ou clique sur une case pour faire ou boucher un trou");
+    }
+    bool has(uint64_t bb) const { return over >= 0 && (bb >> over & 1); }
+    void draw_board(App& a) const {
+        const uint64_t held = from >= 0 ? 1ULL << from : 0;
+        mini_board(bd, y.bitboard(BLACK) & ~held, y.bitboard(WHITE) & ~held, y.empty_bitboard());
+        coords(a, bd);
+    }
+    void draw_held(App& a) const {
+        if (from < 0) return;
+        const bool black = y.bitboard(BLACK) >> from & 1;
+        if (over >= 0) draw::round_frame(mini_sq(bd, over).inset(2), 4 * a.s, 2 * a.s, !has(y.free_squares()) && over != from ? C_BAD : C_GOOD);
+        draw::circle(a.in.mouse, bd.w / 8 * 0.4f, black ? hex(0x5a6272) : hex(0xffffff), black ? hex(0x16191f) : hex(0xc9c2b4));
+    }
+};
+
+// The lab: the reader drags the pieces and digs holes; the heuristic follows. t = 0 (the restart
+// button): the first position again.
+void lab_heuristic(App& a, Box b, float t) {
+    static BoardLab B;
+    static int shown = -1;         // the feature under the mouse...
+    static double shown_t0 = 0;    // ... and since when
+    B.edit(a, b, "lab", t == 0 ? &heuristic_position() : nullptr, false);
+    const Box bd = B.bd;
+    const Yolah& y = B.y;
+    const uint64_t bl = y.bitboard(BLACK), wh = y.bitboard(WHITE);
+    const float by = B.bottom;
+    const V2 m = a.in.mouse;
+    const Features F = measure(y);
+    // the table: a line per feature
+    const float x = bd.right() + 26 * a.s, w = b.right() - 16 * a.s - x, rh = (bd.h - 26 * a.s) / (NB_FEATURES + 1);
+    const float cb = x + w * 0.44f, cw = x + w * 0.56f, cp = x + w * 0.70f, mid = x + w * 0.86f, half = w * 0.13f;
+    label(a, "Noirs", {cb, bd.y}, C_BLACK, 13, Font::Bold, Align::Right);
+    label(a, "Blancs", {cw, bd.y}, C_WHITE, 13, Font::Bold, Align::Right);
+    label(a, strf("poids (%s)", tr(PHASE_NAMES[F.phase]).c_str()), {cp + 4 * a.s, bd.y}, pal::dim, 12, Font::Regular, Align::Right);
+    label(a, "contribution", {mid, bd.y}, pal::dim, 12, Font::Regular, Align::Center);
+    int hover = -1;
+    for (int f = 0; f < NB_FEATURES; f++) {
+        Box r{x - 8 * a.s, bd.y + 24 * a.s + f * rh, w + 12 * a.s, rh};
+        const float ty = r.y + rh / 2 - 9 * a.s;
+        if (r.contains(m)) { hover = f; draw::round_box(r, 6 * a.s, hex(0xffffff, 22)); }
+        label(a, FEATURE_NAMES[f], {x, ty}, pal::text, 14, Font::Bold);
+        if (f == 7) {
+            for (int c = 0; c < 2; c++) {
+                std::string l;
+                for (int s : squares_of(c == 0 ? bl : wh)) l += (l.empty() ? "" : " ") + std::to_string(liberties(s, y.free_squares()));
+                label(a, l, {c == 0 ? cb : cw, ty}, c == 0 ? C_BLACK : C_WHITE, 12, Font::Mono, Align::Right);
+            }
+            label(a, "par pi\xC3\xA8" "ce", {cp, ty}, pal::dim, 12, Font::Regular, Align::Right);
+        } else {
+            label(a, std::to_string(F.n[f][0]), {cb, ty}, C_BLACK, 14, Font::Mono, Align::Right);
+            label(a, std::to_string(F.n[f][1]), {cw, ty}, C_WHITE, 14, Font::Mono, Align::Right);
+            label(a, signed_int(float(heuristic::WEIGHTS[FEATURE_WEIGHT[f] + (f == 0 ? 0 : F.phase)])), {cp, ty}, pal::dim, 14, Font::Mono, Align::Right);
+        }
+        const float len = std::min(1.0f, std::abs(F.part[f]) / 6000) * half;   // towards Black (left) or White (right)
+        draw::rect({F.part[f] > 0 ? mid - len : mid, r.y + rh * 0.62f, len, rh * 0.2f}, F.part[f] > 0 ? C_BLACK : C_WHITE);
+        draw::rect({mid - 0.5f * a.s, r.y + rh * 0.55f, a.s, rh * 0.34f}, hex(0xffffff, 90));
+        label(a, signed_int(F.part[f]), {mid, r.y + rh * 0.06f}, pal::text, 13, Font::Mono, Align::Center);
+    }
+    const float ty = bd.y + 24 * a.s + NB_FEATURES * rh + 6 * a.s;
+    draw::rect({x, ty - 3 * a.s, w, a.s}, hex(0xffffff, 60));
+    label(a, strf("h = %s", signed_int(F.h).c_str()), {mid, ty + 2 * a.s}, F.h > 0 ? C_BLACK : F.h < 0 ? C_WHITE : pal::text, 18, Font::Bold, Align::Center);
+    label(a, F.h > 0 ? "Les Noirs sont mieux" : F.h < 0 ? "Les Blancs sont mieux" : "Position \xC3\xA9quilibr\xC3\xA9" "e", {x, ty + 4 * a.s}, pal::text, 15, Font::Bold);
+    label(a, strf("%d cases libres", std::popcount(y.free_squares())), {x, by + 8 * a.s}, pal::dim, 14);
+    label(a, "Passe la souris sur une ligne pour la voir sur le plateau", {b.right() - 16 * a.s, by + 8 * a.s}, pal::faint, 13, Font::Regular, Align::Right);
+    if (hover != shown) { shown = hover; shown_t0 = a.time; }
+    // the board, and the feature under the mouse
+    B.draw_board(a);
+    if (shown >= 0) draw_feature(a, bd, y, F, shown, float(a.time - shown_t0));
+    B.draw_held(a);
+}
+
+// ── the labs of the NNUEs: the network's opinion on a position the reader changes ──
+// The networks themselves (nnue/), read from the players' weights at the first use; every value is
+// seen from Black, between −1 and 1.
+struct NetOpinion {
+    float value = 0;
+    float p[3] = {};                                // Black wins, draw, White wins (first network)
+    int head = 0, set = 0;                          // the phase of the dev's network, from 0
+    std::vector<std::pair<Move, float>> moves[2];   // the moves of each side, the best first, with the value after
+};
+struct NetLab {
+    std::unique_ptr<NNUE_Persp> dev;
+    std::unique_ptr<NNUE_Quantized> first;
+    std::string error;
+    BoardLab board;
+    Yolah balanced;           // start()
+    NetOpinion op;
+    uint64_t key[4] = {};     // the position of `op`
+
+    void load(App& a, bool persp) {
+        if (dev || first || !error.empty()) return;
+        try {
+            const std::string file = resolve_engine_path(a.ai(persp ? "dev" : "nnue193")->config.at("weights").get<std::string>()).string();
+            if (persp) dev = std::make_unique<NNUE_Persp>(file);
+            else first = std::make_unique<NNUE_Quantized>(file);
+        } catch (const std::exception& e) { error = e.what(); }
+    }
+    float value(const Yolah& y, float* p = nullptr) const {
+        if (dev) {
+            static NNUE_Persp::Accumulator acc;
+            dev->init(y, acc);
+            return (y.current_player() == BLACK ? 1 : -1) * dev->value(acc, y);
+        }
+        static NNUE_Quantized::Accumulator acc;
+        first->init(y, acc);
+        const auto [b, d, w] = first->output(acc);
+        if (p) { p[0] = b; p[1] = d; p[2] = w; }
+        return b - w;
+    }
+    // The first position: a middle game that the network finds balanced.
+    const Yolah& start() {
+        if (balanced.nb_plies() > 0) return balanced;
+        for (uint32_t seed = 1; seed < 300; seed++) {
+            balanced = sample_position(seed * 101, 18, 12, 40);
+            if (std::abs(value(balanced)) < 0.1f) break;
+        }
+        return balanced;
+    }
+    void think() {
+        const Yolah& y = board.y;
+        const uint64_t now[4] = {y.bitboard(BLACK), y.bitboard(WHITE), y.empty_bitboard(), uint64_t(y.current_player()) + 1};
+        if (std::equal(now, now + 4, key)) return;
+        std::copy(now, now + 4, key);
+        op = {};
+        op.value = value(y, op.p);
+        if (dev) { op.head = dev->bucket(y); op.set = dev->fc1_bucket(now[2]); }
+        for (int c = 0; c < 2; c++) {
+            Yolah z;
+            z.set_state(now[0], now[1], now[2], 0, 0, uint16_t(c == 0 ? BLACK : WHITE));
+            for (Move m : legal(z)) {
+                Yolah after = z;
+                after.play(m);
+                op.moves[c].push_back({m, value(after)});
+            }
+            std::stable_sort(op.moves[c].begin(), op.moves[c].end(), [&](auto& u, auto& v) { return c == 0 ? u.second > v.second : u.second < v.second; });
+        }
+    }
+};
+
+void lab_nnue(App& a, Box b, float t, bool persp) {
+    static NetLab labs[2];
+    NetLab& L = labs[persp];
+    L.load(a, persp);
+    if (!L.error.empty()) { a.text.paragraph(Font::Regular, 15 * a.s, L.error, {b.x + 20 * a.s, b.y + 20 * a.s, b.w - 40 * a.s, b.h}, pal::bad); return; }
+    BoardLab& B = L.board;
+    B.edit(a, b, persp ? "net" : "net193", t == 0 ? &L.start() : nullptr, true);
+    L.think();
+    const NetOpinion& O = L.op;
+    const Yolah& y = B.y;
+    const Box bd = B.bd;
+    const float q = bd.w / 8, x = bd.right() + 30 * a.s, w = b.right() - 20 * a.s - x;
+    auto colour = [](float v) { return v > 0 ? C_BLACK : v < 0 ? C_WHITE : pal::text; };
+    // a bar from the middle: to the left for Black, to the right for White
+    auto bar = [&](Box r, float v) {
+        const float mid = r.center().x, len = std::min(1.0f, std::abs(v)) * r.w / 2;
+        draw::round_box(r, 3 * a.s, hex(0xffffff, 18));
+        draw::rect({v > 0 ? mid - len : mid, r.y, len, r.h}, colour(v));
+        draw::rect({mid - a.s, r.y - 2 * a.s, 2 * a.s, r.h + 4 * a.s}, hex(0xffffff, 120));
+    };
+    // the value
+    label(a, "Le r\xC3\xA9seau pense :", {x, bd.y}, pal::text, 16, Font::Bold);
+    label(a, strf("%+.2f", O.value), {x + w, bd.y - 4 * a.s}, colour(O.value), 22, Font::Bold, Align::Right);
+    float yy = bd.y + 32 * a.s;
+    if (persp) {
+        bar({x, yy, w, 14 * a.s}, O.value);
+        label(a, "+1 : les Noirs gagnent", {x, yy + 20 * a.s}, C_BLACK, 12);
+        label(a, "\xE2\x88\x92" "1 : les Blancs gagnent", {x + w, yy + 20 * a.s}, C_WHITE, 12, Font::Regular, Align::Right);
+        yy += 42 * a.s;
+        label(a, strf("T\xC3\xAAte %d sur %d, premi\xC3\xA8re couche %d sur %d", O.head + 1, L.dev->k, O.set + 1, L.dev->fc1_buckets), {x, yy}, pal::dim, 13);
+        yy += 30 * a.s;
+    } else {
+        const char* names[3] = {"Noirs", "nul", "Blancs"};
+        const Rgba cols[3] = {C_BLACK, hex(0x9aa6b6), C_WHITE};
+        for (int i = 0; i < 3; i++, yy += 22 * a.s) {
+            label(a, names[i], {x, yy - 2 * a.s}, cols[i], 13, Font::Bold);
+            draw::round_box({x + 60 * a.s, yy, w - 110 * a.s, 14 * a.s}, 3 * a.s, hex(0xffffff, 18));
+            draw::round_box({x + 60 * a.s, yy, std::max(2.0f, O.p[i] * (w - 110 * a.s)), 14 * a.s}, 3 * a.s, cols[i]);
+            label(a, strf("%d %%", int(std::lround(100 * O.p[i]))), {x + w, yy - 2 * a.s}, pal::text, 13, Font::Mono, Align::Right);
+        }
+        yy += 6 * a.s;
+    }
+    // its favourite moves, each judged by one evaluation
+    const int turn = y.current_player() == BLACK ? 0 : 1;
+    label(a, turn == 0 ? "Ses coups pr\xC3\xA9" "f\xC3\xA9r\xC3\xA9s pour les Noirs, sans recherche :" : "Ses coups pr\xC3\xA9" "f\xC3\xA9r\xC3\xA9s pour les Blancs, sans recherche :", {x, yy}, pal::text, 14, Font::Bold);
+    yy += 26 * a.s;
+    const float rh = std::min(28 * a.s, (bd.bottom() - yy) / 5);
+    Move pointed = Move::none();
+    for (size_t i = 0; i < 5 && i < O.moves[turn].size(); i++, yy += rh) {
+        const auto& [m, v] = O.moves[turn][i];
+        Box r{x - 8 * a.s, yy, w + 16 * a.s, rh};
+        if (r.contains(a.in.mouse)) { pointed = m; draw::round_box(r, 6 * a.s, hex(0xffffff, 22)); }
+        label(a, move_name(m), {x, yy + 4 * a.s}, pal::text, 14, Font::Mono);
+        bar({x + 80 * a.s, yy + rh / 2 - 5 * a.s, w - 140 * a.s, 10 * a.s}, v);
+        label(a, strf("%+.2f", v), {x + w, yy + 4 * a.s}, colour(v), 14, Font::Mono, Align::Right);
+    }
+    if (O.moves[turn].empty()) label(a, "Aucun coup : ce camp passe", {x, yy + 4 * a.s}, pal::dim, 14);
+    // the board: the squares its moves reach (those of the piece under the mouse, or of the side to
+    // move), with the best value found there; the greener, the better for that side
+    B.draw_board(a);
+    const bool on_piece = B.from < 0 && B.has(y.bitboard(BLACK) | y.bitboard(WHITE));
+    if (pointed != Move::none()) move_arrow(bd, pointed, pal::accent);
+    else if (B.from < 0) {
+        const auto& moves = O.moves[on_piece ? (B.has(y.bitboard(BLACK)) ? 0 : 1) : turn];
+        uint64_t seen = 0;
+        for (auto& [m, v] : moves) {   // the best first
+            if ((on_piece && m.from_sq() != B.over) || (seen >> m.to_sq() & 1)) continue;
+            seen |= 1ULL << m.to_sq();
+            const float best = moves.front().second, worst = moves.back().second;
+            const float good = best == worst ? 1 : (v - worst) / (best - worst);
+            draw::rect(mini_sq(bd, m.to_sq()).inset(2), with_alpha(pal::good, 0.05f + 0.6f * good * good));
+            const V2 c = mini_c(bd, m.to_sq());
+            a.text.draw(Font::Bold, q * 0.3f, signed_int(100 * v), {c.x, c.y - q * 0.19f}, pal::text, Align::Center);
+        }
+    }
+    B.draw_held(a);
+    label(a, on_piece ? "Sur le plateau : la valeur apr\xC3\xA8s chaque coup de cette pi\xC3\xA8" "ce, en centi\xC3\xA8mes"
+                      : "Sur le plateau : la valeur apr\xC3\xA8s le meilleur coup vers chaque case, en centi\xC3\xA8mes", {x, B.bottom}, pal::dim, 13);
+    label(a, "Passe la souris sur une pi\xC3\xA8" "ce ou sur un coup", {x, B.bottom + 18 * a.s}, pal::faint, 13);
+}
+void lab_nnue_dev(App& a, Box b, float t) { lab_nnue(a, b, t, true); }
+void lab_nnue_first(App& a, Box b, float t) { lab_nnue(a, b, t, false); }
+
+// ── the end of the game when the board is cut: each side counts its own moves ──
+// The longest sequence of moves of the pieces of one side, alone in their zones (a depth-first
+// search: the zones shown are small). first: the move to play now.
+int longest(uint64_t pieces, uint64_t holes, Move& first, std::map<std::pair<uint64_t, uint64_t>, std::pair<int, Move>>& seen) {
+    if (auto it = seen.find({pieces, holes}); it != seen.end()) { first = it->second.second; return it->second.first; }
+    int best = 0;
+    first = Move::none();
+    for (int s : squares_of(pieces))
+        for (int df = -1; df <= 1; df++) for (int dr = -1; dr <= 1; dr++) {
+            if (!df && !dr) continue;
+            for (int f = sq_file(s) + df, r = sq_rank(s) + dr; f >= 0 && f < 8 && r >= 0 && r < 8; f += df, r += dr) {
+                const int to = r * 8 + f;
+                if ((pieces | holes) >> to & 1) break;
+                Move next = Move::none();
+                const int n = 1 + longest((pieces ^ 1ULL << s) | 1ULL << to, holes | 1ULL << s, next, seen);
+                if (n > best) { best = n; first = Move(Square(s), Square(to)); }
+            }
+        }
+    seen[{pieces, holes}] = {best, first};
+    return best;
+}
+void anim_split(App& a, Box b, float t) {
+    struct Film { std::vector<Yolah> pos; std::vector<Move> moves; int left[2] = {}; };   // the positions, and the moves between them
+    static const Film film = [] {
+        Film F;
+        for (uint32_t seed = 1; seed < 6000 && F.pos.empty(); seed++) {
+            std::mt19937 rng(seed);
+            Yolah y;
+            while (!y.game_over()) {
+                const uint64_t free = y.free_squares(), bl = y.bitboard(BLACK), wh = y.bitboard(WHITE);
+                const uint64_t zb = heuristic::floodfill(bl, free), zw = heuristic::floodfill(wh, free);
+                if (!(zb & zw)) {   // cut: kept if there are enough moves to show, and not too many
+                    const int nb = std::popcount(zb), nw = std::popcount(zw);
+                    if (nb < 5 || nw < 5 || nb > 9 || nw > 9) break;
+                    std::map<std::pair<uint64_t, uint64_t>, std::pair<int, Move>> seen;
+                    Move m;
+                    F.left[0] = longest(bl, ~(free | bl), m, seen);
+                    F.left[1] = longest(wh, ~(free | wh), m, seen);
+                    if (F.left[0] < 4 || F.left[1] < 4 || F.left[0] == F.left[1]) break;
+                    F.pos.push_back(y);
+                    while (!y.game_over()) {
+                        const uint64_t us = y.bitboard(y.current_player());
+                        longest(us, ~(y.free_squares() | us), m, seen);
+                        y.play(m);
+                        if (m != Move::none()) { F.moves.push_back(m); F.pos.push_back(y); }
+                    }
+                    break;
+                }
+                auto mv = legal(y);
+                y.play(mv.empty() ? Move::none() : mv[rng() % mv.size()]);
+            }
+        }
+        return F;
+    }();
+    if (film.pos.empty()) return;
+    const float INTRO = 3.5f, STEP = 0.8f, END = 4;
+    const int n = int(film.moves.size());
+    t = std::fmod(t, INTRO + n * STEP + END);
+    std::vector<float> at{0};
+    for (int k = 0; k <= n; k++) at.push_back(INTRO + k * STEP);
+    steps(a, at, INTRO + n * STEP + END);
+    const int played = std::clamp(int((t - INTRO) / STEP) + (t >= INTRO ? 1 : 0), 0, n);
+    const Yolah& y = film.pos[played];
+    const float side = std::min(b.h - 60 * a.s, b.w * 0.45f) - 10 * a.s;
+    Box bd{b.x + 34 * a.s, b.y + 50 * a.s, side, side};
+    mini_board(bd, y);
+    coords(a, bd);
+    const uint64_t free = y.free_squares();
+    const Rgba col[2] = {C_BLACK, C_WHITE};
+    int done[2] = {};
+    for (int i = 0; i < played; i++) done[film.pos[i].bitboard(BLACK) >> film.moves[i].from_sq() & 1 ? 0 : 1]++;
+    for (int c = 0; c < 2; c++)
+        for (int s : squares_of(heuristic::floodfill(y.bitboard(c == 0 ? BLACK : WHITE), free)))
+            draw::rect(mini_sq(bd, s).inset(2), with_alpha(col[c], 0.45f * smooth(phase(t, 0.3f, 1.3f))));
+    if (played > 0 && played <= n && t < INTRO + n * STEP) move_arrow(bd, film.moves[played - 1], pal::accent);
+    step_title(a, b, t < INTRO ? "Aucune case libre n'est atteinte par les deux camps" : played < n || t < INTRO + n * STEP ? "Chacun joue dans ses zones, le plus longtemps possible" : "Le score final \xC3\xA9tait connu d'avance");
+    // the moves of each side: one cell per move, filled when it is played
+    const float x = bd.right() + 36 * a.s, w = b.right() - 24 * a.s - x;
+    float yy = bd.y + 6 * a.s;
+    for (int c = 0; c < 2; c++, yy += 78 * a.s) {
+        label(a, strf(c == 0 ? "Coups restants des Noirs : %d" : "Coups restants des Blancs : %d", film.left[c] - done[c]), {x, yy}, col[c], 16, Font::Bold);
+        const float cw = std::min(34 * a.s, w / film.left[c]);
+        for (int i = 0; i < film.left[c]; i++) {
+            Box r{x + i * cw, yy + 28 * a.s, cw - 5 * a.s, 22 * a.s};
+            draw::round_box(r, 4 * a.s, i < done[c] ? with_alpha(col[c], 0.9f) : hex(0xffffff, 28));
+            label(a, std::to_string(i + 1), {r.center().x, r.y + 3 * a.s}, i < done[c] ? hex(0x0b0f16) : pal::dim, 12, Font::Bold, Align::Center);
+        }
+    }
+    // current score + a − b, seen from Black
+    const int now = film.pos[0].score(uint8_t(BLACK)), total = now + film.left[0] - film.left[1];
+    const std::string names[4] = {"score actuel", "coups des Noirs", "coups des Blancs", "score final"};
+    const std::string nums[4] = {signed_int(float(now)), strf("+ %d", film.left[0]), strf("\xE2\x88\x92 %d", film.left[1]), strf("= %s", signed_int(float(total)).c_str())};
+    const Rgba cols[4] = {pal::text, C_BLACK, C_WHITE, pal::accent};
+    for (int i = 0; i < 4; i++) {
+        const float cx = x + w * (i + 0.5f) / 4;
+        label(a, nums[i], {cx, yy + 10 * a.s}, cols[i], 22, Font::Bold, Align::Center);
+        label(a, names[i], {cx, yy + 42 * a.s}, pal::dim, 12, Font::Regular, Align::Center);
+    }
 }
 
 // ── iterative deepening: depth after depth until the clock runs out ──
@@ -8984,13 +9493,15 @@ void anim_iterdeep(App& a, Box b, float t) {
     float clock = std::min(t, budget);
     float cum = 0;
     int finished = 0;
-    step_title(a, b, t < budget ? "Profondeur 1, puis 2, puis 3... tant qu'il reste du temps" : "Temps \xC3\xA9" "coul\xC3\xA9 : on joue le meilleur coup de la derni\xC3\xA8re profondeur termin\xC3\xA9" "e");
+    std::vector<float> at{0};   // the steps: a step ends just after its depth is finished
+    step_title(a, b, t < budget ? "Profondeur 1, puis 2, puis 3... tant qu'il reste du temps" : "Temps \xC3\xA9" "coul\xC3\xA9 : nous jouons le meilleur coup de la derni\xC3\xA8re profondeur termin\xC3\xA9" "e");
     for (int d = 0; d < 8; d++) {
         float need = 0.25f + std::log10(float(nodes[d])) * 0.35f * (d >= 5 ? 1.8f : 1.0f);
         float start = cum;
         cum += need;
+        if (cum < budget) at.push_back(cum + 0.05f);
         float y = b.y + 54 * a.s + d * rh;
-        if (clock < start) break;
+        if (clock < start) continue;
         float frac = clamp01((clock - start) / need);
         bool ok = frac >= 1;
         if (ok) finished = d + 1;
@@ -9000,6 +9511,8 @@ void anim_iterdeep(App& a, Box b, float t) {
         label(a, ok ? strf("%d n\xC5\x93uds  meilleur %s", nodes[d], moves[d]) : (t >= budget ? "abandonn\xC3\xA9" "e" : "..."),
               {x0 + full * frac + 10 * a.s, y + 2 * a.s}, ok ? pal::text : pal::faint, 13, Font::Mono);
     }
+    at.push_back(budget);
+    steps(a, at, P);
     // the clock
     Box cb{b.x + 16 * a.s, b.bottom() - 30 * a.s, b.w - 32 * a.s, 10 * a.s};
     draw::round_box(cb, 5 * a.s, hex(0xffffff, 25));
@@ -9013,12 +9526,13 @@ void anim_nnue(App& a, Box b, float t, bool persp) {
     static Move mv = legal(y0).front();
     const float P = 12;
     t = std::fmod(t, P);
+    steps(a, {0, 3.5f, 7}, P);
     Yolah y = y0;
     bool moved = t > 3.5f;
     if (moved) y.play(mv);
     float g = std::min((b.h - 80 * a.s) / 3.3f, 110 * a.s);   // grid size
     float gx = b.x + 24 * a.s, gy = b.y + 50 * a.s;
-    const char* names[3] = {persp ? "mes pions" : "Noirs", persp ? "ses pions" : "Blancs", "trous"};
+    const char* names[3] = {persp ? "nos pi\xC3\xA8" "ces" : "Noirs", persp ? "ses pi\xC3\xA8" "ces" : "Blancs", "trous"};
     bool flip = persp && y0.current_player() == WHITE;
     uint64_t bbs[3] = {y.bitboard(flip ? WHITE : BLACK), y.bitboard(flip ? BLACK : WHITE), y.empty_bitboard()};
     uint64_t prev[3] = {y0.bitboard(flip ? WHITE : BLACK), y0.bitboard(flip ? BLACK : WHITE), y0.empty_bitboard()};
@@ -9044,6 +9558,16 @@ void anim_nnue(App& a, Box b, float t, bool persp) {
         (void)c;
         label(a, names[k], {gb.right() + 8 * a.s, gb.y + g / 2 - 8 * a.s}, pal::dim, 13);
     }
+    if (!persp) {   // the 193rd input: the side to move (1 for White)
+        Box r{gx + g + 8 * a.s, gy + 3 * g + 24 * a.s - 16 * a.s, 14 * a.s, 14 * a.s};
+        draw::rect(r, y.current_player() == WHITE ? pal::text : hex(0x1d2532));
+        if (moved) {
+            const bool on = y.current_player() == WHITE;
+            draw::rect(r.inset(-2), with_alpha(on ? pal::good : pal::bad, 0.7f + 0.2f * std::sin(t * 8)));
+            changed_pts.push_back(r.center());
+        }
+        label(a, "trait", {r.right() + 6 * a.s, r.y - 2 * a.s}, pal::dim, 13);
+    }
     // accumulator
     for (int i = 0; i < 24; i++) {
         float v = std::sin(i * 1.7f + (moved ? 0.9f * smooth(phase(t, 4.5f, 6.0f)) : 0));
@@ -9061,15 +9585,16 @@ void anim_nnue(App& a, Box b, float t, bool persp) {
                 if (bbs[kk] >> s & 1) flow(mini_c(gb, s), acc_top + V2{0, acc_h * 0.5f}, k + s * 0.01f, pal::accent, 2 * a.s, 1);
         }
     } else if (t < 7.0f) {
-        step_title(a, b, strf("Un coup ne change que %zu entr\xC3\xA9" "es : 3 colonnes au lieu de tout recalculer", changed_pts.size()));
+        step_title(a, b, strf("Un coup ne change que %zu entr\xC3\xA9" "es : %zu colonnes au lieu de tout recalculer", changed_pts.size(), changed_pts.size()));
         for (V2 p : changed_pts) flow(p, acc_top + V2{0, acc_h * 0.5f}, t * 0.8f, pal::good, 3.5f * a.s, 2);
-        label(a, "acc \xE2\x86\x90 acc \xE2\x88\x92 W[d\xC3\xA9part] + W[arriv\xC3\xA9" "e] + W[trou]", {gx, b.bottom() - 26 * a.s}, pal::accent, 14, Font::Mono);
+        label(a, persp ? "acc \xE2\x86\x90 acc \xE2\x88\x92 W[d\xC3\xA9part] + W[arriv\xC3\xA9" "e] + W[trou]"
+                       : "acc \xE2\x86\x90 acc \xE2\x88\x92 W[d\xC3\xA9part] + W[arriv\xC3\xA9" "e] + W[trou] \xC2\xB1 W[trait]", {gx, b.bottom() - 26 * a.s}, pal::accent, 14, Font::Mono);
     } else {
         int heads = persp ? 8 : 1;
-        int free_n = __builtin_popcountll(y.free_squares());
-        int hsel = persp ? std::min(7, (56 - free_n) / 7) : 0;
-        step_title(a, b, persp ? strf("Puis les petites couches : la t\xC3\xAA" "te de la phase (%d cases libres)", free_n) : "Puis les petites couches (64, 32, 1) : la valeur");
-        float x1 = acc_top.x + 90 * a.s, x2 = x1 + 120 * a.s, x3 = b.right() - 90 * a.s;
+        const int holes_n = std::popcount(y.empty_bitboard());
+        int hsel = persp ? holes_n * 8 / 57 : 0;
+        step_title(a, b, persp ? strf("Puis les petites couches : la t\xC3\xAA" "te de la phase (%d trous)", holes_n) : "Puis les petites couches (64, 32, 3) : les trois probabilit\xC3\xA9s");
+        float x1 = acc_top.x + 90 * a.s, x3 = b.right() - 90 * a.s;
         for (int h = 0; h < heads; h++) {
             float yy = b.y + 60 * a.s + (heads == 1 ? acc_h * 0.4f : h * acc_h / 8.5f);
             bool on = h == hsel;
@@ -9078,15 +9603,20 @@ void anim_nnue(App& a, Box b, float t, bool persp) {
             if (heads > 1) label(a, strf("t\xC3\xAA" "te %d", h + 1), {r.x + 8 * a.s, r.y + 2 * a.s}, on ? hex(0x1a1206) : pal::faint, 12);
             if (on) {
                 flow(acc_top + V2{26 * a.s, acc_h * 0.5f}, r.center(), t, pal::accent, 3 * a.s);
-                flow(r.center(), {x3, b.y + b.h * 0.5f}, t + 0.3f, pal::accent, 3 * a.s);
+                flow(r.center(), {x3 - (persp ? 0 : 90 * a.s), b.y + b.h * 0.5f}, t + 0.3f, pal::accent, 3 * a.s);
             }
         }
-        (void)x2;
-        float v = 0.62f;
-        Box gauge{x3, b.y + 70 * a.s, 22 * a.s, b.h - 140 * a.s};
-        draw::round_box(gauge, 6 * a.s, hex(0xffffff, 25));
-        draw::round_box({gauge.x, gauge.y + gauge.h * (1 - v), gauge.w, gauge.h * v}, 6 * a.s, pal::good);
-        label(a, "valeur", {gauge.x - 8 * a.s, gauge.bottom() + 6 * a.s}, pal::text, 13);
+        // the output: one value, or the three probabilities of the first network
+        const float outs[3] = {0.62f, 0.08f, 0.30f};
+        const char* out_names[3] = {persp ? "valeur" : "Noirs", "nul", "Blancs"};
+        const Rgba out_cols[3] = {persp ? pal::good : C_BLACK, hex(0x9aa6b6), C_WHITE};
+        for (int o = 0; o < (persp ? 1 : 3); o++) {
+            const float v = outs[o], step = 54 * a.s;
+            Box gauge{x3 + (persp ? 0 : (o - 1.5f) * step), b.y + 70 * a.s, 22 * a.s, b.h - 140 * a.s};
+            draw::round_box(gauge, 6 * a.s, hex(0xffffff, 25));
+            draw::round_box({gauge.x, gauge.y + gauge.h * (1 - v), gauge.w, gauge.h * v}, 6 * a.s, out_cols[o]);
+            label(a, out_names[o], {gauge.center().x, gauge.bottom() + 6 * a.s}, pal::text, 13, Font::Regular, Align::Center);
+        }
     }
 }
 void anim_nnue193(App& a, Box b, float t) { anim_nnue(a, b, t, false); }
@@ -9098,12 +9628,20 @@ void anim_features(App& a, Box b, float t) {
     const float P = 12;
     t = std::fmod(t, P);
     float side = std::min(b.h - 60 * a.s, b.w * 0.42f);
-    Box bd{b.x + 24 * a.s, b.y + 50 * a.s, side - 10 * a.s, side - 10 * a.s};
+    Box bd{b.x + 34 * a.s, b.y + 50 * a.s, side - 14 * a.s, side - 14 * a.s};
     mini_board(bd, y);
+    coords(a, bd);
     uint64_t free = y.free_squares();
     int db[64], dw[64];
     king_dist_fill(y.bitboard(BLACK), free, db);
     king_dist_fill(y.bitboard(WHITE), free, dw);
+    std::vector<float> at;   // each wave, then the numbers, then the network
+    int last = 0;
+    for (int s = 0; s < 64; s++) if (free >> s & 1 && std::min(db[s], dw[s]) < 99) last = std::max(last, std::min(db[s], dw[s]));
+    for (int k = 0; k <= last && k * 0.6f < 4.9f; k++) at.push_back(k * 0.6f);
+    at.push_back(5);
+    at.push_back(6.5f);
+    steps(a, at, P);
     int wave = int(t / 0.6f);
     int nb = 0, nw = 0;
     for (int s = 0; s < 64; s++) {
@@ -9117,7 +9655,7 @@ void anim_features(App& a, Box b, float t) {
     step_title(a, b, t < 5 ? "Les deux camps s'\xC3\xA9tendent en m\xC3\xAAme temps : qui arrive le premier ?" : "119 nombres calcul\xC3\xA9s sur la position \xE2\x86\x92 r\xC3\xA9seau \xE2\x86\x92 valeur");
     float x = bd.right() + 30 * a.s;
     if (t >= 5) {
-        const char* f[6] = {"cases \xC3\xA0 moi d'abord", "cases \xC3\xA0 lui d'abord", "mes coups", "ses coups", "mes pions bloqu\xC3\xA9s", "zones isol\xC3\xA9" "es"};
+        const char* f[6] = {"nos cases d'abord", "ses cases d'abord", "nos coups", "ses coups", "nos pi\xC3\xA8" "ces bloqu\xC3\xA9" "es", "zones isol\xC3\xA9" "es"};
         float vals[6] = {nb / 30.0f, nw / 30.0f, 0.55f, 0.4f, 0.1f, 0.3f};
         float k = smooth(phase(t, 5, 6.5f));
         for (int i = 0; i < 6; i++) {
@@ -9143,9 +9681,11 @@ void anim_resnet(App& a, Box b, float t) {
     static Yolah y = sample_position(51, 10, 8, 16);
     const float P = 13;
     t = std::fmod(t, P);
+    steps(a, {0, 5, 9}, P);
     float g = std::min(b.h - 90 * a.s, 170 * a.s);
-    Box in{b.x + 24 * a.s, b.y + 56 * a.s, g, g};
+    Box in{b.x + 34 * a.s, b.y + 56 * a.s, g, g};
     mini_board(in, y);
+    coords(a, in);
     float q = g / 8;
     if (t < 5) {
         step_title(a, b, "Convolution : le m\xC3\xAAme filtre 3\xC3\x97" "3 glisse sur les 64 cases");
@@ -9182,13 +9722,14 @@ void anim_resnet(App& a, Box b, float t) {
             float k2 = smooth(phase(t, 9, 10));
             Box pol{b.right() - 190 * a.s, b.y + 50 * a.s, 120 * a.s, 120 * a.s};
             mini_board(pol, y, k2);
+            coords(a, pol, k2);
             auto mv = legal(y);
             for (size_t i = 0; i < mv.size(); i++) {
                 float p = 0.15f + 0.85f * std::pow(0.6f, float(i));
                 move_arrow(pol, mv[i], with_alpha(pal::accent, k2 * p), 0.06f + 0.08f * p);
             }
-            label(a, "politique : P(coup)", {pol.x, pol.bottom() + 6 * a.s}, with_alpha(pal::text, k2), 13);
-            Box val{b.right() - 190 * a.s, pol.bottom() + 36 * a.s, 120 * a.s, 14 * a.s};
+            label(a, "politique : P(coup)", {pol.x, pol.bottom() + 20 * a.s}, with_alpha(pal::text, k2), 13);
+            Box val{b.right() - 190 * a.s, pol.bottom() + 48 * a.s, 120 * a.s, 14 * a.s};
             draw::round_box(val, 7 * a.s, with_alpha(hex(0xffffff), 0.1f * k2));
             draw::round_box({val.x, val.y, val.w * 0.64f * k2, val.h}, 7 * a.s, pal::good);
             label(a, "valeur : 64 % de gagner", {val.x, val.bottom() + 6 * a.s}, with_alpha(pal::text, k2), 13);
@@ -9200,6 +9741,7 @@ void anim_resnet(App& a, Box b, float t) {
 void anim_batch(App& a, Box b, float t) {
     const float P = 10;
     t = std::fmod(t, P);
+    steps(a, {0, 4.8f, 6.5f}, P);
     Box area{b.x + 20 * a.s, b.y + 56 * a.s, b.w * 0.55f, b.h - 80 * a.s};
     V2 root{area.center().x, area.y + 16 * a.s};
     V2 l1[4], l2[8];
@@ -9260,6 +9802,7 @@ void anim_selfplay(App& a, Box b, float t) {
     const char* subs[4] = {"MCTS + r\xC3\xA9seau actuel", "positions, visites du MCTS, r\xC3\xA9sultat", "politique \xE2\x86\x92 visites\nvaleur \xE2\x86\x92 r\xC3\xA9sultat", "remplace l'ancien"};
     float gen = t / 4.0f;
     int active = int(std::fmod(t, 4.0f));
+    steps(a, {0, 1, 2, 3}, 4);
     for (int i = 0; i < 4; i++) {
         float ang = -3.14159f / 2 + i * 3.14159f / 2;
         const float rx = b.w * 0.33f, ry = b.h * 0.5f - 52 * a.s;   // the four stations around the plot
@@ -9306,7 +9849,7 @@ void anim_distill(App& a, Box b, float t) {
     float span = std::fmod(t, 12.0f) / 12.0f;
     for (int i = 0; i <= int(60 * span); i++) {
         float u = i / 60.0f, e = 0.15f + 0.85f * std::exp(-u * 4) + 0.03f * std::sin(i * 1.3f);
-        pts.push_back({plot.x + plot.w * u, plot.bottom() - plot.h * (1 - e)});
+        pts.push_back({plot.x + plot.w * u, plot.bottom() - plot.h * e});
     }
     if (pts.size() > 1) draw::polyline(pts, 2.5f * a.s, pal::accent);
     label(a, "erreur de l'\xC3\xA9l\xC3\xA8ve (\xC3\xA9poques)", {plot.x, plot.y - 22 * a.s}, pal::dim, 13);
@@ -9317,10 +9860,14 @@ void anim_distill(App& a, Box b, float t) {
 void anim_lmr(App& a, Box b, float t) {
     const float P = 10;
     t = std::fmod(t, P);
+    std::vector<float> at{0};   // move after move, then the surprise
+    for (int k = 1; k < 10; k++) at.push_back(0.3f + k * 0.5f);
+    at.push_back(6);
+    steps(a, at, P);
     const int n = 10, full = 8;
     const int red[n] = {0, 0, 1, 1, 2, 2, 2, 3, 3, 3};
     const int surprise = 6;   // a late move that turns out good: searched again at full depth
-    step_title(a, b, t < 6 ? "Les coups tard dans l'ordre sont cherch\xC3\xA9s moins profond\xC3\xA9ment" : "Surprise : le coup 7 d\xC3\xA9passe \xCE\xB1, on le recherche \xC3\xA0 pleine profondeur");
+    step_title(a, b, t < 6 ? "Les coups tard dans l'ordre sont cherch\xC3\xA9s moins profond\xC3\xA9ment" : "Surprise : le coup 7 d\xC3\xA9passe \xCE\xB1, nous le cherchons \xC3\xA0 nouveau \xC3\xA0 pleine profondeur");
     float rh = (b.h - 80 * a.s) / n, x0 = b.x + 150 * a.s, w = b.w - 340 * a.s;
     for (int i = 0; i < n; i++) {
         float y = b.y + 54 * a.s + i * rh;
@@ -9340,6 +9887,7 @@ void anim_lmr(App& a, Box b, float t) {
 void anim_aspiration(App& a, Box b, float t) {
     const float P = 10;
     t = std::fmod(t, P);
+    steps(a, {0, 2, 3.5f, 7}, P);
     Box line{b.x + 60 * a.s, b.center().y, b.w - 120 * a.s, 4 * a.s};
     draw::rect(line, hex(0x5c6878));
     auto X = [&](float v) { return line.x + line.w * (v + 100) / 200; };
@@ -9349,8 +9897,8 @@ void anim_aspiration(App& a, Box b, float t) {
     }
     float prev = 10, delta = 12, truth = 38;
     float lo = prev - delta, hi = prev + delta;
-    std::string title = "On cherche autour de la valeur de la profondeur pr\xC3\xA9" "c\xC3\xA9" "dente : fen\xC3\xAAtre \xC3\xA9troite, plus de coupures";
-    if (t > 3.5f) { hi = prev + delta * 1.25f * 2.5f; title = "La valeur sort par le haut : on \xC3\xA9largit (\xC3\x97" "1,25 \xC3\xA0 chaque \xC3\xA9" "chec) et on recommence"; }
+    std::string title = "Nous cherchons autour de la valeur de la profondeur pr\xC3\xA9" "c\xC3\xA9" "dente : fen\xC3\xAAtre \xC3\xA9troite, plus de coupures";
+    if (t > 3.5f) { hi = prev + delta * 1.25f * 2.5f; title = "La valeur sort par le haut : nous \xC3\xA9largissons (d'un tiers \xC3\xA0 chaque \xC3\xA9" "chec) et nous recommen\xC3\xA7ons"; }
     if (t > 7) { title = "Trouv\xC3\xA9" "e dans la fen\xC3\xAAtre : valeur exacte, coup jou\xC3\xA9"; }
     step_title(a, b, title);
     draw::round_box({X(lo), line.y - 22 * a.s, X(hi) - X(lo), 48 * a.s}, 8 * a.s, with_alpha(pal::accent2, 0.25f));
@@ -9372,6 +9920,9 @@ void anim_cem(App& a, Box b, float t) {
     const int iters = 5, n = 30, ne = 5;
     const float per = 2.6f, P = iters * per + 1.5f;
     t = std::fmod(t, P);
+    std::vector<float> at;   // for each iteration: the draw, the elite, the new mean
+    for (int k = 0; k < iters; k++) for (float u : {0.0f, 1.0f, 1.6f}) at.push_back(k * per + u);
+    steps(a, at, P);
     Box pl{b.x + 40 * a.s, b.y + 50 * a.s, b.h - 90 * a.s, b.h - 90 * a.s};
     draw::round_box(pl.inset(-6 * a.s), 8 * a.s, hex(0x0b0f16, 170));
     V2 opt{0.72f, 0.3f};
@@ -9438,7 +9989,7 @@ void anim_cem(App& a, Box b, float t) {
     draw::circle(P2(opt), 7 * a.s, hex(0xffd166));
     draw::ring(P2(opt), 11 * a.s, 1.5f * a.s, hex(0xffd166));
     step_title(a, b, ft < 1.0f ? strf("It\xC3\xA9ration %d : 30 jeux de poids tir\xC3\xA9s autour de la moyenne", cur + 1)
-                 : ft < 1.6f ? "Chacun joue contre MCTS : on garde les 15 % qui gagnent le plus (l'\xC3\xA9lite)"
+                 : ft < 1.6f ? "Chacun joue contre MCTS : nous gardons les 15 % qui gagnent le plus (l'\xC3\xA9lite)"
                              : "Nouvelle moyenne et nouvel \xC3\xA9" "cart sur l'\xC3\xA9lite : la distribution se resserre");
     float tx = pl.right() + 40 * a.s, ty = pl.y + 10 * a.s, tw = b.right() - tx - 20 * a.s;
     a.text.paragraph(Font::Regular, 14 * a.s, "Chaque point est un jeu complet de 46 poids (ici, deux seulement sont dessin\xC3\xA9s). "
@@ -9468,6 +10019,9 @@ void anim_lineage(App& a, Box b, float t) {
     const int nn = int(sizeof(nodes) / sizeof(nodes[0])), ne = int(sizeof(E) / sizeof(E[0]));
     const float P = 16;
     float tt = std::fmod(t, P);
+    std::vector<float> at{0};   // one box, with the arrow that leads to it, at each step
+    for (int k = 0; k + 1 < nn; k++) at.push_back(k * 0.9f + 0.55f);
+    steps(a, at, P);
     float bw = std::min(200 * a.s, b.w * 0.22f), bh = 84 * a.s;
     auto box = [&](int i) { return Box{b.x + b.w * nodes[i].x - bw / 2, b.y + 30 * a.s + (b.h - 60 * a.s) * nodes[i].y - bh / 2, bw, bh}; };
     auto edge_pt = [&](Box r, V2 to) {   // where the segment from the centre to `to` leaves the box
@@ -9497,12 +10051,15 @@ using AnimFn = void (*)(App&, Box, float);
 const std::map<std::string, AnimFn>& anims() {
     static const std::map<std::string, AnimFn> m = {
         {"random", anim_random}, {"monte_carlo", anim_monte_carlo}, {"minimax", anim_minimax}, {"alphabeta", anim_alphabeta},
-        {"mcts", anim_mcts}, {"heuristic", anim_heuristic}, {"iterdeep", anim_iterdeep}, {"nnue193", anim_nnue193},
+        {"mcts", anim_mcts}, {"heuristic", anim_heuristic}, {"heuristic_lab", lab_heuristic}, {"nnue_lab", lab_nnue_dev}, {"nnue193_lab", lab_nnue_first}, {"iterdeep", anim_iterdeep}, {"split", anim_split}, {"nnue193", anim_nnue193},
         {"nnue_persp", anim_nnue_persp}, {"features", anim_features}, {"resnet", anim_resnet}, {"batch", anim_batch},
         {"selfplay", anim_selfplay}, {"distill", anim_distill}, {"lmr", anim_lmr}, {"aspiration", anim_aspiration},
         {"cem", anim_cem}, {"lineage", anim_lineage}};
     return m;
 }
+
+// The blocks that the reader handles with the mouse: no pause, a restart button only.
+bool is_lab(const std::string& anim) { return anim.ends_with("_lab"); }
 
 // Pseudo-code colouring: keywords, comments, numbers.
 bool is_keyword(const std::string& w) {
@@ -9672,6 +10229,12 @@ void draw_course(App& a) {
         draw::rect({x, cy + 54 * s, W, 2 * s}, with_alpha(pal::accent, 0.5f));
     }
     std::set<std::string> visible;
+    int key_anim = -1;   // the animation the arrow keys lead: the nearest to the middle of the view
+    float nearest = view.h / 2;
+    for (size_t i = 0; i < items.size(); i++) {
+        const float far = std::abs(top + items[i].y + items[i].h / 2 - view.center().y);
+        if (items[i].b->kind == "anim" && !is_lab(items[i].b->anim) && far < nearest) { nearest = far; key_anim = int(i); }
+    }
     for (size_t i = 0; i < items.size(); i++) {
         const Item& itm = items[i];
         float by = top + itm.y;
@@ -9703,14 +10266,12 @@ void draw_course(App& a) {
             draw::round_frame(r, 12 * s, 1, hex(0xffffff, 22));
             std::string key = std::to_string(itm.ch) + ":" + std::to_string(i);
             visible.insert(key);
+            const bool lab = is_lab(b.anim);
             bool paused = a.course_paused.count(key) > 0;
-            // controls: pause / play, restart
-            Box pb{r.right() - 92 * s, r.y + 10 * s, 36 * s, 30 * s}, rb{r.right() - 50 * s, r.y + 10 * s, 36 * s, 30 * s};
-            bool hp = a.ui.hover(pb) && view.contains(a.in.mouse), hr = a.ui.hover(rb) && view.contains(a.in.mouse);
-            bool on_anim = !hp && !hr && a.ui.hover(r) && view.contains(a.in.mouse);
-            if ((hp || on_anim) && a.in.released) { if (paused) a.course_paused.erase(key); else a.course_paused.insert(key); paused = !paused; }
-            if (hr && a.in.released) { a.course_clock[key] = 0; a.course_paused.erase(key); paused = false; }
-            if (hp || hr) a.ui.hovering = true;
+            // controls: the step before, pause / play, the next step, restart
+            auto cell = [&](int k) { return Box{r.right() - (50 + 42 * k) * s, r.y + 10 * s, 36 * s, 30 * s}; };   // k: from the right
+            const Box rb = cell(0), nb = cell(1), bb = cell(3);
+            auto over = [&](Box c) { return a.ui.hover(c) && view.contains(a.in.mouse); };
             auto it2 = anims().find(b.anim);
             Box inner{r.x + 6 * s, r.y + 34 * s, r.w - 12 * s, r.h - 40 * s};
             draw::clip(nullptr);
@@ -9718,23 +10279,81 @@ void draw_course(App& a) {
             cl.w = std::min(view.right(), r.right()) - cl.x;
             cl.h = std::min(view.bottom(), r.bottom()) - cl.y;
             draw::clip(&cl);
+            const V2 mouse = a.in.mouse;
+            if (!view.contains(mouse)) a.in.mouse = {-1, -1};   // a lab does not see the mouse outside the text
+            a.course_steps = {};
             if (it2 != anims().end()) it2->second(a, inner, a.course_clock[key]);
             else a.text.draw(Font::Regular, 15 * s, tr("animation inconnue : ") + b.anim, {inner.x + 20 * s, inner.y + 20 * s}, pal::bad);
-            draw::round_box(pb, 8 * s, hp ? hex(0xffffff, 50) : hex(0xffffff, 22));
+            a.in.mouse = mouse;
+            const App::CourseSteps& st = a.course_steps;
+            const int n_steps = int(st.at.size());
+            const bool by_step = !lab && n_steps > 1;   // (an animation without steps: pause only)
+            const Box pb = cell(by_step ? 2 : 1);
+            const bool hp = !lab && over(pb), hr = over(rb), hn = by_step && over(nb), hb = by_step && over(bb);
+            const bool on_anim = !lab && !hp && !hr && !hn && !hb && over(r);
+            float& clock = a.course_clock[key];
+            if ((hp || on_anim) && a.in.released) {
+                if (paused) a.course_paused.erase(key); else a.course_paused.insert(key);
+                a.course_stop.erase(key);
+                paused = !paused;
+            }
+            if (hr && a.in.released) { clock = 0; a.course_paused.erase(key); a.course_stop.erase(key); paused = false; }
+            if (hp || hr || hn || hb) a.ui.hovering = true;
+            int step = 0;   // the current one
+            if (by_step) {
+                const float EPS = 0.01f;
+                auto begin = [&](int k) { return k < n_steps ? st.at[k] : st.period; };
+                auto find = [&](float in) { int k = 0; while (k + 1 < n_steps && in >= st.at[k + 1]) k++; return k; };
+                const bool keys = int(i) == key_anim;   // the arrow keys: the animation in the middle of the view
+                if ((hn && a.in.released) || (keys && a.in.key(SDLK_RIGHT))) {   // plays one step, then pauses
+                    if (auto stop = a.course_stop.find(key); stop != a.course_stop.end()) clock = stop->second;   // the step being played: finished at once
+                    const float base = std::floor(clock / st.period) * st.period;
+                    int k = find(clock - base);
+                    if (!paused || begin(k + 1) - (clock - base) < 0.05f) clock = base + begin(++k);   // else the rest of this step
+                    a.course_stop[key] = base + begin(k + 1) - EPS;
+                    if (k == n_steps) a.course_stop[key] = base + st.period + begin(1) - EPS;   // the first step again
+                    a.course_paused.erase(key);
+                    paused = false;
+                }
+                if ((hb && a.in.released) || (keys && a.in.key(SDLK_LEFT))) {    // the end of the step before
+                    const float base = std::floor(clock / st.period) * st.period;
+                    clock = std::max(0.0f, base + st.at[find(clock - base)] - EPS);
+                    a.course_stop.erase(key);
+                    a.course_paused.insert(key);
+                    paused = true;
+                }
+                step = find(std::fmod(clock, st.period));
+            }
+            if (!lab) draw::round_box(pb, 8 * s, hp ? hex(0xffffff, 50) : hex(0xffffff, 22));
             draw::round_box(rb, 8 * s, hr ? hex(0xffffff, 50) : hex(0xffffff, 22));
+            for (int side : {-1, 1}) {   // the arrows of the steps: a triangle against a bar
+                if (!by_step) break;
+                const Box c = side > 0 ? nb : bb;
+                const V2 m = c.center();
+                draw::round_box(c, 8 * s, (side > 0 ? hn : hb) ? hex(0xffffff, 50) : hex(0xffffff, 22));
+                const V2 tip = m + V2{side * 4 * s, 0}, up = m + V2{-side * 7 * s, -7 * s}, down = m + V2{-side * 7 * s, 7 * s};
+                if (side > 0) draw::poly({up, tip, down}, pal::text); else draw::poly({up, down, tip}, pal::text);
+                draw::rect({m.x + side * 6 * s - 1.5f * s, m.y - 7 * s, 3 * s, 14 * s}, pal::text);
+            }
             V2 pc = pb.center(), rc = rb.center();
-            if (paused) draw::poly({pc + V2{-5 * s, -8 * s}, pc + V2{9 * s, 0}, pc + V2{-5 * s, 8 * s}}, pal::accent);
-            else { draw::rect({pc.x - 6 * s, pc.y - 7 * s, 4 * s, 14 * s}, pal::text); draw::rect({pc.x + 2 * s, pc.y - 7 * s, 4 * s, 14 * s}, pal::text); }
+            if (!lab && paused) draw::poly({pc + V2{-5 * s, -8 * s}, pc + V2{9 * s, 0}, pc + V2{-5 * s, 8 * s}}, pal::accent);
+            else if (!lab) { draw::rect({pc.x - 6 * s, pc.y - 7 * s, 4 * s, 14 * s}, pal::text); draw::rect({pc.x + 2 * s, pc.y - 7 * s, 4 * s, 14 * s}, pal::text); }
             std::vector<V2> arc;
             for (int k = 0; k <= 16; k++) { float an = 0.6f + k / 16.0f * 4.9f; arc.push_back(rc + V2{std::cos(an), std::sin(an)} * (7 * s)); }
             draw::polyline(arc, 2 * s, pal::text);
             draw::poly({arc.back() + V2{-4 * s, -3 * s}, arc.back() + V2{4 * s, -4 * s}, arc.back() + V2{1 * s, 4 * s}}, pal::text);
-            if (paused) a.text.draw(Font::Bold, 13 * s, "en pause", {pb.x - 10 * s, pb.y + 7 * s}, pal::accent, Align::Right);
+            if (by_step) a.text.draw(Font::Bold, 13 * s, strf("%d / %d", step + 1, n_steps), {bb.x - 10 * s, bb.y + 7 * s}, paused ? pal::accent : pal::dim, Align::Right);
+            else if (paused) a.text.draw(Font::Bold, 13 * s, "en pause", {pb.x - 10 * s, pb.y + 7 * s}, pal::accent, Align::Right);
             draw::clip(nullptr);
             draw::clip(&view);
             if (!b.text.empty()) a.text.paragraph(Font::Regular, 14 * s, b.text, {x + 6 * s, r.bottom() + 8 * s, W - 12 * s, 40 * s}, pal::dim, 1.25f);
-            if (!paused) a.course_clock[key] += float(a.dt);
-            if (a.course_clock[key] < a.course_t_offset) a.course_clock[key] = a.course_t_offset;
+            if (!paused) clock += float(a.dt);
+            if (auto stop = a.course_stop.find(key); stop != a.course_stop.end() && clock >= stop->second) {   // the step is over
+                clock = stop->second;
+                a.course_stop.erase(stop);
+                a.course_paused.insert(key);
+            }
+            clock = std::max(clock, a.course_t_offset);
         }
     }
     draw::clip(nullptr);
@@ -9800,7 +10419,7 @@ void scene_menu(App& a) {
         Box b{a.w * 0.5f - bw / 2, y + i * (bh + gap) + (1 - appear) * 30 * s, bw, bh};
         if (a.ui.button(std::string("menu") + std::to_string(i), b, items[i].label, items[i].st, true, 21)) items[i].act();
     }
-    a.text.draw(Font::Regular, 14 * s, trf("Yolah {} \xE2\x80\xA2 {} IA \xE2\x80\xA2 th\xC3\xA8me {}", APP_VERSION, a.roster.size(), tr(a.theme().name)),
+    a.text.draw(Font::Regular, 14 * s, trf("Yolah version {} \xE2\x80\xA2 {} IA \xE2\x80\xA2 Pascal Garcia", APP_VERSION, a.roster.size()),
                 {a.w * 0.5f, a.h - 34 * s}, pal::faint, Align::Center);
     // The language of the interface, top right.
     int cur = a.settings.lang == "en" ? 1 : 0;
@@ -9861,9 +10480,9 @@ void scene_setup(App& a) {
         const float bx = 60 * s + a.text.width(Font::Title, 44 * s, "Nouvelle partie") + 48 * s;
         a.text.draw(Font::Regular, 14 * s, "Plateau", {bx, 48 * s}, pal::dim);
         Box pb{bx + a.text.width(Font::Regular, 14 * s, "Plateau") + 14 * s, 38 * s, 330 * s, 36 * s};
-        a.settings.baby = a.ui.segmented("board", pb, {"Yolah 8 \xC3\x97 8", "Baby Yolah 6 \xC3\x97 6"}, a.settings.baby ? 1 : 0, 14) == 1;
+        a.settings.baby = a.ui.segmented("board", pb, {"Yolah 8 \xC3\x97 8", "B\xC3\xA9" "b\xC3\xA9 Yolah 6 \xC3\x97 6"}, a.settings.baby ? 1 : 0, 14) == 1;
         if (a.ui.hover({bx, pb.y, pb.right() - bx, pb.h}))
-            board_desc = "Baby Yolah : le plateau 6 \xC3\x97 6, un anneau de trous autour du d\xC3\xA9part habituel (28 cases libres). "
+            board_desc = "B\xC3\xA9" "b\xC3\xA9 Yolah : le plateau 6 \xC3\x97 6, un anneau de trous autour du d\xC3\xA9part habituel (28 cases libres). "
                          "Sans pouvoirs ni handicap. Il est en cours de r\xC3\xA9solution exacte sur le cluster : on saura bient\xC3\xB4t qui gagne.";
     }
 
@@ -9911,7 +10530,7 @@ void scene_setup(App& a) {
             const float hy = col.y + 52 * s;
             Box hb{col.x + 104 * s, hy, 148 * s, 30 * s};
             a.text.draw(Font::Regular, 14 * s, "Handicap", {col.x + 22 * s, hy + 6 * s}, pal::dim);
-            if (a.settings.baby) a.text.draw(Font::Regular, 14 * s, "aucun sur Baby Yolah", {hb.x + 8 * s, hy + 6 * s}, pal::dim);
+            if (a.settings.baby) a.text.draw(Font::Regular, 14 * s, "aucun sur B\xC3\xA9" "b\xC3\xA9 Yolah", {hb.x + 8 * s, hy + 6 * s}, pal::dim);
             else a.settings.handicap[side] = a.ui.segmented("hcap" + std::to_string(side), hb, {"0", "1", "2", "3"}, a.settings.handicap[side], 13);
             if (a.ui.hover({col.x + 16 * s, hy, hb.right() - col.x - 16 * s, hb.h}))
                 hovered_desc = side == BLACK ? "Handicap des Noirs : ce nombre de leurs pi\xC3\xA8" "ces est enferm\xC3\xA9 dans le coin a1, entour\xC3\xA9 de trous ; elles ne bougeront pas de la partie."
@@ -15859,7 +16478,14 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[]) {
         if (arg_flag(argc, argv, "--hint")) a->view.hint = true;   // after start_game, which takes the settings' displays
         if (arg_flag(argc, argv, "--intent")) a->view.intent = true;     // the intuitive player's network on the board
         if (arg_flag(argc, argv, "--matters")) a->view.matters = true;
-        // The holes of the random moves are not animated.
+        // --moves: the moves of a given game, up to the first illegal one.
+        std::istringstream played(arg_value(argc, argv, "--moves"));
+        for (std::string s; played >> s && s.size() == 4;) {
+            const Move m(Square((s[1] - '1') * 8 + (s[0] - 'a')), Square((s[3] - '1') * 8 + (s[2] - 'a')));
+            if (!is_legal(a->game.match.pos, m)) break;
+            a->game.match.play(m);
+        }
+        // The holes of these moves are not animated.
         a->game.board.hole_since.fill(-100);
         a->game.tab = std::stoi(arg_value(argc, argv, "--tab", "0"));
         // --powers LEVEL: the campaign level the powers count (tests; not saved);

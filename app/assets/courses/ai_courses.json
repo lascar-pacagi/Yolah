@@ -13,21 +13,21 @@
       "title": "Jouer au hasard",
       "blocks": [
         { "p": "C'est l'IA la plus simple possible : elle connaît les règles, et rien d'autre. À son tour, elle dresse la liste de tous les coups légaux, en tire un au sort, et le joue. Elle ne regarde ni la position, ni l'adversaire, ni la suite de la partie." },
-        { "anim": "random", "height": 300, "caption": "Les quatre étapes d'un coup : repérer ses pions, lister les coups possibles (chaque pion se déplace comme une dame aux échecs, sans sauter de pion ni de trou), tirer un numéro, jouer. La case quittée devient un trou." },
+        { "anim": "random", "height": 300, "caption": "Les quatre étapes d'un coup : repérer ses pièces, lister les coups possibles (chaque pièce se déplace comme une dame aux échecs, sans sauter de pièce ni de trou), tirer un numéro, jouer. La case quittée devient un trou." },
         { "h": "L'algorithme" },
         { "code": [
           "fonction jouer(position)",
-          "    coups ← coups_légaux(position)      // les 4 pions, les 8 directions",
+          "    coups ← coups_légaux(position)      // les 4 pièces, les 8 directions",
           "    i ← entier_aléatoire(0, |coups| − 1)",
           "    retourner coups[i]"
         ] },
         { "p": "Le coût est celui de la génération des coups : quelques nanosecondes avec des bitboards (un entier de 64 bits par ensemble de cases). C'est une base de comparaison : toute IA sérieuse doit la battre presque à chaque partie." },
-        { "tip": "À essayer : faites jouer Hasard contre Hasard. Les parties sont courtes et désordonnées : chaque camp s'enferme lui-même avec ses propres trous. Cela montre que, dans ce jeu, la place compte plus que tout." },
+        { "tip": "À essayer : fais jouer Hasard contre Hasard. Les parties sont courtes et désordonnées : chaque camp s'enferme lui-même avec ses propres trous. Cela montre que, dans ce jeu, la place compte plus que tout." },
         { "h": "Pourquoi c'est faible" },
         { "list": [
-          "Un coup qui enferme un de ses propres pions a autant de chances d'être tiré qu'un bon coup.",
+          "Un coup qui enferme une de ses propres pièces a autant de chances d'être tiré qu'un bon coup.",
           "Elle ne voit pas qu'un coup laisse l'adversaire couper le plateau en deux.",
-          "Elle joue aussi vite en fin de partie, où quelques coups bien choisis décident de tout."
+          "Elle joue aussi au hasard en fin de partie, où quelques coups bien choisis décident de tout."
         ] }
       ]
     },
@@ -37,7 +37,7 @@
       "blocks": [
         { "p": "Débutant est le même programme que Monte Carlo (le chapitre suivant), volontairement affaibli de deux façons, pour faire un premier adversaire à la portée d'un joueur qui découvre le jeu." },
         { "list": [
-          "Il ne réfléchit que 2 % du temps donné aux autres IA, sur un seul cœur : il joue donc environ cent fois moins de parties au hasard que Monte Carlo.",
+          "Il ne réfléchit que pendant 2 % du temps donné aux autres IA, et sur un seul cœur : il joue donc au moins cinquante fois moins de parties au hasard que Monte Carlo, qui utilise plusieurs cœurs.",
           "Trois fois sur dix, il ne réfléchit pas du tout et joue un coup au hasard, comme l'IA Hasard."
         ] },
         { "code": [
@@ -53,8 +53,8 @@
       "id": "monte_carlo",
       "title": "Monte Carlo : des milliers de parties au hasard",
       "blocks": [
-        { "p": "Comment juger un coup sans rien savoir du jeu ? Idée de la méthode de Monte Carlo : on joue le coup, puis on termine la partie au hasard, des milliers de fois. Si, après ce coup, les parties au hasard tournent en moyenne à mon avantage, c'est probablement un bon coup." },
-        { "anim": "monte_carlo", "height": 340, "caption": "Une vraie position du jeu et ses coups possibles. Les premières parties au hasard sont montrées coup par coup, puis le programme accélère. Chaque barre est l'écart de points moyen (mes points moins les siens) des parties jouées après ce coup." },
+        { "p": "Comment juger un coup sans rien savoir du jeu ? L'idée de la méthode de Monte Carlo est simple : nous jouons le coup, puis nous terminons la partie au hasard, des milliers de fois. Si, après ce coup, les parties au hasard tournent en moyenne à notre avantage, c'est probablement un bon coup." },
+        { "anim": "monte_carlo", "height": 340, "caption": "Une vraie position du jeu et ses coups possibles. Les premières parties au hasard sont montrées coup par coup, puis le programme accélère. Chaque barre est l'écart de points moyen (nos points moins ceux de l'adversaire) des parties jouées après ce coup." },
         { "h": "L'algorithme" },
         { "code": [
           "fonction jouer(position)",
@@ -63,7 +63,7 @@
           "    tant que le temps n'est pas écoulé faire",
           "        pour chaque c dans coups faire",
           "            p ← jouer_le_coup(position, c)",
-          "            total[c] ← total[c] + partie_au_hasard(p)   // mes points − les siens",
+          "            total[c] ← total[c] + partie_au_hasard(p)   // nos points − ceux de l'adversaire",
           "    retourner le coup c de plus grand total[c]"
         ] },
         { "code": [
@@ -72,9 +72,9 @@
           "        p ← jouer_le_coup(p, coup_au_hasard(p))",
           "    retourner score(p)"
         ] },
-        { "p": "Chaque coup reçoit le même nombre de parties : la boucle les passe tous en revue à chaque tour. Comme tous ont le même nombre de parties, comparer les totaux revient à comparer les moyennes. Le travail se partage très bien entre les cœurs du processeur : chaque thread joue ses propres parties, et on additionne les totaux à la fin." },
-        { "h": "Pourquoi ça marche (un peu)" },
-        { "p": "La moyenne de N parties au hasard est une estimation de la « valeur au hasard » du coup, avec une erreur qui diminue comme 1/√N : quatre fois plus de parties, deux fois moins d'erreur. Sans aucune connaissance du jeu, le programme découvre ainsi qu'enfermer ses propres pions est mauvais : les parties au hasard qui suivent tournent mal." }
+        { "p": "Chaque coup reçoit le même nombre de parties : la boucle les passe tous en revue à chaque tour. Comme tous ont le même nombre de parties, comparer les totaux revient à comparer les moyennes. Le travail se partage très bien entre les cœurs du processeur : chaque thread joue ses propres parties, et nous additionnons les totaux à la fin." },
+        { "h": "Pourquoi cela fonctionne (un peu)" },
+        { "p": "La moyenne de N parties au hasard donne une estimation du coup, avec une erreur qui diminue comme 1/√N : pour diviser l'erreur par deux, il faut quatre fois plus de parties. Sans aucune connaissance du jeu, le programme découvre ainsi qu'enfermer ses propres pièces est mauvais : les parties au hasard qui suivent tournent mal." }
       ]
     },
     {
@@ -85,73 +85,79 @@
         { "list": [
           "Un coup peut être excellent dans la plupart des suites et perdant contre la seule bonne réponse. La moyenne le trouve bon ; un adversaire qui trouve la réponse le punit.",
           "Le temps est réparti également entre tous les coups, y compris les coups manifestement mauvais.",
-          "Il ne regarde qu'un coup à l'avance : après mon coup, tout est au hasard."
+          "Il ne regarde qu'un coup à l'avance : après notre coup, tout est joué au hasard."
         ] },
-        { "tip": "Les deux défauts suivants sont corrigés par MCTS (l'IA suivante) : concentrer les parties sur les coups prometteurs, et construire un arbre pour que les coups suivants soient eux aussi choisis, et pas tirés au hasard." }
+        { "tip": "Les deux derniers défauts sont corrigés par l'IA MCTS : elle concentre les parties sur les coups prometteurs, et construit un arbre pour que les coups suivants soient eux aussi choisis, et non tirés au hasard." }
       ]
     },
     {
       "id": "mcts",
       "title": "L'arbre de recherche Monte Carlo (MCTS)",
       "blocks": [
-        { "p": "MCTS garde les parties au hasard de Monte Carlo, mais construit en mémoire un arbre des positions déjà visitées. Chaque nœud retient deux nombres : combien de parties sont passées par lui (n) et combien d'entre elles ont été gagnées (w). L'arbre grandit là où il faut : vers les coups prometteurs, sans abandonner tout à fait les autres." },
+        { "p": "MCTS garde les parties au hasard de Monte Carlo, mais construit en mémoire un arbre des positions déjà visitées. Chaque nœud retient deux nombres : combien de parties sont passées par lui (n) et la somme de leurs résultats (w). L'arbre grandit là où il faut : vers les coups prometteurs, sans abandonner tout à fait les autres." },
         { "p": "Chaque itération a quatre phases :" },
         { "list": [
-          "Sélection : depuis la racine, descendre dans l'arbre en choisissant à chaque nœud l'enfant au meilleur score UCT (le chapitre suivant).",
-          "Expansion : arrivé au bord de l'arbre, ajouter un nouveau nœud (une position pas encore explorée).",
-          "Simulation : de là, terminer la partie au hasard, comme Monte Carlo.",
-          "Rétropropagation : remonter jusqu'à la racine en ajoutant 1 à n et le résultat à w de chaque nœud du chemin."
+          "Sélection : depuis la racine, nous descendons dans l'arbre en choisissant à chaque nœud l'enfant au meilleur score UCT (le chapitre suivant).",
+          "Expansion : nous arrivons sur une feuille. À sa huitième visite, nous créons tous ses enfants, un par coup possible.",
+          "Simulation : depuis cette feuille, nous terminons la partie au hasard, comme Monte Carlo.",
+          "Rétropropagation : nous remontons jusqu'à la racine. À chaque nœud, nous ajoutons 1 à n et le résultat à w : +1 pour une victoire, 0 pour un nul, −1 pour une défaite. Le signe change à chaque niveau, car les deux camps jouent à tour de rôle."
         ] },
-        { "anim": "mcts", "height": 420, "caption": "Un petit exemple sur un arbre abstrait : chaque nœud affiche victoires/parties pour le joueur à la racine (bleu : c'est à moi de choisir, orange : à l'adversaire). Le panneau de droite montre le score UCT des trois coups de la racine : la partie bleue récompense les coups qui gagnent, la partie orange ceux qu'on a peu essayés." },
+        { "anim": "mcts", "height": 420, "caption": "Un petit exemple sur un arbre abstrait. Pour simplifier, chaque nœud affiche ici victoires/parties pour le joueur à la racine (bleu : c'est à nous de choisir, orange : à l'adversaire). Le panneau de droite montre le score UCT des trois coups de la racine : la partie bleue récompense les coups qui gagnent, la partie orange ceux que nous avons peu essayés." },
         { "h": "L'algorithme" },
         { "code": [
           "fonction mcts(racine)",
           "    tant que le temps n'est pas écoulé faire",
           "        nœud ← racine",
-          "        tant que nœud est entièrement développé faire     // 1. sélection",
+          "        tant que nœud a des enfants faire                 // 1. sélection",
           "            nœud ← enfant de nœud au meilleur UCT",
-          "        si la partie n'est pas finie en nœud alors",
-          "            nœud ← ajouter_un_enfant(nœud)               // 2. expansion",
-          "        r ← partie_au_hasard(nœud.position)               // 3. simulation",
-          "        tant que nœud ≠ rien faire                         // 4. rétropropagation",
+          "        si la partie n'est pas finie et nœud.n ≥ 8 alors",
+          "            créer_tous_les_enfants(nœud)                  // 2. expansion",
+          "        r ← partie_au_hasard(nœud.position)               // 3. simulation : +1, 0 ou −1",
+          "        tant que nœud ≠ rien faire                        // 4. rétropropagation",
           "            nœud.n ← nœud.n + 1",
-          "            nœud.w ← nœud.w + r     // victoire 1, nul ½, défaite 0, du point de vue de qui a joué",
+          "            nœud.w ← nœud.w + r",
+          "            r ← −r                                        // l'autre camp",
           "            nœud ← nœud.parent",
           "    retourner l'enfant de la racine le plus visité"
         ] },
         { "tip": "Le coup joué est le plus visité, pas celui au meilleur taux de victoire : un coup essayé 3 fois et gagné 3 fois n'est pas fiable. Le nombre de visites mesure la confiance que la recherche a accordée au coup." },
-        { "p": "Dans l'application, plusieurs threads partagent le même arbre. Pour qu'ils ne descendent pas tous par le même chemin, un thread qui passe par un nœud y ajoute provisoirement une « perte virtuelle » : le nœud paraît un peu moins bon aux autres, qui en explorent d'autres." }
+        { "p": "Dans l'application, plusieurs threads partagent le même arbre. Pour éviter qu'ils ne descendent tous par le même chemin, un thread qui passe par un nœud y ajoute provisoirement une « perte virtuelle » (4 visites fictives) : le nœud paraît un peu moins bon aux autres threads, qui en explorent d'autres." }
       ]
     },
     {
       "id": "uct",
       "title": "Choisir où chercher : UCT",
       "blocks": [
-        { "p": "Au moment de la sélection, il faut un compromis entre l'exploitation (descendre là où l'on gagne le plus) et l'exploration (vérifier les coups peu essayés, qui sont peut-être sous-estimés). C'est le problème du bandit manchot : face à plusieurs machines à sous, laquelle essayer ?" },
+        { "p": "Au moment de la sélection, il faut un compromis entre l'exploitation (descendre là où les résultats sont les meilleurs) et l'exploration (vérifier les coups peu essayés, qui sont peut-être sous-estimés). C'est le problème du bandit manchot : face à plusieurs machines à sous, laquelle essayer ?" },
         { "p": "La formule UCT (Upper Confidence bounds applied to Trees, Kocsis et Szepesvári, 2006) donne à chaque enfant i le score :" },
         { "code": [
-          "UCT(i) = wᵢ / nᵢ  +  C · √( ln N / nᵢ )",
+          "UCT(i) = qᵢ  +  C · √( ln N / nᵢ )",
           "",
-          "// wᵢ / nᵢ    : taux de victoire de l'enfant (exploitation)",
-          "// N          : visites du parent,  nᵢ : visites de l'enfant",
-          "// C          : constante d'exploration (√2 dans le programme)"
+          "// qᵢ : résultat moyen de l'enfant, entre −1 et 1, pour celui qui choisit",
+          "// N  : visites du parent,  nᵢ : visites de l'enfant",
+          "// C  : constante d'exploration (√2 dans le programme)"
         ] },
         { "list": [
-          "Le terme d'exploration grandit lentement (ln N) pour tous, et diminue vite (1/nᵢ) pour l'enfant qu'on visite : un coup délaissé finit toujours par être revisité.",
-          "Avec le temps, la proportion de visites des mauvais coups tend vers zéro : la recherche converge vers le meilleur coup (vers le minimax, si on la laisse tourner assez longtemps).",
-          "Au tour de l'adversaire, le taux de victoire est pris de son point de vue : chacun choisit ce qui est bon pour lui."
+          "Le terme d'exploration grandit lentement (ln N) pour tous, et diminue vite (1/nᵢ) pour l'enfant visité : un coup délaissé finit toujours par être revisité.",
+          "Avec le temps, la proportion de visites des mauvais coups tend vers zéro : la recherche converge vers le meilleur coup (vers le minimax, si nous la laissons tourner assez longtemps).",
+          "Au tour de l'adversaire, le résultat moyen est pris de son point de vue : chacun choisit ce qui est bon pour lui."
         ] },
-        { "tip": "Exercice : à la racine, N = 100. Le coup A a gagné 30 parties sur 50, le coup B 2 sur 4. Lequel UCT choisit-il avec C = √2 ? (A : 0,60 + 0,43 = 1,03 ; B : 0,50 + 1,52 = 2,02 : B, encore peu exploré.)" }
+        { "tip": "Exercice : MCTS a joué 100 parties depuis la racine. Le coup A a été essayé 50 fois (30 victoires, 20 défaites), le coup B 4 fois (2 victoires, 2 défaites). Lequel UCT choisit-il maintenant, avec C = √2 ?" },
+        { "code": [
+          "A : (30 − 20) / 50 + √2 · √(ln 100 / 50) = 0,20 + 0,43 = 0,63",
+          "B : (2 − 2) / 4  + √2 · √(ln 100 / 4)  = 0 + 1,52 = 1,52"
+        ] },
+        { "p": "UCT choisit B : ses résultats sont moins bons, mais il est encore peu exploré." }
       ]
     },
     {
       "id": "minimax",
-      "title": "Minimax : je maximise, il minimise",
+      "title": "Minimax : nous maximisons, l'adversaire minimise",
       "blocks": [
-        { "p": "Le minimax suppose que l'adversaire joue parfaitement. On développe l'arbre de tous les coups possibles jusqu'à une certaine profondeur. Aux feuilles, on évalue la position par un nombre, d'autant plus grand que la position est bonne pour moi. Puis on remonte : à mon tour, je prends le maximum des enfants ; à son tour, il prend le minimum." },
-        { "anim": "minimax", "height": 380, "caption": "Un arbre de profondeur 3 : 3 coups pour moi, 2 réponses chacun, 2 coups pour moi derrière. Les 12 feuilles sont évaluées, puis les valeurs remontent. La valeur de la racine (7) est ce que je peux garantir, quoi que fasse l'adversaire." },
+        { "p": "Le minimax suppose que l'adversaire joue parfaitement. Nous développons l'arbre de tous les coups possibles jusqu'à une certaine profondeur. Aux feuilles, nous évaluons la position par un nombre, d'autant plus grand que la position est bonne pour nous. Puis nous remontons : à notre tour, nous prenons le maximum des enfants ; au tour de l'adversaire, il prend le minimum." },
+        { "anim": "minimax", "height": 380, "caption": "Un arbre de profondeur 3 : 3 coups pour nous, 2 réponses à chacun, puis 2 coups pour nous. Les 12 feuilles sont évaluées, puis les valeurs remontent. La valeur de la racine (7) est ce que nous pouvons garantir, quoi que fasse l'adversaire." },
         { "h": "Négamax : une seule fonction" },
-        { "p": "Comme le jeu est à somme nulle (ce qui est bon pour l'un est mauvais pour l'autre), max(a, b) = −min(−a, −b). On écrit donc une seule fonction, qui évalue toujours du point de vue du joueur au trait et change de signe en remontant :" },
+        { "p": "Comme le jeu est à somme nulle (ce qui est bon pour l'un est mauvais pour l'autre), max(a, b) = −min(−a, −b). Nous écrivons donc une seule fonction, qui évalue toujours du point de vue du joueur au trait et change de signe en remontant :" },
         { "code": [
           "fonction négamax(position, profondeur)",
           "    si la partie est finie alors retourner score_final(position)",
@@ -169,7 +175,7 @@
       "id": "alphabeta",
       "title": "Alpha-bêta : couper sans rien perdre",
       "blocks": [
-        { "p": "Le minimax regarde toutes les feuilles. Or beaucoup ne peuvent pas changer le résultat. Alpha-bêta transporte deux bornes : α, ce que je suis déjà sûr d'obtenir ailleurs, et β, ce que l'adversaire est déjà sûr de m'imposer ailleurs. Dès qu'un nœud prouve qu'il ne sera jamais choisi (sa valeur sort de la fenêtre [α, β]), on arrête d'examiner ses autres enfants : c'est une coupure." },
+        { "p": "Le minimax regarde toutes les feuilles. Or beaucoup ne peuvent pas changer le résultat. Alpha-bêta transporte deux bornes : α, ce que nous sommes déjà sûrs d'obtenir ailleurs, et β, ce que l'adversaire est déjà sûr de nous imposer ailleurs. Dès qu'un nœud prouve qu'il ne sera jamais choisi (sa valeur sort de la fenêtre [α, β]), nous arrêtons d'examiner ses autres enfants : c'est une coupure." },
         { "anim": "alphabeta", "height": 400, "caption": "Le même arbre, parcouru en profondeur d'abord. La fenêtre [α, β] du nœud courant est affichée à côté de lui. Les branches barrées ne sont jamais examinées. Le résultat est exactement celui du minimax, avec moins de feuilles évaluées." },
         { "code": [
           "fonction alphabêta(position, profondeur, α, β)      // négamax",
@@ -182,7 +188,7 @@
           "    retourner α"
         ] },
         { "h": "L'ordre des coups est essentiel" },
-        { "p": "Si le meilleur coup est examiné en premier, les coupures arrivent tout de suite. Dans le meilleur cas, alpha-bêta n'examine qu'environ b^(d/2) feuilles au lieu de b^d (b coups par position, profondeur d) : à temps égal, on va presque deux fois plus profond. Dans le pire cas (coups examinés du pire au meilleur), on ne gagne rien." },
+        { "p": "Si le meilleur coup est examiné en premier, les coupures arrivent tout de suite. Dans le meilleur cas, alpha-bêta n'examine qu'environ b^(d/2) feuilles au lieu de b^d (b coups par position, profondeur d) : à temps égal, nous allons presque deux fois plus profond. Dans le pire cas (coups examinés du pire au meilleur), nous ne gagnons rien." },
         { "tip": "C'est pour cela que le minimax basique trie les coups avant de les essayer : il joue chaque coup, évalue la position obtenue avec l'heuristique, et commence par les mieux notés." }
       ]
     },
@@ -190,19 +196,20 @@
       "id": "heuristic",
       "title": "L'heuristique : juger une position sans aller au bout",
       "blocks": [
-        { "p": "À la profondeur maximale, la partie n'est pas finie : il faut une fonction d'évaluation qui estime qui est en avance. Celle du minimax basique est écrite à la main : une somme pondérée de caractéristiques de la position, calculées pour chaque camp." },
-        { "anim": "heuristic", "height": 360, "caption": "Quatre des caractéristiques mesurées sur une vraie position : la mobilité, les cases atteintes en premier, les cases libres autour des pions, les pions bloqués. L'heuristique en compte d'autres (connexité, zones isolées) et donne à chacune un poids différent en ouverture, en milieu et en fin de partie." },
+        { "p": "À la profondeur maximale, la partie n'est pas finie : il faut une fonction d'évaluation qui estime qui est en avance. Celle du Minimax basique et du Minimax est écrite à la main : une somme pondérée de huit caractéristiques de la position, calculées pour chaque camp. Les poids changent avec la phase de la partie : l'ouverture, le milieu (à partir de 36 cases libres) et la fin (à partir de 18)." },
+        { "anim": "heuristic", "height": 360, "caption": "Les huit caractéristiques de l'heuristique sur une vraie position, avec les poids appris pour chaque phase de la partie." },
+        { "anim": "heuristic_lab", "height": 430, "caption": "À toi d'essayer : change la position, et regarde h et la contribution de chaque caractéristique (bleu : à l'avantage des Noirs, orange : des Blancs)." },
         { "code": [
-          "fonction heuristique(position, moi)",
+          "fonction heuristique(position, camp)",
           "    phase ← ouverture, milieu ou fin   // selon le nombre de cases libres",
           "    h ← 0",
           "    pour chaque caractéristique f faire",
-          "        h ← h + poids[f][phase] × (f(position, moi) − f(position, lui))",
+          "        h ← h + poids[f][phase] × (f(position, camp) − f(position, adversaire))",
           "    retourner h"
         ] },
         { "h": "D'où viennent les poids ?" },
-        { "p": "Ils ne sont pas choisis à la main : ils ont été appris par la méthode d'entropie croisée (CEM). On tire au hasard des jeux de poids autour d'une moyenne, chacun joue des centaines de parties contre MCTS, on garde les meilleurs, et on recentre la distribution sur eux. On recommence jusqu'à ce que la distribution se stabilise. Le chapitre suivant raconte comment." },
-        { "tip": "L'heuristique est le cœur du problème : une recherche parfaite avec une mauvaise évaluation joue mal. Les IA suivantes remplacent cette formule écrite à la main par des réseaux de neurones appris." }
+        { "p": "Ils ne sont pas choisis à la main : ils ont été appris par la méthode de l'entropie croisée (CEM). Nous tirons au hasard des jeux de poids autour d'une moyenne, chacun joue des centaines de parties contre MCTS, nous gardons les meilleurs, et nous recentrons la distribution sur eux. Nous recommençons jusqu'à ce que la distribution se stabilise. Le chapitre suivant raconte comment." },
+        { "tip": "L'heuristique est le cœur du problème : une recherche parfaite avec une mauvaise évaluation joue mal. D'autres IA remplacent cette formule écrite à la main par des réseaux de neurones." }
       ]
     },
     {
@@ -218,19 +225,19 @@
           "",
           "// avec alpha-bêta et un bon ordre : environ 30³ = 27 000 à profondeur 6"
         ] },
-        { "tip": "À essayer : réglez la profondeur (bouton « Régler » dans le choix des joueurs) et comparez le temps de réflexion et la force. Chaque demi-coup de plus multiplie le temps, mais le jeu devient nettement meilleur." }
+        { "tip": "À essayer : règle la profondeur (bouton « Régler » dans le choix des joueurs) et compare le temps de réflexion et la force. Chaque demi-coup de plus multiplie le temps, mais le jeu devient nettement meilleur." }
       ]
     },
     {
       "id": "modern_search",
       "title": "Une recherche moderne",
       "blocks": [
-        { "p": "Les minimax NNUE reprennent l'alpha-bêta en négamax, avec les techniques des programmes d'échecs actuels. Trois d'entre elles changent tout." },
+        { "p": "Les minimax avec un réseau de neurones reprennent l'alpha-bêta en négamax, avec les techniques des programmes d'échecs actuels. Trois d'entre elles changent tout." },
         { "h": "Approfondissement itératif" },
-        { "p": "On cherche à profondeur 1, puis 2, puis 3, etc., jusqu'à la fin du temps imparti. On joue le meilleur coup de la dernière profondeur terminée. Refaire les petites profondeurs ne coûte presque rien (la dernière itération domine le coût), et chaque itération fournit à la suivante son meilleur coup, qu'elle essaie en premier : l'ordre des coups s'améliore." },
+        { "p": "Nous cherchons à profondeur 1, puis 2, puis 3, etc., jusqu'à la fin du temps imparti, et nous jouons le meilleur coup de la dernière profondeur terminée. Refaire les petites profondeurs ne coûte presque rien (la dernière itération domine le coût), et chaque itération fournit à la suivante son meilleur coup, qu'elle essaie en premier : l'ordre des coups s'améliore." },
         { "anim": "iterdeep", "height": 330, "caption": "Le nombre de nœuds est multiplié à chaque profondeur (échelle logarithmique). Quand le temps est écoulé, l'itération en cours est abandonnée." },
         { "h": "Table de transposition" },
-        { "p": "Une même position peut être atteinte par des ordres de coups différents. Une table de hachage (clé de Zobrist : un XOR de nombres aléatoires, un par pion et par case, mis à jour à chaque coup) mémorise pour chaque position déjà cherchée sa valeur, la profondeur de la recherche, le type de borne (exacte, au moins, au plus) et le meilleur coup. Si la position revient, on réutilise le résultat, ou au moins le coup, pour l'essayer en premier." },
+        { "p": "Une même position peut être atteinte par des ordres de coups différents. Une table de hachage (clé de Zobrist : un XOR de nombres aléatoires, un par pièce ou trou et par case, mis à jour à chaque coup) mémorise pour chaque position déjà cherchée sa valeur, la profondeur de la recherche, le type de borne (exacte, au moins, au plus) et le meilleur coup. Si la position revient, nous réutilisons le résultat, ou au moins le coup, que nous essayons en premier." },
         { "code": [
           "fonction alphabêta(p, profondeur, α, β)",
           "    e ← table[clé(p)]",
@@ -242,8 +249,8 @@
         { "h": "Ordre des coups appris pendant la recherche" },
         { "list": [
           "Le coup de la table de transposition d'abord.",
-          "Les « coups tueurs » : ceux qui ont provoqué une coupure dans une position voisine, à la même profondeur.",
-          "L'historique : un score par coup (case de départ, case d'arrivée), augmenté à chaque coupure. Les coups qui coupent souvent passent devant."
+          "Les « coups tueurs » : ceux qui ont provoqué une coupure dans une position voisine, au même moment de la partie.",
+          "Dans Minimax NNUE dev, l'historique : un score par coup (case de départ, case d'arrivée), augmenté à chaque coupure. Les coups qui coupent souvent passent devant."
         ] },
         { "tip": "La taille de la table se règle (bouton « Régler ») : plus de mémoire, moins de positions oubliées, surtout aux longues réflexions." }
       ]
@@ -254,16 +261,17 @@
       "blocks": [
         { "p": "NNUE (Efficiently Updatable Neural Network, inventé pour le shogi par Yu Nasu en 2018, puis adopté par Stockfish) est un réseau de neurones conçu pour être évalué des millions de fois par seconde dans une recherche alpha-bêta, sur un simple processeur." },
         { "h": "Les entrées" },
-        { "p": "La position est donnée par 193 entrées valant 0 ou 1 : 64 pour les cases des pions noirs, 64 pour les pions blancs, 64 pour les trous, et 1 pour le camp au trait. Sur 193, une vingtaine seulement valent 1." },
+        { "p": "La position est donnée par 193 entrées valant 0 ou 1 : 64 pour les cases des pièces noires, 64 pour les pièces blanches, 64 pour les trous, et 1 pour le camp au trait. Sur 193, moins d'une dizaine valent 1 au début de la partie, et une soixantaine au plus à la fin." },
         { "h": "L'astuce : la première couche est mise à jour, pas recalculée" },
-        { "p": "La première couche (193 entrées vers 1024 neurones) est de loin la plus grosse. Son résultat, avant activation, est la somme des colonnes de poids des entrées allumées : on l'appelle l'accumulateur. Un coup n'allume ou n'éteint que trois entrées (le pion part, le pion arrive, un trou apparaît) : on met à jour l'accumulateur avec trois colonnes au lieu de tout recalculer. Les couches suivantes sont minuscules (1024 → 64 → 32 → 3)." },
-        { "anim": "nnue193", "height": 380, "caption": "Les trois grilles sont les entrées. Quand un coup est joué, seules les cases qui changent (en vert et en rouge) modifient l'accumulateur. Ensuite, quelques petites couches donnent la valeur." },
+        { "p": "La première couche (193 entrées vers 1024 neurones) est de loin la plus grosse. Son résultat, avant activation, est la somme des colonnes de poids des entrées allumées : c'est l'accumulateur. Un coup ne change que quatre entrées : la pièce quitte sa case, elle arrive sur une autre, un trou apparaît, et le trait passe à l'autre camp. Nous mettons donc à jour l'accumulateur avec quatre colonnes au lieu de tout recalculer. Les couches suivantes sont minuscules (1024 → 64 → 32 → 3)." },
+        { "anim": "nnue193", "height": 380, "caption": "Les trois grilles sont les entrées, avec le trait à côté. Quand un coup est joué, seules les entrées qui changent (en vert et en rouge) modifient l'accumulateur. Ensuite, quelques petites couches donnent les trois probabilités." },
+        { "anim": "nnue193_lab", "height": 430, "caption": "À toi d'essayer : change la position, et lis l'opinion du premier NNUE, sans aucune recherche. Bleu : à l'avantage des Noirs, orange : des Blancs." },
         { "code": [
           "// au début de la recherche, une seule fois",
           "acc ← b₁ + Σ W₁[i] pour chaque entrée i allumée",
           "",
           "// à chaque coup joué dans l'arbre (et l'inverse au retour)",
-          "acc ← acc − W₁[pion, départ] + W₁[pion, arrivée] + W₁[trou, départ]",
+          "acc ← acc − W₁[pièce, départ] + W₁[pièce, arrivée] + W₁[trou, départ] ± W₁[trait]",
           "",
           "// l'évaluation",
           "h₁ ← clamp(acc, 0, 1)",
@@ -281,16 +289,16 @@
       "id": "quantization",
       "title": "Calculer en entiers",
       "blocks": [
-        { "p": "Le réseau est entraîné en nombres flottants, puis quantifié : ses poids sont arrondis sur une grille et stockés en entiers 8 bits (et 16 bits pour l'accumulateur et les biais). Les calculs se font alors en entiers, avec des instructions vectorielles qui traitent 32 octets d'un coup." },
+        { "p": "Le réseau est entraîné en nombres flottants, puis quantifié : ses poids sont arrondis sur une grille et stockés en entiers, de 8 bits pour les NNUE (16 bits pour l'accumulateur) et de 16 bits pour le réseau de Minimax Features. Les calculs se font alors en entiers, avec des instructions vectorielles qui traitent 32 octets d'un coup." },
         { "code": [
           "w_entier ← arrondi(w_flottant × échelle)        // −128 … 127",
           "acc (int16) ← Σ w_entier                         // l'accumulateur",
           "sortie ← (Σ w_entier × x_entier) >> décalage     // retour à l'échelle"
         ] },
         { "list": [
-          "Quatre fois moins de mémoire qu'en flottants 32 bits : les poids tiennent mieux dans les caches du processeur.",
+          "Deux à quatre fois moins de mémoire qu'en flottants 32 bits : les poids tiennent mieux dans les caches du processeur.",
           "Deux à quatre fois plus de valeurs traitées par instruction.",
-          "Le prix : une petite erreur d'arrondi. Pour la réduire, le dernier réseau est entraîné en simulant l'arrondi pendant l'apprentissage (Quantization-Aware Training) : il apprend à être juste malgré lui."
+          "Le prix : une petite erreur d'arrondi. Pour la réduire, le réseau de Minimax NNUE dev est entraîné en simulant l'arrondi pendant l'apprentissage (Quantization-Aware Training) : il apprend à être juste malgré lui."
         ] }
       ]
     },
@@ -298,7 +306,7 @@
       "id": "distill",
       "title": "D'où vient le réseau : la distillation",
       "blocks": [
-        { "p": "Le réseau d'évaluation ne vient pas de règles écrites à la main : il a appris en imitant un réseau beaucoup plus gros et plus lent, un réseau convolutif résiduel (le « maître », celui des IA MCTS ResNet et AlphaZero). C'est la distillation : le petit réseau rapide (l'« élève ») apprend à reproduire les valeurs du gros." },
+        { "p": "Le réseau d'évaluation ne vient pas de règles écrites à la main : il a appris en imitant un réseau beaucoup plus gros et plus lent, un réseau convolutif résiduel (le « maître », ici celui d'AlphaZero, de la même famille que celui de MCTS ResNet). C'est la distillation : le petit réseau rapide (l'« élève ») apprend à reproduire les valeurs du gros." },
         { "anim": "distill", "height": 320, "caption": "Le maître étiquette des centaines de millions de positions issues de parties. L'élève apprend par descente de gradient à prédire ces étiquettes." },
         { "p": "La fonction de perte mélange deux cibles : la valeur du maître (80 %) et le résultat réel de la partie d'où vient la position (20 %). Le résultat réel est exact mais bruité (une seule partie), la valeur du maître est lisse mais peut se tromper : le mélange garde le meilleur des deux." },
         { "code": [
@@ -315,7 +323,7 @@
       "id": "features",
       "title": "Un réseau qui lit des caractéristiques",
       "blocks": [
-        { "p": "Au lieu des cases brutes, ce réseau reçoit 119 nombres calculés sur la position, comme l'heuristique du minimax basique, mais en bien plus grand nombre : territoire de chaque camp, mobilité, cases atteintes en premier, zones isolées, pions enfermés, etc. Le réseau (119 → 256 → 64 → 1, en entiers 16 bits) apprend lui-même comment les combiner, à partir des résultats des parties." },
+        { "p": "Au lieu des cases brutes, ce réseau reçoit 119 nombres calculés sur la position, comme l'heuristique du minimax basique, mais en bien plus grand nombre : territoire de chaque camp, mobilité, cases atteintes en premier, zones isolées, pièces enfermées, etc. Le réseau (119 → 256 → 64 → 1, en entiers 16 bits) apprend lui-même comment les combiner, à partir des résultats des parties." },
         { "anim": "features", "height": 340, "caption": "Exemple de caractéristique : les deux camps s'étendent en même temps, pas à pas, sur les cases libres. Une case revient à celui qui l'atteint le premier. Le nombre de cases de chaque camp entre dans le vecteur de caractéristiques." },
         { "code": [
           "fonction évaluation(position)",
@@ -326,10 +334,10 @@
         { "list": [
           "Avantage : chaque nombre résume une idée stratégique ; un petit réseau suffit.",
           "Inconvénient : les caractéristiques se recalculent entièrement à chaque position (pas de mise à jour incrémentale comme le NNUE) : l'évaluation est plus lente, la recherche voit moins loin.",
-          "Résultat : à peu près la même force que le NNUE ancien. Le minimax NNUE dev combine les deux idées : les cases brutes, plus quelques caractéristiques d'espace."
+          "Résultat : il est plus faible que Minimax NNUE (ancien). Minimax NNUE dev combine les deux idées : les cases brutes, plus quelques caractéristiques d'espace."
         ] },
         { "h": "Son histoire" },
-        { "p": "Le réseau de features est né en mars 2026 : les caractéristiques de toutes les positions des parties du minimax NNUE ont été calculées sur le cluster (jusqu'à 500 millions d'exemples). D'avril à mai 2026, de nouvelles caractéristiques ont été cherchées, certaines proposées par un modèle de langage (Qwen) dans une boucle qui gardait celles qui aidaient le réseau. Celui de l'application a appris sur les résultats des parties : il n'a jamais vu le ResNet." }
+        { "p": "Le réseau de caractéristiques est né en mars 2026 : les caractéristiques de toutes les positions des parties du minimax NNUE ont été calculées sur le cluster (jusqu'à 500 millions d'exemples). D'avril à mai 2026, de nouvelles caractéristiques ont été cherchées, certaines proposées par un modèle de langage (Qwen) dans une boucle qui gardait celles qui aidaient le réseau. Celui de l'application a appris sur les résultats des parties : il n'a jamais vu le ResNet." }
       ]
     },
     {
@@ -338,37 +346,39 @@
       "blocks": [
         { "p": "Le minimax dev est le plus travaillé du projet : chaque technique ci-dessous a été mesurée en matchs de milliers de parties, et gardée seulement si elle faisait gagner des points Elo." },
         { "h": "PVS : chercher d'abord avec une fenêtre nulle" },
-        { "p": "Après le premier coup (supposé le meilleur grâce au bon ordre), les autres sont cherchés avec une fenêtre nulle [α, α + 1] : on demande seulement « ce coup est-il meilleur que α ? ». La réponse est beaucoup moins chère qu'une valeur exacte. Si c'est oui (rare), on recherche le coup avec la fenêtre complète." },
+        { "p": "Après le premier coup (supposé le meilleur grâce au bon ordre), les autres sont cherchés avec une fenêtre nulle [α, α + 1] : nous demandons seulement « ce coup est-il meilleur que α ? ». La réponse est beaucoup moins chère qu'une valeur exacte. Si c'est oui (rare), nous cherchons à nouveau le coup avec la fenêtre complète." },
         { "code": [
           "v ← −pvs(premier coup, profondeur − 1, −β, −α)",
           "pour chaque coup suivant faire",
           "    v ← −pvs(coup, profondeur − 1, −α − 1, −α)     // fenêtre nulle",
           "    si α < v < β alors",
-          "        v ← −pvs(coup, profondeur − 1, −β, −α)     // il est meilleur : on le cherche vraiment"
+          "        v ← −pvs(coup, profondeur − 1, −β, −α)     // il est meilleur : nous le cherchons vraiment"
         ] },
         { "h": "Fenêtres d'aspiration" },
-        { "p": "À la racine, chaque itération commence avec une fenêtre étroite autour de la valeur de l'itération précédente : plus de coupures. Si la valeur sort de la fenêtre, on l'élargit et on recommence. Dans le dev, la largeur s'adapte à la variation constatée d'une profondeur à l'autre et grandit d'un tiers à chaque échec." },
+        { "p": "À la racine, chaque itération commence avec une fenêtre étroite autour de la valeur de l'itération précédente : plus de coupures. Si la valeur sort de la fenêtre, nous l'élargissons et nous recommençons. Dans le dev, la largeur s'adapte à la variation constatée d'une profondeur à l'autre et grandit d'un tiers à chaque échec." },
         { "anim": "aspiration", "height": 260, "caption": "La valeur précédente était 10. La fenêtre [−2, 22] échoue par le haut, la fenêtre élargie trouve la valeur exacte, 38." },
         { "h": "Réductions des coups tardifs (LMR)" },
         { "p": "Avec un bon ordre, le meilleur coup est presque toujours parmi les premiers. Les coups suivants sont d'abord cherchés à profondeur réduite. Si cette recherche réduite dit qu'ils pourraient battre α, ils sont recherchés à pleine profondeur. La réduction grandit avec la profondeur et le rang du coup, et diminue pour les coups que l'historique juge bons." },
         { "anim": "lmr", "height": 340, "caption": "Les barres sont la profondeur à laquelle chaque coup est cherché. Le coup 7 se révèle meilleur que prévu : il est recherché à pleine profondeur." },
+        { "h": "Couper près des feuilles" },
+        { "p": "Si l'évaluation du réseau dépasse déjà β d'une bonne marge, nous coupons aussitôt (Reverse Futility Pruning, +76 Elo). Et après 2 + profondeur² coups essayés, les suivants sont abandonnés (Late Move Pruning, +35 Elo) : avec un bon ordre, ils ont très peu de chances d'être les meilleurs." },
         { "h": "ProbCut : couper sur une recherche peu profonde" },
-        { "p": "Si une recherche peu profonde donne une valeur très au-dessus de β (avec une marge qui grandit avec la profondeur), la recherche complète a toutes les chances de couper elle aussi : on coupe sans la faire. C'est un pari statistique, calibré sur des milliers de positions." },
+        { "p": "Si une recherche peu profonde donne une valeur très au-dessus de β, ou très au-dessous de α (avec une marge qui grandit avec la profondeur), la recherche complète a toutes les chances de donner le même verdict : nous coupons sans la faire. C'est un pari statistique, calibré sur des milliers de positions." },
         { "h": "La coupure par procuration (proxy cut) : un coup ordinaire au lieu d'un passe" },
-        { "p": "Les programmes d'échecs utilisent le « coup nul » : « même si je passe mon tour, suis-je encore au-dessus de β ? ». Si oui, le vrai coup sera encore meilleur, et on coupe. Cela suppose que passer est pire que jouer, ce qui est faux en zugzwang, quand tout coup abîme sa propre position. Or Yolah en est plein : chaque coup détruit une case de départ et referme un peu son propre espace. Mesuré : −81 Elo, le coup nul est donc éteint." },
-        { "p": "La coupure par procuration garde l'idée sans le défaut. Au lieu de passer, le dev joue un VRAI coup, un coup ordinaire (le mieux noté qui ne soit ni celui de la table, ni un coup tueur, ni le contre-coup), et le cherche à profondeur réduite avec une fenêtre nulle à β. Le meilleur coup vaut au moins autant que n'importe quel coup : si même ce coup ordinaire atteint β, le meilleur aussi, et on coupe. En zugzwang, tous les coups sont mauvais, le test échoue, et rien n'est coupé à tort : la seule approximation est la profondeur réduite." },
+        { "p": "Les programmes d'échecs utilisent le « coup nul » : « même si nous passons notre tour, sommes-nous encore au-dessus de β ? ». Si oui, le vrai coup sera encore meilleur, et nous coupons. Cela suppose que passer est pire que jouer, ce qui est faux en zugzwang, quand tout coup abîme sa propre position. Or Yolah en est plein : chaque coup détruit une case de départ et referme un peu son propre espace. Mesuré : −81 Elo, le coup nul est donc éteint." },
+        { "p": "La coupure par procuration garde l'idée sans le défaut. Au lieu de passer, le dev joue un VRAI coup, un coup ordinaire (le mieux noté, à part celui de la table et le contre-coup), et le cherche à profondeur réduite avec une fenêtre nulle à β. Le meilleur coup vaut au moins autant que n'importe quel coup : si même ce coup ordinaire atteint β, le meilleur aussi, et nous coupons. En zugzwang, tous les coups sont mauvais, le test échoue, et rien n'est coupé à tort : la seule approximation est la profondeur réduite." },
         { "code": ["si profondeur ≥ 4, nœud hors variante principale, valeur statique ≥ β :", "    m ← le meilleur coup ordinaire", "    v ← −recherche(m, profondeur réduite, −β, −β + 1)    // fenêtre nulle", "    si v ≥ β alors couper                              // valeur(meilleur) ≥ valeur(m) ≥ β"] },
         { "p": "C'est une idée née sur Yolah. Mesuré à son introduction : +47 Elo à 0,2 s par coup, +59 à 1 s, et 29 % de nœuds en moins à profondeur 13. Depuis que ProbCut a été réglé, elle apporte encore environ +8 Elo : les deux coupures se chevauchent en partie." },
         { "h": "Ordonner selon la réponse au dernier coup adverse" },
-        { "p": "En Yolah, presque tout ce que fait un coup est local : il détruit sa case de départ et occupe sa case d'arrivée, fermant ou ouvrant un passage. Le bon coup est donc très souvent une réponse locale à ce que l'adversaire vient de jouer. L'historique classique (une note par couple départ → arrivée) mélange des situations qui n'ont rien à voir. Le dev tient une deuxième table, l'historique de continuation : une note pour chaque case d'arrivée, selon la case où l'adversaire vient d'arriver. Elle apprend des réflexes comme « quand il arrive en e5, aller en f6 réfute souvent ». Mesuré : +33 Elo, le plus gros gain de tout l'automne 2026." },
-        { "code": ["note(coup) ← historique[départ][arrivée]", "            + continuation[arrivée du dernier coup adverse][arrivée du coup]", "            + 2000 si le coup arrive sur une ligne de la pièce qui vient de bouger, ou à côté", "            + 1038 × (cases couvertes par nos pièces après le coup − avant)", "à chaque coupure β : bonus au coup qui coupe, malus aux coups essayés avant (dans les deux tables)"] },
+        { "p": "À Yolah, presque tout ce que fait un coup est local : il détruit sa case de départ et occupe sa case d'arrivée, fermant ou ouvrant un passage. Le bon coup est donc très souvent une réponse locale à ce que l'adversaire vient de jouer. L'historique classique (une note par couple départ → arrivée) mélange des situations qui n'ont rien à voir. Le dev tient une deuxième table, l'historique de continuation : une note pour chaque case d'arrivée, selon la case où l'adversaire vient d'arriver. Elle apprend des réflexes comme « quand il arrive en e5, aller en f6 réfute souvent ». Mesuré : +33 Elo, le plus gros gain de tout l'automne 2026." },
+        { "code": ["note(coup) ← historique[départ][arrivée]", "            + continuation[arrivée du dernier coup adverse][arrivée du coup]", "            + 2000 si le coup arrive sur une ligne de la pièce qui vient de bouger, ou à côté", "            + 4667 si c'est un coup tueur", "            + 1038 × (cases couvertes par nos pièces après le coup − avant)", "à chaque coupure β : bonus au coup qui coupe, malus aux coups essayés avant (dans les deux tables)"] },
         { "p": "Deux idées vont dans le même sens. L'interception : un coup qui arrive sur une ligne de la pièce que l'adversaire vient de bouger, ou juste à côté, est essayé plus tôt et moins réduit (c'est la réponse à une menace : +17 Elo). Les coups tueurs (ceux qui ont coupé chez un nœud voisin) ne passent plus d'office devant : ils reçoivent un bonus, et la continuation décide (+18 Elo). Enfin, une table apprend où les réductions se sont révélées fausses (le coup réduit était bon et a dû être recherché de nouveau) et réduit moins à ces endroits (+12 Elo)." },
         { "h": "L'espace de notre groupe" },
         { "p": "Jusqu'en novembre 2026, le dev triait aussi ses coups selon l'influence (qui atteint chaque case libre en premier, pas à pas, contre l'adversaire), mais ce calcul est cher et ne servait qu'aux nœuds profonds. Il compte maintenant plus simplement la couverture de son groupe : l'ensemble des cases libres que ses pièces atteignent en un coup de dame, chacune comptée une fois, sans regarder l'adversaire. Un coup qui l'agrandit ouvre de l'espace à nos pièces, un coup qui la réduit les enferme. Ce calcul ne coûte presque rien, donc il sert à toutes les profondeurs. Mesuré : +18 Elo à 0,2 s par coup, +7 à 1 s. Ajoutée à l'influence, la couverture n'apportait rien : elle ne paie qu'à sa place." },
         { "h": "Régler toutes les constantes à la fois" },
         { "p": "La recherche dépend d'une trentaine de constantes : marges d'élagage, profondeurs, formule des réductions, bonus du tri. Chacune avait été réglée à la main, seule, contre le joueur du moment, et les autres avaient bougé depuis. La méthode SPSA, celle de Stockfish, les règle toutes ensemble : à chaque petit match, toutes les constantes sont décalées au hasard, un peu vers le haut ou vers le bas, et cette version affronte la version décalée en sens inverse ; chaque constante avance alors d'un pas vers le côté qui a gagné. Un match seul ne dit presque rien, mais sur 100 000 parties le bruit s'annule et la bonne direction reste. Le dev élague maintenant plus fort (il essaie moins de coups tardifs, coupe plus tôt) et cherche 24 % de nœuds en moins à profondeur égale. Mesuré : +18 Elo à 1 s par coup." },
         { "h": "Les poches scellées : des réserves de coups" },
-        { "p": "En fin de partie, des pièces peuvent se retrouver dans une poche que l'adversaire ne pourra jamais atteindre, et d'où elles ne peuvent plus sortir. Ce qui compte alors n'est pas l'ordre des coups à l'intérieur, mais seulement combien de coups la poche contient encore : on peut les jouer quand on veut, un par un, comme une réserve. Le dev calcule ce nombre exactement et ne garde qu'un seul coup dans la poche, celui qui garde la réserve maximale : les autres sont équivalents. C'est exact (mêmes valeurs prouvées, dix fois moins de nœuds pour résoudre les fins de partie) et rapporte +10 Elo à 1 s par coup." },
+        { "p": "En fin de partie, des pièces peuvent se retrouver dans une poche que l'adversaire ne pourra jamais atteindre, et d'où elles ne peuvent plus sortir. Ce qui compte alors n'est pas l'ordre des coups à l'intérieur, mais seulement combien de coups la poche contient encore : nous pouvons les jouer quand nous voulons, un par un, comme une réserve. Le dev calcule ce nombre exactement, pour les poches d'au plus 20 cases libres, et ne garde qu'un seul coup dans la poche, celui qui garde la réserve maximale : les autres sont équivalents. C'est exact (mêmes valeurs prouvées, dix fois moins de nœuds pour résoudre les fins de partie) et rapporte +10 Elo à 1 s par coup." },
         { "h": "Corriger les erreurs du réseau pendant la partie" },
         { "p": "Le réseau se trompe parfois de façon systématique dans certaines configurations de pièces. Une petite table, indexée par les positions des pièces, apprend pendant la partie l'écart entre la valeur du réseau et le résultat de la recherche, et corrige la valeur statique en conséquence (+11 Elo)." },
         { "tip": "À l'automne 2026, environ 200 idées de recherche ont été programmées et mesurées sur le cluster, en 2000 parties chacune : six ont été gardées (+54 Elo à 1 s par coup). Beaucoup d'idées séduisantes (étendre les coups importants, élaguer plus fort, donner temporairement plus de pouvoir à un camp pour obtenir une borne) n'ont rien apporté : ce qui a payé, c'est de mieux deviner le bon coup." }
@@ -378,22 +388,17 @@
       "id": "dev_endgame",
       "title": "Fin de partie et plusieurs cœurs",
       "blocks": [
-        { "h": "Prouver le résultat" },
-        { "p": "Chaque coup transforme une case libre en case occupée et une case occupée en trou : avec k cases libres, la partie finit en au plus k coups. Quand k est assez petit, on peut chercher jusqu'à la toute fin. Les valeurs sont alors des scores finaux exacts : plus besoin de réseau ni de réductions, et le résultat est une preuve. Le dev essaie donc d'abord de prouver le résultat (victoire, nul ou défaite), sur une partie du temps de réflexion." },
+        { "h": "Quand les deux camps ne se rencontrent plus" },
+        { "p": "En fin de partie, les trous finissent souvent par couper le plateau en zones séparées. Quand plus aucune case libre ne peut être atteinte par les deux camps, il n'y a plus de combat : chacun joue dans ses propres zones, le plus longtemps possible. Le dev calcule alors exactement combien de coups il reste à chaque camp, et connaît le score final sans réseau et sans recherche. Mesuré : +7 Elo." },
+        { "anim": "split", "height": 340, "caption": "Un plateau coupé en deux : les coups qui restent à chaque camp se comptent séparément, et le score final est connu d'avance." },
         { "code": [
-          "reste(position) = max sur les coups m de  1 − reste(enfant)   // un coup : +1 point",
-          "                                       ou   − reste(enfant)   // un passe",
-          "reste(partie finie) = 0",
-          "",
-          "// ordre des coups : celui de la table, puis « le plus rapide d'abord » :",
-          "// les coups qui laissent le moins de réponses à l'adversaire (comme à Othello)"
-        ] },
-        { "list": [
-          "Victoire ou nul prouvé : le coup de la preuve est joué, sans autre recherche.",
-          "Défaite prouvée, ou pas de preuve à temps : la recherche normale continue avec le temps restant. Contre un adversaire faillible, le coup qui « semble » le meilleur garde plus de chances qu'un coup quelconque de la preuve."
+          "si aucune case libre n'est atteinte par les deux camps alors",
+          "    a ← nombre maximal de coups des Noirs dans leurs zones",
+          "    b ← nombre maximal de coups des Blancs dans leurs zones",
+          "    retourner score actuel + a − b          // exact, vu des Noirs"
         ] },
         { "h": "Lazy SMP : plusieurs cœurs sans se coordonner" },
-        { "p": "Avec plusieurs threads, chacun lance le même approfondissement itératif sur la même racine. Ils ne partagent que la table de transposition : ce qu'un thread prouve, les autres le retrouvent dans la table. Comme leurs ordres de coups diffèrent un peu (et que certains sautent des profondeurs), ils explorent des parties différentes de l'arbre. Simple, sans verrou, et efficace." },
+        { "p": "Avec plusieurs threads, chacun lance le même approfondissement itératif sur la même racine. Ils ne partagent que la table de transposition et un cache des évaluations du réseau : ce qu'un thread prouve, les autres le retrouvent dans la table. Comme leurs ordres de coups diffèrent un peu (et que certains sautent des profondeurs), ils explorent des parties différentes de l'arbre. Simple, sans verrou, et efficace." },
         { "tip": "Les écritures concurrentes dans la table peuvent laisser une entrée à moitié écrite. C'est rare et sans danger : la clé vérifiée rejette presque toutes ces entrées, et un coup lu dans la table est vérifié avant d'être joué." }
       ]
     },
@@ -403,20 +408,21 @@
       "blocks": [
         { "p": "Le réseau du dev améliore le NNUE de quatre façons." },
         { "list": [
-          "Perspective : les entrées ne sont plus « Noirs / Blancs » mais « mes pions / ses pions / trous », vues par le camp au trait (le plateau est retourné pour les Blancs). Un même motif est ainsi appris une seule fois pour les deux camps. Deux accumulateurs (ma vue, sa vue) sont tenus à jour en parallèle.",
-          "Huit têtes de phase : après la première couche, il y a huit petits réseaux, un par phase de jeu (selon le nombre de cases libres). Le début et la fin de partie n'obéissent pas aux mêmes idées : chaque tête se spécialise.",
+          "Perspective : les entrées ne sont plus « Noirs / Blancs » mais « nos pièces / ses pièces / trous », vues par le camp au trait (pour les Blancs, le plateau est vu dans un miroir, la colonne a devient h). Un même motif est ainsi appris une seule fois pour les deux camps. Deux accumulateurs (notre vue, la sienne) sont tenus à jour en parallèle.",
+          "Huit têtes de phase : après la première couche, il y a huit petits réseaux, un par phase de jeu (selon le nombre de trous). Le début et la fin de partie n'obéissent pas aux mêmes idées : chaque tête se spécialise.",
           "Caractéristiques d'espace : quelques nombres calculés sur la position (cases atteintes en un, deux ou trois coups de dame ; cases atteintes avant l'adversaire ; influence) entrent directement dans la deuxième couche.",
-          "Une première couche par phase (novembre 2026) : la grande couche d'entrée existe en quatre versions, une par quart de la partie. Chacune est la somme d'une partie commune et d'une petite correction propre à sa phase, apprises ensemble ; on les additionne une fois pour toutes avant de jouer. Quand un coup fait changer de phase, l'accumulateur est recalculé, à partir d'un cache qui garde le dernier accumulateur de chaque phase (les « tables de Finny » de Stockfish) : la vitesse ne change pas."
+          "Une première couche par phase (novembre 2026) : la grande couche d'entrée existe en quatre versions, une par quart de la partie. Chacune est la somme d'une partie commune et d'une petite correction propre à sa phase, apprises ensemble ; nous les additionnons une fois pour toutes avant de jouer. Quand un coup fait changer de phase, l'accumulateur est recalculé, à partir d'un cache qui garde le dernier accumulateur de chaque phase (les « tables de Finny » de Stockfish) : la vitesse ne change pas."
         ] },
-        { "anim": "nnue_persp", "height": 400, "caption": "Les entrées vues du camp au trait, l'accumulateur mis à jour par le coup, puis la tête de la phase actuelle, choisie par le nombre de cases libres." },
+        { "anim": "nnue_persp", "height": 400, "caption": "Les entrées vues du camp au trait, l'accumulateur mis à jour par le coup, puis la tête de la phase actuelle, choisie par le nombre de trous." },
+        { "anim": "nnue_lab", "height": 430, "caption": "À toi d'essayer : change la position, et lis l'opinion du NNUE de Minimax dev, sans aucune recherche. Bleu : à l'avantage des Noirs, orange : des Blancs." },
         { "code": [
           "fonction évaluation(position)",
           "    a ← accumulateur[camp au trait],  b ← accumulateur[adversaire]",
-          "    k ← phase(nombre de cases libres)            // 0 … 7",
+          "    k ← phase(nombre de trous)                   // 0 … 7",
           "    x ← [clamp(a), clamp(b), espace(position)]",
           "    retourner tête[k](x)                          // 3 petites couches"
         ] },
-        { "tip": "Ce réseau a été entraîné de zéro, par distillation, avec pour maître le réseau d'AlphaZero : l'élève a dépassé le réseau précédent d'environ 15 points Elo à temps égal. La première couche par phase a ajouté environ 30 points Elo, sur 2000 parties par cadence ; le même réseau réentraîné aussi longtemps, mais sans les quatre versions, ne gagnait rien : le gain vient bien de la phase." }
+        { "tip": "Ce réseau a été entraîné de zéro, par distillation, avec pour maître le réseau d'AlphaZero : l'élève a dépassé le réseau précédent d'environ 15 points Elo à temps égal. La première couche par phase a ajouté 38 points Elo à 0,2 s par coup et 33 à 1 s, sur 2000 parties par cadence ; le même réseau réentraîné aussi longtemps, mais sans les quatre versions, ne gagnait rien : le gain vient bien de la phase." }
       ]
     },
     {
@@ -512,7 +518,7 @@
       "title": "Apprendre les poids : la méthode de l'entropie croisée",
       "blocks": [
         {
-          "p": "L'heuristique additionne 46 termes, chacun avec son poids. Les régler à la main est sans espoir : changer un poids change l'effet de tous les autres. Les poids ont donc été appris, de mai à septembre 2024, par une version bruitée de la méthode d'entropie croisée (Noisy Cross-Entropy Method), sur le cluster de calcul."
+          "p": "L'heuristique a 46 poids, avec un jeu de poids différent pour chacune des trois phases de la partie. Les régler à la main est sans espoir : changer un poids change l'effet de tous les autres. Ils ont donc été appris, de mai à septembre 2024, par une version bruitée de la méthode de l'entropie croisée (Noisy Cross-Entropy Method), sur le cluster de calcul."
         },
         {
           "anim": "cem",
@@ -528,23 +534,24 @@
         {
           "code": [
             "fonction CEM()",
-            "    μ ← poids de départ,  σ ← 5          // une moyenne et un écart par poids",
-            "    répéter 500 fois",
+            "    μ ← poids de départ,  σ ← 5          // une moyenne et un écart-type par poids",
+            "    pour t de 0 à 499 faire",
+            "        bruit ← max(0, 1 − t / 250)      // de 1 à 0 pendant la première moitié",
             "        pour i de 1 à 120 faire          // la population",
-            "            w[i] ← μ + σ · bruit_gaussien()",
+            "            w[i] ← μ + (σ + bruit) · tirage_gaussien()",
             "            note[i] ← parties(minimax(w[i]), MCTS)   // 580 parties",
             "        élite ← les 18 meilleurs w[i]    // 15 %",
             "        μ ← moyenne(élite)",
-            "        σ ← écart_type(élite) + 1        // le bruit ajouté : ne pas se figer trop tôt",
+            "        σ ← écart_type(élite)",
             "    retourner le meilleur w jamais vu"
           ]
         },
         {
           "list": [
-            "Pourquoi « bruitée » ? Sans le + 1, l'écart-type fond en quelques itérations et la recherche s'arrête sur le premier jeu correct trouvé. Le bruit ajouté garde de l'exploration.",
+            "Pourquoi « bruitée » ? Sans le bruit ajouté, l'écart-type fond en quelques itérations et la recherche s'arrête sur le premier jeu correct trouvé. Ce bruit garde de l'exploration au début, puis il disparaît à la moitié des itérations, pour que la recherche se stabilise.",
             "Les notes elles-mêmes sont bruitées (coups au hasard au départ, parties serrées) : c'est pour cela qu'il faut des centaines de parties par candidat.",
-            "Le calcul est énorme : 120 candidats × 580 parties à chaque itération. Les rondes ont tourné des jours sur le cluster (vingt jours pour l'une d'elles, en août 2024). Chaque ronde repartait des meilleurs poids de la précédente, souvent après l'ajout de nouveaux termes à l'heuristique (influence, pions bloqués, connexité).",
-            "L'adversaire a été réglé au fil des rondes : MCTS à 1 s par coup, puis 2 s en juillet 2024, puis entre 0,1 et 0,3 s à partir d'août.",
+            "Le calcul est énorme : 120 candidats × 580 parties à chaque itération. Les rondes ont tourné des jours sur le cluster (vingt jours pour l'une d'elles, en août 2024). Chaque ronde repartait des meilleurs poids de la précédente, souvent après l'ajout de nouveaux termes à l'heuristique (influence, pièces bloquées, connexité).",
+            "L'adversaire a été réglé au fil des rondes : MCTS à 1 s par coup, puis à 2 s en juillet 2024.",
             "La méthode de Nelder-Mead (un simplexe qui se déforme dans l'espace des poids) a été essayée en juin 2024, après les premières rondes de CEM, pour améliorer les poids trouvés. Elle n'a apporté aucune amélioration, et la CEM a été gardée."
           ]
         },
@@ -553,7 +560,7 @@
         }
       ]
     },
-    {"id": "minmax_search", "title": "Le bon minimax : une recherche réglée par le temps", "blocks": [{"p": "Écrit en juillet et août 2024, ce minimax reprend l'alpha-bêta et l'heuristique du minimax basique (les mêmes poids appris par la méthode d'entropie croisée), mais change entièrement la façon de chercher. Il a longtemps été l'une des IA les plus fortes du projet : ses parties contre lui-même ont servi à apprendre le premier NNUE."}, {"h": "Chercher aussi profond que le temps le permet"}, {"p": "Le minimax basique cherche à une profondeur fixe. Celui-ci reçoit un temps par coup. Un second thread sert d'horloge : il dort pendant ce temps, puis lève un drapeau « stop ». Pendant ce temps, la recherche fait de l'approfondissement itératif : profondeur 1, puis 2, puis 3, et ainsi de suite jusqu'à 63. Quand le drapeau est levé, l'itération en cours est abandonnée et l'IA joue le meilleur coup de la dernière profondeur terminée."}, {"anim": "iterdeep", "height": 330, "caption": "Chaque profondeur coûte plusieurs fois la précédente. L'itération interrompue par l'horloge ne compte pas : on garde le résultat de la dernière complète."}, {"code": ["fonction jouer(position, temps)", "    lancer une horloge qui mettra stop ← vrai après temps", "    pour d de 1 à 63 faire", "        (v, coup) ← chercher_racine(position, d)", "        si stop alors sortir        // itération incomplète : ignorée", "        meilleur ← coup", "    retourner meilleur"]}, {"h": "La table de transposition"}, {"p": "Chaque position cherchée est rangée dans une table de hachage (clé de Zobrist) avec sa valeur, la profondeur de la recherche, le type de borne (exacte, au moins, au plus) et le meilleur coup trouvé. Si la position revient, par un autre ordre de coups ou à l'itération suivante, la table donne la valeur sans chercher, ou au moins resserre la fenêtre [α, β]. Même les feuilles y sont rangées, avec la valeur de l'heuristique. La taille de la table se règle (bouton « Régler »)."}, {"h": "Ordonner les coups sans les évaluer"}, {"p": "Le minimax basique trie les coups en évaluant chaque position obtenue avec l'heuristique, ce qui coûte cher. Celui-ci ne les évalue pas : il essaie d'abord le coup de la table de transposition (le meilleur de l'itération précédente), puis deux « coups tueurs », puis les autres dans l'ordre où ils ont été générés."}, {"p": "Les coups tueurs sont gardés pour chaque numéro de demi-coup de la partie : les deux derniers coups qui ont provoqué une coupure (ou qui étaient les meilleurs) à ce demi-coup, dans une autre branche. Un coup qui réfute une position réfute souvent ses voisines : il a de bonnes chances de couper encore."}, {"h": "Réduire les coups tardifs"}, {"p": "Avec un bon ordre, le meilleur coup est presque toujours parmi les premiers. Les deux premiers coups de chaque nœud sont donc cherchés à pleine profondeur ; les suivants d'abord avec 3 demi-coups de moins. Si cette recherche réduite montre que le coup ne dépasse pas α, il est écarté. Sinon, il est cherché à nouveau à pleine profondeur."}, {"code": ["pour i, coup dans coups_triés(position) faire", "    si i ≥ 2 alors                                  // un coup « tardif »", "        v ← −alphabêta(jouer(coup), profondeur − 3, −β, −α)", "        si v ≤ α alors continuer                     // sans intérêt : on passe", "    v ← −alphabêta(jouer(coup), profondeur − 1, −β, −α)", "    si v ≥ β alors", "        ranger (v, au moins, coup) dans la table ; noter coup comme tueur", "        retourner v                                   // coupure", "    α ← max(α, v)"]}, {"tip": "C'est un pari : un bon coup mal placé dans l'ordre peut être écarté à tort par la recherche réduite. En échange, l'arbre est bien plus petit et l'IA va plusieurs demi-coups plus loin dans le même temps."}, {"h": "Plusieurs cœurs : Lazy SMP"}, {"p": "Pour utiliser plusieurs cœurs, la méthode est volontairement paresseuse (lazy) : chaque thread lance exactement la même recherche, du début à la fin, avec ses propres coups tueurs. Ils ne partagent que la table de transposition. Comme ils ne vont pas au même rythme, les résultats que l'un range dans la table évitent du travail aux autres, et chacun finit par explorer un peu différemment. À la fin, l'IA joue le coup du thread qui a terminé la profondeur la plus grande."}, {"p": "Une fin de partie trouvée dans l'arbre vaut le score final plus 30 000 : une victoire certaine passe toujours devant la meilleure valeur de l'heuristique, et une défaite certaine derrière la pire."}, {"tip": "À essayer : comparez Minimax basique et Minimax à temps égal. Ils jugent les positions avec la même heuristique : toute la différence vient de la recherche."}]},
+    {"id": "minmax_search", "title": "Le bon minimax : une recherche réglée par le temps", "blocks": [{"p": "Écrit en juillet et août 2024, ce minimax reprend l'alpha-bêta et l'heuristique du minimax basique (les mêmes poids appris par la méthode d'entropie croisée), mais change entièrement la façon de chercher. Il a longtemps été l'une des IA les plus fortes du projet : ses parties contre lui-même ont servi à apprendre le premier NNUE."}, {"h": "Chercher aussi profond que le temps le permet"}, {"p": "Le minimax basique cherche à une profondeur fixe. Celui-ci reçoit un temps par coup. Un second thread sert d'horloge : il dort pendant ce temps, puis lève un drapeau « stop ». Pendant ce temps, la recherche fait de l'approfondissement itératif : profondeur 1, puis 2, puis 3, et ainsi de suite jusqu'à 63. Quand le drapeau est levé, l'itération en cours est abandonnée et l'IA joue le meilleur coup de la dernière profondeur terminée."}, {"anim": "iterdeep", "height": 330, "caption": "Chaque profondeur coûte plusieurs fois la précédente. L'itération interrompue par l'horloge ne compte pas : nous gardons le résultat de la dernière complète."}, {"code": ["fonction jouer(position, temps)", "    lancer une horloge qui mettra stop ← vrai après temps", "    pour d de 1 à 63 faire", "        (v, coup) ← chercher_racine(position, d)", "        si stop alors sortir        // itération incomplète : ignorée", "        meilleur ← coup", "    retourner meilleur"]}, {"h": "La table de transposition"}, {"p": "Chaque position cherchée est rangée dans une table de hachage (clé de Zobrist) avec sa valeur, la profondeur de la recherche, le type de borne (exacte, au moins, au plus) et le meilleur coup trouvé. Si la position revient, par un autre ordre de coups ou à l'itération suivante, la table donne la valeur sans chercher, ou au moins resserre la fenêtre [α, β]. Même les feuilles y sont rangées, avec la valeur de l'heuristique. La taille de la table se règle (bouton « Régler »)."}, {"h": "Ordonner les coups sans les évaluer"}, {"p": "Le minimax basique trie les coups en évaluant chaque position obtenue avec l'heuristique, ce qui coûte cher. Celui-ci ne les évalue pas : il essaie d'abord le coup de la table de transposition (le meilleur de l'itération précédente), puis deux « coups tueurs », puis les autres dans l'ordre où ils ont été générés."}, {"p": "Les coups tueurs sont gardés pour chaque numéro de demi-coup de la partie : les deux derniers coups qui ont provoqué une coupure (ou qui étaient les meilleurs) à ce demi-coup, dans une autre branche. Un coup qui réfute une position réfute souvent ses voisines : il a de bonnes chances de couper encore."}, {"h": "Réduire les coups tardifs"}, {"p": "Avec un bon ordre, le meilleur coup est presque toujours parmi les premiers. Les deux premiers coups de chaque nœud sont donc cherchés à pleine profondeur (profondeur − 1) ; les suivants d'abord avec 2 demi-coups de moins (profondeur − 3). Si cette recherche réduite montre que le coup ne dépasse pas α, il est écarté. Sinon, il est cherché à nouveau à pleine profondeur."}, {"code": ["pour i, coup dans coups_triés(position) faire", "    si i ≥ 2 alors                                  // un coup « tardif »", "        v ← −alphabêta(jouer(coup), profondeur − 3, −β, −α)", "        si v ≤ α alors continuer                     // sans intérêt : coup écarté", "    v ← −alphabêta(jouer(coup), profondeur − 1, −β, −α)", "    si v ≥ β alors", "        ranger (v, au moins, coup) dans la table ; noter coup comme tueur", "        retourner v                                   // coupure", "    α ← max(α, v)"]}, {"tip": "C'est un pari : un bon coup mal placé dans l'ordre peut être écarté à tort par la recherche réduite. En échange, l'arbre est bien plus petit et l'IA va plusieurs demi-coups plus loin dans le même temps."}, {"h": "Plusieurs cœurs : Lazy SMP"}, {"p": "Pour utiliser plusieurs cœurs, la méthode est volontairement paresseuse (lazy) : chaque thread lance exactement la même recherche, du début à la fin, avec ses propres coups tueurs. Ils ne partagent que la table de transposition. Comme ils ne vont pas au même rythme, les résultats que l'un range dans la table évitent du travail aux autres, et chacun finit par explorer un peu différemment. À la fin, l'IA joue le coup du thread qui a terminé la profondeur la plus grande."}, {"p": "Une fin de partie trouvée dans l'arbre vaut le score final, plus 30 000 pour une victoire, moins 30 000 pour une défaite, et 0 pour un nul : une victoire certaine passe toujours devant la meilleure valeur de l'heuristique, et une défaite certaine derrière la pire."}, {"tip": "À essayer : compare Minimax basique et Minimax à temps égal. Ils jugent les positions avec la même heuristique : toute la différence vient de la recherche."}]},
     {"id": "mcts_nnue", "title": "MCTS NNUE : le réseau remplace les parties au hasard", "blocks": [{"p": "Cette IA garde tout l'arbre de recherche du MCTS : la sélection par UCT, l'expansion, la rétropropagation, les threads qui partagent l'arbre avec une perte virtuelle. Une seule chose change : arrivé à une feuille, au lieu de finir la partie au hasard, elle demande au premier NNUE du projet qui va gagner."}, {"h": "Le premier NNUE"}, {"p": "C'est le réseau appris en octobre 2024 sur les parties du bon minimax contre lui-même, réécrit en C++ puis calculé en entiers 8 bits. Il lit les mêmes 193 entrées que le NNUE du Minimax NNUE (ancien) : pions noirs, pions blancs, trous, camp au trait. Mais au lieu d'une valeur, il donne trois probabilités : les Noirs gagnent, nul, les Blancs gagnent."}, {"code": ["fonction évaluer_feuille(position)", "    acc ← accumulateur(position)              // recalculé en entier à chaque feuille", "    (p_noirs, p_nul, p_blancs) ← nnue(acc)", "    si position.trait = noirs alors retourner p_noirs − p_blancs", "    sinon retourner p_blancs − p_noirs        // une valeur entre −1 et 1"]}, {"p": "Cette valeur remplace le résultat de la partie au hasard (1 pour une victoire, −1 pour une défaite, 0 pour un nul) et remonte l'arbre de la même façon, en changeant de signe à chaque niveau. Une feuille où la partie est finie garde son résultat exact."}, {"h": "Pourquoi c'est plus fort"}, {"list": ["Une partie au hasard est un signal très bruité : de bons coups perdent, de mauvais coups gagnent, parce que la suite est jouée n'importe comment. Le réseau a appris sur des parties bien jouées : son estimation est bien plus fiable.", "Une évaluation donne une valeur nuancée (par exemple 0,62), là où une partie au hasard ne donne que gagné, nul ou perdu.", "Il faut donc beaucoup moins de visites pour distinguer les bons coups des mauvais."]}, {"h": "Ce qu'il coûte"}, {"p": "Dans un minimax, l'accumulateur du NNUE est mis à jour coup par coup. Ici, chaque feuille est une position isolée : l'accumulateur est recalculé en entier, une vingtaine de colonnes de 1024 poids, puis les petites couches. C'est tout de même plus rapide qu'une partie au hasard jusqu'à la fin. Comme dans le MCTS, un nœud n'est développé qu'après 8 visites, ce qui garde l'arbre petit en mémoire."}, {"tip": "C'est l'idée d'AlphaZero, en plus simple : un réseau juge les feuilles d'un arbre MCTS. AlphaZero va plus loin : son réseau propose aussi les coups à essayer (la politique), et la formule PUCT remplace UCT. Comparez avec le chapitre « PUCT » de MCTS ResNet."}]},
     {
       "id": "intuitive",
@@ -668,10 +675,10 @@
     "monte_carlo": ["monte_carlo", "mc_limits", "lineage"],
     "mcts": ["mcts", "uct", "lineage"],
     "basic_minmax": ["minimax", "alphabeta", "heuristic", "cem", "depth", "lineage"],
-    "minmax": ["minimax", "alphabeta", "heuristic", "minmax_search", "lineage"],
+    "minmax": ["minimax", "alphabeta", "heuristic", "cem", "minmax_search", "lineage"],
     "mcts_nnue": ["mcts", "uct", "mcts_nnue", "lineage"],
     "nnue193": ["minimax", "alphabeta", "modern_search", "nnue193", "quantization", "lineage"],
-    "features": ["minimax", "alphabeta", "modern_search", "features", "lineage"],
+    "features": ["minimax", "alphabeta", "modern_search", "features", "quantization", "lineage"],
     "dev": ["minimax", "alphabeta", "modern_search", "dev_search", "dev_endgame", "nnue_persp", "quantization", "distill", "lineage"],
     "resnet": ["mcts", "uct", "resnet", "puct", "supervised", "selfplay", "lineage"],
     "intuitive": ["resnet", "intuitive", "supervised", "lineage"]

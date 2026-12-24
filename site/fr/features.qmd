@@ -32,7 +32,7 @@ Pendant une partie, vous pouvez demander un indice, reprendre des coups, affiche
 
 Les valeurs Elo comparent ces IA entre elles.
 
-Deux autres IA ont leur propre terrain : le solveur exact dans [les puzzles](puzzles.qmd), et le Joueur parfait sur [Baby Yolah](#baby-yolah).
+Deux autres IA ont leur propre terrain : le solveur exact dans [les puzzles](puzzles.qmd), et le Joueur parfait sur [Bébé Yolah](#baby-yolah).
 
 ## Comprendre une IA
 
@@ -54,6 +54,6 @@ Le bois, le marbre, l'espace, la banquise, l'origami, les vitraux : chaque plate
 
 ![Quelques plateaux.](../img/fr/themes.webp){fig-alt="L'écran qui liste les plateaux et les pièces."}
 
-## Baby Yolah
+## Bébé Yolah {#baby-yolah}
 
 Un Yolah plus petit, sur 6 × 6 cases, pour des parties plus courtes. Avec un joueur optimal.
