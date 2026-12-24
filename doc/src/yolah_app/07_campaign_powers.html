@@ -83,14 +83,14 @@
 <section id="exploit">
 <h2><span class="n">31</span>The Exploit (<code>@@EXPLOIT</code>)</h2>
 
-<p>A win gets one number, the <strong>Exploit</strong>: how strong the beaten AI really was, less the helps used, more the handicaps taken. The formula is a small exercise in <em>modelling</em>: every term is an Elo difference, so that the terms can be added. Two records are kept: the best of all, and the best <strong>pure</strong> one (no help, no undo, no power, no starting advantage), which is the one engraved on the plate at the front of the figurine's base (the best of all while there is no pure one).</p>
+<p>A win gets one number, the <strong>Exploit</strong>: how strong the beaten AI really was, less the helps used, more the handicaps taken. The formula is a small exercise in <em>modelling</em>: every term is an Elo difference, so that the terms can be added. Two records are kept: the best of all, and the best <strong>pure</strong> one (no help, no undo, no power, no starting advantage), which is the one engraved on the plate at the front of the figurine's base, in gold. While there is no pure one, the plate is silver and shows the best of all.</p>
 <div class="tablewrap"><table>
 <tr><th>Term</th><th>Value</th><th>Why</th></tr>
 <tr><td>the AI</td><td>its Elo, measured at 1 s per move with its roster settings</td><td>the base: what it takes to beat it</td></tr>
 <tr><td>its time</td><td>+ 70·S·log₂ t, S = (Elo − 1000)/2000 within 0..1, t within 0.05..30</td><td>t is relative to the settings the Elo was measured with: seconds per move × time factor / the roster's × (threads / the roster's)<sup>0.5</sup>. A search gains about the same Elo per <em>doubling</em> of its time, a strong one more than a weak one</td></tr>
-<tr><td>random moves</td><td>− (Elo − 490) × the share beyond the roster's</td><td>pulls it towards the random player; Débutant's own 30 % are in its Elo already</td></tr>
-<tr><td>hint</td><td>−150 for the first move played with it shown, −100 for each next one</td><td>counted at each use: following the hint at every move is not one help</td></tr>
-<tr><td>eval bar, analysis</td><td>−60 − 240·f and −100 − 500·f, f the share of the moves played with it shown</td><td>a glance costs a little, a whole game a lot</td></tr>
+<tr><td>random moves</td><td>− (Elo − 490) × the share beyond the roster's</td><td>pulls it towards the random player; Débutant's own 30 % are in its Elo already. S is computed from the Elo so reduced: the bonuses are those of the AI as weakened</td></tr>
+<tr><td>hint, analysis</td><td>−150 for the first move played with either shown, −100 for each next one</td><td>counted at each use: following the hint at every move is not one help. The analysis tab names the best move, as the hint does, and so does the tab of the intuitive player's network</td></tr>
+<tr><td>eval bar</td><td>−60 − 240·f, f the share of the moves played with it shown</td><td>a glance costs a little, a whole game a lot</td></tr>
 <tr><td>undos</td><td>−60 each, no cap</td><td>an undo is a second try</td></tr>
 <tr><td>power used</td><td>−300 … −900 × (0.4 + 0.6 × free squares / 56)</td><td>the stronger the power and the earlier, the more (the AIs do not foresee the powers)</td></tr>
 <tr><td>start</td><td>advantages in full: −300·n<sup>1.5</sup> for n enemy pieces shut in, −50 per own bonus point, Black −40; handicaps × S: +300 per own piece shut in, +50 per AI bonus point, White +40</td><td>a handicap against a weak AI is no feat; two shut-in pieces are much more than twice one</td></tr>

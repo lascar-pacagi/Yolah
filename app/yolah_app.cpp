@@ -3104,6 +3104,7 @@ void draw_plain_stone(const std::string& style, int side, V2 c, float r, float a
 int g_human_stars = 0;
 int g_human_badge = 0;
 int g_human_exploit = 0;   // the best Exploit (@@EXPLOIT), on a plate on the base (draw_exploit_plate)
+bool g_human_exploit_pure = false;   // a pure one: the plate is gold, else silver
 int g_human_puzzles = 0;   // @@MEDALS: the puzzles of the levels finished without a hint, on a medal on the breastplate
 // Squash and stretch of the next figurines drawn (the free jump's crouch, take-off and
 // landing): widths × x, heights × y, around the point the figurine stands on.
@@ -3208,7 +3209,7 @@ void draw_medal(V2 c, float r, int medal, float alpha = 1, double time = 0, bool
         draw::line(g - V2{0, L}, g + V2{0, L}, wd, wc);
     }
 }
-// The best Exploit engraved on a small gold plate at the front of the base (c: the base's
+// The best Exploit engraved on a small plate, gold (a pure one) or silver, at the front of the base (c: the base's
 // top, size: the figurine's box); only where the figurine is big enough to read it.
 void draw_exploit_plate(V2 c, float size, float alpha) {
     if (g_human_exploit <= 0 || size < 150 || !g_text) return;
@@ -3217,9 +3218,10 @@ void draw_exploit_plate(V2 c, float size, float alpha) {
     const std::string label = std::to_string(g_human_exploit);
     const float w = text.width(Font::Black, fs, label) + fs * 1.2f, h = fs * 1.45f;
     const Box b{c.x - w / 2, c.y + size * 0.075f, w, h};
-    draw::round_box(b, h * 0.25f, hex(0x2a1e14, uint8_t(235 * alpha)));
-    draw::round_frame(b, h * 0.25f, std::max(1.0f, size * 0.004f), hex(0xd9a441, uint8_t(240 * alpha)));
-    text.draw(Font::Black, fs, label, {b.center().x, b.y + h * 0.12f}, hex(0xffe28a, uint8_t(255 * alpha)), Align::Center);
+    const bool gold = g_human_exploit_pure;
+    draw::round_box(b, h * 0.25f, hex(gold ? 0x2a1e14 : 0x1d2127, uint8_t(235 * alpha)));
+    draw::round_frame(b, h * 0.25f, std::max(1.0f, size * 0.004f), hex(gold ? 0xd9a441 : 0x9aa5b1, uint8_t(240 * alpha)));
+    text.draw(Font::Black, fs, label, {b.center().x, b.y + h * 0.12f}, hex(gold ? 0xffe28a : 0xdfe5ec, uint8_t(255 * alpha)), Align::Center);
 }
 // @@MEDALS ─ The puzzles' medal pinned on the breastplate of the player's figurine (c: the base's
 // top, size: the figurine's box; flip: mirrored): gold, on its ribbon, the number of puzzles of
@@ -7330,12 +7332,12 @@ struct App {
         // the moves played with it (*_moves) and all of them (human_moves); the undos; the
         // free squares when each side used its power. Then the result: the Exploit, whether
         // it is "pure" (no help, no power, no advantage), and the records it beat.
-        bool turn_hint = false, turn_eval = false, turn_analysis = false;
+        bool turn_hint = false, turn_eval = false;
         // The intuitive player's network on the board (App::View intent / matters): the token
         // of the position whose insight is shown, since when (its own move waits to be seen).
         uint64_t insight_token = 0;
         double insight_t0 = 0;
-        int hint_moves = 0, eval_moves = 0, analysis_moves = 0, human_moves = 0;
+        int hint_moves = 0, eval_moves = 0, human_moves = 0;
         int undos = 0;
         int power_free[2] = {0, 0};
         int exploit = 0;
@@ -8073,8 +8075,8 @@ struct App {
         g.undo_floor = 0;
         g.shake_t0 = -10;
         g.forced_pass = false;
-        g.turn_hint = g.turn_eval = g.turn_analysis = false;
-        g.hint_moves = g.eval_moves = g.analysis_moves = g.human_moves = 0;
+        g.turn_hint = g.turn_eval = false;
+        g.hint_moves = g.eval_moves = g.human_moves = 0;
         g.undos = 0;
         g.power_free[0] = g.power_free[1] = 0;
         g.exploit = 0;
@@ -8144,9 +8146,8 @@ struct App {
             g.human_moves++;
             g.hint_moves += g.turn_hint;
             g.eval_moves += g.turn_eval;
-            g.analysis_moves += g.turn_analysis;
         }
-        if (g.slot[side].human()) g.turn_hint = g.turn_eval = g.turn_analysis = false;   // (those seen during the AI's turn stay for the human's move)
+        if (g.slot[side].human()) g.turn_hint = g.turn_eval = false;   // (those seen during the AI's turn stay for the human's move)
         g.match.play(m);
         // How hard the square breaks: the player's strength (Elo 600 → 0, 2250 → 1; the human: 0.6).
         const Slot& sl = g.slot[side];
@@ -10457,12 +10458,12 @@ void power_click(App& a, int sq) {
 //     G·log2(t), t its time relative to those settings: the time per move / 1 s × its time
 //     factor / the roster's × (threads / the roster's)^0.5, within 0.05..30; G = 70·S, S =
 //     (Elo − 1000) / 2000 within 0..1 (a strong search gains about 70 Elo per doubling of
-//     its time, a weak one almost nothing); random moves beyond the roster's pull it towards
-//     Hasard (490) in proportion.
-//   the helps: each move played with the hint shown −150 for the first, −100 each next; the
-//     evaluation bar −60 − 240 × the share of the moves played with it, the analysis tab
-//     −100 − 500 × that share; each undo −60; the power used 300 … 900 (the stronger, the
-//     more) × (0.4 + 0.6 × free squares / 56): the earlier, the dearer.
+//     its time, a weak one almost nothing); random moves beyond the roster's pull the Elo towards
+//     Hasard (490) in proportion, and S is that of the Elo so reduced.
+//   the helps: each move played with the hint or the analysis shown (both name the best move)
+//     −150 for the first, −100 each next; the evaluation bar −60 − 240 × the share of the moves
+//     played with it; each undo −60; the power used 300 … 900 (the stronger, the more) ×
+//     (0.4 + 0.6 × free squares / 56): the earlier, the dearer.
 //   the start: an advantage costs in full, a handicap counts × S (against a weak AI it is
 //     no feat): n enemy pieces shut in −300·n^1.5 (two are much more than twice one), n of
 //     one's own +300·n·S; each point of bonus for oneself −50, for the AI +50·S; Black −40,
@@ -10478,14 +10479,14 @@ Exploit exploit_score(const App& a, int human) {
         if (iv != 0 || e.parts.empty()) e.parts.push_back({what, iv});
         e.total += iv;
     };
-    const double S = std::clamp((ai.elo - 1000) / 2000.0, 0.0, 1.0);
+    const double weakened = (ai.elo - 490) * ai.random_moves;   // by the random moves
+    const double S = std::clamp((ai.elo - weakened - 1000) / 2000.0, 0.0, 1.0);
     add(trf("{} (Elo)", tr(ai.spec->name)), ai.elo);
     if (ai.clocked) add(strf("%s %.2g s", tr("temps").c_str(), ai.eff_seconds), 70 * S * std::log2(std::clamp(ai.eff_seconds, 0.05, 30.0)));
-    if (ai.random_moves != 0) add(tr("coups au hasard"), -(ai.elo - 490) * ai.random_moves);
+    if (ai.random_moves != 0) add(tr("coups au hasard"), -weakened);
     const double moves = std::max(1, g.human_moves);
-    if (g.hint_moves) { add(trf("{} coup(s) avec l'indice", g.hint_moves), -150.0 - 100.0 * (g.hint_moves - 1)); e.pure = false; }
+    if (g.hint_moves) { add(trf("{} coup(s) avec l'indice ou l'analyse", g.hint_moves), -150.0 - 100.0 * (g.hint_moves - 1)); e.pure = false; }
     if (g.eval_moves) { add(trf("barre d'\xC3\xA9valuation ({} % des coups)", int(std::lround(100 * g.eval_moves / moves))), -60 - 240 * g.eval_moves / moves); e.pure = false; }
-    if (g.analysis_moves) { add(trf("analyse ({} % des coups)", int(std::lround(100 * g.analysis_moves / moves))), -100 - 500 * g.analysis_moves / moves); e.pure = false; }
     if (g.undos) { add(trf("{} \xC3\xA0 annuler", g.undos), -60.0 * g.undos); e.pure = false; }
     static constexpr int POWER_COST[6] = {300, 450, 550, 650, 750, 900};
     if (const int k = g.power_used[human]) {
@@ -10533,7 +10534,7 @@ void thunder_check(App& a) {
     }
     const Slot& ai = g.slot[1 - human];
     if (std::find_if(std::begin(THUNDER_AIS), std::end(THUNDER_AIS), [&](const char* id) { return ai.who == id; }) == std::end(THUNDER_AIS)) return;
-    if (g.hint_moves || g.eval_moves || g.analysis_moves || g.undos || g.power_used[0] || g.power_used[1]) return;
+    if (g.hint_moves || g.eval_moves || g.undos || g.power_used[0] || g.power_used[1]) return;
     const Yolah start;
     if (g.match.start.bitboard(BLACK) != start.bitboard(BLACK) || g.match.start.bitboard(WHITE) != start.bitboard(WHITE) ||
         g.match.start.empty_bitboard() != start.empty_bitboard() || g.match.start.score() != start.score()) return;
@@ -11540,13 +11541,10 @@ void scene_game(App& a) {
     // the helps shown (the Exploit): during the human's turn, or during the AI's before it (they count
     // for the human's next move: play_move clears them after a human's move only)
     if (!g.match.over() && (g.slot[BLACK].human() || g.slot[WHITE].human()) && help) {
-        g.turn_hint |= a.view.hint || a.view.pv;   // the variation on the board shows the best moves
+        // a hint: all that names good moves, the variation on the board, the analysis tab ("Meilleur
+        // coup"), the intuitive player's network (its tab lists its preferred moves with either display)
+        g.turn_hint |= a.view.hint || a.view.pv || g.tab == 1 || (nn && (a.view.intent || a.view.matters));
         g.turn_eval |= show_eval;
-        g.turn_analysis |= g.tab == 1;
-        if (nn) {   // its preferred moves are a hint; the squares that weigh, an analysis
-            g.turn_hint |= a.view.intent;
-            g.turn_analysis |= a.view.matters;
-        }
     }
     const PolicyPlayer::Insight* insight = nullptr;
     if (nn && help && (a.view.intent || a.view.matters) && !g.match.over() && !g.board.animating(a.time)) {
@@ -12548,8 +12546,9 @@ void App::campaign_look() {
     // the thunder armour's base is set with diamonds: no campaign stars on it (@@THUNDER)
     g_human_stars = settings.thunder_won() ? 0 : lv >= NB_CAMP_LEVELS ? settings.camp_stars : int(settings.camp_beaten.size());
     g_human_badge = std::min(lv, NB_CAMP_LEVELS - 1);
-    // the plate: the pure record, else (none yet) the best of all
-    g_human_exploit = settings.best_pure > 0 ? settings.best_pure : settings.best_exploit;
+    // the plate: the pure record (gold), else (none yet) the best of all (silver)
+    g_human_exploit_pure = settings.best_pure > 0;
+    g_human_exploit = g_human_exploit_pure ? settings.best_pure : settings.best_exploit;
     // the puzzles' medal (@@MEDALS): the puzzles of the levels finished without a hint (the
     // levels are read here when no scene has loaded them yet)
     const std::vector<Level> lv_all = levels.empty() ? load_levels() : levels;
@@ -15812,8 +15811,8 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[]) {
     a->key_log = arg_flag(argc, argv, "--keylog");
     if (a->key_log) std::fprintf(stderr, "video driver: %s; keyboard layout given by the system\n", SDL_GetCurrentVideoDriver());
     if (!arg_value(argc, argv, "--pieces").empty()) a->settings.piece_set = arg_value(argc, argv, "--pieces");   // a set for this run
-    // --exploit N: a best Exploit to show on the figurine (tests; not saved).
-    if (std::string c = arg_value(argc, argv, "--exploit"); !c.empty()) { a->settings.best_exploit = std::stoi(c); a->no_save = true; a->campaign_look(); }
+    // --exploit N[,PURE]: the best Exploit, and the best pure one, to show on the figurine (tests; not saved).
+    if (std::string c = arg_value(argc, argv, "--exploit"); !c.empty()) { std::sscanf(c.c_str(), "%d,%d", &a->settings.best_exploit, &a->settings.best_pure); a->no_save = true; a->campaign_look(); }
     // --thunder: the thunder armour won (@@THUNDER; tests, not saved).
     if (arg_flag(argc, argv, "--thunder")) {
         a->settings.thunder.clear();
