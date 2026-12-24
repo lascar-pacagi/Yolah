@@ -273,13 +273,19 @@ Rules RULES;
 //     ab        the alpha-beta with the network; with ms, deeper and deeper until the time is over
 //     mcts      the MCTS, a leaf valued by ordinary slides at random to the end
 //     mctsnet   the MCTS, a leaf valued by the network (net_result)
-//     mctsmix   the MCTS, the mean of both
+//     mctscards the MCTS, the random end of the game plays the cards too (playout_cards)
+//     mctsguide the same, its slides drawn in proportion to their strength (GUIDE; g=G: exponent)
+//               and its tree visits the strong slides first (puct=P: exploration, 0: every action once first)
+//     mctsmix   the MCTS, the mean of the random end (cards=1: with the cards) and the network
 //     ms=M  milliseconds a move    it=N  iterations a move    d=D  depth of ab (without ms)
 //     c=C   exploration            t=T  net_result's temperature, × T  kc=K, ke=K  actions kept (0: all)
 // e.g. "mctsnet,ms=300,c=0.3". Without a match (ME null), RULES holds the settings of both sides.
 struct Player {
     int kind = 0;         // 0 alpha-beta, 1 MCTS
-    int leaf = 0;         // MCTS: 0 random slides, 1 network, 2 both
+    int leaf = 0;         // MCTS: 0 random end, 1 network, 2 both
+    int cards = 0;        // 1: the random end plays the cards
+    double g = 0;         // > 0: its slides are guided
+    double puct = 0;      // > 0: in the tree, the actions are ranked first (prior); the exploration constant
     int ms = 0, it = 0, depth = 3;
     double c = 0.7, t = 1;
     int kc = 10, ke = 8;
@@ -295,6 +301,8 @@ Player parse_player(const std::string& spec) {
             if (tok == "ab") p.kind = 0;
             else if (tok == "mcts") p.kind = 1;
             else if (tok == "mctsnet") p.kind = p.leaf = 1;
+            else if (tok == "mctscards") p.kind = p.cards = 1;
+            else if (tok == "mctsguide") p.kind = p.cards = 1, p.g = 1, p.puct = 0.7;
             else if (tok == "mctsmix") p.kind = 1, p.leaf = 2;
             else { fprintf(stderr, "unknown AI \"%s\"\n", tok.c_str()); exit(1); }
             if (p.kind == 1) p.kc = p.ke = 0;
@@ -306,6 +314,9 @@ Player parse_player(const std::string& spec) {
             else if (k == "d") p.depth = int(v);
             else if (k == "c") p.c = v;
             else if (k == "t") p.t = v;
+            else if (k == "g") p.g = v;
+            else if (k == "puct") p.puct = v;
+            else if (k == "cards") p.cards = int(v);
             else if (k == "kc") p.kc = int(v);
             else if (k == "ke") p.ke = int(v);
             else { fprintf(stderr, "unknown option \"%s\"\n", tok.c_str()); exit(1); }
@@ -530,7 +541,8 @@ using Hist = std::vector<St>;
 // not see the score; NET_SCALE thousandths of a point per unit.
 std::unique_ptr<NNUE_Persp> NET;
 constexpr int NET_SCALE = 4000;
-thread_local int g_eval = 0;   // the evaluation of the side being searched (0 heuristic, 1 network)
+thread_local int g_eval = 0;   // the evaluation of the side being searched (0 heuristic, 1 network,
+                               // 2 the moves of one side minus the other's, the quickest)
 int position_value(const Yolah& y, int side) {
     if (g_eval == 1) {
         thread_local NNUE_Persp::Accumulator acc;
@@ -545,7 +557,7 @@ int position_value(const Yolah& y, int side) {
     int mob[2] = {0, 0};
     for (int t = 0; t < 2; t++)
         for (uint64_t b = r.pc[t]; b; b &= b - 1) mob[t] += std::popcount(attacks_bb(Square(std::countr_zero(b)), occ) & fr);
-    if (std::max(mob[0], mob[1]) >= Yolah::MAX_NB_MOVES) return 100 * (mob[side] - mob[1 - side]);
+    if (g_eval == 2 || std::max(mob[0], mob[1]) >= Yolah::MAX_NB_MOVES) return 100 * (mob[side] - mob[1 - side]);
     return heuristic::evaluation(uint8_t(side), y);
 }
 // Static value for `side`: the position plus the score (a point = 1000).
@@ -1768,6 +1780,42 @@ double result_black(const St& s) {
     int d = final_diff(s, Yolah::BLACK);
     return d > 0 ? 1.0 : d < 0 ? 0.0 : 0.5;
 }
+// ── the slides of a guided random game (--ai-a "mctsguide") ──
+// A slide a → b is drawn with probability ∝ exp(g · Σ w_i f_i): GUIDE holds w, one line per phase
+// (free squares ≥ 40, 28-39, 16-27, < 16), fitted (mode "imitate") on the moves of the alpha-beta
+// with the network. A lookup and a few popcounts a slide: the network itself would be too slow.
+constexpr int NF = 10;
+int guide_phase(int free) { return free >= 40 ? 0 : free >= 28 ? 1 : free >= 16 ? 2 : 3; }
+struct SlideFeatures {
+    uint64_t own, oth, fr, occ, oth_att[4];
+    int libs[4], n = 0;
+    SlideFeatures(const Raw& r, int side) : own(r.pc[side]), oth(r.pc[1 - side]), fr(r.free()), occ(r.occ()) {
+        for (uint64_t b = oth; b && n < 4; b &= b - 1, n++) {
+            int q = std::countr_zero(b);
+            oth_att[n] = attacks_bb(Square(q), occ);
+            libs[n] = std::popcount(AROUND8[q] & fr);
+        }
+    }
+    void of(int a, int b, float* f) const {
+        uint64_t fa = fr & ~bit(b);   // the square left is a hole
+        int hit = 0, tight = 0, k = 0;
+        for (uint64_t o = oth; o && k < 4; o &= o - 1, k++) {
+            hit += (oth_att[k] >> b) & 1;
+            if (AROUND8[b] & (o & -o)) tight += libs[k] <= 1 ? 6 : libs[k] == 2 ? 3 : libs[k] == 3 ? 2 : 1;
+        }
+        f[0] = float(std::popcount(attacks_bb(Square(b), (occ & ~bit(b)) | bit(a)) & fa));   // moves from b
+        f[1] = float(std::popcount(attacks_bb(Square(a), occ) & fr));                        // moves from a
+        f[2] = float(std::popcount(AROUND8[b] & fa));                  // free neighbours of b
+        f[3] = float(std::popcount(AROUND8[a] & fr));                  // free neighbours of a
+        f[4] = float(hit);                                             // enemy pieces whose line b cuts
+        f[5] = float(std::popcount(AROUND8[b] & oth));                 // enemy pieces touching b
+        f[6] = float(tight);                                           // the same, more when they are nearly blocked
+        f[7] = float(std::popcount(AROUND8[b] & own & ~bit(a)));       // our pieces touching b
+        f[8] = float(std::popcount(AROUND_R2[b] & fa));                // free squares at two steps or fewer of b
+        f[9] = float(std::popcount(AROUND8[a] & oth));                 // enemy pieces touching a
+    }
+};
+#include "guide.inc"
 // A random game from s with ordinary slides only: the result for Black.
 double playout(St s, std::mt19937_64& rng) {
     static const Hist none;
@@ -1799,6 +1847,7 @@ double net_result(const St& s) {
 struct MEntry {
     std::vector<Child> ch;
     std::vector<MAct> acts;
+    std::vector<float> prior;   // with puct: the share of each ordinary slide (GUIDE), 0 for the cards
 };
 void sort_entry(std::vector<Child>& ch, MEntry& e) {
     std::vector<int> ord(ch.size());
@@ -1816,6 +1865,26 @@ void sorted_children(const St& s, const Hist& h, MEntry& e) {
     G_LAZY = false;
     sort_entry(ch, e);
 }
+// With puct: e.prior, the probability of each ordinary slide as in a guided game.
+void slide_priors(const St& s, MEntry& e) {
+    e.prior.assign(e.acts.size(), 0.0f);
+    size_t n = 0;
+    while (n < e.acts.size() && e.acts[n].v[0] == NONE) n++;   // sorted: the actions without a card first
+    if (!n) return;
+    if (e.ch[0].a < 0 || s.swap_vs == s.p.current_player()) { std::fill_n(e.prior.begin(), n, 1.0f / float(n)); return; }
+    SlideFeatures sf(Raw(s.p), s.p.current_player());
+    const float* gw = GUIDE[guide_phase(free_count(s))];
+    float top = -1e30f, sum = 0;
+    for (size_t i = 0; i < n; i++) {
+        float f[NF], z = 0;
+        sf.of(e.ch[i].a, e.ch[i].b, f);
+        for (int j = 0; j < NF; j++) z += gw[j] * f[j];
+        e.prior[i] = z;
+        top = std::max(top, z);
+    }
+    for (size_t i = 0; i < n; i++) sum += e.prior[i] = std::exp(e.prior[i] - top);
+    for (size_t i = 0; i < n; i++) e.prior[i] /= sum;
+}
 // The slides after a lazy effect.
 void effect_children(const St& s, const Hist& h, const Child& lz, MEntry& e) {
     std::vector<Child> ch;
@@ -1825,6 +1894,92 @@ void effect_children(const St& s, const Hist& h, const Child& lz, MEntry& e) {
     G_FX = G_FY = -99;
     std::erase_if(ch, [&](const Child& c) { return c.copy != lz.copy || c.x != lz.x || c.y != lz.y; });
     sort_entry(ch, e);
+}
+// A random game from s where the cards are played too, so that a hand counts without any judgment
+// on its cards. A counter is played half of the times it can be. Of the k other cards of a hand,
+// one is played with probability k / (turns left + 1), so that they are spread over the rest of
+// the game; the turns left are half of the free squares. The card, then its action, are drawn
+// uniformly: no judgment on the cards. The slides are drawn with GUIDE when ME->g > 0.
+// h: the game before s (counters, Annulation, Machine); the actions are added to it.
+thread_local long CARDS_SEEN[NB_CARDS] = {};   // selftest: how often each card was played in them
+double playout_cards(St s, Hist& h, std::mt19937_64& rng) {
+    static const Hist none;
+    std::vector<Child> ch;
+    std::vector<std::pair<int8_t, int8_t>> mv;
+    auto draw = [&](uint64_t n) { return size_t(rng() % n); };
+    const float guide = ME ? float(ME->g) : 0;
+    float w[256];
+    auto draw_w = [&](size_t n) {   // an index drawn with probability ∝ exp(w)
+        float top = *std::max_element(w, w + n), sum = 0;
+        for (size_t i = 0; i < n; i++) sum += w[i] = std::exp(w[i] - top);
+        float x = float(rng() >> 40) * 0x1p-24f * sum;
+        for (size_t i = 0; i + 1 < n; i++) if ((x -= w[i]) < 0) return i;
+        return n - 1;
+    };
+    for (int k = 0; !terminal(s) && k < 200; k++) {
+        int side = s.p.current_player();
+        if (guide <= 0 && !s.hand[0] && !s.hand[1]) return playout(s, rng);   // no card left: nothing more to keep
+        bool may = s.hand[side] && !s.rest[side] && !(s.frozen & (1 << side)) && s.swap_vs != side && side != s.blind
+                && !(s.emb_turns[side] && s.emb_kind[side] == 1);
+        int pick = 0;
+        if (may) {
+            int cards[NB_CARDS], n = 0;
+            for (Hand hh = s.hand[side]; hh; hh &= hh - 1) {
+                int c = hctz(hh);
+                if (is_counter(c)) { if (s.lastcard[1 - side] && !pick && rng() % 2) pick = c; }
+                else cards[n++] = c;
+            }
+            if (!pick && n && draw(uint64_t(free_count(s) / 2 + 1)) < size_t(n)) pick = cards[draw(uint64_t(n))];
+        }
+        Child c;
+        bool done = false;
+        if (pick) {
+            ch.clear();
+            G_LAZY = true;
+            { Gen g(s, h, ch); g.card(uint8_t(pick)); }
+            G_LAZY = false;
+            if (!ch.empty()) {
+                c = ch[draw(ch.size())];
+                done = true;
+                if (c.lazy) {   // the effect chosen, then one of its slides
+                    MEntry e;
+                    effect_children(s, h, c, e);
+                    if (e.ch.empty()) done = false;
+                    else c = e.ch[draw(e.ch.size())];
+                }
+            }
+        }
+        if (done) CARDS_SEEN[pick]++;
+        else {
+            Gen g(s, none, ch);
+            ch.clear();
+            Raw r(s.p);
+            mv.clear();
+            if (!(s.frozen & (1 << side)) && s.swap_vs != side)
+                g.slides(r, [&](int a, int b, int) { mv.push_back({int8_t(a), int8_t(b)}); });
+            if (mv.empty()) { children(s, none, false, ch); c = ch[draw(ch.size())]; }
+            else {
+                size_t at = 0;
+                if (guide > 0 && mv.size() > 1 && mv.size() <= 256) {
+                    SlideFeatures sf(r, side);
+                    const float* gw = GUIDE[guide_phase(free_count(s))];
+                    for (size_t i = 0; i < mv.size(); i++) {
+                        float f[NF], z = 0;
+                        sf.of(mv[i].first, mv[i].second, f);
+                        for (int j = 0; j < NF; j++) z += gw[j] * f[j];
+                        w[i] = guide * z;
+                    }
+                    at = draw_w(mv.size());
+                } else at = draw(mv.size());
+                auto [a, b] = mv[at];
+                Raw q = r; q.slide(side, a, b);
+                c = g.make(q, NONE, 1, a, b);
+            }
+        }
+        h.push_back(s);
+        s = c.s;
+    }
+    return result_black(s);
 }
 // The action to play from `real`, in RULES.mcts iterations. `pub`: the state as the side to move
 // knows it (hidden hands: the opponent blind); the action returned is one of its children, so
@@ -1853,8 +2008,9 @@ Child mcts_search(const St& real, const St& pub, const Hist& game, std::mt19937_
     std::vector<int> path;
     std::vector<std::array<int, 3>> vals;   // value, range begin, range end
     Hist h;
-    const int its = !ME ? RULES.mcts : ME->it ? ME->it : INT_MAX, leaf = ME ? ME->leaf : 0;
-    const double explore = ME ? ME->c : RULES.mcts_c;
+    const int its = !ME ? RULES.mcts : ME->it ? ME->it : INT_MAX, leaf = ME ? ME->leaf : 0, with_cards = ME && ME->cards;
+    const double explore = ME ? ME->c : RULES.mcts_c, puct = ME ? ME->puct : 0;
+    std::vector<float> pr;
     const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(ME && ME->ms ? ME->ms : 1 << 30);
     for (int it = 0; it < its; it++) {
         if (ME && ME->ms && it % 32 == 31 && std::chrono::steady_clock::now() >= end) break;
@@ -1877,6 +2033,7 @@ Child mcts_search(const St& real, const St& pub, const Hist& game, std::mt19937_
             if (auto f = cache_of.find(key); f != cache_of.end()) e = &cache[f->second];
             else {
                 sorted_children(s, h, tmp);
+                if (puct > 0) slide_priors(s, tmp);
                 if (T[cur].n >= 1 && kept + tmp.ch.size() <= budget) {   // visited before: kept
                     kept += tmp.ch.size();
                     cache_of[key] = int(cache.size());
@@ -1932,6 +2089,47 @@ Child mcts_search(const St& real, const St& pub, const Hist& game, std::mt19937_
                 }
                 if (expanded && !nfresh) chosen = int(rng() % vals.size());   // (below a new node every value is fresh)
                 (void)chosen_val;
+                if (puct > 0) {
+                    // Every value has a prior: without a card, the sum of its slides' (GUIDE); the
+                    // choice of the card, half for none and half shared by the cards; then uniform.
+                    // The best Q + puct · prior · √N / (1 + n), Q of a value never tried: the node's own
+                    // mean. Below a new node, a value drawn with its prior.
+                    size_t m = vals.size();
+                    pr.assign(m, 1.0f / float(m));
+                    bool plain = e->acts[size_t(lo)].v[0] == NONE && e->prior.size() == e->acts.size();
+                    if (lv == 0) { if (plain && m > 1) { pr[0] = 0.5f; for (size_t q = 1; q < m; q++) pr[q] = 0.5f / float(m - 1); } }
+                    else if (plain && m > 1) {
+                        float sum = 0;
+                        for (size_t q = 0; q < m; q++) {
+                            pr[q] = 0;
+                            for (int i = vals[q][1]; i < vals[q][2]; i++) pr[q] += e->prior[size_t(i)];
+                            sum += pr[q];
+                        }
+                        for (float& x : pr) x /= sum;
+                    }
+                    if (expanded) {
+                        float x = float(rng() >> 40) * 0x1p-24f;
+                        chosen = int(m) - 1;
+                        for (size_t q = 0; q + 1 < m; q++) if ((x -= pr[q]) < 0) { chosen = int(q); break; }
+                    } else {
+                        const MNode& me = T[cur];
+                        double mean = !me.n ? 0.5 : cur && me.side != to_side ? 1 - me.w / me.n : cur ? me.w / me.n : 0.5, root = std::sqrt(double(me.n) + 1);
+                        if (!cur) {   // the root has no sum of its own: its kids'
+                            double w = 0; int n = 0;
+                            for (int x : kids) w += T[x].w, n += T[x].n;
+                            if (n) mean = w / n;
+                        }
+                        best = -1e18;
+                        size_t k = 0;
+                        for (size_t q = 0; q < m; q++) {
+                            int v = vals[q][0];
+                            while (k < kids.size() && T[kids[k]].v < v) k++;
+                            bool known = k < kids.size() && T[kids[k]].v == v;
+                            double n = known ? T[kids[k]].n : 0, u = (known ? T[kids[k]].w / n : mean) + puct * pr[q] * root / (1 + n);
+                            if (u > best) { best = u; chosen = int(q); }
+                        }
+                    }
+                }
                 int v = vals[chosen][0], nxt = -1;
                 auto pos = std::lower_bound(kids.begin(), kids.end(), v, [&](int x, int val) { return T[x].v < val; });
                 if (pos != kids.end() && T[*pos].v == v) nxt = *pos;
@@ -1951,8 +2149,9 @@ Child mcts_search(const St& real, const St& pub, const Hist& game, std::mt19937_
             h.push_back(s);
             s = e->ch[lo].s;
         }
-        double r = terminal(s) ? result_black(s) : leaf == 0 ? playout(s, rng) : leaf == 1 ? net_result(s)
-                 : (playout(s, rng) + net_result(s)) / 2;
+        double r = terminal(s) ? result_black(s) : leaf == 1 ? net_result(s)
+                 : with_cards ? playout_cards(s, h, rng) : playout(s, rng);
+        if (leaf == 2 && !terminal(s)) r = (r + net_result(s)) / 2;
         for (size_t k = 1; k < path.size(); k++) { MNode& x = T[path[k]]; x.n++; x.w += x.side == Yolah::BLACK ? r : 1 - r; }
         T[0].n++;
         nodes++;
@@ -2197,6 +2396,9 @@ Result play_game(Hand hb, Hand hw, uint64_t seed, int depth, int opening, bool v
     const Player* pl[2] = {black, white};
     Result r;
     int ev[2] = {ev_b < 0 ? RULES.eval : ev_b, ev_w < 0 ? RULES.eval : ev_w};
+    // a MCTS that plays to the end never asks the network; the squares that Abnégation and the
+    // Zones interdites pick among are ranked by the moves they leave
+    for (int t = 0; t < 2; t++) if (pl[t] && pl[t]->kind == 1 && !pl[t]->leaf) ev[t] = 2;
     std::mt19937_64 tie(seed * 7 + 1 + (RULES.split_tie ? uint64_t(salt) * 0x9E3779B97F4A7C15ULL : 0));
     int n = 0;
     std::string log;
@@ -2361,7 +2563,7 @@ int main(int argc, char** argv) {
     RULES.split_tie = int(opt("--split-tie", 0));
     GAMES = sopt("--games", "");
     std::string net = sopt("--net", "../../models/nnue_persp_k8_them_g046_qat_ib4f_ref2u_az20_distill.quantized.txt");   // from tmp/deck
-    if (RULES.eval || mode == "evalduel" || mode == "match" || mode == "calib") NET = std::make_unique<NNUE_Persp>(net);
+    if (RULES.eval || mode == "evalduel" || mode == "match" || mode == "calib" || mode == "imitate" || mode == "decks") NET = std::make_unique<NNUE_Persp>(net);
     omp_set_num_threads(int(opt("--threads", 8)));
 
     if (mode == "check") {
@@ -2535,6 +2737,27 @@ int main(int argc, char** argv) {
                 Result c = play_game(h, h, sd, 3, 4, false, -1, -1, 0, &mc, &ab), d = play_game(h, h, sd, 3, 4, false, -1, -1, 0, &mc, &ab);
                 same += c.diff == d.diff && c.cards == d.cards && c.work[0] == d.work[0]; total++;
             }
+            // the random games with cards: every card can be played in them
+            const Player pc = parse_player("mctscards,it=1");
+            ME = &pc;
+            std::string never;
+            for (int c = 1; c <= 115; c++) {
+                if (permanent_objective(c) || (c >= 103 && c <= 109)) continue;   // never played (the Blindages: answers)
+                long before = CARDS_SEEN[c];
+                std::mt19937_64 rng{uint64_t(c)};
+                for (int k = 0; k < 400 && CARDS_SEEN[c] == before; k++) {
+                    St s = position(uint64_t(k + 1));
+                    if (s.p.game_over()) continue;
+                    s.hand[0] = hbit(c);
+                    // a counter or a Joker needs cards of the other side, of every category
+                    if (is_counter(c) || c == JOKER_PAQUET || c == JOKER_MAIN) s.hand[1] = parse_hand("1,10,11,16,32,57,62,68,71,82");
+                    Hist h;
+                    playout_cards(s, h, rng);
+                }
+                if (CARDS_SEEN[c] == before) never += " " + std::to_string(c);
+            }
+            ME = nullptr;
+            report("mctscards: the random games play the cards", never.empty(), never.empty() ? "" : "never:" + never);
             report("match: ab as in the other modes, the MCTS repeatable", same == total, std::to_string(same) + "/" + std::to_string(total));
             RULES = keep;
         }
@@ -2804,6 +3027,72 @@ int main(int argc, char** argv) {
             double res = result_black(s);
 #pragma omp critical
             for (auto& [fr, net, sc, rest] : seen) fprintf(f, "%d\t%d\t%d\t%d\t%.1f\n", fr, net, sc, rest, res);
+        }
+        fclose(f);
+    } else if (mode == "decks") {
+        // Random visible hands, the same AI on both sides (--ai SPEC): the games --first k to
+        // k + n − 1. Game k draws an opening and two hands of --min to --max cards, each size apart
+        // (hands of equal sizes only would give the strengths up to a constant); it is played
+        // twice, the hands exchanged. The hands depend on --seed and k only. Lines of --games as in duel.
+        const Player A = parse_player(sopt("--ai", "mctsguide,it=20000"));
+        long first = long(opt("--first", 0));
+        int lo = int(opt("--min", 2)), hi = int(opt("--max", 5));
+        std::vector<std::array<Hand, 2>> hands(n);
+        std::vector<Result> rb(n), rw(n);
+        auto t0 = std::chrono::steady_clock::now();
+#pragma omp parallel for schedule(dynamic)
+        for (int i = 0; i < n; i++) {
+            uint64_t sd = seed * 1000003ULL + uint64_t(first + i);
+            std::mt19937_64 rng(sd * 31 + 7);
+            for (Hand& h : hands[i]) {
+                h = 0;
+                int k = lo + int(rng() % uint64_t(hi - lo + 1));
+                while (hpop(h) < k) h |= hbit(int(1 + rng() % (NB_CARDS - 1)));
+            }
+            rb[i] = play_game(hands[i][0], hands[i][1], sd, depth, opening, false, 1, 1, 0, &A, &A);
+            rw[i] = play_game(hands[i][1], hands[i][0], sd, depth, opening, false, 1, 1, 1, &A, &A);
+#pragma omp critical
+            write_games(hands[i][0], hands[i][1], sd, 1, {rb[i]}, {rw[i]});
+        }
+        double sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+        printf("%d games, %.0f s\n", 2 * n, sec);
+    } else if (mode == "imitate") {
+        // The data of GUIDE: games of ab (--depth) against itself without cards, a slide in five at
+        // random. --dump: per position "phase chosen", then a line of features per slide, then "".
+        const Player A = parse_player("ab,d=" + std::to_string(depth));
+        FILE* f = fopen(DUMP.c_str(), "w");
+        if (!f) { fprintf(stderr, "imitate: --dump\n"); return 1; }
+#pragma omp parallel for schedule(dynamic)
+        for (int i = 0; i < n; i++) {
+            std::mt19937_64 rng(seed + uint64_t(i));
+            St s;
+            g_eval = 1; ME = &A;
+            AI ai;
+            Hist game;
+            std::string out;
+            for (int k = 0; !terminal(s) && k < 200; k++) {
+                std::vector<Child> ch;
+                children(s, game, false, ch);
+                Child c = ch[rng() % ch.size()];
+                if (k >= 2 && ch.size() > 1 && rng() % 5) {
+                    c = ai.choose(s, game, rng);
+                    SlideFeatures sf(Raw(s.p), s.p.current_player());
+                    std::string rows;
+                    int chosen = -1;
+                    for (size_t j = 0; j < ch.size(); j++) {
+                        float x[NF];
+                        sf.of(ch[j].a, ch[j].b, x);
+                        if (ch[j].a == c.a && ch[j].b == c.b) chosen = int(j);
+                        for (int q = 0; q < NF; q++) rows += std::to_string(int(x[q])) + (q + 1 < NF ? " " : "\n");
+                    }
+                    out += std::to_string(guide_phase(free_count(s))) + " " + std::to_string(chosen) + "\n" + rows + "\n";
+                }
+                c.s.blind = 2;
+                s = c.s;
+            }
+            ME = nullptr;
+#pragma omp critical
+            fputs(out.c_str(), f);
         }
         fclose(f);
     } else if (mode == "tournament") {

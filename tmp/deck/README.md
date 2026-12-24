@@ -170,11 +170,27 @@ In phase m, Cibles (77) and the Zones interdites (82-85) could not be played: wi
     bash cluster/run.sh submit m2
     python3 cluster/bilan.py           # takes these duels from m2, the others from m
 
-**Which AI measures the cards (phase ai).** Mode `match` opposes two AIs, one per side, at the same time a move, with the same cards on both sides (`--hands "0;11;50,36"`): `--ai-a "mctsnet,ms=500,c=0.3" --ai-b "ab,ms=500"`. The AIs: `ab`, the alpha-beta with the network, deeper and deeper until the time is over; `mcts`, the MCTS of phase m; `mctsnet`, the same MCTS whose leaves are valued by the network (`net_result`: the static value turned into a chance to win, on a scale fitted with mode `calib`) instead of random slides; `mctsmix`, the mean of both.
+**Which AI measures the cards (phase ai).** Mode `match` opposes two AIs, one per side, at the same time a move, with the same cards on both sides: `--ai-a "mctsnet,ms=500,puct=0.7" --ai-b "ab,ms=500" --hands "0;11;50,36"`. The AIs (the options are listed at `Player` in `deck.cpp`):
+- `ab`: the alpha-beta with the network, deeper and deeper until the time is over;
+- `mcts`: the MCTS of phase m. Its random end of the game only slides: a card still in hand is worth nothing there;
+- `mctscards`: the same, the random end plays the cards too;
+- `mctsguide`: the same, its slides drawn in proportion to their strength (`guide.inc`, fitted by `cluster/fit_guide.py` on the moves of `ab`);
+- `mctsnet`: no random end, the leaves are valued by the network (`net_result`, scale fitted with mode `calib`);
+- `mctsmix`: the mean of both.
 
-    python3 cluster/plan.py ai         # 9 matches of 864 games: 27 hands (no card, 26 cards), 16 openings, both colours
-    bash cluster/run.sh submit ai      # some 45 minutes a match, 3 hours for the one at 2 s a move
+With `puct=P`, the tree visits the strong slides first (the same ranking) instead of trying every action once. The choice of the card is a decision of its own, half for "no card", half shared by the cards: a card with thousands of actions weighs no more than another.
+
+    python3 cluster/plan.py ai         # 9 matches of 832 games: no card and 24 random hands of 3, 16 openings, both colours
+    bash cluster/run.sh submit ai      # some 45 minutes a match, 3 hours at 2 s a move
     python3 cluster/bilan.py           # last section
+
+**The strength of the cards (phase decks).** Random visible hands of 2 to 5 cards, the same AI on both sides, each pair of hands played twice with the hands exchanged. The AI is `mctsguide`, not the strongest one: it plays its simulations to the end, cards included, so that no evaluation gives an opinion on the cards (their actions are drawn uniformly; only the ordinary slides are ranked). Two families are still narrowed by the generator, which ranks their squares by the moves they leave: Abnégation, and the Zones interdites (among 6 squares). `cluster/strength.py` then fits the strength of each card, the other cards of both hands taken into account, and gives a price, a check that the strengths add up, and the pairs of cards to look at.
+
+    python3 cluster/plan.py decks      # 40 tasks, 100 000 games, 20 000 iterations a move (DECKS_AI): some 32 s a game and thread locally
+    bash cluster/run.sh submit decks
+    python3 cluster/strength.py > cluster/strength.md
+
+On 200 000 made-up games with known strengths, the fit finds them within 4 Elo (rms), and the planted pair comes first.
 
 Mode `pairs` plays many duels in one run, all their games shared by the threads: `--pairs "k:a-b,..."` (a, b: one card each, 0 for an empty hand).
 

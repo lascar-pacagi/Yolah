@@ -503,26 +503,43 @@ def phase_m2():
     write("m2", rows)
 
 
-# Which AI measures the cards? Matches between two AIs at the same time a move (deck.cpp, Player):
-# without cards, then with the same card on both sides, hands visible.
-AI_HANDS = [0, 1, 3, 6, 8, 10, 11, 14, 19, 25, 28, 35, 36, 39, 41, 47, 50, 62, 68, 73, 79, 82, 85, 90, 92, 98, 111]
+# Which AI measures the cards? Matches between two AIs at the same time a move (deck.cpp, Player),
+# hands visible, the same on both sides: 2 empty hands and 24 random hands of 3 cards.
 AI_N = 16                # openings a hand (× 2 colours)
 AI_SEED = 900001
-AI_MATCHES = [("mctsnet,ms=500,c=0.3", "mcts,ms=500"),
-              ("mcts,ms=500", "ab,ms=500"),
+AI_MATCHES = [("mctsguide,ms=500", "mcts,ms=500"),
+              ("mctsguide,ms=500", "ab,ms=500"),
               ("mctsnet,ms=500,c=0.3", "ab,ms=500"),
-              ("mctsnet,ms=500,c=0.15", "ab,ms=500"),
-              ("mctsnet,ms=500,c=0.6", "ab,ms=500"),
-              ("mctsnet,ms=500,c=0.3,t=0.6", "ab,ms=500"),
-              ("mctsmix,ms=500,c=0.4", "ab,ms=500"),
-              ("ab,ms=500,kc=30,ke=20", "ab,ms=500"),
-              ("mctsnet,ms=2000,c=0.3", "ab,ms=2000")]
+              ("mctsnet,ms=500,puct=0.7", "ab,ms=500"),
+              ("mctsnet,ms=500,puct=0.35", "mctsnet,ms=500,puct=0.7"),
+              ("mctsnet,ms=500,puct=1.4", "mctsnet,ms=500,puct=0.7"),
+              ("mctsmix,ms=500,cards=1,g=1,puct=0.7", "mctsnet,ms=500,puct=0.7"),
+              ("mctsnet,ms=2000,puct=0.7", "ab,ms=2000"),
+              ("mctsguide,ms=2000", "ab,ms=2000")]
+
+
+def ai_hands():
+    import random
+    rng = random.Random(7)
+    return ["0", "0"] + [",".join(map(str, sorted(rng.sample(sorted(cards()), 3)))) for _ in range(24)]
 
 
 def phase_ai():
-    hands = "0;" + ";".join(map(str, AI_HANDS[1:]))
-    write("ai", [(f"{a}_vs_{b}", f"match --ai-a {a} --ai-b {b} --hands {hands} --n {AI_N} --seed {AI_SEED} --mcts-mem 128 --split-tie 1")
+    write("ai", [(f"{a}_vs_{b}", f"match --ai-a {a} --ai-b {b} --hands {';'.join(ai_hands())} --n {AI_N} --seed {AI_SEED} --mcts-mem 128 --split-tie 1")
                  for a, b in AI_MATCHES])
+
+
+# The strength of the cards: random visible hands of 2 to 5 cards, the same MCTS on both sides
+# (cluster/strength.py fits the strengths). It plays its simulations to the end, cards included, and
+# holds no opinion on the cards: their value shows in the results only. A fixed number of
+# iterations: the same play on every node.
+DECKS_AI = "mctsguide,it=20000"
+DECKS_TASKS, DECKS_N = 40, 1250      # 40 × 1250 pairs of hands × 2 colours = 100 000 games (more tasks: more games)
+
+
+def phase_decks():
+    write("decks", [(f"decks_{k:03d}", f"decks --ai {DECKS_AI} --n {DECKS_N} --first {k * DECKS_N} --seed 77 --mcts-mem 128 --split-tie 1")
+                    for k in range(DECKS_TASKS)])
 
 
 if __name__ == "__main__":
@@ -533,7 +550,7 @@ if __name__ == "__main__":
             for c in sorted(p):
                 f.write(f"{c}\t{names[c]}\t{p[c]}\n")
         print(open(os.path.join(HERE, "prices.tsv")).read())
-    elif what in ("a", "ar", "tp", "tpb", "b", "b2", "b3", "c", "d", "pilot", "m", "m2", "ai"):
+    elif what in ("a", "ar", "tp", "tpb", "b", "b2", "b3", "c", "d", "pilot", "m", "m2", "ai", "decks"):
         globals()["phase_" + what]()
     else:
         print(__doc__)
