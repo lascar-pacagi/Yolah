@@ -358,6 +358,13 @@ def load_net(path):
     return net
 
 
+def split_of(meta):
+    """(positions, training positions) of a cache: the rows after n_train are the validation
+    (devdata_cache.py writes n_train; the other caches: the last 5 %)."""
+    n = int(meta["n_positions"])
+    return n, int(meta.get("n_train", int(0.95 * n)))
+
+
 # ── Loaders: either cache, and an exact resume ──────────────────────────────
 
 class _PlanesOfNNUE:
@@ -533,8 +540,8 @@ def train_worker(rank, world, args):
         print(f"GPU {torch.cuda.get_device_name(rank)}, autocast {amp_dtype}, loss scaling {scaler.is_enabled()}", flush=True)
 
     with open(os.path.join(args.cache, "meta.json")) as f:
-        n_total = int(json.load(f)["n_positions"])
-    n_train = int(0.95 * n_total)
+        meta = json.load(f)
+    n_total, n_train = split_of(meta)
     val_start = n_train                                   # the validation set never moves
     if TRAIN_POS:
         n_train = min(n_train, max(1, TRAIN_POS // CHUNK) * CHUNK)
@@ -716,12 +723,14 @@ def cmd_eval(args):
     LAST_MOVE = net.config.get("arch") == "resnet_ft_cont" if hasattr(net, "config") else False
     net = net.to(device).eval()
     with open(os.path.join(args.cache, "meta.json")) as f:
-        n_total = int(json.load(f)["n_positions"])
-    n_train = int(0.95 * n_total)
-    loader = CacheLoader(args.cache, n_train, n_total, BATCH, 0, 1, chunk_size=CHUNK, shuffle=False)
-    max_b = None if args.chunks <= 0 else args.chunks * loader.batches_per_chunk
-    m = evaluate(net, loader, device, torch.bfloat16, max_b)
-    print(f"{os.path.basename(args.model)}: {int(m.n):,} validation positions: {m.text()}")
+        meta = json.load(f)
+    n_total, n_train = split_of(meta)
+    # devdata_cache.py: the validation of the new games and that of the older cache, apart
+    for name, (lo, hi) in meta.get("val_parts", {"": [n_train, n_total]}).items():
+        loader = CacheLoader(args.cache, lo, hi, BATCH, 0, 1, chunk_size=CHUNK, shuffle=False)
+        max_b = None if args.chunks <= 0 else args.chunks * loader.batches_per_chunk
+        m = evaluate(net, loader, device, torch.bfloat16, max_b)
+        print(f"{os.path.basename(args.model)}: {int(m.n):,} validation positions{' ' + name if name else ''}: {m.text()}", flush=True)
     # the loader's producer thread may still be filling its queue (--chunks stops early):
     # leave without tearing it down (otherwise "terminate called without an active exception")
     sys.stdout.flush()
@@ -748,8 +757,8 @@ def cmd_repair(args):
         sys.stdout.flush()
         os._exit(1)
     with open(os.path.join(args.cache, "meta.json")) as f:
-        n_total = int(json.load(f)["n_positions"])
-    n_train = int(0.95 * n_total)
+        meta = json.load(f)
+    n_total, n_train = split_of(meta)
     val = CacheLoader(args.cache, n_train, n_total, BATCH, 0, 1, chunk_size=CHUNK, shuffle=False)
     max_b = None if args.chunks <= 0 else args.chunks * val.batches_per_chunk
     if not bad:

@@ -400,7 +400,7 @@ class TrainerDDP:
 def main(rank, world_size, batch_size, cache_dir):
     ddp_setup(rank, world_size)
     inputs, values, teacher, ranges, n_total, space, space_mask = open_cache(cache_dir)
-    n_train = int(0.95 * n_total)
+    n_train = int(read_meta(cache_dir).get("n_train", int(0.95 * n_total)))   # n_train: devdata_cache.py
     policy = None
     if POLICY_AUX:
         pol = os.path.join(cache_dir, "policies.i16")

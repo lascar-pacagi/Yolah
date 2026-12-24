@@ -24,6 +24,13 @@
 #             sbatch --job-name=ladder_cont -p insa-gpu --gres=gpu:1 --exclude=crn22,crn23 nnue/transformer_value_policy.sh
 #     then STAGE=eval BASE_DIR=$HOME/TransformerVP/ladder sbatch -p insa-gpu --gres=gpu:1 --exclude=crn22,crn23 nnue/transformer_value_policy.sh
 #
+# On the new games + the older ones (~1.5 billion positions, nnue/devdata_cache.sh; no policies stage):
+#     for c in 256 512; do
+#         ARCH=resnet_ft CHANNELS=$c CACHE_DIR=$HOME/DevData/cache_all BASE_DIR=$HOME/TransformerVP/all TAG=_c$c \
+#             sbatch --job-name=all_$c -p insa-gpu --gres=gpu:1 --exclude=crn21,crn22,crn23 nnue/transformer_value_policy.sh
+#     done
+#     (STAGE=eval with the same CACHE_DIR gives the validation of the new games and of the older ones apart)
+#
 # First, once (CPU, ~1 h: writes CACHE_DIR/policies.i16, 2 GB):
 #     STAGE=policies sbatch -p insa-cpu --exclude=crn04,crn05,crn06,crn07,crn13,crn14,crn15 nnue/transformer_value_policy.sh
 #
