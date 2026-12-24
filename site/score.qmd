@@ -1,6 +1,7 @@
 ---
 title: "Your score: the Exploit"
 description: "One number that says what a win against an AI is worth."
+reference-location: block
 ---
 
 Your level at Yolah is given an Exploit, which depends on the strength of the AIs you beat.
@@ -52,4 +53,6 @@ The calculator covers a game from the initial position, with the AI's usual sett
 
 The application keeps your best Exploit, and your best **pure** Exploit: a win with no hint, no evaluation bar, no analysis, no undo, no power and no head start. Until you have a pure Exploit, the base of your figurine shows your best Exploit, on a silver plate. As soon as you have one, it shows only your best pure Exploit, on a gold plate.
 
-The Elo values come from a tournament played between the AIs, which made it possible to judge their relative strengths. Only the difference between two AIs counts: with 100 Elo points more, an AI gets on average 64% of the tournament points (1 for a win, ½ for a draw), with 200, 76%, and with 400, 91%.
+The Elo values come from a tournament played between the AIs, which made it possible to judge their relative strengths. A win earns 1 point, a draw half a point and a loss 0. The Elo difference between two AIs gives the expected score when they play against each other. For example, if an AI has 100 Elo points more than its opponent, it gets on average 64 points in 100 games. With 200 Elo points more, it gets 76, and with 400, 91. Two AIs that only draw against each other therefore have the same Elo.[^elo]
+
+[^elo]: If an AI has *d* Elo points more than its opponent, its average score per game is 1\ /\ (1\ +\ 10^−*d*/400^). For example, for *d* = 100, we get 1\ /\ (1\ +\ 10^−0.25^) ≈ 0.64.

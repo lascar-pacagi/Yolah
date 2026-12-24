@@ -1,6 +1,7 @@
 ---
 title: "Votre score : l'Exploit"
 description: "Un nombre qui dit ce que vaut une victoire contre une IA."
+reference-location: block
 ---
 
 On attribue à votre niveau à Yolah une notion d'Exploit, qui dépend de la force des IA que vous battez.
@@ -52,4 +53,6 @@ Le calcul vaut pour une partie depuis la position initiale, avec les réglages h
 
 L'application garde votre meilleur Exploit, et votre meilleur Exploit **pur** : une victoire sans indice, sans barre d'évaluation, sans analyse, sans coup repris, sans pouvoir et sans avantage de départ. Tant que vous n'avez pas d'Exploit pur, le socle de votre figurine porte votre meilleur Exploit, sur une plaque argentée. Dès que vous en avez un, il ne porte plus que votre meilleur Exploit pur, sur une plaque dorée.
 
-Les valeurs Elo viennent d'un tournoi effectué entre les IA, qui a permis de juger leurs forces relatives. Seul l'écart entre deux IA compte : avec 100 points Elo de plus, une IA obtient en moyenne 64 % des points du tournoi (1 pour une victoire, ½ pour un nul), avec 200, 76 %, et avec 400, 91 %.
+Les valeurs Elo viennent d'un tournoi effectué entre les IA, qui a permis de juger leurs forces relatives. Une victoire rapporte 1 point, une partie nulle un demi-point et une défaite 0. L'écart Elo entre deux IA indique le score attendu quand elles jouent l'une contre l'autre. Par exemple, si une IA a 100 points Elo de plus que son adversaire, elle obtient en moyenne 64 points en 100 parties. Avec 200 points Elo de plus, elle en obtient 76, et avec 400, 91. Deux IA qui ne font que des parties nulles entre elles ont donc le même Elo.[^elo]
+
+[^elo]: Si une IA a *d* points Elo de plus que son adversaire, son score moyen par partie est 1\ /\ (1\ +\ 10^−*d*/400^). Par exemple, pour *d* = 100, on obtient 1\ /\ (1\ +\ 10^−0,25^) ≈ 0,64.
