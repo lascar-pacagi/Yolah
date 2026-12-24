@@ -533,8 +533,8 @@ def phase_ai():
 # (cluster/strength.py fits the strengths). It plays its simulations to the end, cards included, and
 # holds no opinion on the cards: their value shows in the results only. A fixed number of
 # iterations: the same play on every node.
-DECKS_AI = "mctsguide,it=20000"
-DECKS_TASKS, DECKS_N = 40, 1250      # 40 × 1250 pairs of hands × 2 colours = 100 000 games (more tasks: more games)
+DECKS_AI = "mctsgemini,it=20000"
+DECKS_TASKS, DECKS_N = 40, 2500      # 40 × 2500 pairs of hands × 2 colours = 200 000 games (more tasks: more games)
 
 
 def phase_decks():

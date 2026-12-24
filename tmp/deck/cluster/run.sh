@@ -82,7 +82,7 @@ worker)
     label=$(cut -f2 <<< "$line"); args=$(cut -f3 <<< "$line")
     tmp=$(mktemp -d "${TMPDIR:-/tmp}/deck_XXXXXX")
     trap 'rm -rf "$tmp"' EXIT
-    cp "$ROOT/deck.cpp" "$ROOT/guide.inc" "$ROOT/build.sh" "$tmp/"
+    cp "$ROOT/deck.cpp" "$ROOT/guide.inc" "$ROOT/mcts_gemini.inc" "$ROOT/build.sh" "$tmp/"
     Y="$YOLAH_DIR" ARCH=x86-64-v3 OUT="$tmp/deck" sh "$tmp/build.sh"
     mkdir -p "$HERE/results/$phase"
     out="$HERE/results/$phase/$id.txt"

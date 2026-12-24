@@ -284,6 +284,7 @@ struct Player {
     int kind = 0;         // 0 alpha-beta, 1 MCTS
     int leaf = 0;         // MCTS: 0 random end, 1 network, 2 both
     int cards = 0;        // 1: the random end plays the cards
+    int gemini = 0;       // 1: mcts_gemini (mcts_gemini.inc)
     double g = 0;         // > 0: its slides are guided
     double puct = 0;      // > 0: in the tree, the actions are ranked first (prior); the exploration constant
     int ms = 0, it = 0, depth = 3;
@@ -303,6 +304,7 @@ Player parse_player(const std::string& spec) {
             else if (tok == "mctsnet") p.kind = p.leaf = 1;
             else if (tok == "mctscards") p.kind = p.cards = 1;
             else if (tok == "mctsguide") p.kind = p.cards = 1, p.g = 1, p.puct = 0.7;
+            else if (tok == "mctsgemini") p.kind = p.cards = p.gemini = 1, p.g = 1, p.puct = 0.7;
             else if (tok == "mctsmix") p.kind = 1, p.leaf = 2;
             else { fprintf(stderr, "unknown AI \"%s\"\n", tok.c_str()); exit(1); }
             if (p.kind == 1) p.kc = p.ke = 0;
@@ -1163,6 +1165,7 @@ struct Gen {
         case ENTRAVE: {
             // Avant le coup : choisit une piece adverse ayant >= 3 libertes, ferme 2 de ces cases libres
             std::vector<std::pair<Raw, std::array<int8_t, 2>>> eff;
+            std::array<uint64_t, 64> seen{};   // two pieces can share the pair of squares: once
             for (uint64_t bb = r.pc[opp]; bb; bb &= bb - 1) {
                 int e = std::countr_zero(bb);
                 uint64_t lib_all = AROUND8[e] & fr;
@@ -1172,6 +1175,8 @@ struct Gen {
                 for (uint64_t t1 = lib; t1; t1 &= t1 - 1)
                     for (uint64_t t2 = t1 & (t1 - 1); t2; t2 &= t2 - 1) {
                         int x = std::countr_zero(t1), y = std::countr_zero(t2);
+                        if (seen[size_t(x)] & bit(y)) continue;
+                        seen[size_t(x)] |= bit(y);
                         Raw q = r; q.hole |= bit(x) | bit(y);
                         eff.push_back({q, {int8_t(x), int8_t(y)}});
                     }
@@ -2172,6 +2177,7 @@ Child mcts_search(const St& real, const St& pub, const Hist& game, std::mt19937_
     }
     return root_ch[0];
 }
+#include "mcts_gemini.inc"
 
 // ─── the AI ─────────────────────────────────────────────────────────────────
 struct AI {
@@ -2239,6 +2245,7 @@ struct AI {
         St s = real;
         if (RULES.hidden) s.blind = uint8_t(1 - side);
         Child c = ME && ME->kind == 0 ? search_timed(s, game, rng)
+                : ME && ME->gemini ? mcts_gemini(real, s, game, rng, nodes)
                 : ME || RULES.mcts > 0 ? mcts_search(real, s, game, rng, nodes)
                 : RULES.hidden && RULES.pimc > 0 && hpop(real.hand[1 - side]) > 0 ? search_pimc(s, game, rng) : search(s, game, rng);
         c.s.blind = 2;
@@ -2837,6 +2844,225 @@ int main(int argc, char** argv) {
             }
             report("king-eval: 3 <= 2, the escape seen", above == 0 && below > 0,
                    std::to_string(below) + " lower of " + std::to_string(total));
+            RULES = keep;
+        }
+        { // 6. mctsgemini: reproducibility (same seed + it=N) and hidden-hand independence
+            Rules keep = RULES;
+            const Player mg = parse_player("mctsgemini,it=300"), mg2 = parse_player("mctsguide,it=300");
+            int same = 0, total = 0;
+            for (uint64_t sd = 1; sd <= 4; sd++) {
+                Hand h = parse_hand(sd % 2 ? "10,36,41" : "11,1,73");
+                Result a = play_game(h, h, sd, 3, 4, false, -1, -1, 0, &mg, &mg2);
+                Result b = play_game(h, h, sd, 3, 4, false, -1, -1, 0, &mg, &mg2);
+                same += a.diff == b.diff && a.plies == b.plies && a.cards == b.cards && a.work[0] == b.work[0];
+                total++;
+            }
+            report("mctsgemini: repeatable with same seed and it=N", same == total, std::to_string(same) + "/" + std::to_string(total));
+            // Hidden-hand independence
+            RULES.hidden = 1; RULES.kc = RULES.ke = 0; RULES.prior = parse_hand("28,41,98,100,103,105,26,10,11");
+            ME = &mg;
+            int hsame = 0, htot = 0;
+            for (uint64_t sd = 1; sd <= 10; sd++) {
+                St base = position(sd);
+                if (base.p.game_over()) continue;
+                int side = base.p.current_player();
+                std::string pick[2];
+                for (int v = 0; v < 2; v++) {
+                    St s = base;
+                    s.hand[side] = hbit(sd % 2 ? 11 : 10);
+                    s.hand[1 - side] = hbit(v ? 100 : 28);
+                    St pub = s; pub.blind = uint8_t(1 - side);
+                    std::mt19937_64 rng(sd);
+                    long nodes = 0;
+                    pick[v] = describe(mcts_gemini(s, pub, Hist{}, rng, nodes));
+                }
+                hsame += pick[0] == pick[1]; htot++;
+            }
+            ME = nullptr;
+            report("mctsgemini: decision independent of hidden card", hsame == htot, std::to_string(hsame) + "/" + std::to_string(htot));
+            RULES = keep;
+        }
+        { // 7. mctsgemini: FastGuide == SlideFeatures and legal_card_keys == children across all 115 cards
+            Rules keep = RULES;
+            RULES.kc = RULES.ke = 0;
+            double max_err = 0;
+            int g_ok = 0, g_tot = 0;
+            std::vector<int> keys;
+            std::vector<Child> scratch, full;
+            for (uint64_t sd = 1; sd <= 20; sd++) {
+                St s = position(sd + 200);
+                if (s.p.game_over()) continue;
+                int side = s.p.current_player(), opp = 1 - side;
+                Raw r(s.p);
+                SlideFeatures sf(r, side);
+                mcts_gem::FastGuide fg(r, side);
+                const float* gw = GUIDE[guide_phase(free_count(s))];
+                children(s, Hist{}, false, full);
+                for (const Child& c : full) {
+                    if (c.a < 0) continue;
+                    float f[NF], z = 0;
+                    sf.of(c.a, c.b, f);
+                    for (int j = 0; j < NF; j++) z += gw[j] * f[j];
+                    max_err = std::max(max_err, std::abs(double(z) - double(fg.score(c.a, c.b))));
+                }
+                // Check all 115 cards (including with active effects / objectives / history)
+                St prev = s;
+                if (sd % 2 == 0) { s.emb_turns[side] = 2; s.obj[opp] = O_ALIGN | O_GEOLIER; s.played[opp] = parse_hand("1,11,57"); }
+                Hist hh = {prev, prev, prev, prev};
+                for (int c = 1; c < NB_CARDS; c++) {
+                    if (permanent_objective(c)) continue;
+                    St t = s; t.hand[side] = hbit(c);
+                    if (c == JOKER_MAIN) t.hand[opp] = parse_hand("1,10,11");
+                    if (is_counter(c)) { t.lastcard[opp] = 1; t.lastid[opp] = 1; }
+                    mcts_gem::legal_card_keys(t, hh, keys, scratch);
+                    G_LAZY = true;
+                    children(t, hh, true, full);
+                    G_LAZY = false;
+                    std::vector<int> ref;
+                    for (const Child& x : full) ref.push_back(x.card * 256 + x.copy);
+                    std::sort(ref.begin(), ref.end());
+                    ref.erase(std::unique(ref.begin(), ref.end()), ref.end());
+                    std::sort(keys.begin(), keys.end());
+                    g_ok += keys == ref; g_tot++;
+                }
+            }
+            report("mctsgemini: FastGuide == SlideFeatures", max_err < 1e-4, "max err " + std::to_string(max_err));
+            report("mctsgemini: legal_card_keys == children (115 cards)", g_ok == g_tot, std::to_string(g_ok) + "/" + std::to_string(g_tot));
+            RULES = keep;
+        }
+        { // 8. Bug fix test: ENTRAVE: a pair of squares shared by two pieces comes once, SABOTAGE distinguishes multiple objectives
+            Rules keep = RULES;
+            RULES.kc = RULES.ke = 0;
+            // ENTRAVE: two white pieces at d5 (35) and f5 (37) share free neighbours e4, e5, e6
+            St s;
+            s.p.set_state(bit(0) | bit(7) | bit(56) | bit(63), bit(35) | bit(37) | bit(10) | bit(50), 0, 0, 0, 0);
+            s.hand[0] = hbit(ENTRAVE);
+            std::vector<Child> raw_lazy, tmp_ch;
+            G_LAZY = true;
+            { Gen g(s, Hist{}, raw_lazy); g.card(ENTRAVE); }
+            G_LAZY = false;
+            mcts_gem::WorkBuf wb;
+            mcts_gem::GEntry ge;
+            mcts_gem::gen_card_entry(s, Hist{}, ENTRAVE * 256, true, wb, ge);
+            bool entrave_no_dup = raw_lazy.size() == ge.ch.size();
+            bool entrave_unique = true;
+            for (size_t i = 1; i < ge.acts.size(); i++)
+                if (std::equal(ge.acts[i - 1].v, ge.acts[i - 1].v + MLEVELS, ge.acts[i].v)) entrave_unique = false;
+            // Verify lazy expansion produces valid non-lazy slides and advances ply
+            mcts_gem::GEntry slides_e;
+            mcts_gem::gen_lazy_entry(s, Hist{}, ge.ch[0], true, wb, slides_e);
+            bool entrave_advances = !slides_e.ch.empty() && !slides_e.ch[0].lazy && slides_e.ch[0].s.p.nb_plies() == 1;
+            report("ENTRAVE: each pair of squares once, then a slide", entrave_no_dup && entrave_unique && entrave_advances,
+                   std::to_string(ge.ch.size()) + " pairs");
+
+            // SABOTAGE: opponent has 2 unreached objectives -> act_of_gem distinguishes both (act_of collides)
+            St sb;
+            sb.hand[0] = hbit(SABOTAGE);
+            sb.obj[1] = O_ALIGN | O_GEOLIER;
+            std::vector<Child> sab_ch;
+            { Gen g(sb, Hist{}, sab_ch); g.card(SABOTAGE); }
+            std::vector<std::array<int, MLEVELS>> old_keys, new_keys;
+            for (const Child& c : sab_ch) {
+                old_keys.push_back(std::to_array(act_of(c).v));
+                new_keys.push_back(std::to_array(mcts_gem::act_of_gem(c, sb).v));
+            }
+            std::sort(old_keys.begin(), old_keys.end());
+            std::sort(new_keys.begin(), new_keys.end());
+            bool old_collides = std::adjacent_find(old_keys.begin(), old_keys.end()) != old_keys.end();
+            bool new_distinct = std::adjacent_find(new_keys.begin(), new_keys.end()) == new_keys.end();
+            report("mctsgemini: SABOTAGE distinguishes multiple objectives", old_collides && new_distinct && !sab_ch.empty(),
+                   std::to_string(sab_ch.size()) + " actions");
+            RULES = keep;
+        }
+        { // 9. Bug fix test: playout_gem plays LIBERATION & SABOTAGE without lastcard[opp], never plays inapplicable counters
+            Rules keep = RULES;
+            RULES.kc = RULES.ke = 0;
+            mcts_gem::WorkBuf wb;
+            std::mt19937_64 rng(42);
+            // LIBERATION with active embargo, lastcard[opp] == 0
+            long lib_before = CARDS_SEEN[LIBERATION];
+            for (int k = 0; k < 40; k++) {
+                St s = position(uint64_t(k + 1));
+                if (s.p.game_over()) continue;
+                int side = s.p.current_player();
+                s.hand[side] = hbit(LIBERATION);
+                s.emb_turns[side] = 4; s.emb_kind[side] = 0; s.lastcard[1 - side] = 0;
+                wb.h.clear();
+                mcts_gem::playout_gem(s, wb, true, 1.0f, rng);
+            }
+            long lib_played = CARDS_SEEN[LIBERATION] - lib_before;
+            // SABOTAGE against permanent objective, lastcard[opp] == 0, opponent has no playable cards
+            long sab_before = CARDS_SEEN[SABOTAGE];
+            for (int k = 0; k < 40; k++) {
+                St s = position(uint64_t(k + 50));
+                if (s.p.game_over()) continue;
+                int side = s.p.current_player();
+                s.hand[side] = hbit(SABOTAGE);
+                s.obj[1 - side] = O_ALIGN; s.perm[1 - side] = O_ALIGN; s.lastcard[1 - side] = 0;
+                wb.h.clear();
+                mcts_gem::playout_gem(s, wb, true, 1.0f, rng);
+            }
+            long sab_played = CARDS_SEEN[SABOTAGE] - sab_before;
+            // Inapplicable counter (RAPPEL with no enemy cards): must NEVER be played
+            long rap_before = CARDS_SEEN[RAPPEL];
+            for (int k = 0; k < 40; k++) {
+                St s = position(uint64_t(k + 100));
+                if (s.p.game_over()) continue;
+                int side = s.p.current_player();
+                s.hand[side] = hbit(RAPPEL);
+                wb.h.clear();
+                mcts_gem::playout_gem(s, wb, true, 1.0f, rng);
+            }
+            long rap_played = CARDS_SEEN[RAPPEL] - rap_before;
+            // apply_plain_slide == Gen::make equivalence (including with Roi & Fraternite)
+            int eq_ok = 0, eq_tot = 0;
+            for (uint64_t sd = 1; sd <= 30; sd++) {
+                St s = position(sd + 300);
+                if (s.p.game_over()) continue;
+                if (sd % 3 == 0) { s.obj[0] = O_FRAT3 | O_ALIGN; s.emb_turns[s.p.current_player()] = 2; }
+                std::vector<Child> ch;
+                children(s, Hist{}, false, ch);
+                for (const Child& c : ch) {
+                    if (c.a < 0) continue;
+                    St t = s;
+                    mcts_gem::apply_plain_slide(t, s.p.current_player(), c.a, c.b);
+                    Raw ra(c.s.p), rb(t.p);
+                    bool same_st = ra.pc[0] == rb.pc[0] && ra.pc[1] == rb.pc[1] && ra.hole == rb.hole
+                                && ra.sc[0] == rb.sc[0] && ra.sc[1] == rb.sc[1] && ra.ply == rb.ply
+                                && c.s.passes == t.passes && c.s.last_actor == t.last_actor
+                                && c.s.obj_done[0] == t.obj_done[0] && c.s.obj_done[1] == t.obj_done[1]
+                                && c.s.emb_turns[0] == t.emb_turns[0] && c.s.emb_turns[1] == t.emb_turns[1]
+                                && c.s.hunt_won == t.hunt_won;
+                    eq_ok += same_st; eq_tot++;
+                }
+            }
+            report("mctsgemini: playout plays LIBERATION/SABOTAGE w/o lastcard", lib_played > 0 && sab_played > 0 && rap_played == 0,
+                   "LIB " + std::to_string(lib_played) + ", SAB " + std::to_string(sab_played) + ", RAPPEL(inapp) " + std::to_string(rap_played));
+            report("mctsgemini: apply_plain_slide == Gen::make", eq_ok == eq_tot && eq_tot > 0,
+                   std::to_string(eq_ok) + "/" + std::to_string(eq_tot));
+            RULES = keep;
+        }
+        { // 10. Bug fix test: unbiased tie-breaking at uniform levels (TEMPO: not always square 0)
+            Rules keep = RULES;
+            RULES.kc = RULES.ke = 0;
+            const Player mg = parse_player("mctsgemini,it=12");
+            ME = &mg;
+            St s;
+            s.hand[0] = hbit(TEMPO);   // TEMPO has 56 uniform free squares x
+            int high_rank = 0;
+            for (uint64_t sd = 1; sd <= 20; sd++) {
+                std::mt19937_64 rng(sd * 97 + 3);
+                long nodes = 0;
+                // Force only TEMPO by blocking slides via frozen? No, just check across seeds:
+                // check TEMPO choices when slides are blocked (Cadrans inactive on our pieces)
+                St t = s;
+                t.off[0] = ~0ULL; t.off_turns[0] = 3; t.off[0] &= ~(bit(10) | bit(50) | bit(55));
+                Child c = mcts_gemini(t, t, Hist{}, rng, nodes);
+                if (c.card == TEMPO && c.x >= 32) high_rank++;
+            }
+            ME = nullptr;
+            report("mctsgemini: uniform level breaks ties randomly (not a1)", high_rank > 0,
+                   std::to_string(high_rank) + "/20 in upper half");
             RULES = keep;
         }
         printf(fails ? "%d FAILED\n" : "all ok\n", fails);

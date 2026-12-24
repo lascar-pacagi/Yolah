@@ -174,6 +174,7 @@ In phase m, Cibles (77) and the Zones interdites (82-85) could not be played: wi
 - `ab`: the alpha-beta with the network, deeper and deeper until the time is over;
 - `mcts`: the MCTS of phase m. Its random end of the game only slides: a card still in hand is worth nothing there;
 - `mctscards`: the same, the random end plays the cards too;
+- `mctsgemini` (`mcts_gemini.inc`): the same idea as `mctsguide`, three times faster and stronger: a card's actions generated only when it is chosen, the slide that goes with a card ranked too, ties drawn at random. Its `card_legal` repeats the conditions of each card: a rule changed in `Gen` must be changed there too (the selftest compares them);
 - `mctsguide`: the same, its slides drawn in proportion to their strength (`guide.inc`, fitted by `cluster/fit_guide.py` on the moves of `ab`);
 - `mctsnet`: no random end, the leaves are valued by the network (`net_result`, scale fitted with mode `calib`);
 - `mctsmix`: the mean of both.
@@ -184,9 +185,9 @@ With `puct=P`, the tree visits the strong slides first (the same ranking) instea
     bash cluster/run.sh submit ai      # some 45 minutes a match, 3 hours at 2 s a move
     python3 cluster/bilan.py           # last section
 
-**The strength of the cards (phase decks).** Random visible hands of 2 to 5 cards, the same AI on both sides, each pair of hands played twice with the hands exchanged. The AI is `mctsguide`, not the strongest one: it plays its simulations to the end, cards included, so that no evaluation gives an opinion on the cards (their actions are drawn uniformly; only the ordinary slides are ranked). Two families are still narrowed by the generator, which ranks their squares by the moves they leave: Abnégation, and the Zones interdites (among 6 squares). `cluster/strength.py` then fits the strength of each card, the other cards of both hands taken into account, and gives a price, a check that the strengths add up, and the pairs of cards to look at.
+**The strength of the cards (phase decks).** Random visible hands of 2 to 5 cards, the same AI on both sides, each pair of hands played twice with the hands exchanged. The AI is `mctsgemini`, not the strongest one: it plays its simulations to the end, cards included, so that no evaluation gives an opinion on the cards (the card and its squares are drawn uniformly; only the slides are ranked, alone or with a card). Two families are still narrowed by the generator, which ranks their squares by the moves they leave: Abnégation, and the Zones interdites (among 6 squares). `cluster/strength.py` then fits the strength of each card, the other cards of both hands taken into account, and gives a price, a check that the strengths add up, and the pairs of cards to look at.
 
-    python3 cluster/plan.py decks      # 40 tasks, 100 000 games, 20 000 iterations a move (DECKS_AI): some 32 s a game and thread locally
+    python3 cluster/plan.py decks      # 40 tasks, 200 000 games, 20 000 iterations a move (DECKS_AI): some 10 s a game and thread locally
     bash cluster/run.sh submit decks
     python3 cluster/strength.py > cluster/strength.md
 
