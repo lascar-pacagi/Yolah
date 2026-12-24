@@ -19,6 +19,17 @@
 #      NEW_CACHE/teacher_meta.json; another one: --export=ALL,TEACHER=/path/az_<step>.pt)
 #     sbatch --gres=gpu:2 nnue/relabel_teacher.sh          (two GPUs: half the time)
 #
+# The cache of the new games (devdata_cache.sh, ~1.5 billion positions), labelled by the resnet_ft
+# trained on it, then the 2048 network distilled from scratch (each step after the one before):
+#     CACHE_DIR=$HOME/DevData/cache_all COMMAND=compute-all sbatch -p insa-cpu \
+#         --exclude=crn01,crn02,crn03,crn04,crn05,crn06,crn07,crn13,crn14,crn15 nnue/space_features.sh
+#     SIF=$HOME/AlphaZeroLearn/alphazero_learn.sif OLD_CACHE=$HOME/DevData/cache_all NEW_CACHE=$HOME/DevData/cache_all_t256 \
+#         TEACHER=$HOME/TransformerVP/all/resnet_ft_c256/transformer.pt sbatch --gres=gpu:3 nnue/relabel_teacher.sh
+#     cd nnue; SIF=$HOME/AlphaZeroLearn/alphazero_learn.sif P7=1 P7_CACHE_DIR=$HOME/DevData/cache_all_t256 \
+#         MODEL_ROOT=$HOME/DevData/models_t256 YOLAH_PERSP_THEM=1 YOLAH_SPACE_GROUPS=0x46 YOLAH_QAT=1 \
+#         YOLAH_L1_SIZE=2048 SCRATCH=1 YOLAH_NB_EPOCHS=10 sbatch --time=5-00:00:00 nnue_persp_distill.sh
+#     (MODEL_ROOT apart: the variant has the same name as the 2048 network of campaign ARCH1)
+#
 # Cost: one forward of the 256x30 ResNet per position, ~10k positions/s on an
 # RTX 3080 in fp16 → about a day for the 988 M positions on one GPU.
 # ────────────────────────────────────────────────────────────────────────────
@@ -77,6 +88,6 @@ singularity exec --nv \
     --bind "${OLD_CACHE}:/old_cache" \
     "${SIF}" \
     bash -c "cd /Yolah/nnue && python3 distill_teacher_labels.py /cache --model /cache/$(basename "${TEACHER}") \
-             && python3 compare_teachers.py /old_cache /cache"
+             $([[ -f "${OLD_CACHE}/teacher_meta.json" ]] && echo '&& python3 compare_teachers.py /old_cache /cache')"
 
 echo "[$(date '+%F %T')] === Done: ${NEW_CACHE} ==="

@@ -66,13 +66,17 @@ LABEL_CHUNK    = 1 << 20              # positions per labelling chunk (1,048,576
 def load_teacher(checkpoint, device):
     """
     Build the ResNet from cnn_resnet_value_policy_chunked.Net and load the
-    checkpoint (a state_dict, DDP prefix tolerated). Returns the eval-mode
-    model on `device`, in channels-last memory format.
+    checkpoint (a state_dict, DDP prefix tolerated), or the network of
+    transformer_value_policy.py (resnet_ft…: its checkpoints hold their config).
+    Returns the eval-mode model on `device`, in channels-last memory format.
     """
-    from cnn_resnet_value_policy_chunked import net_from_state_dict   # imports ../server/yolah.py
     sd = torch.load(checkpoint, map_location="cpu")
-    sd = {(k[7:] if k.startswith("module.") else k): v for k, v in sd.items()}
-    net, _ = net_from_state_dict(sd)
+    if "config" in sd:
+        from transformer_value_policy import load_net
+        net = load_net(checkpoint)
+    else:
+        from cnn_resnet_value_policy_chunked import net_from_state_dict   # imports ../server/yolah.py
+        net, _ = net_from_state_dict({(k[7:] if k.startswith("module.") else k): v for k, v in sd.items()})
     net.eval()
     return net.to(device).to(memory_format=torch.channels_last)
 
@@ -122,6 +126,8 @@ def teacher_values(net, rows, device, tta=False, amp_dtype=torch.float16):
         with torch.autocast(device.type, dtype=amp_dtype, enabled=(device.type == "cuda")):
             v, _ = net(x)
         v = v.float()
+        if not torch.isfinite(v).all():                    # an overflow in fp16: again in fp32
+            v = net(x)[0].float()
         acc = v if acc is None else acc + v
         n += 1
     return (acc / n).cpu()
