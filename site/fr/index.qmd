@@ -3,7 +3,7 @@ title: "Yolah par Pascal Garcia"
 pagetitle: "Yolah par Pascal Garcia"
 ---
 
-*Yolah* est une variante du jeu des Pingouins. Le but du jeu est assez simple à résumer : il faut se déplacer plus longtemps que son adversaire ! Les pions se déplacent comme une Dame aux échecs, et la case de départ devient un trou, inaccessible et infranchissable pour le reste de la partie. Voir [les règles](rules.qmd).
+*Yolah* est une variante du jeu des Pingouins. Le but du jeu est assez simple à résumer : il faut se déplacer plus longtemps que son adversaire ! Les pièces se déplacent comme une Dame aux échecs, et la case de départ devient un trou, inaccessible et infranchissable pour le reste de la partie. Voir [les règles](rules.qmd).
 
 ```{=html}
 <div class="hero" data-board="watch">

@@ -523,15 +523,15 @@ function machine(box, stepper) {
     'Sous le schéma, le programme est déroulé : chaque instruction lue a sa ligne et son nom, par exemple `lw 2` pour le `lw` du tour 2. Le `addi` sans numéro est celui d’avant la boucle. Dans la colonne « Renommée », chaque résultat porte un nouveau nom, p1, p2, p3…, à la place de celui de son registre. Les registres dont la valeur est déjà définitive gardent leur nom. À côté se trouvent la RAM, avec le programme et les données, puis les registres, avec leur valeur actuelle et, s’ils sont renommés, le nom du dernier résultat qui doit y être copié.');
   say(box, 'The “Result” column says where each instruction is:', 'La colonne « Résultat » dit où en est chaque instruction :');
   const terms = node('ul', box);
-  for (const [en, fr] of [
-    ['`read`, `decoded`: it is still in the front-end;', '`lue`, `décodée` : elle est encore dans le front-end ;'],
-    ['`waits for p2`: it is in a reservation station, and p2 is still missing;', '`attend p2` : elle est dans une station de réservation, et il lui manque encore p2 ;'],
-    ['`ready`: it is in a reservation station with all its data, and is about to leave for a unit;', '`prête` : elle est dans une station de réservation avec toutes ses données, et va partir vers une unité ;'],
-    ['`computes`, `reads 0x2000`: it is in a computing unit;', '`calcule`, `lit 0x2000` : elle est dans une unité de calcul ;'],
-    ['`p2 = 1000`: it is finished, and its result, p2, is 1000. For a branch, the result is `taken` or `not taken`. The instruction can still be cancelled;', '`p2 = 1000` : elle est terminée, et son résultat, p2, vaut 1000. Pour un branchement, le résultat est `pris` ou `non pris`. L’instruction peut encore être annulée ;'],
-    ['✓: it has exited, and its result is final;', '✓ : elle est sortie, et son résultat est définitif ;'],
-    ['`cancelled`: it came from a bad bet.', '`annulée` : elle venait d’un mauvais pari.'],
-  ]) rich(node('li', terms), T(en, fr));
+  for (const [name, nom, en, fr] of [
+    ['read, then decoded', 'lue, puis décodée', 'it is still in the front-end;', 'elle est encore dans le front-end ;'],
+    ['waiting', 'en attente', 'it is in a reservation station, and the column says which result it is waiting for;', 'elle est dans une station de réservation, et la colonne indique le résultat qu’elle attend ;'],
+    ['ready', 'prête', 'it has all its data, and is about to leave for a unit;', 'elle a toutes ses données, et va partir vers une unité ;'],
+    ['in progress', 'en cours', 'a unit is computing its result, or reading it from memory;', 'une unité calcule son résultat, ou le lit en mémoire ;'],
+    ['finished', 'terminée', 'the column shows its result, which can still be cancelled;', 'la colonne affiche son résultat, qui peut encore être annulé ;'],
+    ['exited (✓)', 'sortie (✓)', 'its result is final;', 'son résultat est définitif ;'],
+    ['cancelled', 'annulée', 'it came from a bad bet.', 'elle venait d’un mauvais pari.'],
+  ]) { const li = node('li', terms); node('b', li, T(name, nom)); li.append(T(': ', ' : ') + T(en, fr)); }
   const steps = stepper(box, STEPS.length, 'summary', draw);
   const status = node('div', box, '', 'cpu-status');
   status.setAttribute('role', 'status');
@@ -591,8 +591,8 @@ function pipeline(box) {
   box.append(status);
   status.setAttribute('role', 'status');
   legend(box, Object.entries(STAGE).map(([k, [cls]]) => [cls, `${LETTER[k]} ${{ L: 'reading', D: 'decoding', W: 'waiting', E: 'computing', M: 'memory', F: 'finished', S: 'exit', X: 'cancelled' }[k]}`, `${LETTER[k]} ${{ L: 'lecture', D: 'décodage', W: 'attente', E: 'calcul', M: 'mémoire', F: 'terminée', S: 'sortie', X: 'annulée' }[k]}`]));
-  say(box, 'The instructions are read (R) and exit (X) in the order of the program. Between the two, the order is free: an instruction can be computed (E) before another one placed above it.',
-    'Les instructions sont lues (L) et sortent (S) dans l’ordre du programme. Entre les deux, l’ordre est libre : une instruction peut être calculée (C) avant une autre placée au-dessus d’elle.');
+  say(box, 'The instructions are read (R) in the predicted order and exit (X) in the order of the program. Between the two, the order is free: an instruction can be computed (E) before another one placed above it.',
+    'Les instructions sont lues (L) dans l’ordre prédit et sortent (S) dans l’ordre du programme. Entre les deux, l’ordre est libre : une instruction peut être calculée (C) avant une autre placée au-dessus d’elle.');
 }
 
 /* ---------- 6. What if we remove a mechanism? ---------- */
@@ -600,19 +600,33 @@ function without(box) {
   const { instructions } = run.n, ipc = decimal(instructions / run.cycles);
   say(box, `The same program, on the same machine, from which we remove one mechanism at a time. The IPC (Instructions Per Cycle) is the number of instructions that exit per cycle, on average: ${instructions} instructions in ${run.cycles} cycles give ${instructions} / ${run.cycles} ≈ ${ipc}.`,
     `Le même programme, sur la même machine, à laquelle on enlève un seul mécanisme à la fois. L’IPC (Instructions Per Cycle) est le nombre d’instructions qui sortent par cycle, en moyenne : ${instructions} instructions en ${run.cycles} cycles donnent ${instructions} / ${run.cycles} ≈ ${ipc}.`);
-  const runs = [
-    [{}, 'the whole machine', 'la machine complète'], [{ cache: false }, 'no data cache: each `lw` goes to the RAM', 'sans cache de données : chaque `lw` va jusqu’à la RAM'],
-    [{ predict: false }, 'no prediction: we wait for each branch', 'sans prédiction : on attend chaque branchement'], [{ ooo: false }, 'no out-of-order execution', 'sans exécution dans le désordre'],
-  ].map(([o, en, fr]) => [simulate(o), en, fr]);
-  const longest = Math.max(...runs.map(([r]) => r.cycles)), list = node('div', box, '', 'cpu-bars');
-  for (const [r, en, fr] of runs) {
-    rich(node('span', list, '', 'what'), T(en, fr));
-    const bar = node('span', node('span', list, '', 'track'), T(`${r.cycles} cycles, IPC ${decimal(r.n.instructions / r.cycles)}`, `${r.cycles} cycles, IPC ${decimal(r.n.instructions / r.cycles)}`), 'bar');
-    bar.style.width = `${100 * r.cycles / longest}%`;
-  }
-  const lost = runs[1][0].cycles - runs[0][0].cycles;
-  say(box, `Without the data cache, we lose only ${lost} cycles: thanks to the out-of-order execution, a \`lw\` leaves for the RAM without waiting for the return of the previous one, and most of the waiting overlaps. But these gaps are those of our tiny machine, where the RAM is ${SIZE.miss} cycles away. On a PC, it is about 250 cycles away, and the cache matters much more.`,
-    `Sans le cache de données, on ne perd que ${lost} cycles : grâce à l’exécution dans le désordre, un \`lw\` part vers la RAM sans attendre le retour du précédent, et les attentes se recouvrent en grande partie. Mais ces écarts sont ceux de notre toute petite machine, où la RAM est à ${SIZE.miss} cycles. Sur un PC, elle est à environ 250 cycles, et le cache compte beaucoup plus.`);
+  const bars = (box, runs) => {   // [run, what it is]: a bar as long as its cycles
+    const longest = Math.max(...runs.map(([r]) => r.cycles)), list = node('div', box, '', 'cpu-bars');
+    for (const [r, en, fr] of runs) {
+      rich(node('span', list, '', 'what'), T(en, fr));
+      const words = `${r.cycles} cycles, IPC ${decimal(r.n.instructions / r.cycles)}`, bar = node('span', node('span', list, '', 'track'), words, 'bar');
+      bar.style.width = `${100 * r.cycles / longest}%`;
+    }
+  };
+  const bare = simulate({ cache: false });
+  bars(box, [
+    [run, 'the whole machine', 'la machine complète'], [bare, 'no data cache: each `lw` goes to the RAM', 'sans cache de données : chaque `lw` va jusqu’à la RAM'],
+    [simulate({ predict: false }), 'no prediction: we wait for each branch', 'sans prédiction : on attend chaque branchement'], [simulate({ ooo: false }), 'no out-of-order execution', 'sans exécution dans le désordre'],
+  ]);
+  say(box, `Without the data cache, we lose only ${bare.cycles - run.cycles} cycles: thanks to the out-of-order execution, a \`lw\` leaves for the RAM without waiting for the return of the previous one, and most of the waiting overlaps. But these gaps are those of our tiny machine, where the RAM is ${SIZE.miss} cycles away. On a PC, it is about 250 cycles away, and the cache matters much more.`,
+    `Sans le cache de données, on ne perd que ${bare.cycles - run.cycles} cycles : grâce à l’exécution dans le désordre, un \`lw\` part vers la RAM sans attendre le retour du précédent, et les attentes se recouvrent en grande partie. Mais ces écarts sont ceux de notre toute petite machine, où la RAM est à ${SIZE.miss} cycles. Sur un PC, elle est à environ 250 cycles, et le cache compte beaucoup plus.`);
+  level(box, 'And with a slower RAM?', 'Et avec une RAM plus lente ?', inside => {
+    const miss = 100, none = { miss, cache: false, code: false }, first = simulate({ miss }), second = simulate({ miss, after: first }), bare1 = simulate(none), bare2 = simulate({ ...none, after: bare1 });
+    say(inside, `Let us put the RAM ${miss} cycles away, and run the program twice in a row: with the two caches, that of the instructions and that of the data, then without any cache.`,
+      `Mettons la RAM à ${miss} cycles, et exécutons le programme deux fois de suite : avec les deux caches, celui d’instructions et celui de données, puis sans aucun cache.`);
+    bars(inside, [
+      [first, 'with the caches, first time', 'avec les caches, première fois'], [second, 'with the caches, second time', 'avec les caches, deuxième fois'],
+      [bare1, 'without any cache, first time', 'sans aucun cache, première fois'], [bare2, 'without any cache, second time', 'sans aucun cache, deuxième fois'],
+    ]);
+    const times = decimal(bare2.cycles / second.cycles, 0);
+    say(inside, `With the caches, we must go to the RAM the first time, but the second time, the instructions and the integers are already there: ${second.cycles} cycles are enough. Without any cache, nothing is kept: at each turn of the loop, the processor goes back to the RAM to fetch the same instructions. The second time costs as much as the first one, ${bare2.cycles} cycles, that is about ${times} times as many as with the caches.`,
+      `Avec les caches, il faut aller en RAM la première fois, mais la deuxième fois, les instructions et les entiers sont déjà là : ${second.cycles} cycles suffisent. Sans aucun cache, rien n’est gardé : à chaque tour de boucle, le processeur retourne en RAM chercher les mêmes instructions. La deuxième fois coûte autant que la première, ${bare2.cycles} cycles, soit environ ${times} fois plus qu’avec les caches.`);
+  });
 }
 
 /* ---------- 7. Back to the counters ---------- */

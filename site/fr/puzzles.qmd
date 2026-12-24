@@ -13,7 +13,7 @@ Un puzzle, c'est une position, un objectif et un adversaire. L'application en co
 - **Prendre plus de cibles** que votre adversaire.
 - **Atteindre la première cible** avant votre adversaire.
 - **Prendre toutes vos cibles.** Elles peuvent être numérotées : les suivantes restent fermées, comme des murs, jusqu'à leur tour.
-- **Protéger vos rois** : les pions qui ne doivent pas être bloqués, pendant que vous essayez de bloquer ceux de votre adversaire.
+- **Protéger vos rois** : les pièces qui ne doivent pas être bloquées, pendant que vous essayez de bloquer celles de votre adversaire.
 
 Une cible peut n'appartenir qu'à un seul camp. C'est alors un mur pour l'autre.
 
@@ -37,6 +37,6 @@ Les indices comptent jusqu'à votre première réussite du puzzle. Le rejouer en
 
 ![L'éditeur de puzzles.](../img/fr/editor.webp){fig-alt="L'éditeur : les niveaux à gauche, le plateau et ses pinceaux au milieu, les règles du puzzle à droite."}
 
-L'éditeur vous permet de peindre les trous, les pions et les cibles, de choisir l'objectif, l'adversaire et l'aspect du plateau. **Vérifier** lance le solveur exact sur votre position : il vous dit si le puzzle peut être résolu, et avec quelle précision il faut jouer. Sur un plateau très ouvert, la preuve peut être longue.
+L'éditeur vous permet de peindre les trous, les pièces et les cibles, de choisir l'objectif, l'adversaire et l'aspect du plateau. **Vérifier** lance le solveur exact sur votre position : il vous dit si le puzzle peut être résolu, et avec quelle précision il faut jouer. Sur un plateau très ouvert, la preuve peut être longue.
 
 **Exporter** crée ensuite un seul fichier. **Exporter le niveau** crée un fichier zip au nom du niveau, avec tous ses puzzles. [Envoyez-les-nous](contribute.qmd#envoyer-un-puzzle) : nous les ajouterons peut-être à l'application.

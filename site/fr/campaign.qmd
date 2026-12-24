@@ -13,9 +13,9 @@ Quand les douze sont battues, vous montez d'un niveau et vous recommencez avec u
 
 | Niveau | Vous jouez | Votre avantage de départ | Pouvoir débloqué |
 |---|---|---|---|
-| 1 | les Blancs | 3 pions adverses enfermés | Tremblement de terre |
-| 2 | les Blancs | 2 pions adverses enfermés | Saut libre |
-| 3 | les Blancs | 1 pion adverse enfermé, et 1 point | Météores |
+| 1 | les Blancs | 3 pièces adverses enfermées | Tremblement de terre |
+| 2 | les Blancs | 2 pièces adverses enfermées | Saut libre |
+| 3 | les Blancs | 1 pièce adverse enfermée, et 1 point | Météores |
 | 4 | les Noirs | 3 points | Échange |
 | 5 | les Noirs | 1 point | Gel |
 | 6 | les Noirs | aucun | Prison |
@@ -27,21 +27,21 @@ Votre figurine montre votre progression : chaque niveau complète son armure.
 Terminer un niveau débloque un pouvoir pour vos parties ordinaires. Vous pouvez en utiliser un par partie, jamais dans la campagne ni dans les puzzles.
 
 Tremblement de terre
-: Le plateau tremble : les pions et quelques trous bougent un peu, au hasard. Puis vous jouez votre coup.
+: Le plateau tremble : les pièces et quelques trous bougent un peu, au hasard. Puis vous jouez votre coup.
 
 Saut libre
-: Un de vos pions saute sur n'importe quelle case libre. C'est votre coup.
+: Une de vos pièces saute sur n'importe quelle case libre. C'est votre coup.
 
 Météores
 : Vous creusez deux trous où vous voulez, sur des cases libres. Puis vous jouez votre coup.
 
 Échange
-: Un de vos pions et un pion adverse échangent leurs cases. Puis vous jouez votre coup.
+: Une de vos pièces et une pièce adverse échangent leurs cases. Puis vous jouez votre coup.
 
 Gel
 : Votre adversaire passe deux tours.
 
 Prison
-: Toutes les cases libres autour d'un pion adverse deviennent des trous. Puis vous jouez votre coup.
+: Toutes les cases libres autour d'une pièce adverse deviennent des trous. Puis vous jouez votre coup.
 
 Un pouvoir rend la victoire plus facile : il coûte donc des points dans [votre Exploit](score.qmd).

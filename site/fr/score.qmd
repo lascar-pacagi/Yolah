@@ -43,8 +43,8 @@ Le calcul vaut pour une partie depuis la position initiale, avec les réglages h
 | La barre d'évaluation | −60, et jusqu'à −240 de plus si elle reste affichée toute la partie |
 | Chaque coup repris | −60 |
 | Un pouvoir | De −300 à −900 en début de partie, selon le pouvoir. Moins il reste de cases libres, moins il coûte. L'écart ne compte plus |
-| Pions adverses enfermés au départ | −300 pour un, environ −850 pour deux et −1560 pour trois |
-| Vos propres pions enfermés | Jusqu'à +300 chacun |
+| Pièces adverses enfermées au départ | −300 pour une, environ −850 pour deux et −1560 pour trois |
+| Vos propres pièces enfermées | Jusqu'à +300 chacune |
 | Points de bonus au départ | −50 chacun s'ils sont pour vous, jusqu'à +50 chacun s'ils sont pour l'IA |
 | Coups au hasard ajoutés à l'IA | L'Exploit baisse en proportion |
 

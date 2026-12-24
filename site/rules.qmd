@@ -3,7 +3,7 @@ title: "The rules"
 description: "You must make more moves than your opponent!"
 ---
 
-There are four black pieces and four white pieces placed symmetrically. Black starts by choosing one of their four pieces. A piece can never disappear from the board because Yolah is a game without captures. A piece moves in all eight directions as far as it wishes as long as it is not blocked by another piece or a hole (a concept we soon discuss). For example, if black chooses to move their piece located at d5, the squares where it can land are indicated by small blue dots. You can click another piece to see its moves.
+There are four black pieces and four white pieces placed symmetrically. Black starts by choosing one of their four pieces. A piece can never disappear from the board because Yolah is a game without captures. A piece moves in all eight directions as far as it wishes as long as it is not blocked by another piece or a hole (a concept discussed a little further down). For example, if black chooses to move their piece located at d5, the squares where it can land are indicated by small blue dots. You can click another piece to see its moves.
 
 ```{=html}
 <div data-board="show" data-select="d5"></div>
@@ -26,7 +26,7 @@ If white decides to make the move e5:f5, the score is one point each (each playe
 - The game is a two-player game (black and white) played in turns.
 - Each player has four pieces.
 - On their turn, the player chooses one of the pieces that can still move; if no piece can move, they pass their turn.
-- They must move the chosen piece in one of the eight directions, as many squares as desired, but must not land on or be blocked by a piece or a hole.
+- They must move the chosen piece in one of the eight directions, as many squares as desired, but they can neither land on a piece or a hole, nor pass over it.
 - After moving the chosen piece, the starting square of the move becomes a hole and can no longer be crossed or landed on.
 - After each move, the player earns one point.
 - The game ends when both players can no longer move.
@@ -55,7 +55,7 @@ To get an idea of how a Yolah game unfolds, we have two artificial players play 
 </div>
 ```
 
-The white AI estimates that it is winning starting from move 10. We can see at move 30 that it has successfully isolated a zone that black can no longer access. At move 32 it moves one of its pieces out of the isolated zone because the other piece is able to collect all the points from that zone. It is more useful to use the other piece to gather points elsewhere. Note that starting from move 47, black has no more available moves and must therefore pass their turn.
+The white AI estimates that it is winning starting from move 10. We can see at move 30 that it has successfully isolated a zone that black can no longer access. At move 32 it moves one of its pieces out of the isolated zone because the other piece is able to collect all the points from that zone. It is more useful to use the piece that has left to gather points elsewhere. Note that starting from move 47, black has no more available moves and must therefore pass their turn.
 
 The game is won by the white player 32 to 24, which is a very good score because the Yolah game seems to favor black.
 

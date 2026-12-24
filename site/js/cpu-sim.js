@@ -45,18 +45,20 @@ export function memory() {
 }
 const lineOf = a => a - a % SIZE.line;
 
-// options: ooo (out-of-order issue), predict (branch prediction), cache (data cache; without it, each access goes to the RAM)
-export function simulate({ ooo = true, predict = true, cache = true } = {}) {
+// options: ooo (out-of-order issue), predict (branch prediction), cache (data cache; without it, each access goes to the RAM),
+// code (instruction cache; without it, the lines read are forgotten at each jump), miss (cycles to reach the RAM), after (a previous run, whose caches are found as it left them)
+export function simulate({ ooo = true, predict = true, cache = true, code = true, miss = SIZE.miss, after = null } = {}) {
   const mem = memory(), read = a => [3, 2, 1, 0].reduce((w, k) => w * 256 + (mem.get(a + k) ?? 0), 0);
   const all = [], states = [];
   let regs = { 0: 0, 5: 0, 6: 0, 7: 0, 10: DATA, 11: END, 12: RESULT }, rat = {};
   let pc = CODE, queue = [], rob = [], rs = [], flying = [], buffer = [];
-  const icache = [], dcache = [], coming = new Map();   // the lines on their way: address -> cycle
+  const icache = [...(code && after?.states.at(-1).icache) || []], dcache = [...after?.states.at(-1).dcache ?? []], coming = new Map();   // the lines on their way: address -> cycle
   let codeComing = [], counter = 2, blocked = null, restart = 0;
   const n = { instructions: 0, branches: 0, branchMisses: 0, loads: 0, loadMisses: 0, pending: 0, pendingCycles: 0 };
   let finished = 0;
+  const jump = to => { pc = to; if (!code) { icache.length = 0; codeComing = []; } };
 
-  for (let c = 1; c < 400; c++) {
+  for (let c = 1; c < 2000; c++) {
     const events = [], tell = (kind, more = {}) => events.push({ kind, ...more });
 
     // the lines that arrive
@@ -80,7 +82,7 @@ export function simulate({ ooo = true, predict = true, cache = true } = {}) {
       if (i.op === 'bne') {
         if (i.taken !== i.guess) flush ??= i;
         else tell('good', { i });
-        if (blocked === i) { blocked = null; pc = i.next; restart = c; }
+        if (blocked === i) { blocked = null; jump(i.next); restart = c; }
       }
     }
     if (flush) {
@@ -88,7 +90,7 @@ export function simulate({ ooo = true, predict = true, cache = true } = {}) {
       gone.forEach(x => { x.killed = c; });
       queue = []; rob = rob.filter(x => x.id <= flush.id); rs = rs.filter(s => s.i.id <= flush.id); flying = flying.filter(x => x.id <= flush.id);
       rat = {}; for (const x of rob) if (x.rd) rat[x.rd] = x.id;
-      pc = flush.next; restart = c + 1;
+      jump(flush.next); restart = c + 1;
       tell('flush', { i: flush, gone });
     }
 
@@ -106,9 +108,9 @@ export function simulate({ ooo = true, predict = true, cache = true } = {}) {
     // the oldest store goes to the data cache, once its line is there
     if (buffer.length && !out.some(i => i === buffer[0].i)) {
       const s = buffer[0], line = lineOf(s.address);
-      if (!cache) s.written ??= c + SIZE.miss;
+      if (!cache) s.written ??= c + miss;
       if (cache ? dcache.includes(line) : s.written === c) { bytes(s.value).forEach((b, k) => mem.set(s.address + k, b)); buffer.shift(); tell('written', { i: s.i, address: s.address, value: s.value }); finished = c; }
-      else if (cache && !coming.has(line)) { coming.set(line, c + SIZE.miss); tell('storeMiss', { i: s.i, line }); }
+      else if (cache && !coming.has(line)) { coming.set(line, c + miss); tell('storeMiss', { i: s.i, line }); }
     }
 
     // 3. to the units: the oldest instructions whose data are ready
@@ -129,10 +131,10 @@ export function simulate({ ooo = true, predict = true, cache = true } = {}) {
       if (isLoad) {
         i.address = s.vj + i.imm;
         const line = lineOf(i.address);
-        if (!cache) { i.done = c + SIZE.miss; i.missed = true; }
+        if (!cache) { i.done = c + miss; i.missed = true; }
         else if (dcache.includes(line)) { i.done = c + SIZE.hit; tell('hit', { i, line }); }
         else if (coming.has(line)) { i.done = Math.max(coming.get(line), c + SIZE.hit); i.merged = true; tell('merge', { i, line }); }
-        else { i.done = c + SIZE.miss; i.missed = true; coming.set(line, i.done); tell('miss', { i, line }); }
+        else { i.done = c + miss; i.missed = true; coming.set(line, i.done); tell('miss', { i, line }); }
       }
       const passed = rs.map(x => x.i).filter(x => x.id < i.id);
       if (passed.length) tell('ahead', { i, passed });
@@ -163,7 +165,7 @@ export function simulate({ ooo = true, predict = true, cache = true } = {}) {
       const line = lineOf(pc);
       if (!icache.includes(line)) {
         if (!codeComing.some(l => l.line === line)) {   // the line, and the following ones with it
-          for (let k = 0; at(line + k * SIZE.line); k++) codeComing.push({ line: line + k * SIZE.line, ready: c + SIZE.miss + k });
+          for (let k = 0; at(line + k * SIZE.line); k++) codeComing.push({ line: line + k * SIZE.line, ready: c + miss + k });
           tell('codeMiss', { line });
         }
       }
@@ -175,7 +177,7 @@ export function simulate({ ooo = true, predict = true, cache = true } = {}) {
           if (!predict) { blocked = i; i.guess = undefined; i.stalled = true; break; }
           i.guess = counter >= 2;
           tell('bet', { i });
-          if (i.guess) { pc = i.pc + i.imm; break; }
+          if (i.guess) { jump(i.pc + i.imm); break; }
         }
       }
     }

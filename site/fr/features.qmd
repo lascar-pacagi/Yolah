@@ -42,7 +42,7 @@ Chaque IA du tableau a une petite présentation de son fonctionnement (les déta
 
 ## Apprendre à jouer
 
-Neuf courtes leçons sur le plateau enseignent les règles et les premières idées : l'espace, les zones, enfermer un pion.
+Neuf courtes leçons sur le plateau enseignent les règles et les premières idées : l'espace, les zones, enfermer une pièce.
 
 ## Campagne, pouvoirs et puzzles
 
@@ -52,7 +52,7 @@ Neuf courtes leçons sur le plateau enseignent les règles et les premières id�
 
 Le bois, le marbre, l'espace, la banquise, l'origami, les vitraux : chaque plateau a son décor, et beaucoup ont leurs propres figurines, avec un personnage par IA.
 
-![Quelques plateaux.](../img/fr/themes.webp){fig-alt="L'écran qui liste les plateaux et les pions."}
+![Quelques plateaux.](../img/fr/themes.webp){fig-alt="L'écran qui liste les plateaux et les pièces."}
 
 ## Baby Yolah
 

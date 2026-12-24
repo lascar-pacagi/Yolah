@@ -11,7 +11,7 @@ const el = (tag, attrs = {}, parent) => {
   parent?.append(e);
   return e;
 };
-const WORD = { [FREE]: t('free', 'libre'), [BLACK]: t('black piece', 'pion noir'), [WHITE]: t('white piece', 'pion blanc'), [HOLE]: t('hole', 'trou') };
+const WORD = { [FREE]: t('free', 'libre'), [BLACK]: t('black piece', 'pièce noire'), [WHITE]: t('white piece', 'pièce blanche'), [HOLE]: t('hole', 'trou') };
 
 export class Board {
   // `usable`: the squares that can be clicked (all of them by default).
@@ -58,7 +58,7 @@ export class Board {
       if (c === HOLE) el('rect', { width: 10, height: 10, class: 'hole' }, g);
       else if (c !== FREE) el('circle', { cx: 5, cy: 5, r: 3.8, class: `stone ${c === BLACK ? 'black' : 'white'}` }, g);
       else if (targets.has(sq)) el('circle', { cx: 5, cy: 5, r: 1.3, class: 'dot' }, g);
-      g.setAttribute('aria-label', `${name(sq)}, ${WORD[c]}${targets.has(sq) ? t(', possible move', ', coup possible') : sq === selected ? t(', selected', ', choisi') : ''}`);
+      g.setAttribute('aria-label', `${name(sq)}, ${WORD[c]}${targets.has(sq) ? t(', possible move', ', coup possible') : sq === selected ? t(', selected', ', choisie') : ''}`);
     });
   }
   // The piece now on `to` slides there from `from`.
@@ -139,7 +139,7 @@ function play(host) {
     const [, b, w] = y.score, black = t('Black', 'Les Noirs'), white = t('White', 'Les Blancs');
     const pass = passed ? (y.turn === BLACK ? white : black) + t(' cannot move and passes. ', ' ne peuvent plus jouer et passent. ') : '';
     status.textContent = points(b, w) + '. ' + pass + (y.over ? (b === w ? t('A draw.', 'Égalité.') : (b > w ? black : white) + t(' wins.', ' gagnent.'))
-      : y.turn === BLACK ? t('Click a black piece, then a square.', 'Cliquez sur un pion noir, puis sur une case.') : t('White is thinking…', 'Les Blancs réfléchissent…'));
+      : y.turn === BLACK ? t('Click a black piece, then a square.', 'Cliquez sur une pièce noire, puis sur une case.') : t('White is thinking…', 'Les Blancs réfléchissent…'));
   }
   start();
 }
