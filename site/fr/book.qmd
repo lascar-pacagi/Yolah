@@ -12,17 +12,17 @@ Nous avons fait de notre mieux avec nos connaissances actuelles (*ars longa, vit
 ## Ce qui est écrit
 
 1. [**Introduction.**](book/introduction.qmd) Nous décrivons les règles du jeu, puis nous expliquons pourquoi nous avons choisi ces règles et nous donnons un exemple de partie entre deux IA.
-2. [**Moteur du jeu.**](book/engine.qmd) Nous étudions l'implémentation du jeu Yolah en C++, cette implémentation se veut efficace car il sera important pour les IA de pouvoir jouer beaucoup de parties à la seconde ; leur niveau de jeu va en dépendre.
+2. [**Moteur du jeu.**](book/engine.qmd) Nous étudions l'implémentation du jeu Yolah en C++, cette implémentation se veut efficace car il est important pour les IA de pouvoir jouer beaucoup de parties à la seconde ; leur niveau de jeu en dépend.
 
 ## La suite
 
-Grâce à cette implémentation, nous allons pouvoir développer des joueurs artificiels de plus en plus compétents :
+Grâce à cette implémentation, nous pouvons développer des joueurs artificiels de plus en plus compétents :
 
 - une IA très simple basée sur une recherche Monte-Carlo ;
-- une évolution de la précédente qui permettra, contrairement à l'IA Monte-Carlo, de développer un arbre de jeu. Ces deux IA ne nécessiteront pas d'heuristiques apportées par l'humain et n'ont besoin que des règles du jeu ;
+- une évolution de la précédente qui permet, contrairement à l'IA Monte-Carlo, de développer un arbre de jeu. Ces deux IA ne nécessitent pas d'heuristiques apportées par l'humain et n'ont besoin que des règles du jeu ;
 - une IA basée sur une recherche arborescente minmax avec des heuristiques fournies par l'humain ; les pondérations de chacune des heuristiques sont apprises grâce à un algorithme génétique ;
-- notre dernière, et plus forte IA, où un réseau de neurones est utilisé à la place des heuristiques. Ce réseau de neurones est entraîné sur un ensemble de parties jouées par l'IA précédente.
+- une IA où un réseau de neurones est utilisé à la place des heuristiques. Ce réseau de neurones est entraîné sur un ensemble de parties jouées par l'IA précédente.
 
-Nous évaluerons alors toutes ces IA, en les faisant se rencontrer dans un tournoi. Les nouveaux chapitres seront annoncés dans les [nouvelles](index.qmd#nouvelles).
+Nous évaluons ensuite toutes ces IA, en les faisant se rencontrer dans un tournoi. Les nouveaux chapitres seront annoncés dans les [nouvelles](index.qmd#nouvelles).
 
 Bonne lecture !

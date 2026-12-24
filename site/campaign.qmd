@@ -7,7 +7,7 @@ Beat every AI in order, from the weakest to the strongest. The AIs have 2 second
 
 When all twelve are beaten, you go up a level and start again with a smaller head start.
 
-![The third level of the campaign.](img/campaign.webp){fig-alt="Six rows of twelve opponents. The first two rows are done; the figurine on the left wears a silver armour."}
+![The start of the campaign.](img/campaign.webp){fig-alt="Six rows of twelve opponents, one per level. The first is in progress, the others are still to come; on the left, the player's figurine."}
 
 ## The six levels
 

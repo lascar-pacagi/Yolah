@@ -9,4 +9,11 @@ Yolah — third-party assets
   Changes: posed from its clips, re-rendered as a figurine on a base
   (app/tools/sprites/gltf_mesh.py, dinos.py).
 
+3D model (figurine « Orque », Banquise set):
+  This work is based on "Orcinus Orca or Killer Whale Low Poly"
+  (https://www.cgtrader.com/free-3d-models/animal/mammal/orcinus-orca-or-killer-whale-low-poly),
+  a free model from CGTrader, under its Royalty Free License.
+  Changes: smoothed, bent along the arc of a leap, re-rendered as a figurine on a base
+  (app/tools/sprites/bake_orca.py, arctic.py).
+
 Fonts: see app/assets/fonts/OFL.txt and app/assets/fonts/DejaVu-LICENSE.txt.

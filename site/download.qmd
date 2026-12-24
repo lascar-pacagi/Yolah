@@ -3,8 +3,6 @@ title: "Download and launch"
 description: "The application for Windows, macOS and Linux."
 ---
 
-**Coming soon.** The first version is not published yet. I will announce it in the [news](index.qmd#news), and the files will be on the [releases page](https://github.com/lascar-pacagi/Yolah/releases).
-
 | System | You need |
 |---|---|
 | Windows | Windows 10 (1809) or later, 64-bit |

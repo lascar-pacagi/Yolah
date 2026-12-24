@@ -7,7 +7,7 @@ Battez toutes les IA dans l'ordre, de la plus faible à la plus forte. Elles ont
 
 Quand les douze sont battues, vous montez d'un niveau et vous recommencez avec un avantage de départ plus petit.
 
-![Le troisième niveau de la campagne.](../img/fr/campaign.webp){fig-alt="Six lignes de douze adversaires. Les deux premières sont terminées ; la figurine, à gauche, porte une armure d'argent."}
+![Le début de la campagne.](../img/fr/campaign.webp){fig-alt="Six lignes de douze adversaires, une par niveau. La première est en cours, les autres sont à venir ; à gauche, la figurine du joueur."}
 
 ## Les six niveaux
 

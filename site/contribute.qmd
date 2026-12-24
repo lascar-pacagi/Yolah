@@ -3,7 +3,7 @@ title: "Contribute"
 description: "Report a bug, send a puzzle, improve the code."
 ---
 
-You need a free [GitHub](https://github.com/signup) account, so that I can answer you and you can follow what happens.
+You need a free [GitHub](https://github.com/signup) account, so that we can answer you and you can follow what happens.
 
 ## Report a bug
 
@@ -19,7 +19,7 @@ Say what you did, what you expected and what happened. A screenshot helps a lot.
 
 [Send a puzzle](https://github.com/lascar-pacagi/Yolah/issues/new?template=puzzle.yml)
 
-I play every puzzle I receive. If I add yours to the application, your name goes with it, or the pseudonym you prefer.
+We play every puzzle we receive. If we add yours to the application, your name goes with it, or the pseudonym you prefer.
 
 ## Improve the code or the book
 
@@ -29,4 +29,4 @@ A typo, a clearer sentence, a fix: propose it with a pull request.
 2. Change it on a new branch, and push the branch to your copy.
 3. Click **Compare & pull request**, and say what you changed and why.
 
-Nothing changes in Yolah until I have read and accepted your proposal. For a large change, [open an issue](https://github.com/lascar-pacagi/Yolah/issues/new/choose) first so that we can talk about it.
+Nothing changes in Yolah until we have read and accepted your proposal. For a large change, [open an issue](https://github.com/lascar-pacagi/Yolah/issues/new/choose) first so that we can talk about it together.

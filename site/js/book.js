@@ -312,7 +312,7 @@ function shifts(box) {
   let cells = [...TABLE_2_9], dir = BY_NAME.EAST, masks = true, last = -1;
 
   node('p', box, t('Click a square to put a black piece, a white piece or a hole on it, or to empty it. Then choose a direction: the stars of the second board show shift<D>(players), where players = black | white.',
-    'Cliquez sur une case pour y mettre un pion noir, un pion blanc ou un trou, ou pour la vider. Choisissez ensuite une direction\u00a0: les étoiles du second plateau montrent shift<D>(players), où players = black | white.'));
+    'Cliquez sur une case pour y mettre une pièce noire, une pièce blanche ou un trou, ou pour la vider. Choisissez ensuite une direction\u00a0: les étoiles du second plateau montrent shift<D>(players), où players = black | white.'));
   const bar = node('div', box, '', 'shift-bar');
   const compass = node('div', bar, '', 'compass');
   compass.setAttribute('role', 'group');
@@ -370,7 +370,7 @@ function shifts(box) {
 
     const parts = [];
     if (gone.length) parts.push(t(`No longer on the board: ${gone.join(', ')}.`, `Ne ${gone.length > 1 ? 'sont' : 'est'} plus sur le plateau\u00a0: ${gone.join(', ')}.`));
-    for (const [from, to] of wrapped) parts.push(t(`Without the mask, the piece on ${from} ends up on ${to} (red star).`, `Sans le masque, le pion en ${from} se retrouve en ${to} (étoile rouge).`));
+    for (const [from, to] of wrapped) parts.push(t(`Without the mask, the piece on ${from} ends up on ${to} (red star).`, `Sans le masque, la pièce en ${from} se retrouve en ${to} (étoile rouge).`));
     status.textContent = parts.join(' ') || t('Every piece has a square in this direction.', 'Chaque pièce a une case dans cette direction.');
 
     value.replaceChildren();
@@ -389,7 +389,7 @@ function gameOver(box) {
   const AROUND = ['NORTH', 'SOUTH', 'EAST', 'WEST', 'NORTH_EAST', 'NORTH_WEST', 'SOUTH_EAST', 'SOUTH_WEST'];
   // [line of listing 6, what is marked in the line, the sentence of the book]
   const STEPS = [
-    [1, '', t('The position of Table 2.9. Each step runs a part of the code.', 'La position de la table 2.9. Chaque étape exécute une partie du code.')],
+    [1, '', t('The starting position. Each step runs a part of the code.', 'La position de départ. Chaque étape exécute une partie du code.')],
     [2, '', t('On line 2, we retrieve in `possible` the bitboard with bits set at free positions.', 'À la ligne 2, on récupère dans `possible` le bitboard où il y a des 1 dans les positions libres.')],
     [3, '', t('On line 3, we create the `players` bitboard with bits set at positions occupied by either player.', 'À la ligne 3, on crée le bitboard `players` qui contient des 1 dans les positions occupées par l\u2019un des joueurs.')],
     ...AROUND.map((d, i) => [[4, 5, 5, 6, 6, 7, 7, 8][i], `shift<${d}>(players)`,
@@ -808,27 +808,29 @@ function searchMagic(box) {
     if (steps.at === 1) say(t('Without the edges, there can be an obstacle on 3 squares: `b2`, `c2` and `a3`. There are 2³ = 8 obstacle configurations, and `K` is 3.', 'Sans les bords, il peut y avoir un obstacle sur 3 cases\u00a0: `b2`, `c2` et `a3`. Il y a 2³ = 8 configurations d\u2019obstacles, et `K` vaut 3.'));
     if (steps.at === 2) {
       say(tries ? t(`After ${number(tries)} random numbers, here is a \`MAGIC\`: \`${hex(magic)}\`.`, `Au bout de ${number(tries)} nombres aléatoires, voici un \`MAGIC\`\u00a0: \`${hex(magic)}\`.`) : t(`We test a random \`MAGIC\`: \`${hex(magic)}\`.`, `On teste un \`MAGIC\` au hasard\u00a0: \`${hex(magic)}\`.`));
-      say(t('Once the formula is applied, each obstacle configuration must have its own index in the table. Only configurations with the same possible moves can share one.', 'Une fois la formule appliquée, chaque configuration d\u2019obstacles doit avoir son indice dans la table. Seules des configurations qui ont les mêmes coups possibles peuvent en partager un.'));
+      say(t('Once the formula is applied, each obstacle configuration must have its own index in the table. Only configurations with the same possible moves can share one.', 'Une fois la formule appliquée, chaque configuration d\u2019obstacles doit avoir son index dans la table. Seules des configurations qui ont les mêmes coups possibles peuvent en partager un.'));
     }
     if (!shown) return;
     const occ = occupancies[j], before = seen[index].filter(n => n < j), clash = before.find(n => different(n, j));
-    say(occ ? t(`Obstacles: ${list(occ)}. The index is ${index}.`, `Obstacles\u00a0: ${list(occ)}. L\u2019indice est ${index}.`) : t(`No obstacle. The index is ${index}.`, `Aucun obstacle. L\u2019indice est ${index}.`));
+    say(occ ? t(`Obstacles: ${list(occ)}. The index is ${index}.`, `Obstacles\u00a0: ${list(occ)}. L\u2019index est ${index}.`) : t(`No obstacle. The index is ${index}.`, `Aucun obstacle. L\u2019index est ${index}.`));
     if (!before.length) say(t('This slot is free.', 'Cette case de la table est libre.'));
-    else if (clash === undefined) say(t(`The slot is already taken by configuration ${before[0] + 1}, but the possible moves are the same: it is not a collision.`, `La case est déjà prise par la configuration ${before[0] + 1}, mais les coups possibles sont les mêmes\u00a0: ce n\u2019est pas une collision.`), 'fine');
-    else say(t(`The slot is already taken by configuration ${clash + 1}, whose possible moves are different: it is a collision.`, `La case est déjà prise par la configuration ${clash + 1}, dont les coups possibles sont différents\u00a0: c\u2019est une collision.`), 'wrong');
+    else if (clash === undefined) say(t(`The slot is already taken by configuration ${before[0] + 1}, but the possible moves are the same: it is not a collision.`, `Cette case de la table est déjà prise par la configuration ${before[0] + 1}, mais les coups possibles sont les mêmes\u00a0: ce n\u2019est pas une collision.`), 'fine');
+    else say(t(`The slot is already taken by configuration ${clash + 1}, whose possible moves are different: it is a collision.`, `Cette case de la table est déjà prise par la configuration ${clash + 1}, dont les coups possibles sont différents\u00a0: c\u2019est une collision.`), 'wrong');
     const wrong = seen.map((list, i) => list.some(n => different(list[0], n)) ? i : -1).filter(i => i >= 0).join(', ');
-    if (j === occupancies.length - 1) say(suits() ? t('There is no collision: we have found a `MAGIC` for `a2`!', 'Il n\u2019y a pas de collision\u00a0: on a trouvé un `MAGIC` pour `a2`\u00a0!') : t(`Collision at index ${wrong}: this \`MAGIC\` is not suitable, we try another one.`, `Collision à l\u2019indice ${wrong}\u00a0: ce \`MAGIC\` ne convient pas, on en essaie un autre.`), 'verdict');
+    if (j === occupancies.length - 1) say(suits() ? t('There is no collision: we have found a `MAGIC` for `a2`!', 'Il n\u2019y a pas de collision\u00a0: on a trouvé un `MAGIC` pour `a2`\u00a0!') : t(`Collision at index ${wrong}: this \`MAGIC\` is not suitable, we try another one.`, `Collision à l\u2019index ${wrong}\u00a0: ce \`MAGIC\` ne convient pas, on en essaie un autre.`), 'verdict');
   }
   steps.go(0);
 }
 
-// Section 2.3.4: Yolah::moves of listing 21 run step by step for Black, in two positions of the example game.
+// Section 2.3.4: Yolah::moves of listing 21 run step by step for Black, in two positions: one where
+// a piece away from the edges has obstacles on four edge squares, and the end of the example game's moves for Black.
 function generateMoves(box) {
   box.classList.add('wide');
   const FIRST = 19, LAST = 34;   // the lines of the function in the listing
   const SLOTS = 10;              // the cells of the array that are shown
-  const POSITIONS = [38, 48];    // after these moves: Black has 9 moves; Black has none
-  let ply, cells, STEPS;
+  // the first position: a1 to h1, then a2 to h2… (Black has 9 moves); the second: after move 48 of the example game (Black has none)
+  const POSITION = '#.###.## ........ .#.#.B.# ##W##..# ######W# #..#B### ..#.#W#W #.###B#B', LAST_MOVE = 48;
+  let cells, STEPS, sentence;
 
   // moves_bb(from, occupied): the last square of each line is always there, even with an obstacle on it (the edges are ignored)
   function movesBb(from, occupied) {
@@ -851,7 +853,7 @@ function generateMoves(box) {
     // `stars`: the bitboard shown on the board, `bad`: those of its bits that are occupied squares
     const step = (line, part, say, more = {}) => steps.push({ line, part, say, bb, b, from, array: [...array], ...more });
     const none = { bb: undefined, pointer: false };
-    step(19, 'uint8_t player', [t(`The position after move ${ply} of the example game. We generate the moves of the black player: \`player\` is \`BLACK\`.`, `La position après le coup ${ply} de la partie d\u2019exemple. On génère les coups du joueur noir\u00a0: \`player\` vaut \`BLACK\`.`)], none);
+    step(19, 'uint8_t player', [sentence, t('We generate the moves of the black player: `player` is `BLACK`.', 'On génère les coups du joueur noir\u00a0: `player` vaut `BLACK`.')], none);
     step(20, 'move_list = moves.move_list', [t('The pointer `move_list` points to the beginning of the `moves.move_list` array.', 'Le pointeur `move_list` pointe sur le début du tableau `moves.move_list`.')], { bb: undefined });
     step(21, 'occupied', [t('In `occupied`, set bits represent the position of black or white pieces and holes.', 'Dans `occupied`, les bits à 1 représentent la position des pièces noires ou blanches et des trous.')], { bb: undefined, occupied, shown: 'occupied', stars: occupied });
     step(22, 'bb', [t('The bitboard `bb` gives the positions of the pieces of player `player`.', 'Le bitboard `bb` donne les positions des pièces du joueur `player`.')], { shown: 'bb', stars: bb });
@@ -924,9 +926,10 @@ function generateMoves(box) {
 
   function choose(i) {
     const y = new Yolah();
-    ply = POSITIONS[i];
-    for (const [from, to] of BOOK_GAME.slice(0, ply)) y.play(from, to);
-    cells = y.cells;
+    if (i) for (const [from, to] of BOOK_GAME.slice(0, LAST_MOVE)) y.play(from, to);
+    cells = i ? y.cells : [...POSITION.replaceAll(' ', '')].map(c => ({ B: BLACK, W: WHITE, '#': HOLE, '.': FREE })[c]);
+    sentence = i ? t(`The position after move ${LAST_MOVE} of the example game.`, `La position après le coup ${LAST_MOVE} de la partie d\u2019exemple.`)
+      : t('The piece at `f3` is not on an edge of the board.', 'La pièce en `f3` n\u2019est pas sur un bord du plateau.');
     choices.forEach((b, j) => b.setAttribute('aria-pressed', i === j));
     STEPS = run();
     steps.count = STEPS.length;

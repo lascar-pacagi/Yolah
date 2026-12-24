@@ -16,13 +16,13 @@ We have done our best with our current knowledge (*ars longa, vita brevis*) to i
 
 ## What's next
 
-With this implementation, we will be able to develop increasingly capable artificial players:
+With this implementation, we can develop increasingly capable artificial players:
 
 - a very simple AI based on Monte Carlo search;
 - an evolution of the previous one which, unlike the Monte Carlo AI, allows the development of a game tree. These two artificial players do not require human-provided heuristics and only need the rules of the game;
 - an AI based on minimax tree search with heuristics provided by humans; the weights of each heuristic are learned using a genetic algorithm;
-- our last and strongest AI, which uses a neural network instead of heuristics. This neural network is trained on a set of games played by the previous artificial player.
+- an AI which uses a neural network instead of heuristics. This neural network is trained on a set of games played by the previous artificial player.
 
-We will then evaluate all these AIs by having them compete against each other in a tournament. New chapters will be announced in the [news](index.qmd#news).
+We then evaluate all these AIs by having them compete against each other in a tournament. New chapters will be announced in the [news](index.qmd#news).
 
 Happy reading!

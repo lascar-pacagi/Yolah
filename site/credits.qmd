@@ -4,6 +4,10 @@ title: "Credits"
 
 Yolah is a variant of the game Pingouins.
 
-In the application, the Pteranodon figurine is based on ["Pteranodon (Animated)"](https://sketchfab.com/3d-models/pteranodon-animated-7d7683df41d1405283f160e81a5dff1b) by [DogexorRexUwU](https://sketchfab.com/oscar.lopez.riviello), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). It was posed and rendered again as a figurine.
+In the application, the Pteranodon figurine is based on ["Pteranodon (Animated)"](https://sketchfab.com/3d-models/pteranodon-animated-7d7683df41d1405283f160e81a5dff1b) by [DogexorRexUwU](https://sketchfab.com/oscar.lopez.riviello), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). We chose a pose of the model, then placed it on a base to make a figurine.
+
+The orca figurine is based on ["Orcinus Orca or Killer Whale Low Poly"](https://www.cgtrader.com/free-3d-models/animal/mammal/orcinus-orca-or-killer-whale-low-poly), a free model from CGTrader.
+
+The move generation is inspired by the chess engine [Stockfish](https://stockfishchess.org).
 
 This site is made with [Quarto](https://quarto.org).
