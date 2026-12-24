@@ -11,7 +11,7 @@ Play against an AI or against a friend on the same computer, or watch two AIs pl
 
 During a game you can ask for a hint, take back moves, show an evaluation bar, or follow the analysis of the strongest minimax player. These aids lower [your Exploit](score.qmd).
 
-![Minimax NNUE dev in the stained glass set.](img/game-stained-glass.webp){fig-alt="The stained glass board: seraphs against figurines, holes like broken glass."}
+![Minimax NNUE dev on the origami board.](img/game-origami.webp){fig-alt="The origami board: paper peacocks against figurines, holes torn in the paper."}
 
 ## Fourteen opponents
 

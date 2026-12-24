@@ -53,7 +53,7 @@
     { "id": "mcts_nnue", "name": "MCTS NNUE", "family": "MCTS + premier réseau NNUE", "elo": 2880, "sprite": "fig_sylve",
       "config": "mcts_nn_models_player.cfg",
       "params": [ { "key": "nb threads", "label": "Cœurs (threads)", "values": "threads", "help": "calculs en parallèle" } ],
-      "description": "L'arbre de recherche Monte Carlo du MCTS, mais au lieu de finir chaque partie au hasard, il demande au premier réseau NNUE (193 entrées, 3 sorties : noir gagne, nulle, blanc gagne, en entiers 8 bits) qui va gagner. Il cherche la victoire, pas le plus gros score (voir MCTS)." },
+      "description": "L'arbre de recherche Monte Carlo du MCTS, mais au lieu de finir chaque partie au hasard, il demande au premier réseau NNUE (193 entrées, trois probabilités : les Noirs gagnent, nul, les Blancs gagnent) qui va gagner. Il cherche la victoire, pas le plus gros score (voir MCTS)." },
     { "id": "intuitive", "name": "ResNet intuitif", "family": "réseau seul, sans recherche", "elo": 2900, "sprite": "fig_android",
       "config": "policy_resnet_ft_player.cfg", "no search": true, "torch only": true,
       "onnx overrides": { "backend": "onnx", "device": "auto", "weights": "../models/resnet_ft_512.onnx" },

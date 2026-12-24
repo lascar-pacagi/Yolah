@@ -2,7 +2,7 @@
 # ────────────────────────────────────────────────────────────────────────────
 # gen_dev_data.sh — a new data set for the value / policy networks (ResNet,
 # transformer): games of the dev player (dev_u9_spsa), as in 2025 (the data of
-# the ResNet: games at 10 s per move on one thread, 0 to 9 random plies at the
+# the ResNet: games at 15 s per move on one thread, 0 to 9 random plies at the
 # start, 4 symmetries), with today's much stronger player.
 #
 #     bash nnue/gen_dev_data.sh            # on the login node: submits the array

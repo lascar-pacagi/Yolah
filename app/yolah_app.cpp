@@ -7381,8 +7381,10 @@ struct App {
     // (course::steps) and its period. A step played alone stops just before the next one.
     struct CourseSteps { std::vector<float> at; float period = 0; } course_steps;   // of the animation drawn last
     std::map<std::string, float> course_stop;  // the clock at which an animation played by one step pauses
+    std::unique_ptr<AiAgent> course_net;       // the network of the ResNet's board (course::lab_resnet), while the course is open
     void open_course(const std::string& id) {
         course = id;
+        course_net.reset();
         course_scroll = course_target = 0;
         course_clock.clear();
         course_paused.clear();
@@ -9382,6 +9384,233 @@ void lab_nnue(App& a, Box b, float t, bool persp) {
 void lab_nnue_dev(App& a, Box b, float t) { lab_nnue(a, b, t, true); }
 void lab_nnue_first(App& a, Box b, float t) { lab_nnue(a, b, t, false); }
 
+// ── the labs of the ResNets: the network's opinion, and the filters of its first layer ──
+// The AI whose network a ResNet chapter shows: the one of the course, MCTS ResNet elsewhere.
+const char* resnet_of(App& a) { return a.course == "intuitive" ? "intuitive" : "resnet"; }
+
+// The network itself, in the background (AiAgent): its value, the probability of each move, and
+// the squares that matter (PolicyPlayer::insight).
+void lab_resnet(App& a, Box b, float t) {
+    static BoardLab B;
+    static bool squares = false;        // on the board: the squares that matter, or the moves
+    static uint64_t key[4] = {}, token = 0;
+    static PolicyPlayer::Insight in;    // the last opinion...
+    static uint64_t in_token = 0;       // ... and its position
+    static std::string whose;           // the AI of this opinion
+    static const Yolah first = sample_position(7, 18, 12, 40);
+    const std::string id = resnet_of(a);
+    const AiSpec* spec = a.ai(id);
+    if (!spec || !spec->available) {
+        a.text.paragraph(Font::Regular, 15 * a.s, spec ? spec->reason : id, {b.x + 20 * a.s, b.y + 20 * a.s, b.w - 40 * a.s, b.h}, pal::bad);
+        return;
+    }
+    if (!a.course_net) {
+        json cfg = game_config(*spec, 1);
+        cfg["name"] = "PolicyPlayer";
+        a.course_net = std::make_unique<AiAgent>(cfg);
+    }
+    if (whose != id) { whose = id; in_token = 0; std::fill(key, key + 4, 0); }
+    B.edit(a, b, "resnet", t == 0 ? &first : nullptr, true);
+    const Yolah& y = B.y;
+    const Box bd = B.bd;
+    const float q = bd.w / 8, x = bd.right() + 30 * a.s, w = b.right() - 20 * a.s - x;
+    const uint64_t now[4] = {y.bitboard(BLACK), y.bitboard(WHITE), y.empty_bitboard(), uint64_t(y.current_player()) + 1};
+    if (!std::equal(now, now + 4, key)) { std::copy(now, now + 4, key); token++; }
+    a.course_net->request_insight(y, token, squares);
+    if (const auto* done = a.course_net->insight(token)) { in = *done; in_token = token; }
+    const bool fresh = in_token == token;
+    const int turn = y.current_player() == BLACK ? 0 : 1;
+    if (!in_token || (fresh && in.moves.empty())) {
+        label(a, !fresh ? "Chargement du r\xC3\xA9seau..." : y.game_over() ? "Partie finie : plus aucun coup" : "Le r\xC3\xA9seau n'a pas pu \xC3\xAAtre charg\xC3\xA9", {x, bd.y}, pal::dim, 16);
+        B.draw_board(a);
+        B.draw_held(a);
+        return;
+    }
+    // the value, seen from Black
+    static float value = 0;
+    if (fresh) value = turn == 0 ? in.value : -in.value;
+    const Rgba vc = value > 0 ? C_BLACK : C_WHITE;
+    label(a, "Le r\xC3\xA9seau pense :", {x, bd.y}, pal::text, 16, Font::Bold);
+    label(a, strf("%+.2f", value), {x + w, bd.y - 4 * a.s}, vc, 22, Font::Bold, Align::Right);
+    float yy = bd.y + 32 * a.s;
+    const float mid = x + w / 2, len = std::min(1.0f, std::abs(value)) * w / 2;
+    draw::round_box({x, yy, w, 14 * a.s}, 3 * a.s, hex(0xffffff, 18));
+    draw::rect({value > 0 ? mid - len : mid, yy, len, 14 * a.s}, vc);
+    draw::rect({mid - a.s, yy - 2 * a.s, 2 * a.s, 18 * a.s}, hex(0xffffff, 120));
+    label(a, "+1 : les Noirs gagnent", {x, yy + 20 * a.s}, C_BLACK, 12);
+    label(a, "\xE2\x88\x92" "1 : les Blancs gagnent", {x + w, yy + 20 * a.s}, C_WHITE, 12, Font::Regular, Align::Right);
+    yy += 52 * a.s;
+    // the policy: the most probable moves
+    label(a, turn == 0 ? "Les coups qu'il jouerait pour les Noirs :" : "Les coups qu'il jouerait pour les Blancs :", {x, yy}, pal::text, 14, Font::Bold);
+    yy += 26 * a.s;
+    std::vector<size_t> best(in.moves.size());
+    std::iota(best.begin(), best.end(), size_t(0));
+    std::stable_sort(best.begin(), best.end(), [&](size_t i, size_t j) { return in.prob[i] > in.prob[j]; });
+    const float rh = std::min(30 * a.s, (bd.bottom() - yy) / 5);
+    Move pointed = Move::none();
+    for (size_t i = 0; i < 5 && i < best.size(); i++, yy += rh) {
+        const Move m = in.moves[best[i]];
+        const float p = in.prob[best[i]];
+        Box r{x - 8 * a.s, yy, w + 16 * a.s, rh};
+        if (fresh && r.contains(a.in.mouse)) { pointed = m; draw::round_box(r, 6 * a.s, hex(0xffffff, 22)); }
+        label(a, m == Move::none() ? tr("passe") : move_name(m), {x, yy + 4 * a.s}, pal::text, 14, Font::Mono);
+        const Box bar{x + 80 * a.s, yy + rh / 2 - 5 * a.s, w - 140 * a.s, 10 * a.s};
+        draw::round_box(bar, 3 * a.s, hex(0xffffff, 18));
+        draw::round_box({bar.x, bar.y, std::max(2.0f, p * bar.w), bar.h}, 3 * a.s, pal::good);
+        label(a, strf("%.0f %%", 100 * p), {x + w, yy + 4 * a.s}, pal::text, 14, Font::Mono, Align::Right);
+    }
+    // the board
+    B.draw_board(a);
+    const bool on_piece = B.from < 0 && B.has(y.bitboard(y.current_player()));
+    auto number = [&](int s, const std::string& n) {
+        const V2 c = mini_c(bd, s);
+        a.text.draw(Font::Bold, q * 0.3f, n, {c.x, c.y - q * 0.19f}, pal::text, Align::Center);
+    };
+    if (pointed != Move::none()) move_arrow(bd, pointed, pal::accent);
+    else if (fresh && B.from < 0 && squares && in.has_map) {
+        float top = 0.05f;
+        for (int s = 0; s < 64; s++) if (in.map_squares >> s & 1) top = std::max(top, std::abs(in.delta[s]));
+        for (int s = 0; s < 64; s++) {
+            if (!(in.map_squares >> s & 1)) continue;
+            const float d = turn == 0 ? in.delta[s] : -in.delta[s];   // > 0: the square helps Black
+            draw::rect(mini_sq(bd, s).inset(2), with_alpha(d > 0 ? C_BLACK : C_WHITE, 0.75f * std::abs(d) / top));
+            if (std::abs(d) >= 0.005f) number(s, std::to_string(int(std::lround(100 * std::abs(d)))));
+        }
+    } else if (fresh && B.from < 0 && !squares) {
+        float to[64] = {};
+        for (size_t i = 0; i < in.moves.size(); i++)
+            if (in.moves[i] != Move::none() && (!on_piece || in.moves[i].from_sq() == B.over)) to[in.moves[i].to_sq()] += in.prob[i];
+        const float top = std::max(0.02f, *std::max_element(to, to + 64));
+        for (int s = 0; s < 64; s++) {
+            if (to[s] <= 0) continue;
+            draw::rect(mini_sq(bd, s).inset(2), with_alpha(pal::good, 0.05f + 0.6f * to[s] / top));
+            if (to[s] >= 0.005f) number(s, std::to_string(int(std::lround(100 * to[s]))));
+        }
+    }
+    B.draw_held(a);
+    const float bw = (w - 8 * a.s) / 2;
+    if (a.ui.button("resnet_moves", {x, B.bottom, bw, 34 * a.s}, "Ses coups", squares ? Style::Ghost : Style::Primary, true, 13)) squares = false;
+    if (a.ui.button("resnet_squares", {x + bw + 8 * a.s, B.bottom, bw, 34 * a.s}, "Les cases qui comptent", squares ? Style::Primary : Style::Ghost, true, 13)) squares = true;
+    label(a, squares ? "Ce que perd le camp de cette couleur si la case devient un trou, en centi\xC3\xA8mes"
+             : on_piece ? "Les chances de chaque coup de cette pi\xC3\xA8" "ce, en %" : "Les chances d'aller sur chaque case, en %",
+          {x, bd.bottom() + 4 * a.s}, pal::dim, 13);
+}
+
+// The filters of the first layer, the only one that looks at the board itself: 3 × 3 weights for
+// each input plane (Black, White, holes, side to move), the batch normalisation folded in the
+// weights and the bias. Read from assets/courses/<network>.filters.bin (nnue/resnet_filters.py).
+struct Filters {
+    struct One { float w[9][4]; };          // [tap][plane], a tap = 3 * row + column of the network's planes
+    std::vector<One> w;
+    std::vector<float> bias, top;           // top: the largest weight, in absolute value
+    std::vector<int> used;                  // those that the training kept, the largest weights on the pieces and the holes first
+    explicit Filters(const fs::path& file) {
+        std::ifstream f(file, std::ios::binary);
+        char magic[8] = {};
+        uint32_t n = 0;
+        if (!f.read(magic, 8) || std::memcmp(magic, "YOLAHFLT", 8) != 0 || !f.read(reinterpret_cast<char*>(&n), 4) || n > 4096) return;
+        w.resize(n);
+        bias.resize(n);
+        f.read(reinterpret_cast<char*>(w.data()), std::streamsize(n * sizeof(One)));
+        if (!f.read(reinterpret_cast<char*>(bias.data()), std::streamsize(n * sizeof(float)))) { w.clear(); return; }
+        std::vector<float> board;           // the largest weight without the plane of the side to move
+        for (const One& o : w) {
+            float m = 0;
+            for (auto& tap : o.w) for (int p = 0; p < 3; p++) m = std::max(m, std::abs(tap[p]));
+            board.push_back(m);
+            for (auto& tap : o.w) m = std::max(m, std::abs(tap[3]));
+            top.push_back(m);
+        }
+        // below 1e-5 the filters change nothing to the network's answers (measured by removing them)
+        for (int i = 0; i < int(n); i++) if (top[i] > 1e-5f) used.push_back(i);
+        std::stable_sort(used.begin(), used.end(), [&](int i, int j) { return board[i] > board[j]; });
+    }
+    // The weight for the square df files and dr ranks away. The network sees the board turned
+    // (nn::encode_planes): its first row is the 8th rank, its first column the h file.
+    float weight(int f, int plane, int df, int dr) const { return w[f].w[3 * (1 - dr) + 1 - df][plane]; }
+    // The sum on the 3 × 3 squares around s, before the ReLU.
+    float sum(int f, const Yolah& y, int s) const {
+        const uint64_t planes[4] = {y.bitboard(BLACK), y.bitboard(WHITE), y.empty_bitboard(), y.current_player() == WHITE ? ~0ULL : 0};
+        float v = bias[f];
+        for (int dr = -1; dr <= 1; dr++)
+            for (int df = -1; df <= 1; df++) {
+                const int file = sq_file(s) + df, rank = sq_rank(s) + dr;
+                if (file < 0 || file > 7 || rank < 0 || rank > 7) continue;
+                for (int p = 0; p < 4; p++) if (planes[p] >> (rank * 8 + file) & 1) v += weight(f, p, df, dr);
+            }
+        return v;
+    }
+};
+
+void lab_filters(App& a, Box b, float t) {
+    static std::map<std::string, Filters> nets;
+    static std::map<std::string, int> chosen;   // the filter shown, by network
+    static BoardLab B;
+    static const Yolah first = sample_position(7, 18, 12, 40);
+    const AiSpec* spec = a.ai(resnet_of(a));
+    const std::string net = spec && spec->config.contains("weights") ? fs::path(spec->config["weights"].get<std::string>()).stem().string() : "";
+    const Filters& F = nets.try_emplace(net, g_paths.assets / "courses" / (net + ".filters.bin")).first->second;
+    if (F.used.empty()) { label(a, "Filtres introuvables pour ce r\xC3\xA9seau", {b.x + 20 * a.s, b.y + 20 * a.s}, pal::bad, 15); return; }
+    int& sel = chosen[net];
+    const int n = int(F.used.size());
+    B.edit(a, b, "filters", t == 0 ? &first : nullptr, true);
+    const Box bd = B.bd;
+    const float x = bd.right() + 30 * a.s, w = b.right() - 20 * a.s - x;
+    const Rgba plus = pal::accent2, minus = hex(0xff7a4a);
+    auto shade = [&](float v) { return mix(hex(0x283244), v > 0 ? plus : minus, std::min(1.0f, std::abs(v))); };
+    // a plane of a filter, as the board shows it: the h file on the right, the 8th rank at the top
+    auto kernel = [&](int f, int plane, V2 at, float cell, float gap) {
+        for (int k = 0; k < 9; k++)
+            draw::rect({at.x + (k % 3) * cell, at.y + (k / 3) * cell, cell - gap, cell - gap}, shade(F.weight(f, plane, k % 3 - 1, 1 - k / 3) / F.top[f]));
+    };
+    // the gallery: every filter used, by pages, its four planes in a square
+    const float gy = bd.y + 172 * a.s, tile = 29 * a.s, cell = 3.8f * a.s;
+    const int cols = std::max(1, int((w + 4 * a.s) / tile)), rows = std::max(1, int((bd.bottom() - gy) / tile)), page = sel / (cols * rows), pages = (n + cols * rows - 1) / (cols * rows);
+    for (int i = page * cols * rows; i < std::min(n, (page + 1) * cols * rows); i++) {
+        const int k = i - page * cols * rows;
+        const Box r{x + (k % cols) * tile, gy + (k / cols) * tile, tile - 3 * a.s, tile - 3 * a.s};
+        const bool h = r.contains(a.in.mouse);
+        if (h) { a.ui.hovering = true; if (a.in.pressed) sel = i; }
+        if (i == sel || h) draw::round_frame({r.x - 2 * a.s, r.y - 2 * a.s, r.w + 2 * a.s, r.h + 2 * a.s}, 3 * a.s, 1.5f * a.s, i == sel ? pal::accent : hex(0xffffff, 120));
+        for (int p = 0; p < 4; p++) kernel(F.used[i], p, {r.x + (p % 2) * 12 * a.s, r.y + (p / 2) * 12 * a.s}, cell, 0.6f * a.s);
+    }
+    const float bw = (w - 8 * a.s) / 2;
+    if (a.ui.button("filters_prev", {x, B.bottom, bw, 34 * a.s}, pages > 1 ? "Page pr\xC3\xA9" "c\xC3\xA9" "dente" : "Filtre pr\xC3\xA9" "c\xC3\xA9" "dent", Style::Ghost, true, 13))
+        sel = pages > 1 ? (page + pages - 1) % pages * cols * rows : (sel + n - 1) % n;
+    if (a.ui.button("filters_next", {x + bw + 8 * a.s, B.bottom, bw, 34 * a.s}, pages > 1 ? "Page suivante" : "Filtre suivant", Style::Ghost, true, 13))
+        sel = pages > 1 ? (page + 1) % pages * cols * rows : (sel + 1) % n;
+    label(a, pages > 1 ? strf("%d filtres utiles sur %d, page %d sur %d", n, int(F.w.size()), page + 1, pages) : strf("%d filtres utiles sur %d", n, int(F.w.size())), {x, bd.bottom() + 4 * a.s}, pal::dim, 13);
+    label(a, "bleu : poids positif, orange : n\xC3\xA9gatif", {x + w, bd.bottom() + 4 * a.s}, pal::dim, 13, Font::Regular, Align::Right);
+    // the filter chosen: its four planes, and its map on this position
+    const int f = F.used[sel];
+    label(a, strf("Filtre %d", sel + 1), {x, bd.y - 6 * a.s}, pal::text, 16, Font::Bold);
+    const char* names[4] = {"Noirs", "Blancs", "trous", "trait"};
+    const Rgba cols4[4] = {C_BLACK, C_WHITE, pal::dim, pal::dim};
+    const float map_w = 136 * a.s, kw = (w - map_w - 24 * a.s) / 4, big = std::min((kw - 10 * a.s) / 3, 26 * a.s), ky = bd.y + 46 * a.s;
+    for (int p = 0; p < 4; p++) {
+        label(a, names[p], {x + p * kw + 1.5f * big, bd.y + 22 * a.s}, cols4[p], 13, Font::Bold, Align::Center);
+        kernel(f, p, {x + p * kw, ky}, big, 2 * a.s);
+    }
+    const Box map{x + w - map_w, bd.y + 22 * a.s, map_w, map_w};
+    label(a, "sa carte", {map.x, bd.y - 2 * a.s}, pal::text, 13, Font::Bold);
+    float out[64], top = 1e-9f;
+    for (int s = 0; s < 64; s++) { out[s] = F.sum(f, B.y, s); top = std::max(top, out[s]); }
+    for (int s = 0; s < 64; s++) draw::rect(mini_sq(map, s).inset(1), mix(hex(0x1c2432), plus, std::max(0.0f, out[s]) / top));
+    // the window: under the mouse, or sliding over the board
+    const int k = int(t * 3) % 64, at = B.from >= 0 ? -1 : B.over >= 0 ? B.over : (7 - k / 8) * 8 + k % 8;
+    B.draw_board(a);
+    if (at >= 0) {
+        const float q = bd.w / 8;
+        const Box c = mini_sq(bd, at);
+        const float x0 = std::max(bd.x, c.x - q), y0 = std::max(bd.y, c.y - q);
+        draw::round_frame({x0, y0, std::min(bd.right(), c.right() + q) - x0, std::min(bd.bottom(), c.bottom() + q) - y0}, 4 * a.s, 3 * a.s, pal::accent);
+        draw::round_frame(mini_sq(map, at), 2 * a.s, 2 * a.s, pal::accent);
+        label(a, out[at] > 0 ? strf("autour de %s : %+.3f", sq_name(at).c_str(), out[at]) : strf("autour de %s : %+.3f, donc 0 (ReLU)", sq_name(at).c_str(), out[at]),
+              {x, ky + 3 * big + 12 * a.s}, pal::text, 14);
+    }
+    B.draw_held(a);
+}
+
 // ── the end of the game when the board is cut: each side counts its own moves ──
 // The longest sequence of moves of the pieces of one side, alone in their zones (a depth-first
 // search: the zones shown are small). first: the move to play now.
@@ -9700,7 +9929,7 @@ void anim_resnet(App& a, Box b, float t) {
             draw::rect(mini_sq(out, s).inset(1), mix(hex(0x283244), pal::accent2, v));
         }
         flow(k.center(), mini_c(out, r * 8 + f), t * 2, pal::accent, 3 * a.s, 1);
-        label(a, "carte de 256 canaux", {out.x, out.bottom() + 8 * a.s}, pal::dim, 13);
+        label(a, "une carte par filtre", {out.x, out.bottom() + 8 * a.s}, pal::dim, 13);
     } else {
         float k = smooth(phase(t, 5, 6));
         step_title(a, b, t < 9 ? "30 blocs r\xC3\xA9siduels : x + F(x), le raccourci laisse passer l'information" : "Deux t\xC3\xAA" "tes : les coups probables (politique) et la valeur");
@@ -9797,25 +10026,24 @@ void anim_batch(App& a, Box b, float t) {
 // ── AlphaZero: the loop self-play → training → new network ──
 void anim_selfplay(App& a, Box b, float t) {
     V2 c = b.center() + V2{0, 14 * a.s};
-    float R = std::min(b.w * 0.32f, b.h * 0.36f);
     const char* names[4] = {"Parties contre soi-m\xC3\xAAme", "Donn\xC3\xA9" "es", "Entra\xC3\xAEnement", "Nouveau r\xC3\xA9seau"};
     const char* subs[4] = {"MCTS + r\xC3\xA9seau actuel", "positions, visites du MCTS, r\xC3\xA9sultat", "politique \xE2\x86\x92 visites\nvaleur \xE2\x86\x92 r\xC3\xA9sultat", "remplace l'ancien"};
     float gen = t / 4.0f;
     int active = int(std::fmod(t, 4.0f));
     steps(a, {0, 1, 2, 3}, 4);
+    auto station = [&](int i) {   // the four stations around the plot
+        const float ang = (i - 1) * 3.14159f / 2;
+        return c + V2{std::cos(ang) * b.w * 0.33f, std::sin(ang) * (b.h * 0.5f - 52 * a.s)};
+    };
+    for (int i = 0; i < 4; i++) draw::line(station(i), station(i + 1), 2 * a.s, hex(0x5c6878));   // all under the cards
+    flow(station(active), station(active + 1), std::fmod(t, 1.0f), pal::accent, 4 * a.s, 2);
     for (int i = 0; i < 4; i++) {
-        float ang = -3.14159f / 2 + i * 3.14159f / 2;
-        const float rx = b.w * 0.33f, ry = b.h * 0.5f - 52 * a.s;   // the four stations around the plot
-        V2 p = c + V2{std::cos(ang) * rx, std::sin(ang) * ry};
-        V2 nx = c + V2{std::cos(ang + 3.14159f / 2) * rx, std::sin(ang + 3.14159f / 2) * ry};
-        draw::line(p, nx, 2 * a.s, hex(0x5c6878));
-        if (i == active) flow(p, nx, std::fmod(t, 1.0f), pal::accent, 4 * a.s, 2);
+        const V2 p = station(i);
         Box r{p.x - 95 * a.s, p.y - 34 * a.s, 190 * a.s, 68 * a.s};
         card(a, r, names[i], subs[i], i == active ? pal::accent : pal::accent2, i == active ? 1.0f : 0.0f);
     }
     step_title(a, b, strf("G\xC3\xA9n\xC3\xA9ration %d", int(gen) + 1));
     // Elo climbing in the middle
-    (void)R;
     Box plot{c.x - 100 * a.s, c.y - 40 * a.s, 200 * a.s, 80 * a.s};
     draw::round_box(plot.inset(-6 * a.s), 6 * a.s, hex(0x0b0f16, 160));
     std::vector<V2> pts;
@@ -10006,16 +10234,16 @@ void anim_lineage(App& a, Box b, float t) {
         {"Bon minimax (Minimax)", "juillet 2024 : profondeur it\xC3\xA9rative, table, r\xC3\xA9" "ductions, 9 c\xC5\x93urs", 0.13f, 0.47f, pal::accent2},
         {"Parties du minimax", "oct. 2024 : contre lui-m\xC3\xAAme, 1 s par coup, 2 \xC3\xA0 9 premiers coups au hasard", 0.13f, 0.80f, hex(0xaab3c3)},
         {"Premier NNUE", "oct. 2024 \xE2\x86\x92 mai 2025 : 193 entr\xC3\xA9" "es, gagne / nul / perd, puis en entiers", 0.38f, 0.80f, pal::accent},
-        {"Parties du minimax NNUE", "ao\xC3\xBBt-d\xC3\xA9" "c. 2025 : 2 s par coup, 8 c\xC5\x93urs", 0.38f, 0.47f, hex(0xaab3c3)},
-        {"R\xC3\xA9seau de features", "mars-avril 2026 : caract\xC3\xA9ristiques calcul\xC3\xA9" "es, cherch\xC3\xA9" "es aussi avec un LLM", 0.38f, 0.14f, pal::accent},
-        {"ResNet supervis\xC3\xA9", "mai 2026 : 30 blocs \xC3\x97 256, valeur et coups, appris sur ces parties", 0.63f, 0.47f, pal::accent},
-        {"Distillation", "juillet 2026 : le ResNet ma\xC3\xAEtre ; \xC3\xA9l\xC3\xA8ves : le NNUE 193 et le r\xC3\xA9seau de features", 0.63f, 0.80f, pal::good},
-        {"AlphaZero", "sept. 2026 : joue contre lui-m\xC3\xAAme, part du ResNet", 0.87f, 0.47f, pal::good},
+        {"Parties du minimax NNUE", "d\xC3\xA9" "c. 2025 - mars 2026 : 15 s par coup, 1 c\xC5\x93ur", 0.38f, 0.47f, hex(0xaab3c3)},
+        {"R\xC3\xA9seau de caract\xC3\xA9ristiques", "mars-avril 2026 : caract\xC3\xA9ristiques calcul\xC3\xA9" "es, cherch\xC3\xA9" "es aussi avec un LLM", 0.38f, 0.14f, pal::accent},
+        {"ResNet supervis\xC3\xA9", "mai 2026 : 30 blocs \xC3\x97 256, valeur et coups, appris sur ces parties", 0.63f, 0.47f, pal::good},
+        {"Distillation", "juillet 2026 : le ResNet ma\xC3\xAEtre ; \xC3\xA9l\xC3\xA8ves : le NNUE 193 et le r\xC3\xA9seau de caract\xC3\xA9ristiques", 0.87f, 0.14f, pal::accent},
+        {"AlphaZero", "sept. 2026 : joue contre lui-m\xC3\xAAme, part du ResNet", 0.87f, 0.47f, pal::accent},
         {"NNUE perspective (dev)", "oct. 2026 : distill\xC3\xA9 d'AlphaZero, recherche retravaill\xC3\xA9" "e", 0.87f, 0.80f, pal::good},
-        {"Boucle de distillation", "nov. 2026 : les parties du dev \xC3\xA9tiquet\xC3\xA9" "es, le ResNet, puis le NNUE", 0.87f, 0.14f, pal::good},
-        {"MCTS NNUE", "d\xC3\xA9" "c. 2025 : l'arbre du MCTS, le premier NNUE juge les feuilles", 0.63f, 0.14f, pal::accent},
+        {"ResNet intuitif", "d\xC3\xA9" "c. 2026 : 30 blocs \xC3\x97 512, joue sans recherche", 0.63f, 0.14f, pal::accent},
+        {"MCTS NNUE", "d\xC3\xA9" "c. 2025 : l'arbre du MCTS, le premier NNUE juge les feuilles", 0.63f, 0.80f, pal::accent},
     };
-    const int E[][2] = {{0, 1}, {1, 2}, {2, 3}, {3, 4}, {4, 5}, {4, 6}, {6, 7}, {6, 8}, {8, 9}, {9, 10}, {3, 11}};
+    const int E[][2] = {{0, 1}, {1, 2}, {2, 3}, {3, 4}, {4, 5}, {4, 6}, {6, 7}, {6, 8}, {8, 9}, {4, 10}, {3, 11}};
     const int nn = int(sizeof(nodes) / sizeof(nodes[0])), ne = int(sizeof(E) / sizeof(E[0]));
     const float P = 16;
     float tt = std::fmod(t, P);
@@ -10051,7 +10279,7 @@ using AnimFn = void (*)(App&, Box, float);
 const std::map<std::string, AnimFn>& anims() {
     static const std::map<std::string, AnimFn> m = {
         {"random", anim_random}, {"monte_carlo", anim_monte_carlo}, {"minimax", anim_minimax}, {"alphabeta", anim_alphabeta},
-        {"mcts", anim_mcts}, {"heuristic", anim_heuristic}, {"heuristic_lab", lab_heuristic}, {"nnue_lab", lab_nnue_dev}, {"nnue193_lab", lab_nnue_first}, {"iterdeep", anim_iterdeep}, {"split", anim_split}, {"nnue193", anim_nnue193},
+        {"mcts", anim_mcts}, {"heuristic", anim_heuristic}, {"heuristic_lab", lab_heuristic}, {"nnue_lab", lab_nnue_dev}, {"nnue193_lab", lab_nnue_first}, {"resnet_lab", lab_resnet}, {"filters_lab", lab_filters}, {"iterdeep", anim_iterdeep}, {"split", anim_split}, {"nnue193", anim_nnue193},
         {"nnue_persp", anim_nnue_persp}, {"features", anim_features}, {"resnet", anim_resnet}, {"batch", anim_batch},
         {"selfplay", anim_selfplay}, {"distill", anim_distill}, {"lmr", anim_lmr}, {"aspiration", anim_aspiration},
         {"cem", anim_cem}, {"lineage", anim_lineage}};
@@ -10104,7 +10332,7 @@ void draw_course(App& a) {
     draw::round_frame(win, 22 * s, 1, pal::panel_border);
     bool close = a.ui.button("course_close", {win.right() - 150 * s, win.y + 20 * s, 126 * s, 44 * s}, "Fermer", Style::Ghost, true, 17)
                  || a.in.key(SDLK_ESCAPE);
-    if (close) { a.in.eat(SDLK_ESCAPE); a.course.clear(); return; }
+    if (close) { a.in.eat(SDLK_ESCAPE); a.course.clear(); a.course_net.reset(); return; }
     // the chapters
     std::vector<const CourseChapter*> chs;
     if (it != a.courses.plans.end())
@@ -16826,6 +17054,7 @@ void SDL_AppQuit(void* appstate, SDL_AppResult result) {
     const bool audio_stuck = a->audio.stuck();
     a->leave_game();
     for (auto& sl : a->game.slot) sl.agent.reset();
+    a->course_net.reset();
     stop_art_stream();
     g_graveyard.join_all();
     AiAgent::clear_pool();

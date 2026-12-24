@@ -11,7 +11,7 @@ Jouez contre une IA ou à deux sur le même ordinateur, ou regardez deux IA s'af
 
 Pendant une partie, vous pouvez demander un indice, reprendre des coups, afficher une barre d'évaluation, ou suivre l'analyse du minimax le plus fort. Ces aides font baisser [votre Exploit](score.qmd).
 
-![Minimax NNUE dev sur le plateau des vitraux.](../img/fr/game-stained-glass.webp){fig-alt="Le plateau des vitraux : des séraphins contre des figurines, des trous comme du verre brisé."}
+![Minimax NNUE dev sur le plateau origami.](../img/fr/game-origami.webp){fig-alt="Le plateau origami : des paons en papier contre des figurines, des trous déchirés dans le papier."}
 
 ## Quatorze adversaires
 
