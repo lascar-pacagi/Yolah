@@ -193,9 +193,40 @@ inline Move from_image(int t, int from, int to) {
                 Square(std::countr_zero(unsymmetry(t, uint64_t(1) << to))));
 }
 
-// Un brassage de 64 bits (la finale de « splitmix64 ») : deux entrées qui
-// diffèrent d'un bit donnent deux sorties sans rapport. Sert à fabriquer la clé
-// de la table à partir des bitboards.
+// Un brassage de 64 bits (la finale de « splitmix64 »). Il sert à fabriquer la clé de
+// la table à partir des bitboards. Les bits du bas de la clé choisissent la place
+// dans la table, et deux positions voisines ont des bitboards presque identiques :
+// sans brassage, elles tomberaient aux mêmes places. Mesuré avec les 2016 plateaux
+// de deux cases occupées, à ranger dans 2048 places selon les 11 bits du bas : 67
+// places utilisées sans brassage, 1268 avec (un tirage au hasard : environ 1280).
+//
+// Deux opérations, chacune corrige le défaut de l'autre :
+//      x *= constante     un bit n'influence que lui-même et les bits AU-DESSUS
+//      x ^= x >> 30       les bits du haut sont mélangés à ceux du bas
+// On les alterne. Changeons un seul bit de l'entrée et regardons la sortie. L'idéal :
+// chacun des 64 bits de sortie change une fois sur deux, quel que soit le bit
+// d'entrée changé. Mesuré après chaque ligne :
+//
+//      après la ligne         bits changés      chance de changer, selon le bit
+//                             (en moyenne)      d'entrée et le bit de sortie
+//      1. x ^= x >> 30             1,5               de 0 à 100 %
+//      2. x *= 0xbf58…            25,8               de 0 à 100 %
+//      3. x ^= x >> 27            33,3               de 0 à 100 %
+//      4. x *= 0x94d0…            32,1               de 0 à 100 %
+//      5. x ^ (x >> 31)           32,0               de 49 à 51 %
+//
+// La moyenne est vite bonne, mais certains bits restent prévisibles jusqu'à la
+// dernière ligne.
+//
+// Rien n'est perdu : chaque ligne peut se défaire (x ^= x >> n en partant des bits du
+// haut, qui n'ont pas changé ; la multiplication parce que la constante est impaire,
+// donc inversible modulo 2^64). Deux entrées différentes donnent toujours deux sorties
+// différentes ; une collision n'est possible que lorsque key combine plusieurs
+// bitboards en 64 bits.
+//
+// Les nombres 30, 27, 31 et les deux constantes ne viennent pas d'une formule : David
+// Stafford les a trouvés par une recherche sur ordinateur, selon ce critère du « un
+// bit sur deux ».
 inline uint64_t mix(uint64_t x) {
     x ^= x >> 30;
     x *= 0xbf58476d1ce4e5b9ULL;
