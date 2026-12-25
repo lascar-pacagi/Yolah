@@ -19,7 +19,8 @@
 #
 # Estimate (local measures, 2026-12-03, one thread): median nodes 6 M at 20 free squares,
 # about 230 M at 22 (36 M to 733 M), ×6 per free square → about 10^10 nodes per task at 26,
-# an hour or so each (heavy tail); the 304 tasks, a few hundred CPU hours.
+# an hour or so each (heavy tail); the 304 tasks, a few hundred CPU hours. Measured on the
+# cluster (277 tasks, 2026-12-21): median 66 hours, the longest 182.
 # Results: OUT_DIR/results/task_<i>.txt ("i value nodes seconds"), logs in OUT_DIR/logs.
 # Each task writes its value to task_<i>.txt as soon as it is known, then its policy,
 # OUT_DIR/results/policy_<i>.bin (test/sixsix_solve_main.cpp, Policy): the moves of the side

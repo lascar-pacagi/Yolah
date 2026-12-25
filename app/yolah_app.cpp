@@ -14,6 +14,7 @@
 //   @@CONFIG        constants and paths (assets, repository, preferences)
 //   @@UTIL          small tools: vectors, boxes, colours, easing, noise, files
 //   @@ENGINE        a game in progress (Match): moves, passes, undo, scores
+//   @@BABY          Baby Yolah: the 6 × 6 start, a ring of holes on the 8 × 8 board
 //   @@AI            the AI roster (assets/ai_roster.json), AIs thinking in a
 //                   background thread (AiAgent), the analysis engine that feeds
 //                   the evaluation bar, the hint and the principal variation
@@ -34,10 +35,17 @@
 //   @@UI            immediate-mode widgets (buttons, toggles, segmented
 //                   choices, panels, scrolling lists)
 //   @@BOARD         the board: layout, drawing, piece animation, mouse input
+//   @@COURSE        "Comprendre cette IA": the courses on the AIs (assets/courses),
+//                   their animations, step by step, and their boards to change with
+//                   the mouse (the labs); in two parts, before and after @@APP
 //   @@APP           the application state, settings, scene switching
+//   @@AUDIO         the sounds (assets/sounds), mixed in SDL's audio callback
 //   @@SCENE_MENU    main menu
 //   @@SCENE_SETUP   choice of the players (human or AI) and of the options
 //   @@SCENE_GAME    a game: board, evaluation bar, players, moves, analysis
+//   @@POWERS        the powers won in the campaign, one per game
+//   @@EXPLOIT       the number a win against an AI is worth
+//   @@THUNDER       the thunder trial and its armour
 //   @@SCENE_THEMES  themes, the sprite of each player (picker over the sprite
 //                   library), PNG export
 //   @@SCENE_TUTORIAL learn to play: lessons on the board, each with a goal
@@ -85,6 +93,10 @@
 //   --time N              time per move: index in 0,5 s, 1 s, 2 s, 5 s
 //   --theme ID            board theme
 //   --lang fr|en          language of the interface
+//   --pieces SET          a set of pieces for this run
+//   --course ID           the course of an AI open (--course-anim NAME: at that animation;
+//                         --anim-time T: started T seconds in; --scroll N: N pixels down)
+//   --edit ID             editor scene: that puzzle open
 //   --verbose             let the AI players print to the terminal
 //   --export-puzzle ID --out FILE   write the puzzle's export file (puzzle_export) and quit
 //   --import-puzzle FILE  import a puzzle file (puzzle_import) and quit
@@ -6930,7 +6942,7 @@ std::vector<std::string> list_backgrounds() {
 // (blocks "h" heading, "p" paragraph, "list" bullets, "tip" note, "code"
 // pseudo-code lines, "anim" an animation of this section with its height and
 // caption) and, for each AI id, the chapters of its course in order. The
-// animations are code (course_anims below): each one draws itself in a box
+// animations are code (course::anims below): each one draws itself in a box
 // from its own clock, which runs while it is on screen and not paused (a
 // click on it pauses it; the round arrow starts it again). Several use real
 // positions and the real rules (legal moves, random playouts) of the engine.
@@ -8360,9 +8372,9 @@ void coords(App& a, Box b, float alpha = 1) {
         label(a, std::string(1, char('8' - i)), {b.x - 13 * a.s, b.y + (i + 0.5f) * q - size * 0.65f * a.s}, with_alpha(pal::dim, alpha), size, Font::Regular, Align::Center);
     }
 }
-// A caption box in the corner of an animation (the step being shown).
 // The steps of the animation being drawn: the start of each (the first is 0), and the period.
 void steps(App& a, std::vector<float> at, float period) { a.course_steps = {std::move(at), period}; }
+// A caption box in the corner of an animation (the step being shown).
 void step_title(App& a, Box b, const std::string& s, float alpha = 1) {
     float fs = 15 * a.s, w = a.text.width(Font::Bold, fs, s) + 24 * a.s;
     Box r{b.x + 12 * a.s, b.y + 10 * a.s, w, 28 * a.s};
@@ -16745,7 +16757,7 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[]) {
     else if (scene == "themes") {
         a->go(Scene::Themes);
         std::string who = arg_value(argc, argv, "--pick");   // open the sprite picker for this player
-        if (!who.empty()) a->open_picker(tr("Figurine de ") + who, a->player_sprite(who).id, who == "human", nullptr);
+        if (!who.empty()) a->open_picker(tr("Figurine de ") + (a->ai(who) ? tr(a->ai(who)->name) : tr("Joueur humain")), a->player_sprite(who).id, who == "human", nullptr);
     }
     else if (scene == "tutorial" || scene == "rules") start_lesson(*a, std::stoi(arg_value(argc, argv, "--lesson", "0")));
     else if (scene == "puzzles") {

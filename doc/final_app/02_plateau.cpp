@@ -28,8 +28,19 @@ public:
     // -------------------------------------------------------------------------
     //  L'ÉTAT DE LA VUE
     // -------------------------------------------------------------------------
-    Box area;                 // le carré des 8 × 8 cases, en pixels (calculé par la scène à chaque image)
+    Box area;                 // le carré des n × n cases montrées, en pixels (calculé par la scène à chaque image)
     bool flipped = false;     // retourné : la rangée 8 en bas (le joueur des Blancs voit ses pièces en bas)
+    // BÉBÉ YOLAH se joue sur 6 × 6 cases. Plutôt qu'un second moteur, on garde le
+    // plateau 8 × 8 avec un ANNEAU DE TROUS tout autour : les règles, les IA et
+    // les réseaux n'ont rien à savoir. Seule la vue change : elle ne montre que
+    // les colonnes et les rangées de `lo` à `lo + n − 1`, l'anneau n'est pas
+    // dessiné. Le plateau ordinaire : lo = 0, n = 8 ; Bébé Yolah : lo = 1, n = 6.
+    int lo = 0, n = 8;
+    bool shown(int s) const { return sq_file(s) >= lo && sq_file(s) < lo + n && sq_rank(s) >= lo && sq_rank(s) < lo + n; }
+    // Les MURS d'un puzzle à cibles : une cible réservée à un camp est un mur
+    // pour l'autre (game/target_rules.h). Donnés par la scène, nuls dans une
+    // partie ordinaire : les coups proposés au joueur les respectent.
+    const TargetRules* walls = nullptr;
     int selected = -1;        // la pièce choisie par le joueur (clic), −1 : aucune
     int drag_from = -1;       // la pièce qu'on est en train de traîner
     bool dragging = false;    // le bouton est tenu ET la souris a bougé assez pour que ce soit un glisser
@@ -94,23 +105,28 @@ public:
     // Les cases sont numérotées 0..63 (a1 = 0, h1 = 7, a8 = 56). À l'écran, la
     // rangée 8 est en haut : la ligne d'écran est 7 − rangée. Retourné, tout
     // s'inverse. Ces trois petites fonctions sont les SEULES à connaître la
-    // disposition : tout le reste du code parle en cases.
-    float sq() const { return area.w / 8; }   // le côté d'une case en pixels
+    // disposition : tout le reste du code parle en cases. C'est pourquoi le
+    // plateau de Bébé Yolah n'a demandé de changer qu'elles : retourner d'abord
+    // (sur 8), puis retirer `lo`, la première colonne montrée.
+    float sq() const { return area.w / n; }   // le côté d'une case en pixels
     Box square(int s) const {
         int f = sq_file(s), r = sq_rank(s);          // colonne (a..h = 0..7), rangée (1..8 = 0..7)
-        int col = flipped ? 7 - f : f, row = flipped ? r : 7 - r;
+        int col = (flipped ? 7 - f : f) - lo, row = (flipped ? r : 7 - r) - lo;
         return {area.x + col * sq(), area.y + row * sq(), sq(), sq()};
     }
     V2 center(int s) const { return square(s).center(); }
     // L'inverse : la case sous un point (−1 : hors du plateau). Le clamp évite
-    // une case 8 quand le point est exactement sur le bord droit.
+    // une colonne de trop quand le point est exactement sur le bord droit.
     int at(V2 p) const {
         if (!area.contains(p)) return -1;
-        int col = std::clamp(int((p.x - area.x) / sq()), 0, 7), row = std::clamp(int((p.y - area.y) / sq()), 0, 7);
+        int col = std::clamp(int((p.x - area.x) / sq()), 0, n - 1) + lo, row = std::clamp(int((p.y - area.y) / sq()), 0, n - 1) + lo;
         int f = flipped ? 7 - col : col, r = flipped ? row : 7 - row;
         return r * 8 + f;
     }
-    bool animating(double now) const { return anim.active && now < anim.t0 + anim.dur; }
+    // Quelque chose bouge-t-il ? Le coup, ou les pièces déplacées par un pouvoir
+    // (`slides` : le tremblement ; `morphing` : l'échange ; 04_pouvoirs.cpp).
+    // La logique de partie attend la fin avant le coup suivant.
+    bool animating(double now) const { return (anim.active && now < anim.t0 + anim.dur) || (!slides.empty() && now < slides_t0 + slides_dur) || morphing(now); }
 
     // -------------------------------------------------------------------------
     //  UN COUP VIENT D'ÊTRE JOUÉ (le modèle a déjà changé) : l'animer
@@ -161,11 +177,9 @@ public:
                 // Sur une case d'arrivée : le coup de la pièce sélectionnée si elle
                 // peut y aller ; sinon le coup de la SEULE pièce qui le peut (aucune
                 // ou plusieurs : rien, il faut d'abord choisir la pièce).
-                if (selected >= 0 && is_legal(pos, Move{Square(selected), Square(hover_sq)})) result = Move{Square(selected), Square(hover_sq)};
+                if (selected >= 0 && is_legal(pos, Move{Square(selected), Square(hover_sq)}, walls)) result = Move{Square(selected), Square(hover_sq)};
                 else {
-                    Yolah::MoveList moves;
-                    Yolah y = pos;
-                    y.moves(moves);
+                    const auto moves = legal_moves(pos, walls);
                     int found = 0;
                     Move only = Move::none();
                     for (Move m : moves)
@@ -181,7 +195,7 @@ public:
         if (in.released && drag_from >= 0) {        // le bouton est relâché : fin du glisser
             if (dragging && hover_sq >= 0 && hover_sq != drag_from) {
                 Move m{Square(drag_from), Square(hover_sq)};
-                if (is_legal(pos, m)) result = m;    // un coup illégal : la pièce revient simplement à sa place
+                if (is_legal(pos, m, walls)) result = m;    // un coup illégal : la pièce revient simplement à sa place
             }
             dragging = false;
             drag_from = -1;
@@ -223,10 +237,13 @@ public:
         // fois par thème et par taille (motif bois, marbre…, pixel par pixel) et
         // gardée en cache. Dessiner une texture coûte presque rien ; recalculer
         // le bois à chaque image serait beaucoup trop lent. Plateau retourné :
-        // la même texture tournée de 180°.
-        SDL_Texture* tex = textures.get(t, int(area.w));
-        SDL_FRect dst = area.frect();
-        SDL_RenderTextureRotated(R, tex, nullptr, &dst, flipped ? 180.0 : 0.0, nullptr, SDL_FLIP_NONE);
+        // la même texture tournée de 180°. Elle est toujours calculée pour 8 × 8
+        // cases (`full` pixels de côté) ; `src` en choisit la partie montrée, toute
+        // la texture d'ordinaire, les 6 × 6 cases du milieu pour Bébé Yolah.
+        const int full = int(std::lround(q * 8));
+        SDL_Texture* tex = textures.get(t, full);
+        SDL_FRect dst = area.frect(), src{lo * full / 8.0f, lo * full / 8.0f, n * full / 8.0f, n * full / 8.0f};
+        SDL_RenderTextureRotated(R, tex, &src, &dst, flipped ? 180.0 : 0.0, nullptr, SDL_FLIP_NONE);
 
         // Le dernier coup : ses deux cases teintées (une couleur translucide du thème).
         if (last != Move::none()) {
@@ -237,7 +254,7 @@ public:
         // le trou s'ouvre un peu trop grand puis revient, effet « élastique »).
         uint64_t holes = pos.empty_bitboard();
         for (int s2 = 0; s2 < 64; s2++) {
-            if (!(holes >> s2 & 1)) continue;
+            if (!(holes >> s2 & 1) || !shown(s2)) continue;   // l'anneau de Bébé Yolah n'est pas montré
             float k = ease_out_back(float((now - hole_since[s2]) / 0.35));
             if (now < hole_since[s2]) continue;   // pas encore apparu (heure dans le futur)
             draw_hole(square(s2), t, k, s, look.hole_style, now, s2);

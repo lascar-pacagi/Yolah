@@ -181,6 +181,7 @@ struct Meteor : Effect {
 // (Membre d'App ; la campagne a sa propre version, campaign_celebrate, qui
 // tient compte du niveau et des niveaux terminés.)
 void celebrate(const AiSpec* beaten) {
+    if (game.thunder_event) { thunder_celebrate(); return; }   // l'épreuve secrète réussie : la plus grande de toutes
     if (game.campaign) { campaign_celebrate(beaten); return; }
     const Box W{0, 0, float(w), float(h)};
     // Le facteur du pouvoir : 1 sans pouvoir, puis de moins en moins.

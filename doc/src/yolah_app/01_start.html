@@ -20,14 +20,17 @@ cmake -S app -B app/build -DYOLAH_APP_TORCH=OFF
 
 <div class="tablewrap"><table>
 <tr><th>Path</th><th>Content</th></tr>
-<tr><td><code>app/yolah_app.cpp</code></td><td>the whole application, about 6 300 lines in tagged sections</td></tr>
+<tr><td><code>app/yolah_app.cpp</code></td><td>the whole application, about 17 100 lines in tagged sections</td></tr>
 <tr><td><code>app/CMakeLists.txt</code></td><td>SDL3 (installed or downloaded), the engine and the AI players as a static library, the executable, optional libtorch</td></tr>
 <tr><td><code>app/third_party/</code></td><td><code>stb_image.h</code> (read PNG/JPEG), <code>stb_image_write.h</code> (write PNG), <code>stb_truetype.h</code> (fonts): public domain</td></tr>
-<tr><td><code>app/assets/fonts/</code></td><td>Lato (interface) and Comfortaa (titles), OFL licence</td></tr>
+<tr><td><code>app/assets/fonts/</code></td><td>Lato (interface) and Comfortaa (titles), OFL licence; DejaVu Sans Mono (the pseudo-code of the courses)</td></tr>
 <tr><td><code>app/assets/ai_roster.json</code></td><td>the AIs offered, weakest first, and the analysis engine</td></tr>
 <tr><td><code>app/assets/themes/*.json</code></td><td>one board theme per file</td></tr>
-<tr><td><code>app/assets/sprites/</code></td><td><code>sprites.json</code> (the library of piece looks), <code>assignments.json</code> (the sprite of each player)</td></tr>
-<tr><td><code>app/assets/art/</code></td><td>pixel-art drawings of the workshop: <code>&lt;id&gt;.json</code> + <code>&lt;id&gt;.png</code></td></tr>
+<tr><td><code>app/assets/sprites/</code></td><td><code>sprites.json</code> (the library of piece looks), <code>assignments.json</code> (the sprite of each player), <code>sets.json</code> (the sets of pieces)</td></tr>
+<tr><td><code>app/assets/art/</code></td><td>the drawings, <code>&lt;id&gt;.json</code> + <code>&lt;id&gt;.png</code>: the rendered figurines, squares, holes and frames (section 22.6) and the pixel art of the workshop</td></tr>
+<tr><td><code>app/assets/courses/</code></td><td><code>ai_courses.json</code> (the courses on the AIs, section 34) and the first filters of the ResNets (<code>*.filters.bin</code>)</td></tr>
+<tr><td><code>app/assets/i18n/en.json</code></td><td>the English of every French text (section 12)</td></tr>
+<tr><td><code>app/assets/sounds/</code></td><td>the sounds, computed by <code>app/tools/sounds/</code> (section 18.5)</td></tr>
 <tr><td><code>app/assets/puzzles/</code>, <code>levels/</code></td><td>one puzzle per file; a level lists puzzles; <code>levels/order.json</code> orders the levels</td></tr>
 <tr><td><code>app/assets/backgrounds/</code></td><td>the pictures behind the boards of the themes and the puzzles (rendered by <code>app/tools/sprites/*_scene.py</code>)</td></tr>
 <tr><td><code>~/.local/share/Yolah/YolahApp/settings.json</code></td><td>the user's settings and progress (<code>SDL_GetPrefPath</code>)</td></tr>
@@ -35,16 +38,16 @@ cmake -S app -B app/build -DYOLAH_APP_TORCH=OFF
 
 <p>Inside the source, every section starts with a tag: search for <code>@@AI</code>, <code>@@DRAW</code>… to jump there. The table of contents at the top of the file lists them, and section <a href="#arch">14</a> shows how they depend on each other.</p>
 
-<p>Keyboard in a game: <kbd>H</kbd> hint, <kbd>E</kbd> evaluation bar, <kbd>U</kbd> or <kbd>Backspace</kbd> undo, <kbd>F</kbd> flip the board, <kbd>Space</kbd> pause (two AIs), <kbd>Esc</kbd> back. In the editor, <kbd>1</kbd>–<kbd>6</kbd> pick a brush; in the workshop, <kbd>Ctrl</kbd>+<kbd>Z</kbd>/<kbd>Y</kbd>/<kbd>S</kbd> undo, redo, save.</p>
+<p>Keyboard in a game: <kbd>H</kbd> hint, <kbd>E</kbd> evaluation bar, <kbd>U</kbd> or <kbd>Backspace</kbd> undo, <kbd>F</kbd> flip the board, <kbd>Space</kbd> pause (two AIs), <kbd>Esc</kbd> back; with the intuitive ResNet, <kbd>I</kbd> its favourite moves and <kbd>C</kbd> the squares that matter. In the editor, <kbd>1</kbd>–<kbd>8</kbd> pick a brush; in the workshop, <kbd>Ctrl</kbd>+<kbd>Z</kbd>/<kbd>Y</kbd>/<kbd>S</kbd> undo, redo, save.</p>
 </section>
 
 <section id="tour">
 <h2><span class="n">2</span>A tour of the application</h2>
 <figure class="shot"><img src="figs/app_menu.png" alt="Main menu"><figcaption>The menu. The sprites of the players drift around the title on an ellipse and fade out when they pass behind the buttons.</figcaption></figure>
 <figure class="shot"><img src="figs/app_game.png" alt="A game"><figcaption>A game: the evaluation bar on the left, the hint (green arrow and the chance of winning of the side to move), the analysis tab with depth, nodes and the principal variation. Every piece is a figurine on a round base: the base tells the side (obsidian for Black, porcelain for White), the figure tells the player: a face for the human, a robot for each AI (section 22.6).</figcaption></figure>
-<figure class="shot"><img src="figs/app_puzzle_intro.png" alt="A puzzle's introduction"><figcaption>A puzzle's introduction: its own background image over the whole window, the card centred with the title, the description and the goal.</figcaption></figure>
-<figure class="shot"><img src="figs/app_themes.png" alt="Themes"><figcaption>Themes: the board themes as cards (the workshop's drawings included), the sprite of every player on both stones.</figcaption></figure>
-<figure class="shot"><img src="figs/app_picker.png" alt="The sprite picker"><figcaption>The sprite picker: the workshop's drawings first, then the classic stones without any sign (Go, flat counter, draughts, glass, marble), then the categories of sprites drawn by code.</figcaption></figure>
+<figure class="shot"><img src="figs/app_puzzle_intro.png" alt="A puzzle's introduction"><figcaption>A puzzle's introduction: the scenery of its theme (or its own background image) over the whole window, the card centred with the title, the description and the goal.</figcaption></figure>
+<figure class="shot"><img src="figs/app_themes.png" alt="Themes"><figcaption>Themes: the board themes as cards, the set of pieces (“Jeu de pièces”) and the figurine of every player on the chosen board, for both sides.</figcaption></figure>
+<figure class="shot"><img src="figs/app_picker.png" alt="The sprite picker"><figcaption>The sprite picker: the workshop's drawings first, then the classic stones without any sign (Go, flat counter, draughts, glass, marble), then the figurines, set by set, and the sprites drawn by code.</figcaption></figure>
 <figure class="shot"><img src="figs/app_editor.png" alt="The puzzle editor"><figcaption>The puzzle editor: levels and puzzles on the left, the brushes and the board in the middle, the puzzle's settings and look on the right. Its “Thème” gives the board, the holes, the scenery and the pieces (holes and background “Selon le thème”; a new theme resets the puzzle's own choices).</figcaption></figure>
 <figure class="shot"><img src="figs/app_studio.png" alt="The pixel editor"><figcaption>The workshop's pixel editor: the library by kind, the tools, the canvas with its grid, the frames of the animation being edited, the colour picker, the palette and the preview on both stones.</figcaption></figure>
 <figure class="shot"><img src="figs/app_studio_boards.png" alt="The board editor"><figcaption>The workshop's board editor with the theme “Prairie”: drawn grass and earth squares, lava holes, a stone frame cut in nine.</figcaption></figure>

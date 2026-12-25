@@ -68,12 +68,13 @@ static constexpr CampLevel CAMP_LEVELS[NB_CAMP_LEVELS] = {
 //  QUI AFFRONTER ?
 // -----------------------------------------------------------------------------
 // Les IA de la campagne : celles du roster (déjà rangées de la plus faible à la
-// plus forte), sauf le solveur réservé aux puzzles et celles qui ne peuvent pas
-// tourner sur cette machine (un réseau absent, pas de GPU…).
+// plus forte), sauf le solveur réservé aux puzzles, le joueur parfait réservé à
+// Bébé Yolah et celles qui ne peuvent pas tourner sur cette machine (un réseau
+// absent, une bibliothèque manquante…).
 std::vector<const AiSpec*> campaign_ais() const {
     std::vector<const AiSpec*> v;
     for (auto& ai : roster)
-        if (!ai.puzzles_only && ai.available) v.push_back(&ai);
+        if (!ai.puzzles_only && !ai.baby_only && ai.available) v.push_back(&ai);
     return v;
 }
 bool camp_beaten(const std::string& id) const {
@@ -171,14 +172,26 @@ void preload_campaign_next() {
 // variables globales g_human_* sont lues par draw_piece, qui dessine les
 // figurines partout dans l'app sans connaître l'App.
 void App::campaign_look() {
-    armor_level = std::min(settings.camp_level, NB_CAMP_LEVELS);
+    // Une septième armure existe hors de la campagne : la gagner (thunder_won)
+    // l'emporte sur toutes les autres, pour toujours. Son socle est serti de
+    // diamants : pas d'étoiles de campagne dessus.
+    armor_level = settings.thunder_won() ? ARMOR_LEVELS : std::min(settings.camp_level, NB_CAMP_LEVELS);
     const int lv = settings.camp_level;
-    g_human_stars = lv >= NB_CAMP_LEVELS ? settings.camp_stars : int(settings.camp_beaten.size());
+    g_human_stars = settings.thunder_won() ? 0 : lv >= NB_CAMP_LEVELS ? settings.camp_stars : int(settings.camp_beaten.size());
     g_human_badge = std::min(lv, NB_CAMP_LEVELS - 1);
     // la plaque du socle : le meilleur Exploit pur (sans aide, sans pouvoir, sans avantage de
     // départ), en or, sinon, tant qu'il n'y en a pas, le meilleur de tous, en argent
     g_human_exploit_pure = settings.best_pure > 0;
     g_human_exploit = g_human_exploit_pure ? settings.best_pure : settings.best_exploit;
+    // la médaille des puzzles : le nombre de puzzles des niveaux finis sans aucun
+    // indice (médaille d'or, level_medal == 3). Un `set` : un puzzle rangé dans deux
+    // niveaux ne compte qu'une fois. Les niveaux sont lus ici si aucune scène ne l'a
+    // encore fait.
+    const std::vector<Level> lv_all = levels.empty() ? load_levels() : levels;
+    std::set<std::string> counted;
+    for (const Level& l : lv_all)
+        if (level_medal(*this, l) == 3) counted.insert(l.puzzles.begin(), l.puzzles.end());
+    g_human_puzzles = int(counted.size());
 }
 
 
@@ -216,7 +229,7 @@ void draw_base_stars(V2 c, float size, int n, float alpha, double time) {
 constexpr uint32_t CAMP_BADGE_COLORS[6] = {0xcd8a48, 0xdfe4ec, 0xffd45a, 0xffd45a, 0xffd45a, 0xfff4c2};
 void draw_camp_badge(int level, V2 c, float r, float alpha = 1) {
     const uint32_t col = CAMP_BADGE_COLORS[std::clamp(level, 0, 5)];
-    if (level == 3) draw_shield_icon(c, r * 1.1f, alpha, col);
+    if (level == 3) draw_shield_icon(c, r * 1.1f, alpha);
     else if (level == 4) draw_sword_icon(c, r * 1.1f, alpha, col);
     else draw_star(c, r, alpha, col);
 }

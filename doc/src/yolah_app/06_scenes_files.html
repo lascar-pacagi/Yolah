@@ -4,22 +4,23 @@
 <div class="tablewrap"><table>
 <tr><th>Scene</th><th>Function</th><th>What it does</th></tr>
 <tr><td>Menu</td><td><code>scene_menu</code></td><td>the title, the buttons, the players' sprites drifting on an ellipse</td></tr>
-<tr><td>Setup</td><td><code>scene_setup</code></td><td>who plays Black and White (a human or an AI of the roster), time per move, options</td></tr>
+<tr><td>Setup</td><td><code>scene_setup</code></td><td>the board (8×8 or Baby Yolah), who plays Black and White (a human or an AI of the roster), the handicaps and bonuses, time per move, options; “?” opens the course on an AI (section 34)</td></tr>
 <tr><td>Game</td><td><code>scene_game</code>, <code>game_logic</code></td><td>the board, the evaluation bar, the side panel (players, moves, analysis, AI), the end of game; a puzzle's introduction card</td></tr>
-<tr><td>Themes</td><td><code>scene_themes</code></td><td>the board themes as cards, the sprite of each player (opens the sprite picker), the PNG export</td></tr>
+<tr><td>Themes</td><td><code>scene_themes</code></td><td>the board themes as cards, the set of pieces, the sprite of each player (opens the sprite picker)</td></tr>
 <tr><td>Tutorial</td><td><code>scene_tutorial</code></td><td>lessons on the board, each with a goal checked by code</td></tr>
 <tr><td>Puzzles</td><td><code>scene_puzzles</code></td><td>the levels and their puzzles; each solved puzzle unlocks the next</td></tr>
+<tr><td>Campaign</td><td><code>scene_campaign</code></td><td>the six levels, the next opponent, the armour (section 29)</td></tr>
 <tr><td>Editor</td><td><code>scene_editor</code></td><td>create and change puzzles and levels</td></tr>
-<tr><td>Studio</td><td><code>scene_studio</code></td><td>the workshop: pixel drawings and board themes</td></tr>
+<tr><td>Studio</td><td><code>scene_studio</code></td><td>the workshop: pixel drawings and board themes (put aside for now, section 22)</td></tr>
 </table></div>
 
 <h3><span class="n">24.1</span>The game screen's layout</h3>
-<p>A good example of layout by arithmetic: the panel takes 450 design pixels on the right; the board is the largest multiple of 8 pixels that fits the rest, with its frame and, when shown, the evaluation bar; everything is centred in what remains.</p>
+<p>A good example of layout by arithmetic: the panel takes 450 design pixels on the right; the board is the largest multiple of 24 pixels that fits the rest (whole pixels per square on 8×8 and on Baby Yolah's 6×6), with its frame and, when shown, the evaluation bar; everything is centred in what remains.</p>
 <pre data-lang="cpp" data-title="scene_game: layout">
 const float margin = 34 * s, panel_w = 450 * s, bar_w = 26 * s, frame = 26 * s, gap = 22 * s;
 const float left_w = a.w - panel_w - 3 * margin;
 float B = std::min(a.h - 2 * margin - 2 * frame - 10 * s, left_w - bar_w - gap - 2 * frame);
-B = std::floor(B / 8) * 8;                         // whole pixels per square: crisp lines
+B = std::floor(B / 24) * 24;                       // whole pixels per square on 8 × 8 and on 6 × 6: crisp lines
 float block_w = (show_eval ? bar_w + gap : 0) + 2 * frame + B;
 float bx = margin + (left_w - block_w) / 2 + (show_eval ? bar_w + gap : 0) + frame;
 float by = (a.h - B) / 2;
@@ -116,7 +117,7 @@ Box panel{a.w - margin - panel_w, margin, panel_w, a.h - 2 * margin};
 <li><b>Alone first, while both move.</b> With the goal “Toutes les cibles”, a side that wins never sees the opponent take one of its targets (it could no longer take them all), so the opponent's moves only fill free squares, and its own moves would all be legal with more free squares: its win is also a win alone, from the free squares of now. So a side that cannot take all its targets alone cannot win, and its value is at most 0. The search asks it of the side whose win would decide the node (us when 0 is already enough to fail low, the opponent when 0 is enough to fail high), with the path search above, within 2 000 nodes (<code>EndgameSolverOptions::lone_nodes</code>; beyond, no cut). Checked by <code>test/lone_check.cpp both</code> (both sides with 1 or 2 moving pieces, against the minimax without any of this): 10 000 positions, no difference. pascal_17: 11.4 s → 0.6 s, the same texts.</li>
 <li><b>Bounds of the other target goals.</b> “Le plus de cibles”: each side takes at most the eligible targets it can still reach (through the free squares that are not the opponent's targets), whoever moves, so the value lies between minus the opponent's count and ours; before, these bounds were used only with one side blocked and no walls. “Première cible”: the first target taken ends the game, so no wall opens before; a side that reaches no eligible target through the squares that are not its walls cannot win (value ≤ 0). The same values on 5 000 random positions with both sides moving (owners and orders at random); nodes ÷39 for “Le plus de cibles”, −3 % for “Première cible”. The app's puzzles (one “Le plus de cibles”, instant already) are unchanged: 29 puzzles, the same texts. For “Gagner”, a bound of one move per free square is weaker than the regions' bounds already used.</li>
 <li><b>The points goal, reduced.</b> <code>EndgameSolver</code> hands the whole solve to <code>PointsSolver</code> (<code>player/points_solver.{h,cpp}</code>, <code>EndgameSolverOptions::reduced</code>) for the points goal, which searches a smaller state. A private region (one side alone reaches it) is a reserve of moves counted exactly by the cluster solver; it leaves the board and becomes a <i>tempo credit</i>, the side to move's reserves minus the opponent's: only the difference matters, since equal reserves cancel (a tempo is answered by a tempo, and never beats the best move of the contested part). A side with a positive credit has one more move, spending a tempo. The table's key leaves out the pieces with no free neighbour and the free squares nobody reaches, takes the smallest of the 8 symmetries of the board, and holds no side: the same position with the colours swapped has the same remaining value (16 symmetries in all). The table has buckets of 2 entries, the first kept for the costliest position, so a cheap leaf no longer evicts a long proof, and it is kept from the verdict to the key moves and the difficulty line: for this goal <code>prove_moves</code> proves the moves one after the other with the verdict's solver on all the threads, instead of one solver per move. The moves are sorted by 2 × the opponent's replies after them minus our own moves after them, and a bound by guaranteed moves (each defender piece keeps free neighbours of its own) cuts near the window. A null-window question (<code>at_least</code>, all that <code>puzzle_lead</code> asks) gets its answer alone: the move reaching it would cost a second search on the real children, made only for a solve that must play (the exact solver player). On pascal_15 (32 free squares, four rooms joined by four bridges): the verdict took 470 to 600 s and the key moves ran out of time; now the whole check (verdict, 4 key moves out of 6, the difficulty line of 13 turns) takes a few seconds. The values were compared with the solver's own search on thousands of random positions of 3 to 26 free squares and on positions from random play on the slow puzzles: no difference.</li>
-<li><b>The key pieces' last plies.</b> With the goal “Pièces clés” and a limit of plies, when only one side has key pieces (the defender, whom the limit makes win), the last one or two plies are settled without a search (<code>EndgameSolver::keys_last_plies</code>). A key piece is blocked when its last free neighbour fills, and only a move landing there fills it: the attacker, one ply left, wins exactly when a key piece has a single free neighbour one of its pieces reaches along a ray. The defender, one or two plies left, holds when one of its moves blocks none of its key pieces and (two plies) leaves none the attacker can block next. The proofs of the moves then go one after the other with the verdict's solver, as for the points goal. tiens_bon 48 s → 4.7 s, pascal_21 50 s → 19 s, pascal_18 8.6 s → 4.2 s, same texts. A move order favouring the moves next to an enemy key piece was tried as well: pascal_18 3× slower, not kept.</li>
+<li><b>The key pieces' last plies.</b> With the goal “Rois” and a limit of plies, when only one side has key pieces (the defender, whom the limit makes win), the last one or two plies are settled without a search (<code>EndgameSolver::keys_last_plies</code>). A key piece is blocked when its last free neighbour fills, and only a move landing there fills it: the attacker, one ply left, wins exactly when a key piece has a single free neighbour one of its pieces reaches along a ray. The defender, one or two plies left, holds when one of its moves blocks none of its key pieces and (two plies) leaves none the attacker can block next. The proofs of the moves then go one after the other with the verdict's solver, as for the points goal. tiens_bon 48 s → 4.7 s, pascal_21 50 s → 19 s, pascal_18 8.6 s → 4.2 s, same texts. A move order favouring the moves next to an enemy key piece was tried as well: pascal_18 3× slower, not kept.</li>
 <li><b>Smaller ones.</b> <code>TargetRules::blocked</code> tests the free squares next to the pieces (walls excepted) instead of generating moves; <code>solo::Split</code> keeps its clusters on the stack.</li>
 <li><b>Tried and not kept</b> (no gain): looking at the stop flag every 256 nodes only; two entries per table bucket (in <code>EndgameSolver</code>, for one solve; <code>PointsSolver</code> keeps them, its table serving many proofs); the one-sided bound of the “all targets” goal (one side unable to finish).</li>
 </ul>
@@ -140,17 +141,20 @@ Box panel{a.w - margin - panel_w, margin, panel_w, a.h - 2 * margin};
 <pre data-lang="json" data-title="one AI, and the analysis engine">
 { "ais": [
   { "id": "dev", "name": "Minimax NNUE dev", "family": "minimax optimisé + NNUE perspective", "elo": 3570,
-    "sprite": "fig_sentinel", "config": "search_study/dev_u8.cfg",
+    "sprite": "fig_sentinel", "config": "search_study/dev_u29.cfg",
     "overrides": { "tt size": 128, "nb threads": 4 },
     "description": "Le minimax le plus travaillé : PVS, fenêtres d'aspiration adaptatives, ..." } ],
-  "analysis": { "config": "search_study/dev_u8.cfg", "overrides": { "tt size": 64 } } }
+  "analysis": { "config": "search_study/dev_u29.cfg", "overrides": { "tt size": 64 } } }
 </pre>
 <div class="tablewrap"><table>
 <tr><th>Key</th><th>Meaning</th></tr>
-<tr><td><code>config</code></td><td>a file of <code>config/</code> (Minimax NNUE dev plays <code>search_study/dev_u8.cfg</code>: the dev player after the search campaigns U1–U10, +54 Elo at 1 s against <code>dev_final</code> on one thread (with 4 threads being measured, campaign U11); with 4 threads, the default of the lazy SMP minimax AIs, it stays about 30 to 40 Elo below the two MCTS on the GPU: Elo 3570); its <code>"microseconds"</code> is replaced by the time per move chosen in the application, <code>"nb threads"</code> is capped to the cores minus two</td></tr>
+<tr><td><code>config</code></td><td>a file of <code>config/</code> (Minimax NNUE dev plays <code>search_study/dev_u29.cfg</code>: the dev player after the search campaigns, up to the cluster solver on the private regions and the exact value once the board is split, +7 Elo over <code>dev_u9_spsa</code> in 4000 games; with 4 threads, the default of the lazy SMP minimax AIs, its Elo is 3570, just below MCTS ResNet, 3600); its <code>"microseconds"</code> is replaced by the time per move chosen in the application, <code>"nb threads"</code> is capped to the cores minus two</td></tr>
 <tr><td><code>overrides</code>, <code>torch overrides</code></td><td>keys that replace those of the .cfg (the second only when built with libtorch)</td></tr>
 <tr><td>weight paths</td><td><code>"../x"</code> is relative to <code>config/</code>, anything else to the repository; a missing file makes the AI unavailable (<code>missing hint</code> says what to do)</td></tr>
 <tr><td><code>time factor</code>, <code>random moves</code></td><td>multiply the time per move; probability of a random legal move instead of a search (weaker players from any AI)</td></tr>
+<tr><td><code>params</code></td><td>the settings offered by “Régler” for this AI: the key of the .cfg, its label, its values, a line of help</td></tr>
+<tr><td><code>puzzles only</code>, <code>baby only</code></td><td>offered as an opponent of the puzzles only (the exact solver), on the Baby Yolah board only (the perfect player)</td></tr>
+<tr><td><code>no search</code>, <code>torch only</code></td><td>an AI that answers without searching (no time per move); one that needs libtorch</td></tr>
 </table></div>
 
 <h3><span class="n">25.2</span>Theme: <code>assets/themes/&lt;n&gt;_&lt;id&gt;.json</code></h3>
@@ -162,7 +166,7 @@ Box panel{a.w - margin - panel_w, margin, panel_w, a.h - 2 * margin};
   "last move": "#ffd76a70", "selection": "#7fd1ff90", "legal move": "#20140c80", "hint": "#5ee08a", "accent": "#f2b45a",
   "tile light": "herbe", "tile dark": "terre", "hole art": "lave", "frame art": "cadre_pierre" }
 </pre>
-<p>The last four keys are optional drawings of the workshop.</p>
+<p>The last four keys are optional drawings (the workshop's, or rendered ones). Other optional keys: <code>"background image"</code> and the living scenery (<code>"stars"</code>, <code>"embers"</code>…, section 20.2), <code>"break fx"</code> (20.3), <code>"piece set"</code> (21.1).</p>
 
 <h3><span class="n">25.3</span>Sprite: <code>assets/sprites/sprites.json</code></h3>
 <pre data-lang="json">
@@ -199,7 +203,7 @@ Box panel{a.w - margin - panel_w, margin, panel_w, a.h - 2 * margin};
 </pre>
 
 <h3><span class="n">25.6</span>Settings: <code>settings.json</code> in the preferences folder</h3>
-<p>Toggles (evaluation bar, hint, coordinates), time per move, the last players, the AIs' options, the campaign, the records, the puzzles solved, their hints and the levels' medals. Test runs (<code>--screenshot</code>, <code>--exploit</code>, <code>--camp</code>, <code>--celebrate</code>, <code>--medals</code>…) never write it, nor does a start that fails before reading it (<code>App::settings_loaded</code>). It is written through a temporary file renamed over the old one (<code>write_file</code>, as the puzzles, levels and drawings): an interrupted write never leaves a truncated file. A file whose JSON is valid but holds a field of the wrong type gives the default settings, the file kept as <code>settings.json.bad</code>.</p>
+<p>The language, the sound, the board theme and the set of pieces, toggles (evaluation bar, hint, coordinates), time per move, the last players, the AIs' options, the campaign, the records, the puzzles solved, their hints and the levels' medals. Test runs (<code>--screenshot</code>, <code>--exploit</code>, <code>--camp</code>, <code>--celebrate</code>, <code>--medals</code>…) never write it, nor does a start that fails before reading it (<code>App::settings_loaded</code>). It is written through a temporary file renamed over the old one (<code>write_file</code>, as the puzzles, levels and drawings): an interrupted write never leaves a truncated file. A file whose JSON is valid but holds a field of the wrong type gives the default settings, the file kept as <code>settings.json.bad</code>.</p>
 </section>
 
 <section id="tests">
@@ -208,9 +212,11 @@ Box panel{a.w - margin - panel_w, margin, panel_w, a.h - 2 * margin};
 <pre data-lang="bash">
 ./app/build/yolah_app --screenshot menu.bmp --scene menu
 ./app/build/yolah_app --screenshot game.bmp --scene game --black human --white dev --plies 16 --tab 1 --hint --frames 220
-./app/build/yolah_app --screenshot intro.bmp --scene puzzles --puzzle deux_d_avance --frames 60
+./app/build/yolah_app --screenshot intro.bmp --scene puzzles --puzzle pascal_2 --frames 60
 ./app/build/yolah_app --screenshot picker.bmp --scene themes --pick human
-./app/build/yolah_app --screenshot studio.bmp --scene studio --tab 0 --art visage
+./app/build/yolah_app --screenshot editor.bmp --scene editor --edit pascal_2 --frames 60
+./app/build/yolah_app --screenshot course.bmp --scene setup --course dev --course-anim nnue_lab --frames 40
+# --size 1600x900: the window's size; --lang en: in English; --theme ID, --pieces SET: another board, other pieces
 python3 -c "from PIL import Image; Image.open('menu.bmp').save('menu.png')"
 </pre>
 <p>The editor's “Vérifier” also runs without a window, on a puzzle id or any puzzle file, and prints the verdict; the commented copy of the solver has its own check:</p>
@@ -266,7 +272,7 @@ a.fx.add(std::make_unique<Flash>(a.game.board.square(28)));   // flash e4
 <p>A method of <code>Ui</code> that takes an id and a box, uses <code>hover(box)</code> (which respects <code>blocked</code>), sets <code>hovering</code> when clickable, animates with <code>anim(id, …)</code>, draws with <code>draw::</code> and <code>text</code>, and returns what changed. Nothing else: no registration, no object.</p>
 
 <h3><span class="n">27.5</span>Add an AI</h3>
-<p>A line in <code>assets/ai_roster.json</code> pointing to a <code>.cfg</code> of <code>config/</code>, and a sprite (a line in <code>sprites.json</code>). The engine side is <code>Player::create</code>: any player the tournaments can build, the application can show.</p>
+<p>A line in <code>assets/ai_roster.json</code> pointing to a <code>.cfg</code> of <code>config/</code>, a sprite (a line in <code>sprites.json</code>), a figure in the <code>"cast"</code> of each set, its texts in <code>en.json</code>, and the chapters of its course in <code>ai_courses.json</code> (section 34). The engine side is <code>Player::create</code>: any player the tournaments can build, the application can show.</p>
 </section>
 
 <section id="pitfalls">
@@ -287,9 +293,3 @@ a.fx.add(std::make_unique<Flash>(a.game.board.square(28)));   // flash e4
 <tr><td>animations faster on a 144 Hz screen</td><td>counting frames</td><td>use <code>a.time</code> and <code>a.dt</code></td></tr>
 </table></div>
 </section>
-
-<footer>Yolah · doc/yolah_app.html is generated by <code>python3 doc/build_app_doc.py</code> from <code>doc/src/yolah_app/</code>; the code excerpts are copied from <code>app/yolah_app.cpp</code> at build time.</footer>
-</main>
-</div>
-</body>
-</html>

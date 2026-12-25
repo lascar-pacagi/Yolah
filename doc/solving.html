@@ -172,7 +172,7 @@ details.mobile-toc ol { columns: 1; }
 </nav>
 <main>
 <header class="hero">
-  <div class="eyebrow">Yolah · solving the game · player/endgame_solver · player/normal_play_solver · test/solve_growth_main.cpp · test/split_study_main.cpp · test/sixsix_solve_main.cpp</div>
+  <div class="eyebrow">Yolah · solving the game · player/endgame_solver · player/normal_play_solver · player/points_solver · test/solve_growth_main.cpp · test/split_study_main.cpp · test/sixsix_solve_main.cpp</div>
   <h1>Solving Yolah</h1>
   <p class="lede">Can we know the result of perfect play from the initial position? This page gathers everything measured so far, the reasoning behind each step, the ideas proposed (by us and by two other assistants), their status, and the open questions. It is meant to be read slowly and argued with.</p>
   <div class="stat-row">
@@ -502,19 +502,20 @@ Tree build_tree() {
 </div>
 <script type="text/x-code" data-lang="bash" data-title="nnue/sixsix_solve.sh · the submission (on the login node)">
 bash nnue/sixsix_solve.sh            # submit: the whole array
-#   sbatch -p insa-cpu --exclude=crn04,…,crn15 \
-#          --array=0-303%200 --cpus-per-task=1 --mem=4G --time=7-00:00:00 \
+#   sbatch -p insa-cpu --exclude=crn01,…,crn15 \
+#          --array=0-303%200 --cpus-per-task=1 --mem=4G --time=30-00:00:00 \
 #          --export=ALL,STAGE=run nnue/sixsix_solve.sh
 bash nnue/sixsix_solve.sh status     # tasks solved, running, the values so far
+bash nnue/sixsix_solve.sh combine    # the values so far again, with the current solver
 bash nnue/sixsix_solve.sh resubmit   # the tasks with no result and not queued
 </script>
 <div class="col">
 <ul>
 <li><strong><code>--array=0-303%200</code></strong>: elements 0 to 303, at most 200 running at once (the rest wait in the queue and start as others finish).</li>
 <li><strong><code>--cpus-per-task=1</code></strong>: the solver is single-threaded. 304 independent tasks keep the cluster busy better than one task on many threads, and a task's table belongs to it alone.</li>
-<li><strong><code>--mem=4G</code></strong>: the transposition table has 2<sup>27</sup> entries of 16 bytes, 2 GB, plus the program and the strategy written at the end.</li>
-<li><strong><code>--time=7-00:00:00</code></strong>: seven days. The local measures gave about 10<sup>10</sup> nodes per task at 26 free squares, an hour or so, but the cost has a heavy tail: some tasks take many times the median.</li>
-<li><strong><code>--exclude</code></strong>: the old nodes without AVX2 or that cannot run the container.</li>
+<li><strong><code>--mem=4G</code></strong>: the transposition table has 2<sup>27</sup> entries of 16 bytes, 2 GB, plus the program and the policy written at the end.</li>
+<li><strong><code>--time=30-00:00:00</code></strong>: thirty days, the partition's limit. The local measures gave about 10<sup>10</sup> nodes per task at 26 free squares, an hour or so; on the cluster the median is 66 hours and the longest task solved took 182, more than the seven days asked for at first (raised on 13 December). A task killed by the limit starts again from the beginning, so the limit must be above the longest one.</li>
+<li><strong><code>--exclude</code></strong>: the old nodes without AVX2 or that cannot run the container (crn04 to crn07, crn13 to crn15), and three nodes where every task fails within seconds (crn01 to crn03, found in December).</li>
 </ul>
 <p>Each element then runs the same script with <code>STAGE=run</code>:</p>
 </div>
@@ -535,7 +536,7 @@ sixsix_solve --combine results/task_*.txt > combined.tmp \
 <li><strong>Solve.</strong> <code>--task i</code> solves position i to the end with the normal-play solver (win, draw or loss for Black to move). Every 30 minutes it writes a progress line (nodes, hours) to its log, which <code>status</code> shows for the tasks still running.</li>
 <li><strong>Write the value at once, atomically.</strong> The line "i value nodes seconds" goes to <code>task_i.txt.tmp</code>, renamed <code>task_i.txt</code>, as soon as the solve ends. A task killed by the time limit, a node failure or a maintenance leaves no <code>.txt</code> if it was still solving, and keeps its value if it was already writing its policy. (Before 8 December the value was renamed only at the very end, after the strategy: <code>resubmit</code> first rescues the values left in <code>task_i.tmp</code>.)</li>
 <li><strong>The policy.</strong> Then, with the same table, the moves of the side that gets the value, down to 16 free squares: <code>results/policy_i.bin</code> (§2.8).</li>
-<li><strong>Combine.</strong> Every task that finishes re-runs the minimax below over all the results found so far and rewrites <code>combined.txt</code>: the value of each Black first move and of the start, as far as they are known.</li>
+<li><strong>Combine.</strong> Every task that finishes re-runs the minimax below over all the results found so far and rewrites <code>combined.txt</code>: the value of each Black first move and of the start, as far as they are known. A task does it with the program built when it started, days earlier; <code>sixsix_solve.sh combine</code> does it again on the login node with the current one.</li>
 </ol>
 <p><strong>What a task runs: from the launch down to the minimax.</strong> The line <code>sixsix_solve --task $i</code> goes through four functions, each calling the next. Nothing else runs in a task: no network, no heuristic, no time limit, only the exact search of §2.3–2.6 on one position.</p>
 </div>
@@ -1008,7 +1009,7 @@ def pns(root):
 </section>
 
 <section id="s3">
-<h2><span class="num">4</span>The two exact solvers</h2>
+<h2><span class="num">4</span>The exact solvers</h2>
 <div class="col">
 <p><strong>The endgame solver</strong> (<code>player/endgame_solver.cpp</code>, also the puzzle editor's "Vérifier") computes the rest of the margin with a fail-soft alpha-beta, a table of bounds, null windows for win / draw / loss, the pass rule as a bound, the private regions as exact reserves (<code>player/solo_region.h</code>), one private move for all the private clusters together, bounds from the regions while some are contested, and YBWC threads. Already tried with little gain: ETC and ordering by short searches (+5 %), Lazy SMP.</p>
 <p><strong>The normal-play solver</strong> (<code>player/normal_play_solver.cpp</code>, December 2026) uses section 3: values −1 / 0 / +1 for the side to move, no score at all, and</p>
@@ -1037,6 +1038,7 @@ if (!board_moves && !spend) {   // blocked
 </tbody></table></div>
 <div class="col">
 <p>Normal play alone, <em>without</em> the credit, is slower than the endgame solver: the regions are what makes endgames small. With the credit and the canonical key, the same results come six times faster. But the growth per free square stays near 2.8–2.9 on these samples: a constant factor, not a new exponent.</p>
+<p><strong>The points solver</strong> (<code>player/points_solver.cpp</code>, 12 December 2026) brings the same two ideas back to the exact margin, for the application's puzzles ("Vérifier", the hint, the exact solver as an opponent). The private regions leave the board and become a credit, the side to move's reserves minus the opponent's: only the difference matters for the points too, since equal reserves cancel. The key drops the dead pieces and the unreachable squares, takes the smallest of the 8 symmetries, and holds no side: for the points still to be made, unlike for the "blocked first" question (where Black loses when it is blocked first), a position with the colours swapped has the same value, so 16 symmetries in all. On a puzzle of 32 free squares (pascal_15), the verdict fell from 470–600 s to 0.9 s (8 threads); on random positions of 6 to 26 free squares, no difference with the endgame solver, which now hands it every solve for the points without the pass rule. Baby Yolah's tasks do not use it: they need the result only, and keep the normal-play solver.</p>
 </div>
 </section>
 
@@ -1251,6 +1253,7 @@ if (!board_moves && !spend) {   // blocked
 <p><strong>6 December 2026:</strong> 42 of the 304 tasks solved, 37 won by Black to move and 5 drawn; median 14.2 hours and 8.2 × 10<sup>10</sup> nodes per task, the longest 61 hours. The five draws are all replies to the same first move, e4-c2 (with its three symmetric images, e4-g6, d5-b3 and d5-f7): every reply to it solved so far holds the draw, so Black cannot win with it. Each of the eight other first moves has only won replies so far; the most advanced, b2-c3 (and g7-f6), has 12 of its 35 replies solved.</p>
 <p><strong>7 December 2026:</strong> 123 of the 304 tasks solved (of the first 117: 62 won by Black to move, 55 drawn, none lost); median 31 hours and 1.7 × 10<sup>11</sup> nodes per task, the longest 99 hours; the policies of the 16 tasks finished since 5 December took 15 minutes to 18.6 hours (median about 1.4 hours, 5 % of a solve). 26 of the 36 first moves can no longer win: each has a White reply that holds the draw. Black can still win only with the centre piece moving towards the centre, e4-d3, e4-e3, e4-f3, e4-f4 and e4-f5 (with their images d5-e6, d5-d6, d5-c6, d5-c5 and d5-c4), whose replies are mostly unsolved (3 of 34 or 35 for the middle three). No first move has a proven value yet; the closest is e4-c2 (and its three images), 5 replies missing. A maintenance of the cluster on 8 December stops the 187 running tasks: they start again from the beginning (the solver keeps nothing on disk while it searches).</p>
 <p><strong>9 December 2026:</strong> 153 of the 304 tasks solved: 72 won by Black to move, 81 drawn, none lost; median 37.7 hours and 2.0 × 10<sup>11</sup> nodes per task, the longest 110.5 hours. After the maintenance Slurm put the stopped tasks back in the queue by itself: 152 running again from the beginning (the longest for 21 hours), 3 pending, so <code>prioritize</code> has almost nothing left to reorder. Still 26 of the 36 first moves capped at a draw; the ten that can still win are e4-d3, e4-e3, e4-f3, e4-f4, e4-f5 and their images, with 23 to 31 of their replies unsolved. The closest to a proven value is e4-c2 and its three images: 2 replies missing, at best a draw for Black. No policy file yet: the tasks running now were submitted before the policy code (they write the older strategy files, which <code>--convert</code> turns into policies), and the tasks solved before 5 December have none. <code>sixsix_solve.sh restrategy</code> converts the older files, then solves again, at a low priority (nice 5000, after every task never solved), the tasks with a value but no policy: about 37 hours each, the new value checked against the first.</p>
+<p><strong>21 December 2026:</strong> 277 of the 304 tasks solved; median 66 hours per task, the longest 182 hours. 9 tasks are running and 18 have to be sent again: they had all failed on the same node, crn01, now excluded. The values are only half of the work: 124 of the solved tasks have no policy file yet, and <code>restrategy</code> solves them again for it (most of its failures were on crn01 to crn03 too). The perfect player of the application waits for these files.</p>
 </div>
 </section>
 
@@ -1260,13 +1263,13 @@ if (!board_moves && !spend) {   // blocked
 <p><strong>Settled:</strong> the result is a normal-play question; an exact solver built on it is six times faster at the frontier; the cost grows about four times per free square; the board stays connected until ~30 free squares; the opening (~33 White moves for ~10 turns) is the wall.</p>
 <p><strong>OF2 (section 8):</strong> structural filters on Black's opening moves, with the best excluded move as an exception, keep a third of the moves at no cost, but White keeps all its replies: they speed the prover, they do not shrink the proof.</p>
 <p><strong>SPL1 (section 7):</strong> Black cannot narrow the board: the splits come at 23–27 free squares whatever Black does, White keeps ~32 moves, and shaping loses the game. Solving 8×8 is out of reach with these methods.</p>
-<p><strong>Baby Yolah (section 11):</strong> the smaller board of question 4: the 8×8 board with a ring of holes, 28 free squares. 123 of its 304 tasks are solved: Black can win only with five central first moves, if at all; the tasks that decide it go first after the maintenance, then the policies of the tasks the program plays (§2.8–2.9).</p>
-<p><strong>Next:</strong> the value of Baby Yolah, and how the proof's size grows from 6×6; or a genuinely new idea for the opening (questions 1–2 of section 10).</p>
+<p><strong>Baby Yolah (section 11):</strong> the smaller board of question 4: the 8×8 board with a ring of holes, 28 free squares. 277 of its 304 tasks are solved (21 December); what is left: the last 27, and the policies of 124 tasks solved without one (§2.8–2.9).</p>
+<p><strong>Next:</strong> the complete policy of Baby Yolah and its perfect player in the application, and how the proof's size grows from 6×6; or a genuinely new idea for the opening (questions 1–2 of section 10).</p>
 </div>
 </section>
 
 <footer class="col" style="margin-top:56px; padding-top:14px; border-top:1px solid var(--rule); font-family:var(--font-display); font-size:13px; color:var(--ink-3)">
-Repository state: 9 December 2026. Local measures on an i7-12700K (WSL2); cluster: the INSA CPU partition.
+Repository state: 25 December 2026. Local measures on an i7-12700K (WSL2); cluster: the INSA CPU partition.
 </footer>
 
 </main>

@@ -88,7 +88,15 @@ public:
     // (`give_back`) ; une nouvelle partie avec la même configuration le reprend
     // (`take`). Le joueur est ainsi créé une fois par session.
     explicit AiAgent(json cfg, double random_moves = 0) : sh_(take(std::move(cfg))), random_moves_(random_moves) {}
-    ~AiAgent() { cancel(); give_back(sh_); }
+    ~AiAgent() {
+        cancel();
+        if (ins_) g_graveyard.bury(ins_->done, std::move(ins_thread_));   // l'avis du réseau en cours (plus bas)
+        give_back(sh_);
+    }
+    // À la fermeture, une fois les fils rejoints : libérer les joueurs de la
+    // réserve. Une variable statique serait détruite après main, quand CUDA est
+    // déjà arrêté, et libérer un réseau du GPU à ce moment ferait planter.
+    static void clear_pool() { pool().clear(); }
 
     // LE PRÉCHARGEMENT : créer le joueur AVANT d'en avoir besoin, en arrière-
     // plan, et le mettre dans la réserve. La campagne s'en sert pour le prochain
@@ -110,7 +118,7 @@ public:
                 try {
                     if (!sh->player) {
                         sh->player = Player::create(sh->cfg);
-                        sh->info = sh->player->info();
+                        { std::lock_guard il(sh->info_m); sh->info = sh->player->info(); }
                     }
                 } catch (const std::exception&) {}   // la partie réessaiera (et dira pourquoi)
             }
@@ -118,8 +126,11 @@ public:
         }));
     }
 
-    // Lancer la recherche d'un coup sur `pos`, numérotée `token`.
-    void think(const Yolah& pos, uint64_t token) {
+    // Lancer la recherche d'un coup sur `pos`, numérotée `token`. `dead` et `keys`
+    // ne servent qu'au solveur exact, dans deux objectifs des puzzles dont l'état
+    // ne se lit pas sur le plateau : quels camps ne peuvent plus prendre toutes
+    // leurs cibles, où sont les rois et combien de tours il reste.
+    void think(const Yolah& pos, uint64_t token, uint8_t dead = 0, KeyState keys = {}) {
         cancel();                                   // une seule recherche à la fois
         auto job = std::make_shared<Job>();
         job->token = token;
@@ -133,7 +144,7 @@ public:
         // Le fil reçoit des COPIES de tout ce qu'il utilise (la position, les
         // pointeurs partagés `sh` et `job`) : rien ne lui sera retiré sous les
         // pieds si la partie est quittée pendant qu'il cherche.
-        thread_ = std::thread([sh, job, pos, random, seed] {
+        thread_ = std::thread([sh, job, pos, random, seed, dead, keys] {
             std::lock_guard lock(sh->m);            // un joueur n'est utilisé que par une recherche à la fois
             if (random) {   // un coup au hasard, après une courte pause (comme s'il réfléchissait)
                 auto mv = legal_moves(pos);
@@ -146,8 +157,9 @@ public:
             try {
                 if (!sh->player) {                  // créé à la première recherche (ou déjà là : réserve, préchargement)
                     sh->player = Player::create(sh->cfg);
-                    sh->info = sh->player->info();
+                    { std::lock_guard il(sh->info_m); sh->info = sh->player->info(); }
                 }
+                if (auto* sp = dynamic_cast<SolverPlayer*>(sh->player.get())) sp->set_state(dead, keys);
                 const double t0 = now_seconds();
                 // `running` dit à cancel() quel joueur arrêter. Une annulation
                 // arrivée AVANT est vue ici : play() remet à zéro le drapeau
@@ -186,7 +198,55 @@ public:
         job_.reset();
     }
 
+    // La description du joueur (une ligne, dans le panneau). Le verrou `info_m`
+    // n'est PAS celui des recherches (`m`), tenu pendant toute la réflexion : le
+    // fil principal qui l'attendrait figerait la fenêtre. Un second verrou, tenu
+    // le temps d'une copie, protège seulement ce texte.
+    std::string info() const { std::lock_guard il(sh_->info_m); return sh_->info; }
+
+    // L'AVIS DU RÉSEAU. Le ResNet intuitif peut montrer sur le plateau ce que son
+    // réseau pense : ses coups préférés, les cases qui comptent (`map`). Même
+    // schéma que think / poll : on demande avec un jeton (rien si c'est déjà fait
+    // ou en cours), et on interroge à chaque image. Le calcul prend le verrou `m`
+    // du joueur : le réseau, chargé une seule fois, sert aux deux. Les plateaux
+    // du cours sur les ResNets s'en servent aussi (App::course_net).
+    void request_insight(const Yolah& pos, uint64_t token, bool map) {
+        if (ins_ && ins_->token == token && (ins_->map || !map)) return;
+        if (ins_) g_graveyard.bury(ins_->done, std::move(ins_thread_));
+        auto job = std::make_shared<InsightJob>();
+        job->token = token;
+        job->map = map;
+        ins_ = job;
+        auto sh = sh_;
+        ins_thread_ = std::thread([sh, job, pos, map] {
+            std::lock_guard lock(sh->m);
+            try {
+                if (!sh->player) {
+                    sh->player = Player::create(sh->cfg);
+                    { std::lock_guard il(sh->info_m); sh->info = sh->player->info(); }
+                }
+                if (auto* pp = dynamic_cast<PolicyPlayer*>(sh->player.get())) job->in = pp->insight(pos, map);
+            } catch (const std::exception&) {}
+            job->done->store(true);
+        });
+    }
+    // L'avis demandé avec ce jeton, ou nullptr s'il n'est pas prêt (vide si le
+    // joueur n'est pas un PolicyPlayer).
+    const PolicyPlayer::Insight* insight(uint64_t token) {
+        if (!ins_ || ins_->token != token || !ins_->done->load()) return nullptr;
+        if (ins_thread_.joinable()) ins_thread_.join();
+        return &ins_->in;
+    }
+
 private:
+    struct InsightJob {                          // une demande d'avis : comme Job, avec son résultat
+        std::shared_ptr<std::atomic<bool>> done = std::make_shared<std::atomic<bool>>(false);
+        uint64_t token = 0;
+        bool map = false;
+        PolicyPlayer::Insight in;
+    };
+    std::shared_ptr<InsightJob> ins_;
+    std::thread ins_thread_;
     // Ce que l'agent partage avec ses fils : le joueur, sa configuration, son
     // verrou. Tenu par un shared_ptr : il vit tant que l'agent OU un fil encore
     // en cours s'en sert.
@@ -194,6 +254,7 @@ private:
         std::mutex m;
         json cfg;
         std::unique_ptr<Player> player;
+        std::mutex info_m;                       // pour `info` seul : écrit par le fil de recherche, lu par l'interface
         std::string info;
         std::atomic<Player*> running{nullptr};   // le joueur dans play(), pour l'arrêter (atomique : écrit par le fil de recherche, lu par le fil principal)
     };
@@ -250,7 +311,7 @@ private:
 //
 //     if (!sl.human() && !g.paused) {
 //         if (!sl.agent->thinking(g.token)) {
-//             sl.agent->think(g.match.pos, g.token);
+//             sl.agent->think(g.match.pos, g.token);   // (un puzzle donne aussi l'état de ses cibles et de ses rois)
 //             g.think_t0 = a.time;                     // pour afficher « réfléchit… 1,2 s »
 //         }
 //         Move m = Move::none();
@@ -262,9 +323,9 @@ private:
 //                 sl.error = err;
 //                 g.paused = true;
 //                 a.notify(sl.spec->name + tr(" : erreur (") + err + ")");
-//             } else if (!is_legal(g.match.pos, m)) {   // coup illégal : idem
+//             } else if (!is_legal(g.match.pos, m, g.match.walls)) {   // coup illégal : idem
 //                 g.paused = true;
-//                 a.notify(sl.spec->name + tr(" a propos un coup illégal : ") + move_name(m));
+//                 a.notify(sl.spec->name + tr(" a proposé un coup illégal : ") + move_name(m));
 //             } else {
 //                 a.play_move(m);                       // le modèle change, le plateau anime (02_plateau.cpp)
 //             }

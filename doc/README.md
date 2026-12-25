@@ -49,7 +49,16 @@ beginner's tutorial of SDL3 through it: build, architecture and threads, the
 SDL callbacks, one frame, vector drawing with `SDL_RenderGeometry`, text with
 stb_truetype, immediate-mode widgets, the board, the AI roster and the
 analysis engine, the theme and sprite files, effects, the screenshot mode.
-Screenshots in `figs/app_*.png` (made with `yolah_app --screenshot`).
+Screenshots in `figs/app_*.png` (made with `yolah_app --screenshot`). The source is
+`src/yolah_app/*.html`; `build_app_doc.py` puts the parts together and copies the code
+excerpts from `app/yolah_app.cpp`: run it again after any change of either. The code
+itself, section by section with a detailed commentary in French: `final_app/`
+(start with `final_app/LISEZMOI.md`).
+
+`solving.html` — solving Yolah: what a proof is, the exact solvers, the growth of
+their cost, the 8×8 board's opening, and Baby Yolah (6×6) solved on the cluster: the
+304 tasks, their combination, the policy. Written by hand; the code commented in
+French is `final_baby.{h,cpp}`.
 
 `distillation_loop.html` — the distillation loop of `nnue/distill_loop.sh`, in
 the same style: the games of the dev player (node limit, openings, the 40-byte

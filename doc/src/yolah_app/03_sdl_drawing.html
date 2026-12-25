@@ -311,7 +311,7 @@ SDL_RenderClear(a->renderer);
 <li><strong>Missing characters</strong> show as “?”. To add one, append its code point to the list in <code>TextEngine::load</code>, if the font has it (Lato has no ⇄ or ▶).</li>
 <li><strong>Sharp small text.</strong> Sizes up to 36 px are packed with 2× horizontal oversampling (<code>stbtt_PackSetOversampling</code>): glyphs are positioned to half a pixel.</li>
 <li><strong>White glyphs.</strong> The atlas stores white pixels whose alpha is the coverage of the glyph; colour modulation turns them into any colour without a new atlas.</li>
-<li><strong>Layout helpers.</strong> <code>width</code> measures, <code>wrap</code> breaks a paragraph into lines that fit a width (on spaces, and on <code>\n</code>), <code>paragraph</code> draws the lines left-aligned or centred.</li>
+<li><strong>Layout helpers.</strong> <code>width</code> measures, <code>wrap</code> breaks a paragraph into lines that fit a width (on spaces, and on <code>\n</code>; a line never begins with <code>: ; ! ? % »</code>, which French separates with a space, nor ends with <code>«</code>: these signs are first glued to their word), <code>paragraph</code> draws the lines left-aligned or centred.</li>
 </ul>
 
 <pre data-extract="Atlas& atlas(Font f, float size) {" data-file="app/yolah_app.cpp"></pre>

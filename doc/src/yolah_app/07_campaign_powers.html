@@ -25,7 +25,7 @@
 <section id="powers">
 <h2><span class="n">30</span>Powers (<code>@@POWERS</code>)</h2>
 
-<p>Each finished level of the campaign unlocks a <strong>power</strong> in "Jouer" (never in the campaign itself nor in the puzzles): an action used once, in a game against an AI, to turn a bad position around. The player may use <strong>one</strong> power per game, chosen among those unlocked. From the weakest to the strongest:</p>
+<p>Each finished level of the campaign unlocks a <strong>power</strong> in "Jouer" (never in the campaign itself, nor in the puzzles, nor on the Baby Yolah board): an action used once, in a game against an AI, to turn a bad position around. The player may use <strong>one</strong> power per game, chosen among those unlocked. From the weakest to the strongest:</p>
 <div class="tablewrap"><table>
 <tr><th>Level</th><th>Power</th><th>Effect</th><th>Animation</th></tr>
 <tr><td>1</td><td>Earthquake</td><td>the pieces move one or two squares (never through a wall), a few holes one (a third of the smaller of the holes and the free squares), at random</td><td>the board shakes, crevices open, debris, pieces jump to their new squares</td></tr>
@@ -76,7 +76,7 @@
 <p>The space theme's breaking square darkens the whole window for an instant (a black hole swallowing the light). One square is fine; twelve debris of the earthquake at once made the screen black. Effects designed alone must be checked together: <code>Shatter::window_fx</code> turns the window-wide part off for the powers (<code>power_shatter</code>), and the darkening itself was shortened to a blink.</p>
 
 <h3><span class="n">30.10</span>The bar of powers</h3>
-<p>Six medallions beside the board, in the colours of the campaign's badges: locked (grey, a padlock, the level to finish in its tooltip), ready (pulsing at the player's turn), used (a tick, the others dimmed). When the player is blocked and still has a power, the game does not pass automatically: a "Passer" button lets them choose.</p>
+<p>Six medallions beside the board, in the colours of the campaign's badges: locked (grey, a padlock, the level to finish in its tooltip), ready (pulsing at the player's turn), used (a tick, the others dimmed). A power is used at a turn where the player can still move (<code>power_can_act</code>): a blocked side passes by itself after a short delay, whatever power it has left, since a power cast during that delay would change the position under the pass.</p>
 <pre data-extract="void draw_power_bar(App& a, Box area) {" data-file="app/yolah_app.cpp" data-max="35"></pre>
 </section>
 
@@ -119,7 +119,7 @@
 <section id="loading">
 <h2><span class="n">33</span>Loading without waiting</h2>
 
-<p>The application has about 445 drawings (200 MB of PNG sheets) and networks of 140 MB. Loading everything at start took 4.3 s, and 4.5 GB on the graphics card; loading a network at the start of a game froze the window for a second. A few techniques remove the waits and the waste.</p>
+<p>The application has about 445 drawings (240 MB of PNG sheets) and networks of up to 570 MB. Loading everything at start took 4.3 s, and 4.5 GB on the graphics card; loading a network at the start of a game froze the window for a second. A few techniques remove the waits and the waste.</p>
 
 <h3><span class="n">33.1</span>Load what is shown, a little ahead</h3>
 <p>A board shows one set of figurines (about 350 MB on the graphics card), so only the <em>descriptions</em> of the drawings are read at start. A sheet is asked for in two ways: when a drawing needs it (<code>Art::ready</code>), or a little ahead, for the whole set of the chosen board (<code>App::prefetch_arts</code>: at start, when the board changes, when the mouse rests on a board in the list). Half the cores decode what is asked for, what is being drawn first:</p>
@@ -134,4 +134,34 @@
 <p>An AI player with a network is costly to create: the file is read, the weights go to the GPU, cuDNN tries its algorithms on a few batch sizes, and the very first one starts CUDA (under WSL, the display shares the GPU and stalls meanwhile). Players are therefore kept in a <strong>pool</strong> between games, by configuration (at most six), and the campaign <strong>preloads</strong> the next opponent while the end-of-game card is read:</p>
 <pre data-extract="static void preload(const json& cfg) {" data-file="app/yolah_app.cpp"></pre>
 <p>Pooling and preloading are the two answers to "this is slow to create": create it once, and create it before it is needed.</p>
+</section>
+
+<section id="courses">
+<h2><span class="n">34</span>The courses on the AIs (<code>@@COURSE</code>)</h2>
+
+<p>“Comprendre cette IA” (the “?” of the setup screen, and a button in the AI tab of a game) opens a window over the scene: the AI's summary, then the chapters of its course, in one column that scrolls, with a table of contents. A course mixes text, pseudo-code, small animations and boards to change with the mouse.</p>
+<figure class="shot"><img src="figs/app_course.png" alt="A course"><figcaption>The course on Minimax NNUE dev: a board to change with the mouse, and what the network thinks of the position, without any search.</figcaption></figure>
+
+<h3><span class="n">34.1</span>Texts are data, animations are code</h3>
+<p><code>assets/courses/ai_courses.json</code> holds the 27 chapters, each a list of blocks (<code>h</code> a heading, <code>p</code> a paragraph, <code>list</code>, <code>tip</code> a note, <code>code</code> pseudo-code lines, <code>anim</code> the name of an animation, its height and its caption), and, for each AI, the chapters of its course in order: two AIs that share an idea share its chapter. Correcting a sentence needs no compilation. An animation is a function that draws itself in a box from its own clock; <code>course::anims()</code> gives the function of each name:</p>
+<pre data-extract="const std::map<std::string, AnimFn>& anims() {" data-file="app/yolah_app.cpp"></pre>
+<p>Several animations use real positions and the real rules: legal moves, random playouts played to the end, the weights of the heuristic.</p>
+
+<h3><span class="n">34.2</span>Step by step, forwards and backwards</h3>
+<p>Since an animation is a pure function of its clock, going back is only setting the clock to an earlier time: nothing has to be undone. While it draws, an animation declares its steps (<code>steps</code>: the time each one starts, and the period of the loop). The window does the rest, the same for all: the button (or the right arrow) that plays one step then pauses, the one (or the left arrow) that goes back to the end of the step before, “3 / 7”, pause, restart. The arrow keys lead the animation nearest to the middle of the view.</p>
+<pre data-extract="void steps(App& a, std::vector<float> at, float period)" data-file="app/yolah_app.cpp"></pre>
+
+<h3><span class="n">34.3</span>Boards to change with the mouse: the labs</h3>
+<p>A block whose name ends in <code>_lab</code> has no clock to pause: it reacts to the mouse. The labs share one board, <code>BoardLab</code>: a piece is dragged to a free square, a click on a square makes or fills a hole, buttons give the start of a game, a random position and the side to move.</p>
+<pre data-extract="struct BoardLab {" data-file="app/yolah_app.cpp" data-max="45"></pre>
+<div class="tablewrap"><table>
+<tr><th>Lab</th><th>What follows the position</th></tr>
+<tr><td><code>heuristic_lab</code></td><td>the eight features of the heuristic for each side, their weights in the current phase and the contribution of each to the total; the feature under the mouse is drawn on the board</td></tr>
+<tr><td><code>nnue193_lab</code>, <code>nnue_lab</code></td><td>the value given by the first NNUE (with its chances of a Black win, a draw, a White win) and by the dev's, their favourite moves without any search, and on the board the value after the best move to each square</td></tr>
+<tr><td><code>resnet_lab</code></td><td>the ResNet's value, the probability of its moves, and the squares that matter: what each side loses if the square becomes a hole</td></tr>
+<tr><td><code>filters_lab</code></td><td>the real 3×3 filters of the ResNet's first layer and the map each one gives on the position</td></tr>
+</table></div>
+<p>The labs use the networks of the players themselves: a new network in the roster is a new network in the course. An NNUE answers in microseconds, so every legal move is evaluated in the frame, only when the position has changed (<code>NetLab::think</code>). A ResNet is too slow for that: the lab asks an <code>AiAgent</code> of its own (<code>App::course_net</code>, freed when the window closes) for the network's opinion in the background, with a token for the position, exactly as a game asks for a move (section 19):</p>
+<pre data-extract="void request_insight(const Yolah& pos, uint64_t token, bool map) {" data-file="app/yolah_app.cpp"></pre>
+<p>The filters are read from a small file of their own, <code>assets/courses/&lt;network&gt;.filters.bin</code>, written by <code>python3 nnue/resnet_filters.py &lt;network&gt;</code> with the batch normalisation folded into the weights: to run again for each new network. The filters that training left near zero are not shown (removing them does not change the network's answers).</p>
 </section>

@@ -126,7 +126,18 @@ SDL_AppResult SDL_AppEvent(void* appstate, SDL_Event* e) {
     // Le TEXTE tapé arrive à part des touches : « é » sur un clavier français,
     // « 好 » par une méthode de saisie, ne correspondent à aucune touche seule.
     // SDL ne l'envoie que si la saisie de texte est active (voir plus bas).
-    case SDL_EVENT_TEXT_INPUT: a->in.text += e->text.text; break;
+    case SDL_EVENT_TEXT_INPUT: {
+        // Un piège du clavier « US-International » : le ç s'y tape avec la touche
+        // morte ' puis c. Windows donne bien « ç », mais Linux compose « ć » (un c
+        // avec un accent aigu, une lettre polonaise). L'application est écrite en
+        // français, qui n'a pas de ć : on le remplace par ç, et Ć par Ç. Les deux
+        // lettres occupent deux octets chacune en UTF-8, d'où le 2 de `replace`.
+        std::string s = e->text.text;
+        for (auto [from, to] : {std::pair<const char*, const char*>{"ć", "ç"}, {"Ć", "Ç"}})
+            for (size_t k; (k = s.find(from)) != std::string::npos;) s.replace(k, 2, to);
+        a->in.text += s;
+        break;
+    }
     default: break;
     }
     return SDL_APP_CONTINUE;
@@ -176,6 +187,11 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
     a->prefetch_board();
     const bool arts_done = pump_arts(0.004);
     a->in.files = a->take_files();
+    // Les noms des cases commencent à a1. Bébé Yolah (le plateau 6 × 6, dessiné
+    // au milieu d'un 8 × 8 : 02_plateau.cpp) les décale d'une case pour que son
+    // coin s'appelle a1 lui aussi : sa scène met 1 ici à chaque image, et on
+    // remet 0 pour toutes les autres.
+    g_view_lo = 0;
 
     // 3. Effacer. Une scène qui serait sortie entre draw::clip(&boîte) et
     //    draw::clip(nullptr) (un clic qui change de scène au milieu du dessin)
@@ -236,7 +252,8 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
         a->ui.blocked = false;
         file_browser(*a);
     }
-    if (a->scene != Scene::Game) {     // les effets des scènes hors partie (la partie dessine les siens entre le plateau et le panneau)
+    if (a->scene != Scene::Game && a->scene != Scene::Tutorial) {   // les effets des autres scènes (la partie et le tutoriel
+                                                                     // dessinent les leurs, entre le plateau et le panneau)
         a->fx.update(float(a->dt));
         a->fx.draw(a->text);
     }
@@ -260,13 +277,22 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
     if (tk < 4.0f && !a->toast.empty()) {
         float al = clamp01(std::min(tk * 5, (4.0f - tk) * 2));
         float s = a->s, fs = a->toast_size * s;
-        float w = a->text.width(Font::Bold, fs, a->toast) + 2.8f * fs, h = 2.7f * fs;
+        // Un message long (l'indice d'un puzzle nomme tous les bons coups) passe
+        // sur plusieurs lignes : `wrap` le coupe à 60 % de la largeur de la
+        // fenêtre au plus, et la boîte prend la largeur de sa ligne la plus longue.
+        const std::vector<std::string> lines = a->text.wrap(Font::Bold, fs, a->toast, std::min(a->w * 0.6f, 900 * s));
+        float tw = 0;
+        for (const auto& l : lines) tw = std::max(tw, a->text.width(Font::Bold, fs, l));
+        const float lh = a->text.line_height(Font::Bold, fs);
+        float w = tw + 2.8f * fs, h = 2.7f * fs + (lines.size() - 1) * lh;
         V2 c = a->toast_at.x >= 0 ? a->toast_at : V2{a->w * 0.5f, a->h - 67 * s};
         Box b{c.x - w / 2, c.y - h / 2 + (1 - al) * 20 * s, w, h};   // il monte un peu en apparaissant
-        draw::shadow({b.x, b.y + 6 * s, b.w, b.h}, h / 2, 20 * s, hex(0x000000, uint8_t(120 * al)));
-        draw::round_box(b, h / 2, with_alpha(hex(0x10151d), 0.95f * al));
-        draw::round_frame(b, h / 2, 1, with_alpha(pal::accent, 0.6f * al));
-        a->text.draw(Font::Bold, fs, a->toast, {b.center().x, b.center().y - a->text.line_height(Font::Bold, fs) * 0.45f}, with_alpha(pal::text, al), Align::Center);
+        const float r = std::min(h / 2, 1.35f * fs);   // une ligne : une pilule ; plusieurs : les mêmes coins, pas un ballon
+        draw::shadow({b.x, b.y + 6 * s, b.w, b.h}, r, 20 * s, hex(0x000000, uint8_t(120 * al)));
+        draw::round_box(b, r, with_alpha(hex(0x10151d), 0.95f * al));
+        draw::round_frame(b, r, 1, with_alpha(pal::accent, 0.6f * al));
+        for (size_t i = 0; i < lines.size(); i++)
+            a->text.draw(Font::Bold, fs, lines[i], {b.center().x, b.center().y - lines.size() * lh / 2 + i * lh + lh * 0.05f}, with_alpha(pal::text, al), Align::Center);
     }
     // Un fondu au noir de 0,25 s après chaque changement de scène : un
     // rectangle noir sur toute la fenêtre dont l'opacité décroît. C'est le
@@ -357,6 +383,7 @@ void SDL_AppQuit(void* appstate, SDL_AppResult result) {
     const bool audio_stuck = a->audio.stuck();
     a->leave_game();                                     // les IA de la partie arrêtent de chercher
     for (auto& sl : a->game.slot) sl.agent.reset();
+    a->course_net.reset();                               // le réseau des plateaux du cours sur les ResNets (« Comprendre cette IA »)
     stop_art_stream();                                   // les fils de chargement des dessins
     g_graveyard.join_all();                              // attendre les fils d'IA abandonnés (on leur a demandé
                                                          // de s'arrêter : c'est l'affaire d'une fraction de seconde)

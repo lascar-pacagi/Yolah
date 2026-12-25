@@ -22,7 +22,7 @@
 //  1. AVANT DE CHANGER UNE RÈGLE, LISTER LES INVARIANTS. Le reste du programme
 //     suppose des choses vraies en permanence : ici, QUATRE pièces par camp
 //     (le générateur de coups en prend exactement quatre, les listes de coups
-//     ont une taille fixe de 75). Un pouvoir « renfort » (une 5e pièce) aurait
+//     ont une taille fixe, celle de quatre pièces : Yolah::MAX_NB_MOVES). Un pouvoir « renfort » (une 5e pièce) aurait
 //     fait déborder les IA : la Prison l'a remplacé. Autres invariants gardés :
 //     les camps alternent dans l'historique (le Gel est fait de vraies
 //     « passes »), et rien avant un pouvoir ne peut être annulé (`undo_floor`).
@@ -42,11 +42,12 @@
 // -----------------------------------------------------------------------------
 //     int power_used[2] = {0, 0};   // le pouvoir utilisé par chaque camp (1..6, 0 : aucun) : un seul par partie
 //     int power_aim = 0;            // le pouvoir en cours de visée (0 : aucun)
+//     int power_free[2] = {0, 0};   // les cases libres quand il l'a utilisé (le prix du pouvoir dans l'Exploit)
 //     int power_pick = -1;          // sa première case choisie (saut, météores, échange)
 //     int frozen[2] = {0, 0};       // les tours que chaque camp doit encore passer (Gel)
 //     size_t undo_floor = 0;        // « Annuler » ne remonte pas avant ce coup
 //     double shake_t0 = -10;        // l'heure du dernier tremblement (secousse du plateau)
-//     bool pass_ok = false;         // le joueur bloqué a choisi « Passer » (il aurait pu utiliser un pouvoir)
+//     bool forced_pass = false;     // la passe en cours est celle d'un camp gelé (le message n'est pas le même)
 // Tout est remis à zéro au début de chaque partie (App::launch).
 
 
@@ -56,10 +57,16 @@
 // Trois questions emboîtées, une par fonction : on lit chacune facilement.
 bool powers_in_game(const App& a) {   // cette partie autorise-t-elle les pouvoirs ?
     const auto& g = a.game;
-    return !g.campaign && !g.puzzle_mode && (g.slot[0].human() || g.slot[1].human());
+    // Ni pendant la campagne, ni dans un puzzle, ni sur le plateau 6 × 6 de Bébé Yolah.
+    return !g.campaign && !g.puzzle_mode && !is_baby(g.match.start) && (g.slot[0].human() || g.slot[1].human());
 }
-// Le pouvoir k est débloqué quand le niveau k de la campagne est terminé.
-bool power_unlocked(const App& a, int k) { return a.settings.camp_level >= k; }
+// Le pouvoir k est débloqué quand le niveau k de la campagne est terminé. Une
+// épreuve secrète (l'armure de foudre, @@THUNDER) les débloque tous d'un coup.
+// `powers_level` : une option de test (−1 : sans effet).
+bool power_unlocked(const App& a, int k) {
+    if (a.powers_level >= 0) return a.powers_level >= k;
+    return a.settings.thunder_won() || a.settings.camp_level >= k;
+}
 // Ce camp a-t-il encore un pouvoir à utiliser dans cette partie ?
 bool power_ready(const App& a, int side) {
     const auto& g = a.game;
@@ -154,9 +161,11 @@ void power_set_position(App& a, uint64_t black, uint64_t white, uint64_t holes) 
 void power_done(App& a, int k) {
     auto& g = a.game;
     g.power_used[g.match.to_move()] = k;
+    // Utilisé tôt, un pouvoir vaut plus cher : le nombre de cases libres de cet
+    // instant est gardé pour le calcul de l'Exploit, à la fin de la partie.
+    g.power_free[g.match.to_move()] = std::popcount(g.match.pos.free_squares());
     g.power_aim = 0;
     g.power_pick = -1;
-    g.pass_ok = false;
     g.board.selected = -1;
     g.undo_floor = g.match.history.size();
     // Son nom, en haut du plateau (au centre, il cacherait l'effet).
@@ -252,6 +261,7 @@ void power_quake(App& a) {
     const double now = a.time;
     const Theme& th = a.game_theme();
     g.shake_t0 = now;                                     // la secousse
+    a.audio.play("power_quake");                          // chaque pouvoir a son bruit, calé sur les instants de son animation
     g.board.set_slides(slides, now + 0.35, 0.75);         // les pièces sautent quand la secousse est lancée
     for (int h : new_holes) g.board.hole_since[h] = now + 0.6;   // les nouveaux trous s'ouvrent après
     // Les crevasses, dans la couche « sol » du plateau (sous les pièces), aux
@@ -277,7 +287,10 @@ void power_leap(App& a, int from, int to) {
     const Move m{Square(from), Square(to)};
     const float q = g.board.sq();
     power_done(a, 2);
+    a.mute_move = true;                          // pas le petit bruit d'un coup ordinaire au décollage :
     a.play_move(m);
+    a.mute_move = false;
+    a.audio.play("power_leap");                  // celui du saut, dont l'atterrissage tombe à 1,07 s
     g.board.anim.dur = 1.3;
     g.board.anim.height = 2.2f;                  // le sommet de l'arc : 2,2 cases au-dessus du plateau
     g.board.hole_since[from] = a.time + 0.21;    // la case cède au décollage, pas sous la pièce accroupie
@@ -304,6 +317,7 @@ void power_meteors(App& a, int s1, int s2) {
     const float q = g.board.sq();
     const Theme& th = a.game_theme();
     const Rgba fire = mix(hex(0xff8a3a), th.accent, 0.35f);   // un feu teinté par le thème
+    a.audio.play("power_meteors");   // ses impacts à 0,5 et 0,75 s, comme ci-dessous
     int i = 0;
     for (int sq : {s1, s2}) {
         const float d = 0.25f * i++;
@@ -336,6 +350,7 @@ void power_swap(App& a, int mine, int his) {
     const double now = a.time;
     const float q = g.board.sq();
     g.board.set_morph(mine, his, now, 1.6);
+    a.audio.play("power_swap");
     const Rgba beam = mix(hex(0x9ad8ff), a.game_theme().accent, 0.3f);
     for (int sq : {mine, his}) {
         a.fx.add(std::make_unique<Transporter>(g.board.center(sq), q, 1.9f, beam, power_rng()));
@@ -363,6 +378,7 @@ void power_freeze(App& a) {
     for (uint64_t b = g.match.pos.bitboard(1 - me); b; b &= b - 1)
         a.fx.add(std::make_unique<FrostBurst>(g.board.center(std::countr_zero(b)), q, power_rng()));
     a.fx.add(std::make_unique<Flash>(Box{0, 0, float(a.w), float(a.h)}));
+    a.audio.play("power_freeze");
     power_done(a, 5);
 }
 void power_thaw(App& a, int side) {   // le dégel : la glace éclate une dernière fois
@@ -390,9 +406,10 @@ void power_thaw(App& a, int side) {   // le dégel : la glace éclate une derni�
 //         }
 //         return;
 //     }
-//     // Un humain bloqué qui a encore un pouvoir : on attend qu'il choisisse
-//     // (un pouvoir, ou le bouton « Passer »), au lieu de passer pour lui.
-//     if (must_pass(g.match.pos) && sl.human() && power_ready(a, side) && !g.pass_ok) return;
+//     // Un camp bloqué passe ensuite tout seul, après 0,8 s la première fois (le
+//     // temps de lire le message), même s'il lui reste un pouvoir : un pouvoir
+//     // s'utilise à un tour où l'on peut encore jouer (power_can_act).
+//     if (must_pass(g.match.pos, g.match.walls)) { … a.play_move(Move::none()); … return; }
 
 
 // -----------------------------------------------------------------------------
@@ -411,6 +428,7 @@ void power_prison(App& a, int his) {
     const float q = g.board.sq();
     const Theme& th = a.game_theme();
     a.fx.add(std::make_unique<Cage>(g.board.center(his), q, mix(hex(0xffd75a), th.accent, 0.35f)));
+    a.audio.play("power_prison");   // la porte quand les barreaux se plantent, le verrou quand les trous s'ouvrent
     int i = 0;
     for (uint64_t b = ring; b; b &= b - 1, i++) {
         const int sq = std::countr_zero(b);
@@ -454,7 +472,7 @@ struct Cage : Effect {
             const float start = 0.3f + 0.05f * i, k = ease_in_out_cubic(clamp01((t - start) / 0.28f));
             if (k <= 0) return;
             const float drop = (1 - k) * q * 2.5f;   // il tombe de 2,5 cases
-            const V2 bot = at(a, r, 0) - V2{0, drop}, topp = at(a, r, top_h) - V2{0, drop};
+            const V2 bot = at(a, r, -0.0f) - V2{0, drop}, topp = at(a, r, top_h) - V2{0, drop};
             draw::line(bot, topp, q * 0.11f, with_alpha(col, 0.35f * fade));                // un halo large…
             draw::line(bot, topp, q * 0.05f, with_alpha(hex(0xfff6d8), 0.95f * fade));      // … et un cœur clair : une barre lumineuse
             if (k >= 1 && t < start + 0.45f) {       // l'étincelle de l'impact
