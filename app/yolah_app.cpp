@@ -842,7 +842,7 @@ std::vector<AiSpec> load_roster(const fs::path& file) {
         }
 #endif
         if (!onnx && jbool(e, "torch only", false)) {   // a network the CPU backend cannot run (the from-to policy head)
-            s.reason = tr("demande la version de l'application avec libtorch (GPU)");
+            s.reason = tr("demande une version de l'application avec ONNX Runtime ou libtorch (GPU)");
             list.push_back(s);
             continue;
         }
@@ -1573,21 +1573,28 @@ public:
         Atlas& a = atlas(f, size);
         return (a.ascent - a.descent + a.gap) * scale_of(a, size);
     }
-    // Splits `s` into lines of at most `max_w` pixels (on spaces; "\n" breaks).
+    // Splits `s` into lines of at most `max_w` pixels (on spaces; "\n" breaks). French puts a space before : ; ! ? % »
+    // and after «: no line begins with one of the former or ends with «.
     std::vector<std::string> wrap(Font f, float size, const std::string& s0, float max_w) {
         const std::string s = tr(s0);
         std::vector<std::string> lines;
         std::string para;
         std::stringstream ss(s);
         while (std::getline(ss, para, '\n')) {
-            std::string cur;
+            std::vector<std::string> words;   // each with the signs that stay beside it
             std::stringstream ws(para);
             std::string word;
             while (ws >> word) {
-                std::string trial = cur.empty() ? word : cur + " " + word;
+                const bool sign = std::strchr(":;!?%", word[0]) || word.starts_with("\xC2\xBB");
+                if (!words.empty() && (sign || words.back().ends_with("\xC2\xAB"))) words.back() += " " + word;
+                else words.push_back(word);
+            }
+            std::string cur;
+            for (const std::string& w : words) {
+                std::string trial = cur.empty() ? w : cur + " " + w;
                 if (!cur.empty() && width(f, size, trial) > max_w) {
                     lines.push_back(cur);
-                    cur = word;
+                    cur = w;
                 } else {
                     cur = trial;
                 }
@@ -2077,7 +2084,7 @@ private:
 // describes them; "image": "x.png" replaces the drawing by a picture (with the
 // same size as the stone). The editor will change these files.
 struct SpriteDef {
-    std::string id = "default", name = "Pion", emblem = "none", image, category;
+    std::string id = "default", name = "Pi\xC3\xA8" "ce", emblem = "none", image, category;
     std::string art;         // a pixel-art sprite of the workshop (@@ART): drawn instead
     std::string style;       // "" (stone + ring + emblem) or a plain stone: go, flat, checkers, glass, marble
     Rgba ring_top = hex(0xcfd6df), ring_bottom = hex(0x7d8794), emblem_color = hex(0xffffff);
@@ -2126,7 +2133,7 @@ std::vector<PieceSet> load_piece_sets(const fs::path& file) {
                         if (x.is_string()) (k[0] == 'b' ? ps.black : ps.white).push_back(x.get<std::string>());
             if (!ps.id.empty()) v.push_back(ps);
         }
-    if (v.empty()) v.push_back({"classique", "Pions classiques", "", false, {"classic_go"}, {"classic_go"}, "", {}});
+    if (v.empty()) v.push_back({"classique", "Pi\xC3\xA8" "ces classiques", "", false, {"classic_go"}, {"classic_go"}, "", {}});
     return v;
 }
 
@@ -2511,7 +2518,7 @@ struct ArtKind {
     std::vector<std::pair<const char*, const char*>> anims;   // (name, label); the first one is the default
 };
 const std::vector<ArtKind> ART_KINDS = {
-    {"piece", "Pion", {{"idle", "Repos"}, {"move", "D\xC3\xA9placement"}, {"blocked", "Bloqu\xC3\xA9"}, {"win", "Victoire"}}},
+    {"piece", "Pi\xC3\xA8" "ce", {{"idle", "Repos"}, {"move", "D\xC3\xA9placement"}, {"blocked", "Bloqu\xC3\xA9"}, {"win", "Victoire"}}},
     {"decor", "D\xC3\xA9" "cor", {{"idle", "Animation"}}},
     {"tile", "Case", {{"idle", "Case"}}},
     {"hole", "Trou", {{"idle", "Trou"}, {"open", "Apparition"}}},
@@ -5721,20 +5728,20 @@ std::string puzzle_problem(const Puzzle& p) {
     const TargetRules walls = puzzle_walls(p);
     // Up to 4 pieces a side (the engine's game); fewer only against the exact solver, the
     // other AIs having learnt on games of 4 against 4 (puzzle_full).
-    if (p.count('B') > 4) return strf("Au plus 4 pions noirs (il y en a %d).", p.count('B'));
-    if (p.count('W') > 4) return strf("Au plus 4 pions blancs (il y en a %d).", p.count('W'));
-    if (p.count(p.human == BLACK ? 'B' : 'W') == 0) return "Le joueur doit avoir au moins un pion.";
+    if (p.count('B') > 4) return strf("Au plus 4 pi\xC3\xA8" "ces noires (il y en a %d).", p.count('B'));
+    if (p.count('W') > 4) return strf("Au plus 4 pi\xC3\xA8" "ces blanches (il y en a %d).", p.count('W'));
+    if (p.count(p.human == BLACK ? 'B' : 'W') == 0) return "Le joueur doit avoir au moins une pi\xC3\xA8" "ce.";
     if (!puzzle_full(p) && puzzle_opponent(p) != "solver")
-        return "Moins de 4 pions dans un camp : choisissez l'adversaire \xC2\xAB Solveur exact \xC2\xBB (page R\xC3\xA8gles).";
+        return "Moins de 4 pi\xC3\xA8" "ces dans un camp : choisis l'adversaire \xC2\xAB Solveur exact \xC2\xBB (page R\xC3\xA8gles).";
     if (over_with(puzzle_position(p), walls_or_null(walls))) return "Personne ne peut bouger : la partie serait d\xC3\xA9j\xC3\xA0 finie.";
     if (p.goal == Puzzle::Keys) {
         const KeyState k = puzzle_keys(p);
-        if (!k.active()) return "Rois : d\xC3\xA9signez au moins un roi (pinceau Roi).";
+        if (!k.active()) return "Rois : d\xC3\xA9signe au moins un roi (pinceau Roi).";
         if (KeyState::any_blocked(k.pieces[BLACK] | k.pieces[WHITE], puzzle_position(p).free_squares())) return "Un roi est d\xC3\xA9j\xC3\xA0 bloqu\xC3\xA9.";
         if (p.turns == 0 && (k.pieces[BLACK] == 0 || k.pieces[WHITE] == 0))
-            return "Rois d'un seul camp : fixez un nombre de tours (sans limite, ce camp finit toujours bloqu\xC3\xA9).";
+            return "Rois d'un seul camp : fixe un nombre de tours (sans limite, ce camp finit toujours bloqu\xC3\xA9).";
     }
-    else if (p.goal != Puzzle::Points && (p.targets & puzzle_position(p).free_squares()) == 0) return "Placez au moins une cible sur une case libre (pinceau Cible).";
+    else if (p.goal != Puzzle::Points && (p.targets & puzzle_position(p).free_squares()) == 0) return "Place au moins une cible sur une case libre (pinceau Cible).";
     if (p.goal == Puzzle::All && all_targets_of(p, p.human) == 0) return "Toutes les cibles : il faut au moins une cible au joueur (la sienne ou \xC3\xA0 personne).";
     return "";
 }
@@ -7834,7 +7841,7 @@ struct App {
     // without one: the default theme, the one its creator saw); the player's comes back after.
     const Theme& puzzle_theme(const Puzzle& p) const { return theme_or(p.theme.empty() ? Settings{}.theme : p.theme); }
     const Theme& game_theme() const { return game.puzzle_mode ? puzzle_theme(game.puzzle) : theme(); }
-    std::string slot_name(const Slot& sl) const { return sl.human() ? "Vous" : sl.spec->name; }
+    std::string slot_name(const Slot& sl) const { return sl.human() ? "Toi" : sl.spec->name; }
     void notify(const std::string& msg) {
         toast = msg;
         toast_t = time;
@@ -8018,7 +8025,7 @@ struct App {
         std::string title, sub;
         {
             power += 0.09f * std::min(settings.camp_level, NB_CAMP_LEVELS - 1);
-            if (game.camp_event == 1) { power += 0.5f; title = "Niveau termin\xC3\xA9 !"; sub = settings.thunder_won() ? "Vous gardez l'armure du tonnerre" : "Votre armure s'enrichit"; }
+            if (game.camp_event == 1) { power += 0.5f; title = "Niveau termin\xC3\xA9 !"; sub = settings.thunder_won() ? "Tu gardes l'armure du tonnerre" : "Ton armure s'enrichit"; }
             if (game.camp_event == 2) { power = 2.0f; title = "Campagne termin\xC3\xA9" "e !"; sub = "Toutes les IA sont battues"; }
         }
         if (title.empty() && power > 0.75f) title = "Victoire !";
@@ -10698,7 +10705,7 @@ void scene_setup(App& a) {
     const float s = a.s;
     draw_background(a);
     draw_title(a, "Nouvelle partie",
-               "Choisissez qui joue les Noirs (ils commencent) et qui joue les Blancs : un humain ou une IA de chaque c\xC3\xB4t\xC3\xA9. Les IA sont class\xC3\xA9" "es de la plus faible \xC3\xA0 la plus forte.");
+               "Choisis qui joue les Noirs (ils commencent) et qui joue les Blancs : un humain ou une IA de chaque c\xC3\xB4t\xC3\xA9. Les IA sont class\xC3\xA9" "es de la plus faible \xC3\xA0 la plus forte.");
     const bool params_open = !a.setup_params.empty();
     if (params_open && a.in.key(SDLK_ESCAPE)) { a.in.eat(SDLK_ESCAPE); a.setup_params.clear(); }
     a.ui.blocked = params_open;
@@ -10710,13 +10717,12 @@ void scene_setup(App& a) {
         Box pb{bx + a.text.width(Font::Regular, 14 * s, "Plateau") + 14 * s, 38 * s, 330 * s, 36 * s};
         a.settings.baby = a.ui.segmented("board", pb, {"Yolah 8 \xC3\x97 8", "B\xC3\xA9" "b\xC3\xA9 Yolah 6 \xC3\x97 6"}, a.settings.baby ? 1 : 0, 14) == 1;
         if (a.ui.hover({bx, pb.y, pb.right() - bx, pb.h}))
-            board_desc = "B\xC3\xA9" "b\xC3\xA9 Yolah : le plateau 6 \xC3\x97 6, un anneau de trous autour du d\xC3\xA9part habituel (28 cases libres). "
-                         "Sans pouvoirs ni handicap. Il est en cours de r\xC3\xA9solution exacte sur le cluster : on saura bient\xC3\xB4t qui gagne.";
+            board_desc = "B\xC3\xA9" "b\xC3\xA9 Yolah : le plateau 6 \xC3\x97 6, un anneau de trous autour du d\xC3\xA9part habituel (28 cases libres). Sans pouvoirs ni handicap. Un joueur parfait est en pr\xC3\xA9paration : c'est lui qui dira qui gagne.";
     }
 
     struct Entry { std::string id, name, sub, sprite; bool available; std::string reason, description; };
     std::vector<Entry> entries;
-    entries.push_back({"human", "Humain", "Vous jouez \xC3\xA0 la souris", "human", true, "", "Cliquez sur un de vos pions puis sur la case d'arriv\xC3\xA9" "e, ou faites-le glisser."});
+    entries.push_back({"human", "Humain", "Tu joues \xC3\xA0 la souris", "human", true, "", "Clique sur une de tes pi\xC3\xA8" "ces puis sur la case d'arriv\xC3\xA9" "e, ou fais-la glisser."});
     for (auto& ai : a.roster) {
         if (ai.puzzles_only) continue;   // the exact solver: for the puzzles only
         if (ai.baby_only && !a.settings.baby) {   // Baby Yolah's perfect player: on its board only
@@ -10790,7 +10796,7 @@ void scene_setup(App& a) {
             const float name_lh = a.text.line_height(Font::Bold, 19 * s * fz), sub_lh = a.text.line_height(Font::Regular, 14 * s * fz);
             const float ty = r.center().y - (name_lh + sub_lh) / 2;
             a.text.draw(Font::Bold, 19 * s * fz, e.name, {tx, ty}, with_alpha(pal::text, alpha));
-            std::string sub = e.available ? e.sub : "indisponible \xE2\x80\x94 survolez pour savoir pourquoi";
+            std::string sub = e.available ? e.sub : "indisponible : survole pour savoir pourquoi";
             const float sub_w = r.right() - 202 * s - tx;   // up to the "?" button
             if (e.id != "human" && a.text.width(Font::Regular, 14 * s * fz, sub) > sub_w) {   // shortened, with an ellipsis
                 while (!sub.empty() && a.text.width(Font::Regular, 14 * s * fz, sub + "\xE2\x80\xA6") > sub_w) {
@@ -11334,7 +11340,7 @@ Exploit exploit_score(const App& a, int human) {
     const double moves = std::max(1, g.human_moves);
     if (g.hint_moves) { add(trf("{} coup(s) avec l'indice ou l'analyse", g.hint_moves), -150.0 - 100.0 * (g.hint_moves - 1)); e.pure = false; }
     if (g.eval_moves) { add(trf("barre d'\xC3\xA9valuation ({} % des coups)", int(std::lround(100 * g.eval_moves / moves))), -60 - 240 * g.eval_moves / moves); e.pure = false; }
-    if (g.undos) { add(trf("{} \xC3\xA0 annuler", g.undos), -60.0 * g.undos); e.pure = false; }
+    if (g.undos) { add(trf("{} retour(s) en arri\xC3\xA8re", g.undos), -60.0 * g.undos); e.pure = false; }
     static constexpr int POWER_COST[6] = {300, 450, 550, 650, 750, 900};
     if (const int k = g.power_used[human]) {
         add(trf("pouvoir \xC2\xAB {} \xC2\xBB, {} cases libres", tr(POWERS_NAMES[k - 1]), g.power_free[human]), -POWER_COST[k - 1] * (0.4 + 0.6 * g.power_free[human] / 56.0));
@@ -11345,7 +11351,7 @@ Exploit exploit_score(const App& a, int human) {
         for (uint64_t b = g.match.start.bitboard(side); b; b &= b - 1)
             if (!free_around(g.match.start, std::countr_zero(b))) shut[side]++;
     if (shut[1 - human]) { add(trf("{} pi\xC3\xA8" "ce(s) adverse(s) enferm\xC3\xA9" "e(s)", shut[1 - human]), -300.0 * std::pow(shut[1 - human], 1.5)); e.pure = false; }
-    if (shut[human]) add(trf("{} de vos pi\xC3\xA8" "ces enferm\xC3\xA9" "e(s)", shut[human]), 300.0 * shut[human] * S);
+    if (shut[human]) add(trf("{} de tes pi\xC3\xA8" "ces enferm\xC3\xA9" "e(s)", shut[human]), 300.0 * shut[human] * S);
     const auto [b0, w0] = g.match.start.score();
     const int bonus = human == BLACK ? int(b0) - int(w0) : int(w0) - int(b0);
     if (bonus > 0) { add(tr("points de bonus"), -50.0 * bonus); e.pure = false; }
@@ -11705,7 +11711,7 @@ void draw_player_card(App& a, Box b, int side, bool active) {
     a.text.draw(Font::Regular, 14 * s, sub, {tx, b.y + 40 * s}, pal::dim);
     std::string status;
     if (active && !g.match.over()) {
-        if (sl.human()) status = "\xC3\x80 vous de jouer";
+        if (sl.human()) status = "\xC3\x80 toi de jouer";
         else if (g.paused) status = "en pause";
         else {
             int dots = int(a.time * 3) % 4;
@@ -11795,7 +11801,7 @@ void tab_analysis(App& a, Box b, const Analyzer::Snapshot& snap) {
     a.text.draw(Font::Bold, 16 * s, "Meilleur coup", {b.x, y}, pal::faint);
     a.text.draw(Font::Black, 18 * s, move_name(snap.best) + strf("  (%s)", side_name(g.match.to_move())), {b.x + 140 * s, y - 1 * s}, a.theme().hint);
     y += 34 * s;
-    a.text.draw(Font::Bold, 16 * s, "Variation principale", {b.x, y}, pal::faint);
+    a.text.draw(Font::Bold, 16 * s, "Variante principale", {b.x, y}, pal::faint);
     y += 26 * s;
     // The variation as chips, wrapped.
     float x = b.x;
@@ -11812,7 +11818,7 @@ void tab_analysis(App& a, Box b, const Analyzer::Snapshot& snap) {
     }
     y = std::max(y + 44 * s, b.bottom() - 112 * s);
     a.ui.toggle("g_hint", {b.x, y, b.w, 30 * s}, "Indice sur le plateau (H)", a.view.hint);
-    a.ui.toggle("g_pv", {b.x, y + 36 * s, b.w, 30 * s}, "Variation sur le plateau", a.view.pv);
+    a.ui.toggle("g_pv", {b.x, y + 36 * s, b.w, 30 * s}, "Variante sur le plateau", a.view.pv);
     a.ui.toggle("g_eval", {b.x, y + 72 * s, b.w, 30 * s}, "Barre d'\xC3\xA9valuation (E)", a.view.eval);
 }
 
@@ -11826,7 +11832,7 @@ float tab_ai_network(App& a, Box b, float y, AiAgent& agent) {
     a.ui.toggle("g_matters", {b.x, y + 34 * s, b.w, 30 * s}, "Les cases qui comptent (C)", a.view.matters);
     y += 74 * s;
     if (a.view.matters)
-        y += a.text.paragraph(Font::Regular, 14 * s, "Chaque case libre devient un trou, le r\xC3\xA9seau r\xC3\xA9\xC3\xA9value : en vert les cases qui servent le camp au trait, en rouge celles qui servent l'adversaire ; le nombre : les points de chances de gagner qu'il perdrait.",
+        y += a.text.paragraph(Font::Regular, 14 * s, "Le r\xC3\xA9seau rejuge la position avec un trou \xC3\xA0 la place de chaque case libre, l'une apr\xC3\xA8s l'autre. En vert, les cases qui servent le camp qui doit jouer ; en rouge, celles qui servent son adversaire. Le nombre : les points de chances de gagner que ce camp perdrait sans la case.",
                                 {b.x, y, b.w, 80 * s}, pal::dim) + 10 * s;
     if (!(a.view.intent || a.view.matters) || g.match.over()) return y;
     const PolicyPlayer::Insight* in = agent.insight(g.token);
@@ -11957,16 +11963,16 @@ void draw_puzzle_over(App& a, Box area, float k) {
     // remaining moves will catch the player up).
     auto blocked_loss = [&]() -> std::string {
         if (p.goal == Puzzle::Collect)
-            return tr(ai_test ? "Les pions du joueur ne peuvent plus bouger : il ne peut plus prendre assez de cibles."
-                              : "Tes pions ne peuvent plus bouger : tu ne peux plus prendre assez de cibles.");
+            return tr(ai_test ? "Les pi\xC3\xA8" "ces du joueur ne peuvent plus bouger : il ne peut plus prendre assez de cibles."
+                              : "Tes pi\xC3\xA8" "ces ne peuvent plus bouger : tu ne peux plus prendre assez de cibles.");
         if (margin < 0)
-            return tr(ai_test ? "Les pions du joueur ne peuvent plus bouger : il ne peut plus rattraper l'adversaire."
-                              : "Tes pions ne peuvent plus bouger : tu ne peux plus rattraper l'adversaire.");
+            return tr(ai_test ? "Les pi\xC3\xA8" "ces du joueur ne peuvent plus bouger : il ne peut plus rattraper l'adversaire."
+                              : "Tes pi\xC3\xA8" "ces ne peuvent plus bouger : tu ne peux plus rattraper l'adversaire.");
         if (margin < p.margin)
-            return tr(ai_test ? "Les pions du joueur ne peuvent plus bouger : il ne peut plus prendre l'avance demand\xC3\xA9" "e."
-                              : "Tes pions ne peuvent plus bouger : tu ne peux plus prendre l'avance demand\xC3\xA9" "e.");
-        return tr(ai_test ? "Les pions du joueur ne peuvent plus bouger, et l'adversaire, qui joue encore, va le rattraper."
-                          : "Tes pions ne peuvent plus bouger, et l'adversaire, qui joue encore, va te rattraper.");
+            return tr(ai_test ? "Les pi\xC3\xA8" "ces du joueur ne peuvent plus bouger : il ne peut plus prendre l'avance demand\xC3\xA9" "e."
+                              : "Tes pi\xC3\xA8" "ces ne peuvent plus bouger : tu ne peux plus prendre l'avance demand\xC3\xA9" "e.");
+        return tr(ai_test ? "Les pi\xC3\xA8" "ces du joueur ne peuvent plus bouger, et l'adversaire, qui joue encore, va le rattraper."
+                          : "Tes pi\xC3\xA8" "ces ne peuvent plus bouger, et l'adversaire, qui joue encore, va te rattraper.");
     };
     if (g.no_target_stop)   // stopped: the player can no longer take a target (Puzzle::stop_no_target)
         a.text.paragraph(Font::Regular, 16 * s, tr(p.goal == Puzzle::All ? (ai_test ? "Le joueur ne peut plus prendre toutes ses cibles." : "Tu ne peux plus prendre toutes tes cibles.")
@@ -12109,7 +12115,7 @@ void draw_game_over(App& a, Box area) {
         }
     }
     std::string title = win < 0 ? "\xC3\x89" "galit\xC3\xA9 !" : strf("Victoire des %s !", side_name(win));
-    if (win >= 0 && g.slot[win].human() && !g.slot[1 - win].human()) title = "Vous avez gagn\xC3\xA9 !";
+    if (win >= 0 && g.slot[win].human() && !g.slot[1 - win].human()) title = "Tu as gagn\xC3\xA9 !";
     if (win >= 0 && !g.slot[win].human() && g.slot[1 - win].human()) title = strf("%s gagne", tr(g.slot[win].spec->name).c_str());
     a.text.draw_shadowed(Font::Title, 34 * s, title, {card.center().x, card.y + 30 * s}, with_alpha(pal::text, k), Align::Center, hex(0x000000, 100), 2 * s);
     a.text.draw(Font::Black, 54 * s, strf("%d \xE2\x80\x93 %d", g.match.score(BLACK), g.match.score(WHITE)), {card.center().x, card.y + 88 * s}, with_alpha(a.theme().accent, k), Align::Center);
@@ -12119,9 +12125,9 @@ void draw_game_over(App& a, Box area) {
         const bool won = win >= 0 && g.slot[win].human();
         std::string line;
         if (g.camp_event && a.settings.thunder_won())   // the thunder armour stays (@@THUNDER): the campaign's does not replace it
-            line = g.camp_event == 2 ? "Campagne termin\xC3\xA9" "e ! Vous gardez l'armure du tonnerre." : "Niveau termin\xC3\xA9 ! Vous gardez l'armure du tonnerre.";
-        else if (g.camp_event == 2) line = "Campagne termin\xC3\xA9" "e : votre armure \xC3\xA9tincelle !";
-        else if (g.camp_event == 1) line = trf("Niveau termin\xC3\xA9 ! Votre armure gagne {}.", tr(campaign_reward(a.settings.camp_level)));
+            line = g.camp_event == 2 ? "Campagne termin\xC3\xA9" "e ! Tu gardes l'armure du tonnerre." : "Niveau termin\xC3\xA9 ! Tu gardes l'armure du tonnerre.";
+        else if (g.camp_event == 2) line = "Campagne termin\xC3\xA9" "e : ton armure \xC3\xA9tincelle !";
+        else if (g.camp_event == 1) line = trf("Niveau termin\xC3\xA9 ! Ton armure gagne {}.", tr(campaign_reward(a.settings.camp_level)));
         else if (won) line = trf("Niveau {} : {} / {} IA battues", a.settings.camp_level + 1, a.settings.camp_beaten.size(), a.campaign_ais().size());
         else line = "Il faut gagner pour passer \xC3\xA0 l'IA suivante.";
         a.text.draw(Font::Bold, 15 * s, line, {card.center().x, card.y + 186 * s}, with_alpha(won ? a.theme().accent : pal::dim, k), Align::Center);
@@ -12133,7 +12139,7 @@ void draw_game_over(App& a, Box area) {
         return;
     }
     if (g.thunder_event) {   // the thunder trial won (@@THUNDER): the armour, and every power
-        a.text.draw(Font::Bold, 15 * s, "Votre figurine rev\xC3\xAAt l'armure du tonnerre !", {card.center().x, card.y + 186 * s}, with_alpha(hex(0xa8d8ff), k), Align::Center);
+        a.text.draw(Font::Bold, 15 * s, "Ta figurine rev\xC3\xAAt l'armure du tonnerre !", {card.center().x, card.y + 186 * s}, with_alpha(hex(0xa8d8ff), k), Align::Center);
         a.text.draw(Font::Regular, 14 * s, "Tous les pouvoirs sont d\xC3\xA9" "bloqu\xC3\xA9s.", {card.center().x, card.y + 208 * s}, with_alpha(hex(0xa8d8ff), k), Align::Center);
     }
     else if (win >= 0 && g.slot[win].human() && g.power_used[win])   // a win with a power (@@POWERS) says so
@@ -12801,7 +12807,7 @@ void scene_themes(App& a) {
     a.text.draw(Font::Black, 20 * s, "Les pi\xC3\xA8" "ces sur ce plateau", {gal.x + 22 * s, y}, pal::text);
     y += 34 * s;
     if (act.players) {
-        a.text.paragraph(Font::Regular, 13 * s, "Avec ce jeu, chaque joueur garde son sprite : cliquez sur un joueur pour en choisir un autre.",
+        a.text.paragraph(Font::Regular, 13 * s, "Avec ce jeu, chaque joueur garde sa figurine : clique sur un joueur pour en choisir une autre.",
                          {gal.x + 22 * s, y, gal.w - 44 * s, 40 * s}, pal::dim);
         y += 26 * s;
     }
@@ -12833,7 +12839,7 @@ void scene_themes(App& a) {
         a.text.draw(Font::Bold, 15 * s, lcols > 1 ? "\xE2\x86\x92" : "Changer \xE2\x86\x92", {r.right() - 12 * s, r.center().y - 9 * s}, mix(pal::faint, a.theme().accent, k), Align::Right);
         if (h && a.in.released) {
             std::string pid = id, pname = name;
-            a.open_picker(tr("Sprite de ") + name, sp.id, id == "human", [&a, pid, pname](const std::string& sid) {
+            a.open_picker(tr("Figurine de ") + name, sp.id, id == "human", [&a, pid, pname](const std::string& sid) {
                 a.assign_sprite(pid, sid);
                 a.notify(pname + " : " + a.sprite(sid).name);
             }, sp.category);   // opened on the player's sprite
@@ -12917,7 +12923,7 @@ void sprite_picker(App& a) {
         a.text.draw(Font::Regular, 14 * s, strf("embl\xC3\xA8me \xC2\xAB %s \xC2\xBB \xE2\x80\xA2 niveau %d \xE2\x80\xA2 id %s", hovered->emblem.c_str(), hovered->tier, hovered->id.c_str()),
                     {info.x + 160 * s, info.y + 44 * s}, pal::dim);
     } else {
-        a.text.draw(Font::Regular, 16 * s, "Survolez un sprite pour le voir sur les deux pierres ; cliquez pour le choisir.", {info.x + 24 * s, info.y + 28 * s}, pal::dim);
+        a.text.draw(Font::Regular, 16 * s, "Survole une figurine pour la voir sur les deux socles, noir et blanc ; clique pour la choisir.", {info.x + 24 * s, info.y + 28 * s}, pal::dim);
     }
     if (!picked.empty()) {
         pk.open = false;
@@ -12951,16 +12957,16 @@ const std::vector<Lesson>& lessons() {
         Lesson l;
         l = {};
         l.title = "Bienvenue dans Yolah !";
-        l.text = "Yolah se joue \xC3\xA0 deux sur un plateau de 8 \xC3\x97 8 cases. Tu joues les Noirs : tes pions sont noirs, ou pos\xC3\xA9s sur un socle noir. L'adversaire joue les Blancs. Chaque camp a 4 pions, et les Noirs commencent toujours.";
-        l.task = "Clique sur chacun de tes 4 pions.";
-        l.success = "Bravo, tu as trouv\xC3\xA9 tes 4 pions : deux dans les coins (a1 et h8), deux au centre (d5 et e4).";
+        l.text = "Yolah se joue \xC3\xA0 deux sur un plateau de 8 \xC3\x97 8 cases. Tu joues les Noirs : tes pi\xC3\xA8" "ces sont noires, ou pos\xC3\xA9" "es sur un socle noir. L'adversaire joue les Blancs. Chaque camp a 4 pi\xC3\xA8" "ces, et les Noirs commencent toujours.";
+        l.task = "Clique sur chacune de tes 4 pi\xC3\xA8" "ces.";
+        l.success = "Bravo, tu as trouv\xC3\xA9 tes 4 pi\xC3\xA8" "ces : deux dans les coins (a1 et h8), deux au centre (d5 et e4).";
         l.goal = G::Find;
         v.push_back(l);
 
         l = {};
         l.title = "Comme une dame";
-        l.text = "Un pion se d\xC3\xA9place en ligne droite ou en diagonale, comme la dame aux \xC3\xA9" "checs, d'autant de cases libres qu'il veut. Clique sur un pion : des points montrent o\xC3\xB9 il peut aller.";
-        l.task = "Am\xC3\xA8ne ton pion de d4 sur la case bleue.";
+        l.text = "Une pi\xC3\xA8" "ce se d\xC3\xA9place en ligne droite ou en diagonale, comme la dame aux \xC3\xA9" "checs, d'autant de cases libres qu'elle veut. Clique sur une pi\xC3\xA8" "ce : des points montrent o\xC3\xB9 elle peut aller.";
+        l.task = "Am\xC3\xA8ne ta pi\xC3\xA8" "ce de d4 sur la case bleue.";
         l.success = "Parfait ! Toute une diagonale en un seul coup.";
         l.board = {"W......W", "......*.", "........", "........", "...B....", "........", "........", "BBB...WW"};
         l.goal = G::Reach;
@@ -12968,8 +12974,8 @@ const std::vector<Lesson>& lessons() {
 
         l = {};
         l.title = "Pas de saut !";
-        l.text = "Un pion ne saute jamais : ni par-dessus un autre pion, ni par-dessus un trou (les cases creus\xC3\xA9" "es). Les trous coupent les lignes.";
-        l.task = "Un seul de tes pions peut atteindre la case bleue. Trouve-le !";
+        l.text = "Une pi\xC3\xA8" "ce ne saute jamais : ni par-dessus une autre pi\xC3\xA8" "ce, ni par-dessus un trou (les cases creus\xC3\xA9" "es). Les trous coupent les lignes.";
+        l.task = "Une seule de tes pi\xC3\xA8" "ces peut atteindre la case bleue. Trouve-la !";
         l.success = "Bien vu : les trous barraient la route aux trois autres.";
         l.board = {"W..W...W", "........", "........", "B.#.*...", "....#...", "..#.....", ".......B", "B...B.W."};
         l.goal = G::Reach;
@@ -12977,7 +12983,7 @@ const std::vector<Lesson>& lessons() {
 
         l = {};
         l.title = "Chaque pas creuse un trou";
-        l.text = "Quand un pion part, la case qu'il quitte s'effondre : elle devient un trou, et plus personne ne pourra y aller. Le plateau r\xC3\xA9tr\xC3\xA9" "cit \xC3\xA0 chaque coup.";
+        l.text = "Quand une pi\xC3\xA8" "ce part, la case qu'elle quitte s'effondre : elle devient un trou, et plus personne ne pourra y aller. Le plateau r\xC3\xA9tr\xC3\xA9" "cit \xC3\xA0 chaque coup.";
         l.task = "Joue le coup de ton choix et regarde ce qui reste derri\xC3\xA8re toi.";
         l.success = "Tu vois le trou ? Il restera l\xC3\xA0 jusqu'\xC3\xA0 la fin de la partie.";
         l.goal = G::Moves;
@@ -12995,10 +13001,10 @@ const std::vector<Lesson>& lessons() {
         v.push_back(l);
 
         l = {};
-        l.title = "Bloqu\xC3\xA9 ? On passe !";
-        l.text = "Un camp qui ne peut plus bouger passe son tour, et l'autre rejoue. La partie ne s'arr\xC3\xAA" "te que quand plus personne ne peut bouger. Ici, les quatre pions blancs sont enferm\xC3\xA9s.";
+        l.title = "Bloqu\xC3\xA9 ? Tour pass\xC3\xA9 !";
+        l.text = "Un camp qui ne peut plus bouger passe son tour, et l'autre rejoue. La partie ne s'arr\xC3\xAAte que quand plus personne ne peut bouger. Ici, les quatre pi\xC3\xA8" "ces blanches sont enferm\xC3\xA9" "es.";
         l.task = "Joue deux coups : les Blancs passeront entre les deux.";
-        l.success = "Les Blancs ont pass\xC3\xA9 : leurs pions ne rapporteront plus rien.";
+        l.success = "Les Blancs ont pass\xC3\xA9 : leurs pi\xC3\xA8" "ces ne rapporteront plus rien.";
         l.board = {"W#....#W", "##....##", "........", "...BB...", "...BB...", "........", "##....##", "W#....#W"};
         l.goal = G::Moves;
         l.moves = 2;
@@ -13006,17 +13012,17 @@ const std::vector<Lesson>& lessons() {
         v.push_back(l);
 
         l = {};
-        l.title = "Enfermer un pion";
-        l.text = "Un pion entour\xC3\xA9 de trous et de pions ne peut plus bouger : il ne rapporte plus de points. Enfermer les pions adverses, c'est leur voler des coups.";
-        l.task = "En un seul coup, enferme le pion blanc du coin h8 (entour\xC3\xA9 de rouge).";
-        l.success = "Enferm\xC3\xA9 ! Ce pion ne jouera plus de la partie.";
+        l.title = "Enfermer une pi\xC3\xA8" "ce";
+        l.text = "Une pi\xC3\xA8" "ce entour\xC3\xA9" "e de trous et de pi\xC3\xA8" "ces ne peut plus bouger : elle ne rapporte plus de points. Enfermer les pi\xC3\xA8" "ces adverses, c'est leur voler des coups.";
+        l.task = "En un seul coup, enferme la pi\xC3\xA8" "ce blanche du coin h8 (entour\xC3\xA9" "e de rouge).";
+        l.success = "Enferm\xC3\xA9" "e ! Cette pi\xC3\xA8" "ce ne jouera plus de la partie.";
         l.board = {"WWW...#X", "......#.", "........", "........", "........", ".......B", "........", "BBB....."};
         l.goal = G::Immobilize;
         v.push_back(l);
 
         l = {};
         l.title = "Choisir son territoire";
-        l.text = "En fin de partie, le plateau se d\xC3\xA9" "coupe en zones s\xC3\xA9par\xC3\xA9" "es. Chaque case d'une zone, c'est un coup de plus pour celui qui l'occupe. Ton pion en c5 peut entrer dans l'une de deux zones ; le pion blanc a d\xC3\xA9j\xC3\xA0 la sienne, de 4 cases.";
+        l.text = "En fin de partie, le plateau se d\xC3\xA9" "coupe en zones s\xC3\xA9par\xC3\xA9" "es. Chaque case d'une zone, c'est un coup de plus pour celui qui l'occupe. Ta pi\xC3\xA8" "ce en c5 peut entrer dans l'une de deux zones ; la pi\xC3\xA8" "ce blanche a d\xC3\xA9j\xC3\xA0 la sienne, de 4 cases.";
         l.task = "Gagne cette fin de partie : choisis la bonne zone, puis ne te coupe pas le chemin.";
         l.success = "Gagn\xC3\xA9 ! Tu as gard\xC3\xA9 plus de cases que l'adversaire.";
         l.failure = "Perdu : entre dans la plus grande zone, puis parcours-la case par case.";
@@ -13028,7 +13034,7 @@ const std::vector<Lesson>& lessons() {
 
         l = {};
         l.title = "Pr\xC3\xAAt pour une vraie partie !";
-        l.text = "Tu connais toutes les r\xC3\xA8gles. Le secret : garde de la place pour tes pions et prends-en \xC3\xA0 l'adversaire. Commence par l'IA la plus douce, D\xC3\xA9" "butant, puis monte en puissance.";
+        l.text = "Tu connais toutes les r\xC3\xA8gles. Le secret : garde de la place pour tes pi\xC3\xA8" "ces et prends-en \xC3\xA0 l'adversaire. Commence par l'IA la plus douce, D\xC3\xA9" "butant, puis monte en puissance.";
         l.task = "Lance ta premi\xC3\xA8re partie !";
         l.button = "Jouer contre D\xC3\xA9" "butant";
         v.push_back(l);
@@ -13155,11 +13161,11 @@ void tutorial_human_move(App& a, Move m) {
     switch (l.goal) {
     case Lesson::Goal::Reach:
         if (goal_reached(l, t.match.pos, m, t.targets, t.victim)) tutorial_result(a, true, l.success);
-        else tutorial_result(a, false, strf("Ce coup arrive en %s, pas sur la case bleue. On recommence !", sq_name(m.to_sq()).c_str()));
+        else tutorial_result(a, false, strf("Ce coup arrive en %s, pas sur la case bleue. Essaie encore !", sq_name(m.to_sq()).c_str()));
         break;
     case Lesson::Goal::Immobilize:
         if (goal_reached(l, t.match.pos, m, t.targets, t.victim)) tutorial_result(a, true, l.success);
-        else tutorial_result(a, false, strf("Le pion de %s peut encore bouger. On recommence !", sq_name(t.victim).c_str()));
+        else tutorial_result(a, false, strf("La pi\xC3\xA8" "ce de %s peut encore bouger. Essaie encore !", sq_name(t.victim).c_str()));
         break;
     case Lesson::Goal::Moves:
         if (++t.moves_done >= l.moves) tutorial_result(a, true, l.success);
@@ -13253,7 +13259,7 @@ void scene_tutorial(App& a) {
             t.hint = false;
             if (int(t.found.size()) >= std::popcount(pos.bitboard(BLACK))) tutorial_result(a, true, l.success);
         } else if (a.in.pressed && theirs) {
-            t.feedback = strf("Le pion en %s est blanc : c'est un pion de l'adversaire.", sq_name(sq).c_str());
+            t.feedback = strf("La pi\xC3\xA8" "ce en %s est blanche : c'est une pi\xC3\xA8" "ce de l'adversaire.", sq_name(sq).c_str());
             t.phase_t = a.time;
         }
     }
@@ -13328,7 +13334,7 @@ void scene_tutorial(App& a) {
     y += 24 * s;
     y += a.text.paragraph(Font::Bold, 18 * s, l.task, {panel.x + 24 * s, y, panel.w - 48 * s, 90 * s}, pal::text) + 10 * s;
     if (finding) {
-        a.text.draw(Font::Regular, 16 * s, strf("Pions trouv\xC3\xA9s : %zu / %d", t.found.size(), std::popcount(pos.bitboard(BLACK))), {panel.x + 24 * s, y}, pal::dim);
+        a.text.draw(Font::Regular, 16 * s, strf("Pi\xC3\xA8" "ces trouv\xC3\xA9" "es : %zu / %d", t.found.size(), std::popcount(pos.bitboard(BLACK))), {panel.x + 24 * s, y}, pal::dim);
         y += 30 * s;
     }
     if (l.goal == Lesson::Goal::Moves || l.goal == Lesson::Goal::Win) {
@@ -13409,7 +13415,7 @@ void scene_campaign(App& a) {
     const float s = a.s;
     auto& st = a.settings;
     draw_background(a);
-    draw_title(a, "Campagne", "Battez toutes les IA, de la plus faible \xC3\xA0 la plus forte, avec un avantage de d\xC3\xA9part qui diminue de niveau en niveau.");
+    draw_title(a, "Campagne", "Bats toutes les IA, de la plus faible \xC3\xA0 la plus forte, avec un avantage de d\xC3\xA9part qui diminue de niveau en niveau.");
     if (a.camp_reset_open && a.in.key(SDLK_ESCAPE)) { a.in.eat(SDLK_ESCAPE); a.camp_reset_open = false; }
     a.ui.blocked = a.camp_reset_open;
     if (back_button(a)) { a.ui.blocked = false; a.go(Scene::Menu); return; }
@@ -13458,12 +13464,12 @@ void scene_campaign(App& a) {
         a.ui.panel(c, 16, cur ? with_alpha(mix(pal::panel, a.theme().accent, 0.12f), 0.95f) : pal::panel);
         if (cur) draw::round_frame(c, 16 * s, 2 * s, with_alpha(a.theme().accent, 0.8f));
         a.text.draw(Font::Black, 18 * s, trf("Niveau {}", lv + 1), {c.x + 22 * s, c.y + 9 * s}, locked ? pal::faint : pal::text);
-        static const char* const SUBS[NB_CAMP_LEVELS] = {"vous jouez les Blancs ; l'adversaire a 3 pi\xC3\xA8" "ces enferm\xC3\xA9" "es",
-                                                         "vous jouez les Blancs ; l'adversaire a 2 pi\xC3\xA8" "ces enferm\xC3\xA9" "es",
-                                                         "les Blancs avec 1 point d'avance ; l'adversaire a 1 pi\xC3\xA8" "ce enferm\xC3\xA9" "e",
-                                                         "vous jouez les Noirs avec 3 points d'avance",
-                                                         "vous jouez les Noirs avec 1 point d'avance",
-                                                         "vous jouez les Noirs sans handicap"};
+        static const char* const SUBS[NB_CAMP_LEVELS] = {"tu joues les Blancs ; l'adversaire a 3 pi\xC3\xA8" "ces enferm\xC3\xA9" "es",
+                                                         "tu joues les Blancs ; l'adversaire a 2 pi\xC3\xA8" "ces enferm\xC3\xA9" "es",
+                                                         "tu joues les Blancs avec 1 point d'avance ; l'adversaire a 1 pi\xC3\xA8" "ce enferm\xC3\xA9" "e",
+                                                         "tu joues les Noirs avec 3 points d'avance",
+                                                         "tu joues les Noirs avec 1 point d'avance",
+                                                         "tu joues les Noirs sans handicap"};
         const std::string sub = tr(SUBS[lv]);
         a.text.draw(Font::Regular, 14 * s, sub, {c.x + 120 * s, c.y + 12 * s}, locked ? pal::faint : pal::dim);
         a.text.draw(Font::Bold, 14 * s, done ? "Termin\xC3\xA9" : cur ? trf("{} / {}", st.camp_beaten.size(), ais.size()) : "\xC3\x80 venir",
@@ -13519,8 +13525,8 @@ void scene_campaign(App& a) {
         a.ui.panel(m, 20, hex(0x1a202b));
         a.text.draw(Font::Black, 24 * s, "Recommencer la campagne ?", {m.center().x, m.y + 28 * s}, pal::text, Align::Center);
         a.text.paragraph(Font::Regular, 16 * s, a.settings.thunder_won()   // the thunder armour is not the campaign's: it stays
-                             ? "Toute la progression sera effac\xC3\xA9" "e : votre figurine perd ses \xC3\xA9toiles et la campagne reprend au niveau 1. L'armure du tonnerre reste la v\xC3\xB4tre."
-                             : "Toute la progression sera effac\xC3\xA9" "e : votre figurine perd son armure et ses \xC3\xA9toiles, et la campagne reprend au niveau 1.",
+                             ? "Toute la progression sera effac\xC3\xA9" "e : ta figurine perd ses \xC3\xA9toiles et la campagne reprend au niveau 1. Tu gardes l'armure du tonnerre."
+                             : "Toute la progression sera effac\xC3\xA9" "e : ta figurine perd son armure et ses \xC3\xA9toiles, et la campagne reprend au niveau 1.",
                          {m.x + 36 * s, m.y + 76 * s, m.w - 72 * s, 80 * s}, pal::dim, 1.25f, Align::Center);
         if (a.ui.button("camp_no", {m.x + 36 * s, m.bottom() - 74 * s, 230 * s, 50 * s}, "Annuler", Style::Ghost, true, 17)) a.camp_reset_open = false;
         if (a.ui.button("camp_yes", {m.right() - 36 * s - 230 * s, m.bottom() - 74 * s, 230 * s, 50 * s}, "Recommencer", Style::Primary, true, 17)) {
@@ -13763,13 +13769,13 @@ void scene_puzzles(App& a) {
             if (!l.puzzles.empty()) draw::round_box({bar.x, bar.y, bar.w * done / l.puzzles.size(), bar.h}, 4 * s, pal::good);
             if (!unlocked) {
                 draw::round_box(cc, 18 * s, hex(0x000000, 130));
-                a.text.draw(Font::Black, 17 * s, strf("verrouill\xC3\xA9 : terminez \xC2\xAB %s \xC2\xBB", tr(shown[i - 1].name).c_str()), {cc.center().x, cc.center().y - 10 * s}, pal::dim, Align::Center);
+                a.text.draw(Font::Black, 17 * s, strf("verrouill\xC3\xA9 : termine \xC2\xAB %s \xC2\xBB", tr(shown[i - 1].name).c_str()), {cc.center().x, cc.center().y - 10 * s}, pal::dim, Align::Center);
             }
             if (h && a.in.released) { st.open_level = l.id; st.scroll = 0; }
         }
         draw::clip(nullptr);
         if (a.levels.empty())
-            a.text.draw(Font::Regular, 16 * s, "Aucun niveau pour l'instant : cr\xC3\xA9" "ez-en un dans l'\xC3\xA9" "diteur.", {area.x, area.bottom() - 30 * s}, pal::faint);
+            a.text.draw(Font::Regular, 16 * s, "Aucun niveau pour l'instant : cr\xC3\xA9" "es-en un dans l'\xC3\xA9" "diteur.", {area.x, area.bottom() - 30 * s}, pal::faint);
     } else if (st.tab == 0) {
         // The puzzles of one level.
         Level l;
@@ -13847,7 +13853,7 @@ void scene_puzzles(App& a) {
         }
         draw::clip(nullptr);
         if (l.puzzles.empty())
-            a.text.draw(Font::Regular, 16 * s, "Ce niveau est vide : dans l'\xC3\xA9" "diteur, choisissez-le dans \xC2\xAB Niveau \xC2\xBB d'un puzzle, ou glissez-y un puzzle de la liste.", {grid.x, grid.y}, pal::faint);
+            a.text.draw(Font::Regular, 16 * s, "Ce niveau est vide : dans l'\xC3\xA9" "diteur, choisis-le dans \xC2\xAB Niveau \xC2\xBB d'un puzzle, ou glisses-y un puzzle de la liste.", {grid.x, grid.y}, pal::faint);
     }
 }
 
@@ -14016,7 +14022,7 @@ void editor_new_dialog(App& a) {
         ed.choose_new = false;
         editor_new(a, ed.new_level, chosen ? &model : nullptr);
         if (!ed.new_level.empty()) ed.open_levels.insert(ed.new_level);
-        a.notify(chosen ? tr("Variante cr\xC3\xA9\xC3\xA9" "e : ") + ed.p.name : std::string("Nouveau puzzle cr\xC3\xA9\xC3\xA9 : peignez le plateau."));
+        a.notify(chosen ? tr("Variante cr\xC3\xA9\xC3\xA9" "e : ") + ed.p.name : std::string("Nouveau puzzle cr\xC3\xA9\xC3\xA9 : peins le plateau."));
     }
 }
 
@@ -14163,7 +14169,7 @@ void file_browser(App& a) {
             else choose(target);
         }
     } else {
-        a.text.draw(Font::Regular, 14 * s, b.selected.empty() ? (b.purpose == "puzzle-import" ? "Choisissez un puzzle (.json) ou un niveau (.zip) export\xC3\xA9" : "Choisissez une image") : b.selected,
+        a.text.draw(Font::Regular, 14 * s, b.selected.empty() ? (b.purpose == "puzzle-import" ? "Choisis un puzzle (.json) ou un niveau (.zip) export\xC3\xA9" : "Choisis une image") : b.selected,
                     {bot.x, bot.y + 12 * s}, b.selected.empty() ? pal::faint : pal::text);
         if (a.ui.button("fb_open", {bot.right() - 210 * s, bot.y, 210 * s, 44 * s}, b.purpose == "puzzle-import" ? "Importer" : "Ouvrir", Style::Primary, !b.selected.empty(), 16) ||
             (!b.selected.empty() && a.in.key(SDLK_RETURN)))
@@ -14245,7 +14251,7 @@ void decor_window(App& a) {
         a.text.draw(Font::Bold, 22 * s, hovered->name, {info.x + info.h + 20 * s, info.y + 30 * s}, pal::text);
         a.text.draw(Font::Regular, 15 * s, theme_of(hovered), {info.x + info.h + 20 * s, info.y + 64 * s}, pal::dim);
     } else {
-        a.text.draw(Font::Regular, 16 * s, "Survolez un d\xC3\xA9" "cor pour le voir en grand ; cliquez pour le choisir.", {info.x + 24 * s, info.y + 46 * s}, pal::dim);
+        a.text.draw(Font::Regular, 16 * s, "Survole un d\xC3\xA9" "cor pour le voir en grand ; clique pour le choisir.", {info.x + 24 * s, info.y + 46 * s}, pal::dim);
     }
     if (!picked.empty()) {
         ed.decor_art = picked;
@@ -14283,19 +14289,19 @@ const std::vector<HelpStep>& editor_help_steps() {
          "Son nom se modifie ici. Les fl\xC3\xA8" "ches \xE2\x86\x91 \xE2\x86\x93 sur sa ligne changent l'ordre dans lequel les niveaux se jouent. \xC2\xAB Supprimer le niveau \xC2\xBB ne supprime que le niveau : ses puzzles restent. \xC2\xAB + Nouveau niveau \xC2\xBB en cr\xC3\xA9" "e un.",
          "levelbox", ""},
         {"Les pinceaux",
-         "Ils peignent le plateau : Libre (une case vide), Trou, Noir et Blanc (les pions), Case (une case dessin\xC3\xA9" "e), D\xC3\xA9" "cor (un ornement pos\xC3\xA9 n'importe o\xC3\xB9), Cible, Roi (une pi\xC3\xA8" "ce \xC3\xA0 prot\xC3\xA9ger). Les touches 1 \xC3\xA0 8 les choisissent aussi.",
+         "Ils peignent le plateau : Libre (une case vide), Trou, Noir et Blanc (les pi\xC3\xA8" "ces), Case (une case dessin\xC3\xA9" "e), D\xC3\xA9" "cor (un ornement pos\xC3\xA9 n'importe o\xC3\xB9), Cible, Roi (une pi\xC3\xA8" "ce \xC3\xA0 prot\xC3\xA9ger). Les touches 1 \xC3\xA0 8 les choisissent aussi.",
          "tools", "Choisis le pinceau Noir.", C::ToolBlack},
         {"Peindre le plateau",
-         "Clique ou glisse sur le plateau pour peindre. Un clic sur ce que le pinceau pose d\xC3\xA9j\xC3\xA0 le retire, et le clic droit efface. Pour d\xC3\xA9placer quoi que ce soit (un pion, un trou, une cible, une case dessin\xC3\xA9" "e, un d\xC3\xA9" "cor), garde Maj enfonc\xC3\xA9" "e et fais-le glisser, ou Maj + clic dessus puis un clic sur sa nouvelle case, quel que soit le pinceau.",
+         "Clique ou glisse sur le plateau pour peindre. Un clic sur ce que le pinceau pose d\xC3\xA9j\xC3\xA0 le retire, et le clic droit efface. Pour d\xC3\xA9placer quoi que ce soit (une pi\xC3\xA8" "ce, un trou, une cible, une case dessin\xC3\xA9" "e, un d\xC3\xA9" "cor), garde Maj enfonc\xC3\xA9" "e et fais-le glisser, ou Maj + clic dessus puis un clic sur sa nouvelle case, quel que soit le pinceau.",
          "board", "Reprends le pinceau Trou et creuse un trou.", C::NewHole},
-        {"Les pions",
-         "Chaque camp a au plus 4 pions. Avec moins de 4 pions dans un camp, l'adversaire doit \xC3\xAA" "tre le Solveur exact : inutile d'enfermer des pions pour les mettre hors jeu. Avec le pinceau Noir ou Blanc, un clic pose un pion et un second clic le retire. Pour en d\xC3\xA9placer un, Maj + glisser jusqu'\xC3\xA0 une autre case (ou Maj + clic dessus, puis un clic sur la case) ; sur un autre pion, les deux \xC3\xA9" "changent leur place.",
+        {"Les pi\xC3\xA8" "ces",
+         "Chaque camp a au plus 4 pi\xC3\xA8" "ces. Avec moins de 4 pi\xC3\xA8" "ces dans un camp, l'adversaire doit \xC3\xAAtre le Solveur exact : inutile d'enfermer des pi\xC3\xA8" "ces pour les mettre hors jeu. Avec le pinceau Noir ou Blanc, un clic pose une pi\xC3\xA8" "ce et un second clic la retire. Pour en d\xC3\xA9placer une, Maj + glisser jusqu'\xC3\xA0 une autre case (ou Maj + clic dessus, puis un clic sur la case) ; sur une autre pi\xC3\xA8" "ce, les deux \xC3\xA9" "changent leur place.",
          "board", ""},
         {"Partir vite",
          "Tout noircir remplit le plateau de trous : il ne reste qu'\xC3\xA0 sculpter les cases libres. Tout vider repart d'un plateau vide. D\xC3\xA9part remet la position de d\xC3\xA9part du jeu.",
          "row2", ""},
         {"Est-il jouable ?",
-         "Sous le plateau, l'\xC3\xA9tat du puzzle : les pions, les cases libres, et en rouge ce qui manque pour qu'il soit jouable. \xC2\xAB pr\xC3\xAAt \xC3\xA0 jouer \xC2\xBB, en vert : tout est bon.",
+         "Sous le plateau, l'\xC3\xA9tat du puzzle : les pi\xC3\xA8" "ces, les cases libres, et en rouge ce qui manque pour qu'il soit jouable. \xC2\xAB pr\xC3\xAAt \xC3\xA0 jouer \xC2\xBB, en vert : tout est bon.",
          "status", ""},
         {"V\xC3\xA9rifier",
          "V\xC3\xA9rifier lance le solveur exact : il prouve que le puzzle est faisable avec le meilleur jeu, ou impossible. Sur un plateau encore tr\xC3\xA8s ouvert, il peut chercher longtemps : un second clic l'arr\xC3\xAAte. Le verdict s'affiche sous le plateau, avec la difficult\xC3\xA9 : sur la ligne la plus exigeante (l'adversaire choisit chaque fois la r\xC3\xA9ponse qui laisse le moins de bons coups), le nombre de bons coups sur les coups possibles \xC3\xA0 chaque tour, et les coups forc\xC3\xA9s, o\xC3\xB9 un seul coup gagne.",
@@ -14304,16 +14310,16 @@ const std::vector<HelpStep>& editor_help_steps() {
          "Le titre du puzzle, une phrase d'introduction montr\xC3\xA9" "e avant de jouer, et la phrase d'objectif. Laiss\xC3\xA9" "e vide, celle-ci s'\xC3\xA9" "crit toute seule d'apr\xC3\xA8s les r\xC3\xA8gles ; \xC2\xAB Masquer \xC2\xBB la retire.",
          "title", ""},
         {"L'apparence",
-         "Le niveau du puzzle, son th\xC3\xA8me (plateau et pions), le style des trous, l'image de fond, et les pions de chaque camp.",
+         "Le niveau du puzzle, son th\xC3\xA8me (plateau et pi\xC3\xA8" "ces), le style des trous, l'image de fond, et les pi\xC3\xA8" "ces de chaque camp.",
          "settings", "Ouvre l'onglet Pr\xC3\xA9sentation.", C::TabLook},
         {"Les r\xC3\xA8gles",
-         "L'IA adverse, le camp du joueur, qui commence, l'objectif (gagner, gagner de plusieurs points, prendre plus de cibles, atteindre la premi\xC3\xA8re cible, enfermer ou prot\xC3\xA9ger un roi), les points de bonus de d\xC3\xA9part, le temps de r\xC3\xA9" "flexion de l'IA, et quand la partie s'arr\xC3\xAAte (gagn\xC3\xA9" "e ou perdue d'avance, un camp bloqu\xC3\xA9).",
+         "L'IA adverse, le camp du joueur, qui commence, l'objectif (obtenir au moins l'\xC3\xA9galit\xC3\xA9, gagner, gagner de plusieurs points, prendre autant ou plus de cibles que l'IA, atteindre la premi\xC3\xA8re cible, prendre toutes ses cibles, enfermer ou prot\xC3\xA9ger un roi), les points de bonus de d\xC3\xA9part, le temps de r\xC3\xA9" "flexion de l'IA, et quand la partie s'arr\xC3\xAAte (gagn\xC3\xA9" "e ou perdue d'avance, un camp bloqu\xC3\xA9).",
          "settings", "Reviens \xC3\xA0 l'onglet R\xC3\xA8gles.", C::TabRules},
         {"Les cibles",
-         "Avec un objectif \xC3\xA0 cibles, pose-les avec le pinceau Cible, sur une case libre ou sur un trou (le trou dispara\xC3\xAEt) : le joueur doit en prendre plus que l'IA, ou atteindre la premi\xC3\xA8re. Le solveur exact joue alors l'adversaire, sans erreur.",
+         "Avec un objectif \xC3\xA0 cibles, pose-les avec le pinceau Cible, sur une case libre ou sur un trou (le trou dispara\xC3\xAEt) : selon l'objectif, le joueur doit en prendre autant ou plus que l'IA, atteindre la premi\xC3\xA8re, ou prendre toutes les siennes. Le solveur exact joue alors l'adversaire, sans erreur.",
          "settings", ""},
         {"Les rois",
-         "Avec l'objectif Rois, le pinceau Roi couronne un pion d'un clic (un second clic le retire). Un camp dont un roi ne peut plus bouger perd aussit\xC3\xB4t ; si un coup en bloque un de chaque camp, celui qui l'a jou\xC3\xA9 gagne. La limite fixe un nombre de tours : au bout, les camps qui ont des rois ont tenu (un seul : il gagne ; les deux : match nul). Des pions enferm\xC3\xA9s d\xC3\xA8s le d\xC3\xA9part font un 4 contre 1.",
+         "Avec l'objectif Rois, le pinceau Roi couronne une pi\xC3\xA8" "ce d'un clic (un second clic retire la couronne). Un camp dont un roi ne peut plus bouger perd aussit\xC3\xB4t ; si un coup en bloque un de chaque camp, celui qui l'a jou\xC3\xA9 gagne. La limite fixe un nombre de tours : au bout, les camps qui ont des rois ont tenu (un seul : il gagne ; les deux : match nul). Pour un 4 contre 1, pose simplement une seule pi\xC3\xA8" "ce dans un camp.",
          "settings", ""},
         {"Tester",
          "\xC2\xAB Moi contre l'IA \xC2\xBB : tu joues le puzzle comme un joueur. \xC2\xAB IA contre IA \xC2\xBB : deux IA de ton choix le jouent, pour voir s'il est trop facile ou trop dur. Tester enregistre le puzzle.",
@@ -14631,7 +14637,7 @@ void scene_editor(App& a) {
         }
         if (confirm) a.text.draw(Font::Regular, 12 * s, "Le niveau dispara\xC3\xAEt, ses puzzles restent.", {tree.x + 14 * s, by - 18 * s}, pal::bad);
     } else {
-        a.text.paragraph(Font::Regular, 13 * s, "Cliquez sur un niveau pour l'ouvrir, le renommer et le d\xC3\xA9placer (\xE2\x86\x91 \xE2\x86\x93 : l'ordre de jeu).", {tree.x + 16 * s, by + 4 * s, tree.w - 32 * s, 40 * s}, pal::faint);
+        a.text.paragraph(Font::Regular, 13 * s, "Clique sur un niveau pour l'ouvrir, le renommer et le d\xC3\xA9placer (\xE2\x86\x91 \xE2\x86\x93 : l'ordre de jeu).", {tree.x + 16 * s, by + 4 * s, tree.w - 32 * s, 40 * s}, pal::faint);
     }
     const float lw = lsel ? (tree.w - 32 * s) / 2 : tree.w - 24 * s;
     if (a.ui.button("lv_new", {tree.x + 12 * s, tree.bottom() - 60 * s, lw, 48 * s}, "+ Nouveau niveau", Style::Normal, true, lsel ? 14 : 16)) action = "newlevel";
@@ -14726,7 +14732,7 @@ void scene_editor(App& a) {
         std::vector<std::string> nums{"non"};
         for (int k = 1; k <= MAX_TARGET_NUM; k++) nums.push_back(std::to_string(k));
         ed.target_order = a.ui.cycler("ed_torder", {row2.x + row2.w * 0.32f, row2.y, row2.w * 0.29f, row2.h}, "Ordre", nums, ed.target_order, 14);
-        if (p.goal == Puzzle::Points) a.text.draw(Font::Regular, 12 * s, "sans effet avec l'objectif Gagner", {row2.x + row2.w * 0.63f, row2.y + 12 * s}, pal::faint);
+        if (p.goal == Puzzle::Points || p.goal == Puzzle::Keys) a.text.draw(Font::Regular, 12 * s, "sans effet avec cet objectif", {row2.x + row2.w * 0.63f, row2.y + 12 * s}, pal::faint);
         else hint2(row2.x + row2.w * 0.63f, "re-clic ou", "clic droit : retirer");
         if (a.ui.button("ed_targets_clear", {row2.right() - 120 * s, row2.y, 120 * s, row2.h}, "Tout retirer", Style::Ghost, p.targets != 0, 13)) p.targets = 0;
     } else if (ed.tool == 7) {
@@ -14851,7 +14857,7 @@ void scene_editor(App& a) {
         const char want = ed.erasing ? '.' : ed.tool == 0 ? '.' : ed.tool == 1 ? '#' : ed.tool == 2 ? 'B' : 'W';   // removing = back to a free square
         char& c = p.cells[hover_sq];
         if ((want == 'B' || want == 'W') && c != want && p.count(want) >= 4)
-            a.notify(strf("D\xC3\xA9j\xC3\xA0 4 pions %s : retirez-en un d'abord (pinceau Libre).", tr(want == 'B' ? "noirs" : "blancs").c_str()));
+            a.notify(strf("D\xC3\xA9j\xC3\xA0 4 pi\xC3\xA8" "ces %s : retires-en une d'abord, d'un clic dessus.", tr(want == 'B' ? "noires" : "blanches").c_str()));
         else if (click && (want == 'B' || want == 'W') && c == want) c = '.';   // a click on a piece removes it
         else c = want;
         if (ed.tool == 0 || ed.erasing) p.tiles.erase(hover_sq);   // "Libre" and removing: the theme's own square again
@@ -15003,7 +15009,7 @@ void scene_editor(App& a) {
     if (ed.check && problem.empty() && ed.check->key == puzzle_check_key(p)) {
         using V = PuzzleCheck::Verdict;
         if (!ed.check->done) {
-            status = strf("V\xC3\xA9rification\xE2\x80\xA6 %.0f s (cliquez sur Arr\xC3\xAAter pour l'interrompre)", a.time - ed.check->start);
+            status = strf("V\xC3\xA9rification\xE2\x80\xA6 %.0f s (clique sur Arr\xC3\xAAter pour l'interrompre)", a.time - ed.check->start);
             status_col = pal::dim;
         } else {
             status = ed.check->text;
@@ -15116,7 +15122,7 @@ void scene_editor(App& a) {
             p.turns = a.ui.cycler("ed_turns", {x, y, w, 34 * s}, "Limite", turns, std::clamp(p.turns, 0, MAX_TURNS), 14);
             y += 37 * s;
         } else if (p.goal != Puzzle::Points) {   // the bonus counts points: nothing to do with the targets
-            a.text.paragraph(Font::Regular, 13 * s, "Cibles : posez-les avec le pinceau Cible. Les bonus de points sont sans effet ici.", {x, y + 2 * s, w, 34 * s}, pal::faint);
+            a.text.paragraph(Font::Regular, 13 * s, "Cibles : pose-les avec le pinceau Cible. Les bonus de points sont sans effet ici.", {x, y + 2 * s, w, 34 * s}, pal::faint);
             y += 37 * s;
         } else {   // the starting points of each side (a handicap, or "win by N" that the AI really defends)
             std::vector<std::string> pts;
@@ -15234,12 +15240,12 @@ void scene_editor(App& a) {
             if (a.ui.button(side == BLACK ? "ed_sb" : "ed_sw", r, "", Style::Normal)) {
                 Puzzle* pp = &p;
                 bool black = side == BLACK;
-                a.open_picker(strf("Sprite des pions %s du puzzle", tr(black ? "noirs" : "blancs").c_str()), cur.id, p.human == side,
+                a.open_picker(strf("Figurine des pi\xC3\xA8" "ces %s du puzzle", tr(black ? "noires" : "blanches").c_str()), cur.id, p.human == side,
                               [pp, black](const std::string& sid) { (black ? pp->sprite_black : pp->sprite_white) = sid; },
                               a.set_category(a.puzzle_theme(p)));   // opened on the puzzle's theme
             }
             draw_piece(cur, side, {r.x + 24 * s, r.center().y}, 16 * s, 0, a.time, 1, p.human == side);
-            a.text.draw(Font::Bold, 13 * s, side == BLACK ? "Pions noirs" : "Pions blancs", {r.x + 46 * s, r.y + 7 * s}, pal::text);
+            a.text.draw(Font::Bold, 13 * s, side == BLACK ? "Pi\xC3\xA8" "ces noires" : "Pi\xC3\xA8" "ces blanches", {r.x + 46 * s, r.y + 7 * s}, pal::text);
             a.text.draw(Font::Regular, 12 * s, id.empty() ? "par d\xC3\xA9" "faut" : cur.name, {r.x + 46 * s, r.y + 25 * s}, pal::dim);
         }
     }
@@ -15359,7 +15365,7 @@ void scene_editor(App& a) {
     }
     // An image given to the editor (dialog or dropped on the window): the puzzle's background.
     for (auto& [purpose, path] : a.in.files) {
-        if (purpose == "dialog-error") { a.notify("Pas de s\xC3\xA9lecteur de fichiers ici : glissez le fichier sur la fen\xC3\xAAtre."); continue; }
+        if (purpose == "dialog-error") { a.notify("Pas de s\xC3\xA9lecteur de fichiers ici : glisse le fichier sur la fen\xC3\xAAtre."); continue; }
         if (purpose == "drop" && (fs::path(path).extension() == ".json" || fs::path(path).extension() == ".zip")) continue;   // a puzzle or a level, above
         if (purpose != "puzzle-background" && purpose != "drop") continue;
         std::string name = a.import_image(path, "backgrounds");
@@ -15464,7 +15470,7 @@ void scene_editor(App& a) {
         ed.level_selected = l.id;
         a.ui.focus = "lv_name";
         a.ui.caret = a.ui.anchor = std::string::npos;   // at the end of the name
-        a.notify("Niveau cr\xC3\xA9\xC3\xA9 : donnez-lui un nom, puis ajoutez des puzzles.");
+        a.notify("Niveau cr\xC3\xA9\xC3\xA9 : donne-lui un nom, puis ajoute des puzzles.");
     } else if (action == "dup") {
         if (editor_dirty(a) && !p.id.empty()) editor_save(a);
         Puzzle copy = p;
@@ -15944,7 +15950,7 @@ void studio_drawings(App& a) {
     if (action_button("st_clear", "Effacer")) { studio_push_undo(a); std::fill(fr.begin(), fr.end(), 0); }
     if (action_button("st_import", "Importer\xE2\x80\xA6")) a.choose_image("studio-import");
     for (auto& [purpose, path] : a.in.files) {
-        if (purpose == "dialog-error") a.notify("Pas de s\xC3\xA9lecteur de fichiers ici : glissez l'image sur la fen\xC3\xAAtre.");
+        if (purpose == "dialog-error") a.notify("Pas de s\xC3\xA9lecteur de fichiers ici : glisse l'image sur la fen\xC3\xAAtre.");
         else if (purpose == "studio-import" || purpose == "drop") studio_import(a, path);
     }
     if (!typing && !ctrl)
@@ -16126,7 +16132,7 @@ void studio_drawings(App& a) {
     }
     y += 74 * s;
     if (art.kind == "piece") {
-        if (a.ui.toggle("st_stone", {x, y, w, 28 * s}, "Sur la pierre (noire ou blanche)", art.on_stone, 14)) studio_changed(a);
+        if (a.ui.toggle("st_stone", {x, y, w, 28 * s}, "Sur le socle (noir ou blanc)", art.on_stone, 14)) studio_changed(a);
         y += 34 * s;
     } else {
         const char* help = art.kind == "frame" ? "Le cadre est coup\xC3\xA9 en 3 \xC3\x97 3 : coins, bords, centre."
@@ -16320,7 +16326,7 @@ void studio_boards(App& a) {
         int sq = st.board.at(a.in.mouse);
         if (sq >= 0) st.board.hole_since[sq] = a.time;
     }
-    a.text.draw(Font::Regular, 13 * s, "Cliquez sur un trou pour revoir son apparition.", {mid.center().x, st.board.area.bottom() + frame + 2 * s}, pal::faint, Align::Center);
+    a.text.draw(Font::Regular, 13 * s, "Clique sur un trou pour revoir son apparition.", {mid.center().x, st.board.area.bottom() + frame + 2 * s}, pal::faint, Align::Center);
 
     // ── settings ──
     a.ui.panel(right);
@@ -16410,7 +16416,7 @@ void scene_studio(App& a) {
     auto& st = a.studio;
     draw_background(a, false);
     a.text.draw_shadowed(Font::Title, 34 * s, "Atelier", {40 * s, 24 * s}, pal::text, Align::Left, hex(0x000000, 120), 3 * s);
-    a.text.draw(Font::Regular, 15 * s, st.tab == 0 ? "Dessinez les pions, les d\xC3\xA9" "cors, les cases, les trous et les cadres, image par image ; glissez une image sur la fen\xC3\xAAtre pour l'importer."
+    a.text.draw(Font::Regular, 15 * s, st.tab == 0 ? "Dessine les pi\xC3\xA8" "ces, les d\xC3\xA9" "cors, les cases, les trous et les cadres, image par image ; glisse une image sur la fen\xC3\xAAtre pour l'importer."
                                                 : "Les th\xC3\xA8mes du plateau : couleurs, motif, et les dessins de l'atelier pour les cases, les trous et le cadre.",
                 {42 * s, 74 * s}, pal::dim);
     if (!st.new_open && a.ui.focus.empty() && back_button(a)) {
@@ -16739,7 +16745,7 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[]) {
     else if (scene == "themes") {
         a->go(Scene::Themes);
         std::string who = arg_value(argc, argv, "--pick");   // open the sprite picker for this player
-        if (!who.empty()) a->open_picker(tr("Sprite de ") + who, a->player_sprite(who).id, who == "human", nullptr);
+        if (!who.empty()) a->open_picker(tr("Figurine de ") + who, a->player_sprite(who).id, who == "human", nullptr);
     }
     else if (scene == "tutorial" || scene == "rules") start_lesson(*a, std::stoi(arg_value(argc, argv, "--lesson", "0")));
     else if (scene == "puzzles") {

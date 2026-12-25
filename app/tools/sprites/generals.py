@@ -841,7 +841,7 @@ ORDER = ["random", "beginner", "monte_carlo", "mcts", "basic_minmax", "minmax", 
 GENERALS = {"gen_" + k: (lambda k: lambda anim, t, side: general(anim, t, side, G[k]))(k) for k in ORDER}
 GENERALS["gen_human"] = marshal_user
 NAMES = {"gen_" + k: G[k]["name"] for k in ORDER}
-NAMES["gen_human"] = "Vous (maréchal)"
+NAMES["gen_human"] = "Toi (maréchal)"
 PLATES = {"gen_" + k: G[k]["plate"] for k in ORDER}
 # the rank, as gold stars over the plaque (drawn by the application, "stars" in the
 # drawing's file): 1 to 5 by the place in the set, five for Napoleon alone

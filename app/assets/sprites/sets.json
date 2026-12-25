@@ -7,8 +7,8 @@
   // The human player is always the author's figurine, in every set. A board theme
   // names its set with "piece set"; the settings can force one for all boards.
   "sets": [
-    {"id": "classique", "name": "Classique", "description": "Pions noirs et blancs.", "black": ["classic_go"], "white": ["classic_go"]},
-    {"id": "robots", "name": "Robots", "description": "Une figurine par joueur : les robots des IA et vous.", "players": true},
+    {"id": "classique", "name": "Classique", "description": "Pièces noires et blanches.", "black": ["classic_go"], "white": ["classic_go"]},
+    {"id": "robots", "name": "Robots", "description": "Une figurine par joueur : les robots des IA et toi.", "players": true},
     {"id": "legendes", "name": "L\u00e9gendes", "description": "Un personnage par IA, du gobelin chapardeur au dragon ancien : orques, elfes, trolls.",
      "cast": {"random": "fig_leg_random", "beginner": "fig_leg_beginner", "monte_carlo": "fig_leg_monte_carlo", "mcts": "fig_leg_mcts", "basic_minmax": "fig_leg_basic_minmax", "minmax": "fig_leg_minmax", "mcts_nnue": "fig_leg_mcts_nnue", "nnue193": "fig_leg_nnue193", "features": "fig_leg_features", "resnet": "fig_leg_alphazero", "dev": "fig_leg_dev", "intuitive": "fig_leg_resnet", "baby": "fig_leg_baby"}},
     {"id": "manga", "name": "Manga", "description": "Un personnage par IA, du loup solitaire au dragon c\u00e9leste Tenry\u016b : la puissance se voit (gemmes, aura, \u00e9clairs, rochers en l\u00e9vitation).",
