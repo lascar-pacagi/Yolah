@@ -1,0 +1,6 @@
+[submodule "book/code/FlameGraph"]
+	path = book/code/FlameGraph
+	url = https://github.com/brendangregg/FlameGraph.git
+[submodule "book/code/pmu-tools"]
+	path = book/code/pmu-tools
+	url = https://github.com/andikleen/pmu-tools.git

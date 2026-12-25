@@ -33,6 +33,7 @@ jobs:
           sparse-checkout: |
             /.gitattributes
             /.gitignore
+            /.gitmodules
             /app/
             !/app/assets/cards/
             !/app/tools/
