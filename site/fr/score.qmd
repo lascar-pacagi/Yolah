@@ -14,23 +14,28 @@ L'Exploit part de la force de l'IA battue, en points Elo. On retire ce qui vous 
 <div class="calc" data-exploit>
 <form>
 <label>IA battue <select name="ai">
-<option value="490" data-clock="no">Hasard (490)</option><option value="1460">Débutant (1460)</option><option value="1970">Monte Carlo (1970)</option>
+<option value="490" data-clock="no">Hasard (490)</option><option value="1460" data-random="30">Débutant (1460)</option><option value="1970">Monte Carlo (1970)</option>
 <option value="2220" data-clock="no">Minimax basique (2220)</option><option value="2440">MCTS (2440)</option><option value="2720" selected>Minimax (2720)</option>
 <option value="2830">Minimax Features (2830)</option><option value="2880">MCTS NNUE (2880)</option><option value="2900" data-clock="no">ResNet intuitif (2900)</option>
 <option value="3020">Minimax NNUE, ancien (3020)</option><option value="3570">Minimax NNUE dev (3570)</option><option value="3600">MCTS ResNet (3600)</option></select></label>
 <label>Son temps par coup <select name="time"><option value="0.5">0,5 s</option><option value="1" selected>1 s</option><option value="2">2 s</option><option value="5">5 s</option></select></label>
+<label>Ses coups au hasard <select name="random"><option value="0">0 %</option><option value="5">5 %</option><option value="10">10 %</option><option value="20">20 %</option><option value="30">30 %</option><option value="50">50 %</option></select></label>
 <label>Vous avez joué <select name="side"><option value="black">les Noirs</option><option value="white">les Blancs</option></select></label>
+<label>Pièces adverses enfermées au départ <input type="range" name="shut" min="0" max="3" value="0"><span></span></label>
+<label>Vos pièces enfermées au départ <input type="range" name="own" min="0" max="3" value="0"><span></span></label>
+<label>Points de bonus au départ <input type="range" name="bonus" min="-5" max="5" value="0"><span></span></label>
 <label>Vous avez gagné de <input type="range" name="margin" min="1" max="20" value="4"><span></span></label>
 <label>Coups avec l'indice ou l'analyse <input type="range" name="hints" min="0" max="10" value="0"><span></span></label>
 <label>Barre d'évaluation affichée <input type="range" name="bar" min="0" max="100" step="10" value="0" data-unit=" % de vos coups"><span></span></label>
 <label>Coups repris <input type="range" name="undo" min="0" max="10" value="0"><span></span></label>
 <label>Pouvoir utilisé <select name="power"><option value="0">aucun</option><option value="1">Tremblement de terre</option><option value="2">Saut libre</option><option value="3">Météores</option><option value="4">Échange</option><option value="5">Gel</option><option value="6">Prison</option></select></label>
+<label>Moment du pouvoir <input type="range" name="turn" min="1" max="25" value="1" data-before="votre coup n° "><span></span></label>
 </form>
 <div><div aria-live="polite"><p class="total" data-total></p><p data-pure></p></div><table class="table"><tbody></tbody></table></div>
 </div>
 ```
 
-Le calcul vaut pour une partie depuis la position initiale, avec les réglages habituels de l'IA.
+Le calcul vaut avec les réglages habituels de l'IA pour tout le reste.
 
 ## Ce qui compte
 

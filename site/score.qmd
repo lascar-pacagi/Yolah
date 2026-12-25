@@ -14,23 +14,28 @@ The Exploit starts from the strength of the AI you beat, in Elo points. What hel
 <div class="calc" data-exploit>
 <form>
 <label>AI beaten <select name="ai">
-<option value="490" data-clock="no">Random (490)</option><option value="1460">Beginner (1460)</option><option value="1970">Monte Carlo (1970)</option>
+<option value="490" data-clock="no">Random (490)</option><option value="1460" data-random="30">Beginner (1460)</option><option value="1970">Monte Carlo (1970)</option>
 <option value="2220" data-clock="no">Basic minimax (2220)</option><option value="2440">MCTS (2440)</option><option value="2720" selected>Minimax (2720)</option>
 <option value="2830">Minimax Features (2830)</option><option value="2880">MCTS NNUE (2880)</option><option value="2900" data-clock="no">Intuitive ResNet (2900)</option>
 <option value="3020">Minimax NNUE, old (3020)</option><option value="3570">Minimax NNUE dev (3570)</option><option value="3600">MCTS ResNet (3600)</option></select></label>
 <label>Its time per move <select name="time"><option value="0.5">0.5 s</option><option value="1" selected>1 s</option><option value="2">2 s</option><option value="5">5 s</option></select></label>
+<label>Its random moves <select name="random"><option value="0">0 %</option><option value="5">5 %</option><option value="10">10 %</option><option value="20">20 %</option><option value="30">30 %</option><option value="50">50 %</option></select></label>
 <label>You played <select name="side"><option value="black">Black</option><option value="white">White</option></select></label>
+<label>Enemy pieces shut in at the start <input type="range" name="shut" min="0" max="3" value="0"><span></span></label>
+<label>Your pieces shut in at the start <input type="range" name="own" min="0" max="3" value="0"><span></span></label>
+<label>Bonus points at the start <input type="range" name="bonus" min="-5" max="5" value="0"><span></span></label>
 <label>You won by <input type="range" name="margin" min="1" max="20" value="4"><span></span></label>
 <label>Moves with the hint or the analysis <input type="range" name="hints" min="0" max="10" value="0"><span></span></label>
 <label>Evaluation bar shown <input type="range" name="bar" min="0" max="100" step="10" value="0" data-unit=" % of your moves"><span></span></label>
 <label>Undos <input type="range" name="undo" min="0" max="10" value="0"><span></span></label>
 <label>Power used <select name="power"><option value="0">none</option><option value="1">Earthquake</option><option value="2">Free jump</option><option value="3">Meteors</option><option value="4">Swap</option><option value="5">Freeze</option><option value="6">Prison</option></select></label>
+<label>When it was used <input type="range" name="turn" min="1" max="25" value="1" data-before="your move no. "><span></span></label>
 </form>
 <div><div aria-live="polite"><p class="total" data-total></p><p data-pure></p></div><table class="table"><tbody></tbody></table></div>
 </div>
 ```
 
-The calculator covers a game from the initial position, with the AI's usual settings.
+The calculator uses the AI's usual settings for everything else.
 
 ## What counts
 
