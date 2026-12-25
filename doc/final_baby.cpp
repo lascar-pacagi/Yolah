@@ -52,33 +52,114 @@ inline uint64_t reach(uint64_t pieces, uint64_t free) {
 }
 
 // Les symétries du plateau. Trois involutions suffisent à engendrer les 8 :
-//   flip_v    : la rangée r va en 7 − r. Une rangée est un octet du mot de 64
-//               bits : inverser les rangées, c'est inverser l'ordre des octets
-//               (une seule instruction, bswap).
-//   mirror_h  : la colonne c va en 7 − c. Dans chaque octet, on inverse
-//               l'ordre des bits : on échange les bits voisins, puis les
-//               paires voisines, puis les moitiés d'octet (k1, k2, k4).
+//   flip_v    : la rangée r va en 7 − r ;
+//   mirror_h  : la colonne c va en 7 − c ;
 //   transpose : (rangée, colonne) → (colonne, rangée), la réflexion par la
-//               diagonale a1-h8. La méthode classique des « échanges delta » :
-//               on échange les blocs 4 × 4 hors diagonale, puis les blocs
-//               2 × 2, puis les cases (k4, k2, k1 marquent les bits à échanger).
+//               diagonale a1-h8.
+
+// flip_v. Une rangée est un octet du mot de 64 bits : inverser les rangées, c'est
+// inverser l'ordre des octets (une seule instruction, bswap).
 inline uint64_t flip_v(uint64_t x) { return __builtin_bswap64(x); }
+
+// mirror_h. Les 8 rangées subissent la même chose en même temps : on en regarde une
+// seule. La colonne a est le bit 0, donc sur le plateau >> déplace vers la gauche et
+// << vers la droite. Trois échanges, de plus en plus larges :
+//
+//      départ                                      a b c d e f g h
+//      1. les cases voisines (décalage 1, k1)      b a|d c|f e|h g
+//      2. les paires voisines (décalage 2, k2)     d c b a|h g f e
+//      3. les deux moitiés (décalage 4, k4)        h g f e d c b a
+//
+// Le masque marque la partie gauche de chaque échange :
+//
+//              a b c d e f g h
+//      k1      # . # . # . # .
+//      k2      # # . . # # . .
+//      k4      # # # # . . . .
+//
+// L'étape 1, morceau par morceau (les deux autres se lisent de la même façon) :
+//
+//      (x >> 1) & k1     b . d . f . h .     les cases de droite vont à gauche
+//      (x & k1) << 1     . a . c . e . g     les cases de gauche vont à droite
+//      |                 b a d c f e h g     on réunit
 inline uint64_t mirror_h(uint64_t x) {
     constexpr uint64_t k1 = 0x5555555555555555ULL, k2 = 0x3333333333333333ULL, k4 = 0x0f0f0f0f0f0f0f0fULL;
     x = ((x >> 1) & k1) | ((x & k1) << 1);
     x = ((x >> 2) & k2) | ((x & k2) << 2);
     return ((x >> 4) & k4) | ((x & k4) << 4);
 }
+
+// transpose. La colonne devient la rangée et inversement : g2 va en b7. Trois
+// échanges, de plus en plus petits. Dans les dessins, chaque case dit D'OÙ VIENT son
+// contenu.
+//
+// 1. Échanger le bloc 4 × 4 en haut à gauche et celui en bas à droite (les deux
+//    autres sont sur la diagonale, ils restent où ils sont) :
+//
+//      8  a8 b8 c8 d8|e8 f8 g8 h8        8  e4 f4 g4 h4|e8 f8 g8 h8
+//      7  a7 b7 c7 d7|e7 f7 g7 h7        7  e3 f3 g3 h3|e7 f7 g7 h7
+//      6  a6 b6 c6 d6|e6 f6 g6 h6        6  e2 f2 g2 h2|e6 f6 g6 h6
+//      5  a5 b5 c5 d5|e5 f5 g5 h5        5  e1 f1 g1 h1|e5 f5 g5 h5
+//         -----------+-----------   →       -----------+-----------
+//      4  a4 b4 c4 d4|e4 f4 g4 h4        4  a4 b4 c4 d4|a8 b8 c8 d8
+//      3  a3 b3 c3 d3|e3 f3 g3 h3        3  a3 b3 c3 d3|a7 b7 c7 d7
+//      2  a2 b2 c2 d2|e2 f2 g2 h2        2  a2 b2 c2 d2|a6 b6 c6 d6
+//      1  a1 b1 c1 d1|e1 f1 g1 h1        1  a1 b1 c1 d1|a5 b5 c5 d5
+//
+// 2. La même chose avec les blocs 2 × 2, dans chaque bloc 4 × 4 (ici, celui du bas à
+//    gauche) :
+//
+//      4  a4 b4|c4 d4        4  c2 d2|c4 d4
+//      3  a3 b3|c3 d3        3  c1 d1|c3 d3
+//         -----+-----   →       -----+-----
+//      2  a2 b2|c2 d2        2  a2 b2|a4 b4
+//      1  a1 b1|c1 d1        1  a1 b1|a3 b3
+//
+// 3. La même chose avec les cases seules, dans chaque bloc 2 × 2 :
+//
+//      2  a2 b2         2  b1 b2
+//      1  a1 b1    →    1  a1 a2
+//
+// Le trajet de g2 : g2 → c6 → a8 → b7.
+//
+// Les décalages 28, 14 et 7 sont la distance entre deux cases échangées. Monter d'une
+// rangée ajoute 8, aller d'une colonne vers la gauche retire 1 :
+//      4 rangées en haut, 4 colonnes à gauche :  4 × 8 − 4 = 28
+//      2 rangées en haut, 2 colonnes à gauche :  2 × 8 − 2 = 14
+//      1 rangée  en haut, 1 colonne  à gauche :  1 × 8 − 1 =  7
+//
+// Les masques marquent la case en haut à gauche de chaque échange :
+//
+//            k4 (28)               k2 (14)               k1 (7)
+//      8  # # # # . . . .    8  # # . . # # . .    8  # . # . # . # .
+//      7  # # # # . . . .    7  # # . . # # . .    7  . . . . . . . .
+//      6  # # # # . . . .    6  . . . . . . . .    6  # . # . # . # .
+//      5  # # # # . . . .    5  . . . . . . . .    5  . . . . . . . .
+//      4  . . . . . . . .    4  # # . . # # . .    4  # . # . # . # .
+//      3  . . . . . . . .    3  # # . . # # . .    3  . . . . . . . .
+//      2  . . . . . . . .    2  . . . . . . . .    2  # . # . # . # .
+//      1  . . . . . . . .    1  . . . . . . . .    1  . . . . . . . .
+//         a b c d e f g h       a b c d e f g h       a b c d e f g h
+//
+// L'échange lui-même (un « échange delta »). Soient H le bit d'une case marquée par le
+// masque, en haut à gauche, et B celui de sa partenaire, en bas à droite :
+//      t = k4 & (x ^ (x << 28))   x << 28 amène B sur la case de H : t y vaut H ^ B,
+//                                 c'est-à-dire 1 si les deux cases diffèrent
+//      x ^= t ^ (t >> 28)         case du haut : H ^ (H ^ B) = B
+//                                 case du bas  : B ^ (H ^ B) = H
+// Si les deux cases sont pareilles, t vaut 0 et rien ne change ; si elles diffèrent,
+// les deux bits s'inversent, ce qui revient à les échanger.
 inline uint64_t transpose(uint64_t x) {
     constexpr uint64_t k1 = 0x5500550055005500ULL, k2 = 0x3333000033330000ULL, k4 = 0x0f0f0f0f00000000ULL;
-    uint64_t t = k4 & (x ^ (x << 28));
+    uint64_t t = k4 & (x ^ (x << 28));   // 1. les blocs 4 × 4
     x ^= t ^ (t >> 28);
-    t = k2 & (x ^ (x << 14));
+    t = k2 & (x ^ (x << 14));            // 2. les blocs 2 × 2
     x ^= t ^ (t >> 14);
-    t = k1 & (x ^ (x << 7));
+    t = k1 & (x ^ (x << 7));             // 3. les cases seules
     x ^= t ^ (t >> 7);
     return x;
 }
+
 // La symétrie numéro t (0 à 7) : ses trois bits disent lesquelles des trois
 // involutions appliquer (transpose si le bit 2, puis mirror si le bit 1, puis
 // flip si le bit 0). t = 0 est l'identité ; t = 3 (mirror puis flip) est le
