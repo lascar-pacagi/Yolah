@@ -14,6 +14,11 @@
 //  15,9 s → 2,9 s). Ce fichier (avec doc/final_ybwc.cpp) contient ce solveur,
 //  commenté ligne par ligne.
 //
+//  Depuis le 12 décembre 2026, les puzzles aux POINTS de l'application passent
+//  par un solveur plus rapide encore (doc/final_points.h), qui partage son
+//  travail exactement de la façon expliquée ici. Les puzzles à cibles et à rois
+//  sont toujours résolus par celui-ci.
+//
 //  À LIRE AVANT : doc/final_solver.h. Il explique, sur la version à un seul
 //  thread (plus simple), tout ce qui ne change pas ici : le score « restant »,
 //  l'alpha-bêta fail-soft, la fenêtre gagné/nul/perdu, pourquoi pas de règle
@@ -32,12 +37,11 @@
 //                                    exact » des puzzles
 //    app/yolah_app.cpp               PuzzleCheck, puzzle_check_start,
 //                                    puzzle_lead : le verdict dans un thread à
-//                                    part, avec un budget de 10 minutes
+//                                    part, sans limite de temps
 //  Ici ne reste que la configuration de l'éditeur : pas de règle du passe,
 //  ordre « le plus rapide d'abord », force brute à ≤ 6 cases libres, partage à
-//  partir de 12 cases libres. Le thread de l'app, son chronomètre et le bouton
-//  « Arrêter » restent dans l'app ; ici, l'arrêt se demande par le drapeau
-//  `stop`.
+//  partir de 12 cases libres. Le thread de l'app et le bouton « Arrêter »
+//  restent dans l'app ; ici, l'arrêt se demande par le drapeau `stop`.
 //
 //  « Même code » veut dire : avec UN thread, ce solveur visite EXACTEMENT les
 //  mêmes nœuds que EndgameSolver, dans le même ordre ; avec plusieurs, il rend
@@ -159,7 +163,7 @@
 //  3. LES OBJECTIFS À CIBLES
 //  ---------------------------------------------------------------------------
 //  Un puzzle peut marquer des cases « cibles ». Une cible est prise par le
-//  pion qui s'y pose, une seule fois (la case est ensuite occupée, puis trou).
+//  pièce qui s'y pose, une seule fois (la case est ensuite occupée, puis trou).
 //    • Points  (le jeu normal) : gain(coup) = 1, gain(passe) = 0 ;
 //    • Collect (« plus de cibles ») : gain = 1 si le coup arrive sur une
 //      cible, 0 sinon ; la valeur est l'écart de cibles prises ;
@@ -173,18 +177,34 @@
 //    • Collect, un camp bloqué pour toujours : l'autre prend au plus les
 //      cibles de sa zone, peut-être aucune.
 //
+//  Ce que cette copie ne reprend pas (player/endgame_solver.h le décrit) :
+//    • les MURS (game/target_rules.h) : une cible peut appartenir à un camp, ou
+//      avoir un numéro d'ordre ; elle est alors un mur pour le camp qui n'a pas
+//      (ou pas encore) le droit de la prendre ;
+//    • l'objectif All (« toutes les cibles ») : le premier camp qui prend toutes
+//      les siennes gagne. Quand un camp est bloqué, ou pour savoir s'il pourrait
+//      seulement y arriver SEUL, c'est une recherche de chemin sans adversaire
+//      (lone_wins, solo_wins) ;
+//    • l'objectif Keys (« rois », game/key_rules.h) : gagne celui qui enferme un
+//      roi adverse, avec une limite de tours possible. Les rois et les tours qui
+//      restent ne se lisent pas sur le plateau : ils entrent dans la clé.
+//
 //  ---------------------------------------------------------------------------
 //  4. LE VERDICT ET LES COUPS CLÉS EN PARALLÈLE
 //  ---------------------------------------------------------------------------
 //  verify() fait comme dans doc/final_solver.h : « gagner de N » se prouve
 //  comme « gagner » quand l'adversaire a N − 1 points (ou cibles) de plus.
-//  La preuve principale utilise le solveur parallèle. Si le puzzle est
+//  (L'app pose aujourd'hui une question encore moins chère, à deux réponses
+//  seulement : « l'objectif est-il atteint ? », voir doc/final_points.h,
+//  section 6.) La preuve principale utilise le solveur parallèle. Si le puzzle est
 //  faisable et que le joueur a le trait, on cherche ensuite ses COUPS CLÉS
 //  (ceux après lesquels l'objectif reste atteint) : une preuve par coup,
 //  toutes indépendantes. Elles sont réparties sur les threads, chacun avec SON
 //  solveur à un thread et sa table, qui prend le coup suivant de la liste
 //  jusqu'à épuisement. (Si le puzzle est impossible, il n'y a aucun coup clé :
-//  on ne les cherche pas.)
+//  on ne les cherche pas.) L'app fait toujours ainsi pour les cibles ; pour les
+//  points et les rois, elle prouve les coups l'un après l'autre avec le solveur
+//  du verdict, dont la table contient déjà l'essentiel.
 //
 //  ---------------------------------------------------------------------------
 //  DEUX DÉTAILS QUI ONT COMPTÉ

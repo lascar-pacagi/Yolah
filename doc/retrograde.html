@@ -266,7 +266,7 @@ int Solver::cluster_value(uint64_t free, uint64_t pieces) {
     const Key k = canonical(free, pieces);
     if (auto it = memo.find(k); it != memo.end()) return it->second;
     ++nb_nodes;
-    if (over || (budget_left >= 0 && --budget_left < 0)) { over = true; return 0; }
+    if (over || (budget_left >= 0 && --budget_left < 0) || (stop && stop->load(std::memory_order_relaxed))) { over = true; return 0; }
     const uint64_t occupied = ~free;
     const int most = std::popcount(free);   // one move per free square at most
     int best = 0;
@@ -280,7 +280,10 @@ int Solver::cluster_value(uint64_t free, uint64_t pieces) {
         }
     }
     if (over) return 0;   // unfinished: kept nowhere
-    if (keep_full || best < most) memo.emplace(k, int8_t(best));
+    if (keep_full || best < most) {
+        if (memo.size() >= memo_limit) memo.clear();
+        memo.emplace(k, int8_t(best));
+    }
     return best;
     }();
     if (over) return 0;
@@ -455,16 +458,17 @@ __global__ void value_kernel(const K* layer, size_t n, Layers L, signed char* va
 <h2><span class="num">6</span>In the players</h2>
 <h3 id="s6-solver"><span class="num">6.1</span>The exact solver</h3>
 <div class="col">
-<p>Option <code>regions</code> of <code>EndgameSolver</code> (on in the app: “Vérifier”, the hints, the early end of the puzzles, “Solveur exact”): the leaf when nothing is contested, and one move per private cluster; a cheap test first (the squares each side can reach), the cluster solver of each thread kept between solves.</p>
+<p>Option <code>regions</code> of <code>EndgameSolver</code>: the leaf when nothing is contested, and one move per private cluster; a cheap test first (the squares each side can reach), the cluster solver of each thread kept between solves.</p>
+<p>In the application (“Vérifier”, the hints, “Solveur exact”), the puzzles for points now go one step further, with <code>PointsSolver</code>: the private clusters leave the board, and only the difference of the two reserves is kept, a credit of moves that a side can spend to wait (<code>doc/endgame_ybwc.html</code>, section 9, and <code>doc/final_points.{h,cpp}</code>). The cluster values are those of this page.</p>
 </div>
 <script type="text/x-code" data-lang="cpp" data-title="player/endgame_solver.cpp · regions_step">
-bool EndgameSolver::regions_step(Worker& w, const Yolah& yolah, Yolah::MoveList& moves, int& value) {
+int EndgameSolver::regions_step(Worker& w, const Yolah& yolah, Yolah::MoveList& moves, int alpha, int beta, int& value) {
     // First the cheap test: the free squares each side can reach (two flood
     // fills). A region one side only reaches is in its reach and not in the
     // other's: none, and there is nothing to do (the common case early on).
     const uint64_t free = yolah.free_squares();
     const uint64_t rb = reach(yolah.bitboard(Yolah::BLACK), free), rw = reach(yolah.bitboard(Yolah::WHITE), free);
-    if ((rb ^ rw) == 0) return false;
+    if ((rb ^ rw) == 0) return 0;
     const solo::Split sp = solo::split(yolah);
     const int us = yolah.current_player();
     if (sp.contested == 0) {
@@ -473,15 +477,42 @@ bool EndgameSolver::regions_step(Worker& w, const Yolah& yolah, Yolah::MoveList&
         for (int side = 0; side < 2; side++)
             for (const solo::Cluster& c : sp.priv[side]) m[side] += w.solo->value(c.free, c.pieces);
         value = m[us] - m[1 - us];
-        return true;
+        return 1;
+    }
+    int value_of[64];   // the values of our private clusters, once computed (regions_bounds)
+    bool have_values = false;
+    if (options.regions_bounds) {
+        // Our future moves: at least our reserves (nobody can touch them), at most
+        // them plus one per contested free square we reach (each move fills one);
+        // the opponent's likewise.
+        // (A private region linked to a contested one by a piece is in no cluster: its
+        // squares count with the contested ones, at most one move each.)
+        int m[2] = {0, 0};
+        uint64_t in_clusters[2] = {0, 0};
+        for (int side = 0; side < 2; side++)
+            for (size_t i = 0; i < sp.priv[side].size(); i++) {
+                const solo::Cluster& c = sp.priv[side][i];
+                const int v = w.solo->value(c.free, c.pieces);
+                if (side == us) value_of[i] = v;
+                m[side] += v;
+                in_clusters[side] |= c.free;
+            }
+        have_values = true;
+        const uint64_t reach[2] = {rb, rw};
+        const int open_us = std::popcount(reach[us] & ~in_clusters[us]), open_them = std::popcount(reach[1 - us] & ~in_clusters[1 - us]);
+        const int upper = m[us] + open_us - m[1 - us];
+        if (upper <= alpha) { value = upper; return 2; }
+        const int lower = m[us] - m[1 - us] - open_them;
+        if (lower >= beta) { value = lower; return 2; }
     }
     // One move per private cluster of the side to move: the first that keeps its
     // largest reserve (value − 1 after it). Its pieces only touch that cluster.
     Move keep[64];
     uint64_t pieces_of[64];
     int nc = 0;
-    for (const solo::Cluster& c : sp.priv[us]) {
-        const int v = w.solo->value(c.free, c.pieces);
+    for (size_t i = 0; i < sp.priv[us].size(); i++) {
+        const solo::Cluster& c = sp.priv[us][i];
+        const int v = have_values ? value_of[i] : w.solo->value(c.free, c.pieces);
         Move best = Move::none();
         for (Move m : moves) {
             const uint64_t from = uint64_t(1) << m.from_sq(), to = uint64_t(1) << m.to_sq();
@@ -491,7 +522,10 @@ bool EndgameSolver::regions_step(Worker& w, const Yolah& yolah, Yolah::MoveList&
         keep[nc] = best;
         pieces_of[nc++] = c.pieces;
     }
-    if (nc == 0) return false;
+    if (nc == 0) return 0;
+    if (options.regions_one_move)   // one kept move for all the clusters together (the first one found)
+        for (int c = 0; c < nc; c++)
+            if (keep[c] != Move::none()) { for (int d = 0; d < nc; d++) keep[d] = keep[c]; break; }
     size_t n = 0;
     for (size_t i = 0; i < moves.size(); i++) {
         const Move m = moves[i];
@@ -502,7 +536,7 @@ bool EndgameSolver::regions_step(Worker& w, const Yolah& yolah, Yolah::MoveList&
         if (!drop) moves[n++] = m;
     }
     moves.resize(n);
-    return false;
+    return 0;
 }
 </script>
 <div class="tbl wide"><table>

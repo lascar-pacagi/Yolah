@@ -4,6 +4,7 @@
 # and a plain negamax. Argument: the number of random positions (default 1000).
 set -euo pipefail
 cd "$(dirname "$0")/.."
+[ -d /opt/homebrew/include ] && export CPATH=/opt/homebrew/include   # Boost, on a Mac
 out=app/build/final_ybwc_check
 g++ -std=c++20 -O2 -march=native -Igame -Iplayer -Imisc -Idoc \
     test/final_ybwc_check.cpp doc/final_ybwc.cpp player/endgame_solver.cpp player/points_solver.cpp player/solo_region.cpp \

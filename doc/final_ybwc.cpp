@@ -145,7 +145,7 @@ void Solver::sort_from(Yolah& yolah, Yolah::MoveList& moves, int first, const Wo
 }
 
 // ── 4. La recherche ──────────────────────────────────────────────────────────
-// Faut-il s'arrêter ? Le drapeau `stop` (le bouton « Arrêter », le budget de
+// Faut-il s'arrêter ? Le drapeau `stop` (le bouton « Arrêter » de
 // l'app), ou une coupure à l'un des points de partage sous lesquels ce thread
 // travaille : on remonte la chaîne (w.sp, puis son parent, …). La chaîne est
 // courte (quelques points de partage) et chaque drapeau est sur sa propre

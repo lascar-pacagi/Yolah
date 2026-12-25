@@ -13,9 +13,9 @@ EndgameSolver::Options solver_options(const json& j) {
     EndgameSolver::Options o;
     o.pass_rule = false;
     o.tt_bits = j.value("tt bits", 22);
-    o.threads = j.value("nb threads", 1);
-    o.regions = j.value("regions", true);   // private regions as exact reserves (Points goal only)   // shared work (EndgameSolver::split); the app caps it to its cores
-    // The app's target puzzles: "goal" collect / first, "targets" a 64-bit mask (a decimal string).
+    o.threads = j.value("nb threads", 1);   // shared work (split); the app caps it to its cores
+    o.regions = j.value("regions", true);   // private regions as exact reserves (Points goal only: PointsSolver)
+    // The app's puzzles: "goal" points / collect / first / all / keys, "targets" a 64-bit mask (a decimal string).
     const std::string goal = j.value("goal", std::string("points"));
     o.goal = goal == "collect" ? EndgameGoal::Collect : goal == "first" ? EndgameGoal::First : goal == "all" ? EndgameGoal::All
            : goal == "keys" ? EndgameGoal::Keys : EndgameGoal::Points;

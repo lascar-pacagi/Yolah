@@ -111,7 +111,7 @@ struct EndgameSolverOptions {
     EndgameGoal goal = EndgameGoal::Points;
     uint64_t targets = 0;       // the target squares (Collect, First, All)
     // Their owners (the targets of BLACK, of WHITE; the others: of nobody) and their
-    // numbers (0: no order); see TargetRules. Collect and First only.
+    // numbers (0: no order); see TargetRules. The target goals only.
     uint64_t only[2] = {0, 0};
     std::array<uint8_t, 64> order{};
     // Threads of a solve (1: the plain sequential search, node for node). With
@@ -239,7 +239,6 @@ private:
         // Still has moves to hand out (under m).
         bool open() const { return !cutoff.load(std::memory_order_relaxed) && next < nb_moves; }
     };
-    // One thread of a solve: its node count, and the split point it works for.
     // lone_wins' memory: (the lone side, its pieces, the free squares) → it takes all its
     // targets or not (the walls and the targets left follow from the free squares).
     struct LoneKey {
@@ -270,6 +269,7 @@ private:
         std::unordered_map<LoneKey, bool, LoneHash> m;
         std::unordered_map<SoloKey, SoloSets, SoloHash> solo;
     };
+    // One thread of a solve: its node count, the split point it works for, its memories.
     struct alignas(64) Worker {   // a cache line each: `nodes` is written at every node
         uint64_t nodes = 0;
         SplitPoint* sp = nullptr;

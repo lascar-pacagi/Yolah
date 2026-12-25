@@ -151,12 +151,6 @@ static uint64_t reach(uint64_t pieces, uint64_t free) {
     return r;
 }
 
-// The All goal with one side alone (the other blocked for good, passing): can `side`
-// (to move in y) take all its targets? A path search with memory, no opponent. Exact cuts:
-// every target left must be within its reach (the opponent's targets are walls for good;
-// its own later steps are counted as open, they may open); one of its next step's targets
-// must be within reach now, the later steps being walls until a next one is taken (only
-// its own moves can take one). The moves landing on a target are tried first.
 // The ordered steps of `left` (the targets still to take), each reachable from the previous
 // one or from `others` (the other moving pieces, which may take it), the later steps being
 // walls meanwhile: a necessary condition (the free squares only shrink). Its first step's
@@ -272,6 +266,12 @@ bool EndgameSolver::solo_wins(Worker& w, int at, uint64_t free, int side, uint64
     return win;
 }
 
+// The All goal with one side alone (the other blocked for good, passing): can `side`
+// (to move in y) take all its targets? A path search with memory, no opponent. Exact cuts:
+// every target left must be within its reach (the opponent's targets are walls for good;
+// its own later steps are counted as open, they may open); one of its next step's targets
+// must be within reach now, the later steps being walls until a next one is taken (only
+// its own moves can take one). The moves landing on a target are tried first.
 bool EndgameSolver::lone_wins(Worker& w, const Yolah& y, int side, bool general) {
     ++w.nodes;
     if (--w.lone_left < 0 || stopped(w)) return false;

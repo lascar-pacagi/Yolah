@@ -6166,7 +6166,7 @@ int hardest_defence(const Puzzle& p, const Yolah& y, const TargetsTaken& taken, 
 // and `key`: the player's first turn, already proved (after the opponent's defence when
 // the opponent moves first). Told as "3 coups forcés sur 5 : 1/14 · 1/9 · 3/8 · 1/6
 // · 1/4, puis tout gagne" (good moves / possible moves at each turn), with the proof's
-// time. Stopped (budget, "Arrêter"): what was measured so far, marked "au moins".
+// time. Stopped ("Arrêter"): what was measured so far, marked "au moins".
 std::string puzzle_difficulty(const Puzzle& p, const Yolah& pos, TargetsTaken taken, std::vector<Move> moves, std::vector<int> key, const std::atomic_bool* stop, double proof_s, EndgameSolver* shared) {
     const TargetRules walls = puzzle_walls(p);
     const TargetRules* wp = walls_or_null(walls);

@@ -7,9 +7,9 @@
 //
 //  À QUOI SERT CE FICHIER
 //  ----------------------
-//  Ce fichier (et son compagnon doc/final_solver.cpp) contient le code qui
-//  répond au bouton « Vérifier » de l'éditeur de puzzles de l'application :
-//  un solveur EXACT de fin de partie (il cherche jusqu'à la toute fin du jeu,
+//  Ce fichier (et son compagnon doc/final_solver.cpp) contient la version la
+//  plus simple, à lire en premier, du code qui répond au bouton « Vérifier »
+//  de l'éditeur de puzzles de l'application : un solveur EXACT de fin de partie (il cherche jusqu'à la toute fin du jeu,
 //  sans aucune évaluation approchée), et la fonction qui en tire le verdict
 //  d'un puzzle : « Faisable », « Impossible » ou « Inconnu », avec les coups
 //  clés.
@@ -21,8 +21,14 @@
 //                                    joueur « Solveur exact » des puzzles
 //    app/yolah_app.cpp               PuzzleCheck et puzzle_check_start : le
 //                                    verdict, calculé dans un thread à part,
-//                                    avec un budget de temps (section
-//                                    « Puzzle verification »)
+//                                    sans limite de temps (« Arrêter » le
+//                                    coupe)
+//
+//  Depuis, le vrai solveur s'est enrichi en deux étapes, chacune avec sa copie
+//  commentée : la recherche partagée entre threads et les objectifs à cibles
+//  (doc/final_ybwc.h), puis, pour l'objectif « points » de l'application, un
+//  solveur sur un état réduit, bien plus rapide (doc/final_points.h). Celui
+//  d'ici reste la base des deux : tout ce qu'il explique y sert encore.
 //  Le solveur y a des options que l'éditeur n'utilise pas : la « règle du
 //  passe » (fausse pour les puzzles, voir plus bas), trois ordres de coups
 //  au choix, une taille de table, une limite de nœuds. Ici il ne reste que
@@ -30,16 +36,15 @@
 //  du passe, ordre « le plus rapide d'abord », force brute à ≤ 6 cases
 //  libres, et UN seul thread.
 //  Ce que cette copie ne reprend pas (voir player/endgame_solver.h) :
-//    • les objectifs à cibles (EndgameGoal : récolter des cibles, atteindre
-//      une cible en premier) : seul le gain d'un coup change ;
+//    • les autres objectifs des puzzles (EndgameGoal : cibles, rois), voir
+//      doc/final_ybwc.h, section 3 ;
 //    • la recherche sur plusieurs threads (EndgameSolver::split, « young
 //      brothers wait ») : l'éditeur prouve le verdict sur 8 threads au plus
 //      (≈ 5 fois plus vite), avec une table partagée sans verrou (clé XOR
-//      donnée), et compte les coups clés en parallèle, un solveur par
-//      thread. Avec un seul thread, le solveur du joueur visite toujours les
-//      mêmes nœuds que celui-ci.
-//  Le thread et le budget de temps restent dans l'app (ce sont de
-//  l'interface) ; ici, l'arrêt se demande par un drapeau `stop`.
+//      donnée). Avec un seul thread, EndgameSolver visite toujours les mêmes
+//      nœuds que celui-ci ;
+//    • les régions privées (option `regions`) et PointsSolver.
+//  Le thread de la vérification reste dans l'app (c'est de l'interface) ; ici, l'arrêt se demande par un drapeau `stop`.
 //
 //  « Même code » veut dire : avec les mêmes options, ce solveur visite
 //  EXACTEMENT les mêmes nœuds que EndgameSolver, dans le même ordre, et rend
@@ -150,9 +155,8 @@
 //    • Faisable : le joueur gagne contre TOUTE défense (preuve).
 //      Impossible : la meilleure défense l'en empêche (preuve).
 //      Inconnu : trop de cases libres (> MAX_FREE = 36 ici : on n'essaie même
-//      pas), ou arrêt avant la fin (bouton « Arrêter », budget de l'app).
-//      L'app a depuis relevé ces limites : 44 cases libres et 10 minutes, la
-//      preuve sur plusieurs threads (voir doc/final_ybwc.h).
+//      pas), ou arrêt avant la fin (bouton « Arrêter »). L'app essaie
+//      maintenant jusqu'à 44 cases libres, sans limite de temps.
 //    • Quand le joueur a le trait, on compte ses COUPS CLÉS : les coups après
 //      lesquels l'objectif reste atteint. Un bon puzzle n'en a souvent qu'un.
 //      (Chaque coup demande une recherche de plus ; la table, partagée,

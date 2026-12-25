@@ -12,8 +12,9 @@ so re-running it after a change keeps them exact.
 import html
 
 T = open('doc/az_gen_loop.html').read().split('\n')
-head = '\n'.join(T[:142]).replace('<title>Yolah Generations Loop</title>', '<title>Yolah Retrograde Analysis</title>')
-style_end = T[142]
+css_end = T.index('</style>')
+head = '\n'.join(T[:css_end]).replace('<title>Yolah Generations Loop</title>', '<title>Yolah Retrograde Analysis</title>')
+style_end = T[css_end]
 tail_start = next(i for i, l in enumerate(T) if l.startswith('<svg width="0" height="0"'))
 diag_start = next(i for i, l in enumerate(T) if l.startswith('/* 1.2 one generation */'))
 rer = next(i for i, l in enumerate(T) if l.startswith('const rerender'))
@@ -53,7 +54,7 @@ c_children = func(gpu, '__global__ void children_kernel(')
 c_lookup = func(gpu, '__device__ int lookup(')
 c_valuek = func(gpu, '__global__ void value_kernel(')
 c_descent = between(gpu, '        const size_t chunk = size_t(1) << 20;', '        std::printf("layer %2d')
-c_step = func(solver, 'bool EndgameSolver::regions_step(')
+c_step = func(solver, 'int EndgameSolver::regions_step(')
 c_settled = func(mcts, 'bool Search::settled(const Yolah& state) const {')
 c_harvest = func(dev, 'int MinMaxNNUE_DevPlayer::harvest(')
 
@@ -174,7 +175,8 @@ body = f'''<div class="page">
 <h2><span class="num">6</span>In the players</h2>
 <h3 id="s6-solver"><span class="num">6.1</span>The exact solver</h3>
 <div class="col">
-<p>Option <code>regions</code> of <code>EndgameSolver</code> (on in the app: “Vérifier”, the hints, the early end of the puzzles, “Solveur exact”): the leaf when nothing is contested, and one move per private cluster; a cheap test first (the squares each side can reach), the cluster solver of each thread kept between solves.</p>
+<p>Option <code>regions</code> of <code>EndgameSolver</code>: the leaf when nothing is contested, and one move per private cluster; a cheap test first (the squares each side can reach), the cluster solver of each thread kept between solves.</p>
+<p>In the application (“Vérifier”, the hints, “Solveur exact”), the puzzles for points now go one step further, with <code>PointsSolver</code>: the private clusters leave the board, and only the difference of the two reserves is kept, a credit of moves that a side can spend to wait (<code>doc/endgame_ybwc.html</code>, section 9, and <code>doc/final_points.{{h,cpp}}</code>). The cluster values are those of this page.</p>
 </div>
 {code('player/endgame_solver.cpp', 'regions_step', c_step)}
 <div class="tbl wide"><table>
