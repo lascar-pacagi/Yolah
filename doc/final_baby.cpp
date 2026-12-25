@@ -90,13 +90,26 @@ inline uint64_t symmetry(int t, uint64_t x) {
     return x;
 }
 // L'inverse de symmetry(t) : les mêmes trois étapes dans l'ordre inverse
-// (chacune est sa propre inverse). Sert à ramener le coup de la table dans le
-// repère de la vraie position (Solver::hint).
+// (chacune est sa propre inverse).
 inline uint64_t unsymmetry(int t, uint64_t x) {
     if (t & 1) x = flip_v(x);
     if (t & 2) x = mirror_h(x);
     if (t & 4) x = transpose(x);
     return x;
+}
+
+// Un coup vu dans l'image par la symétrie t, et le retour. La table range les
+// coups dans l'image qui donne la clé (la plus petite des 8) : quand la position
+// revient sous une autre de ses images, le coup est retrouvé au bon endroit. Une
+// case est un bitboard d'un seul bit : on lui applique la symétrie, puis
+// countr_zero redonne le numéro de la case.
+inline Move to_image(int t, Move m) {
+    return Move(Square(std::countr_zero(symmetry(t, uint64_t(1) << m.from_sq()))),
+                Square(std::countr_zero(symmetry(t, uint64_t(1) << m.to_sq()))));
+}
+inline Move from_image(int t, int from, int to) {
+    return Move(Square(std::countr_zero(unsymmetry(t, uint64_t(1) << from))),
+                Square(std::countr_zero(unsymmetry(t, uint64_t(1) << to))));
 }
 
 // Un brassage de 64 bits (la finale de « splitmix64 ») : deux entrées qui
@@ -206,8 +219,8 @@ uint64_t Solver::key(const State& s, int* sym_used) const {
     // les 32 bits du bas, le camp au-dessus). La clé est la plus petite des 8 :
     // deux positions symétriques l'une de l'autre ont la même clé, donc la même
     // entrée de la table.
-    // sym_used reçoit la symétrie de la plus petite : le coup rangé dans la
-    // table est écrit dans CE repère-là.
+    // sym_used reçoit la symétrie qui donne la plus petite : le coup rangé dans la
+    // table est écrit dans cette image-là (to_image, from_image).
     uint64_t best = ~0ULL;
     for (int t = 0; t < 8; t++) {
         const uint64_t k = mix(mix(mix(symmetry(t, b)) ^ symmetry(t, w)) ^ symmetry(t, free))
@@ -234,19 +247,18 @@ int Solver::search(State s, int alpha, int beta) {
     // 1. La table. Si la position est connue, son encadrement [lo, hi] peut
     //    suffire : une borne basse ≥ beta coupe, une borne haute ≤ alpha aussi,
     //    un encadrement fermé (lo == hi) est la valeur. Sinon il resserre la
-    //    fenêtre. Le coup gardé servira à ordonner les coups.
-    const uint64_t k = key(s);
-    int tt_from = -1, tt_to = -1;
+    //    fenêtre. Le coup gardé servira à ordonner les coups ; il est écrit dans
+    //    l'image qui donne la clé, on le ramène dans le repère de s.
+    int image = 0;
+    const uint64_t k = key(s, &image);
+    Move tt_move = Move::none();
     if (const Entry* e = probe(k)) {
         if (e->lo >= beta) return e->lo;
         if (e->hi <= alpha) return e->hi;
         if (e->lo == e->hi) return e->lo;
         alpha = std::max<int>(alpha, e->lo);
         beta = std::min<int>(beta, e->hi);
-        if (e->from != e->to) {
-            tt_from = e->from;
-            tt_to = e->to;
-        }
+        if (e->from != e->to) tt_move = from_image(image, e->from, e->to);
     }
     // La fenêtre de départ, pour savoir à la fin ce que le résultat prouve.
     const int alpha0 = alpha;
@@ -279,11 +291,8 @@ int Solver::search(State s, int alpha, int beta) {
     //    l'adversaire aura ensuite (moves_bb rend ses destinations, pièce par
     //    pièce, en quatre bitboards : on compte leurs bits). On essaie d'abord
     //    le coup de la table (compté −1 pour passer en tête), puis les coups
-    //    qui laissent le moins de réponses. Le coup de la table est rangé dans
-    //    le repère de la forme canonique : si la position revient sous une
-    //    autre image symétrique, ce n'est pas le même coup sur le plateau. Ce
-    //    n'est qu'une suggestion : au pire, il passe en tête à tort, la valeur
-    //    reste exacte.
+    //    qui laissent le moins de réponses. Ce n'est qu'une suggestion : s'il
+    //    passe en tête à tort, la valeur reste exacte.
     Move moves[Yolah::MAX_NB_MOVES];
     int replies[Yolah::MAX_NB_MOVES];
     int n = 0;
@@ -294,7 +303,7 @@ int Solver::search(State s, int alpha, int beta) {
             const auto [b0, b1, b2, b3] = c.moves_bb(c.current_player());
             moves[n] = m;
             replies[n] = std::popcount(b0) + std::popcount(b1) + std::popcount(b2) + std::popcount(b3);
-            if (int(m.from_sq()) == tt_from && int(m.to_sq()) == tt_to) replies[n] = -1;
+            if (m == tt_move) replies[n] = -1;
             n++;
         }
     // Un tri par insertion : peu de coups (au plus quelques dizaines), et il
@@ -342,7 +351,8 @@ int Solver::search(State s, int alpha, int beta) {
     //    sous beta, c'est une borne haute (aucun coup n'a fait mieux) ; les
     //    deux à la fois : la valeur exacte. On relit la table : la recherche
     //    des enfants a pu évincer cette position de sa case, auquel cas on
-    //    repart d'un encadrement vide [−1, 1].
+    //    repart d'un encadrement vide [−1, 1]. Le coup est rangé dans l'image qui
+    //    donne la clé.
     int lo = -1, hi = 1;
     if (const Entry* d = probe(k)) {
         lo = d->lo;
@@ -350,7 +360,7 @@ int Solver::search(State s, int alpha, int beta) {
     }
     if (best > alpha0) lo = std::max(lo, best);
     if (best < beta) hi = std::min(hi, best);
-    store(k, lo, hi, best_move, nodes - nodes0);
+    store(k, lo, hi, best_move == Move::none() ? best_move : to_image(image, best_move), nodes - nodes0);
     return best;
 }
 
@@ -371,7 +381,7 @@ int Solver::solve(const Yolah& y) {
     // recherche examinait encore tous les autres. Mesuré sur 24 positions de Baby
     // Yolah à 20 cases libres : −44 % de nœuds. Le deuxième passage profite de la
     // table remplie par le premier. Poser d'abord la question du nul ne fait pas
-    // mieux : Baby Yolah est surtout gagnant pour le camp au trait.
+    // mieux : dans les positions mesurées, le camp au trait gagne le plus souvent.
     if (search(s, 0, 1) >= 1) return 1;
     return search(s, -1, 0) >= 0 ? 0 : -1;
 }
@@ -388,21 +398,16 @@ bool Solver::at_least(const Yolah& y, int t) {
 
 Move Solver::hint(const Yolah& y) {
     // La position telle que la recherche l'a rangée : régions privées retirées,
-    // puis sa clé, qui dit aussi dans quel repère (quelle symétrie t) la table
-    // l'a vue.
+    // puis sa clé, et la symétrie t qui donne cette clé (la plus petite image).
     State s{y.bitboard(Yolah::BLACK), y.bitboard(Yolah::WHITE), y.empty_bitboard(), int(y.current_player()), 0};
     take_private_regions(s);
     int t = 0;
     const Entry* e = probe(key(s, &t));
     if (!e || e->from == e->to) return Move::none();   // pas d'entrée, ou pas de coup gardé
-    // ATTENTION : le coup de l'entrée est celui de la position rangée, que search
-    // a joué sur la vraie position… mais une position symétrique a pu écrire
-    // l'entrée. On ramène donc les deux cases par l'inverse de la symétrie. Ce
-    // n'est qu'une piste (une autre position peut partager la case de la table) :
-    // Policy::choose la vérifie.
-    const int from = std::countr_zero(unsymmetry(t, uint64_t(1) << e->from));
-    const int to = std::countr_zero(unsymmetry(t, uint64_t(1) << e->to));
-    return Move(Square(from), Square(to));
+    // Le coup est écrit dans la plus petite image : on le ramène dans le repère
+    // de y. Ce n'est qu'une piste (la recherche a pu s'arrêter sur ce coup pour
+    // une autre question que celle qu'on pose) : Policy::choose la vérifie.
+    return from_image(t, e->from, e->to);
 }
 
 // -----------------------------------------------------------------------------
@@ -581,7 +586,7 @@ Move Policy::choose(const Yolah& y, int t) {
     for (Move m : l) {
         Yolah c = y;
         c.play(m);
-        const auto [b0, b1, b2, b3] = c.moves_bb(c.current_player());   // les réponses, par paquets de directions
+        const auto [b0, b1, b2, b3] = c.moves_bb(c.current_player());   // les réponses, un bitboard par pièce
         cand.push_back({m == h ? -1 : std::popcount(b0) + std::popcount(b1) + std::popcount(b2) + std::popcount(b3), m});
     }
     // stable_sort : à égalité, l'ordre du générateur de coups (le même que le vrai

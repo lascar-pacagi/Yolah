@@ -4,6 +4,7 @@
 # combination. Argument: positions per size (default 20).
 set -euo pipefail
 cd "$(dirname "$0")/.."
+[ -d /opt/homebrew/include ] && export CPATH=/opt/homebrew/include   # Boost, on a Mac
 out=app/build/final_baby_check
 g++ -std=c++20 -O2 -march=native -Igame -Iplayer -Imisc -Idoc \
     test/final_baby_check.cpp doc/final_baby.cpp doc/final_retro.cpp player/normal_play_solver.cpp player/solo_region.cpp \

@@ -46,6 +46,13 @@ inline uint64_t unsym(int t, uint64_t x) {
     if (t & 4) x = transpose(x);
     return x;
 }
+// A move seen in the image by sym(t), and back.
+inline Move to_image(int t, Move m) {
+    return Move(Square(std::countr_zero(sym(t, uint64_t(1) << m.from_sq()))), Square(std::countr_zero(sym(t, uint64_t(1) << m.to_sq()))));
+}
+inline Move from_image(int t, int from, int to) {
+    return Move(Square(std::countr_zero(unsym(t, uint64_t(1) << from))), Square(std::countr_zero(unsym(t, uint64_t(1) << to))));
+}
 inline uint64_t mix(uint64_t x) {   // splitmix64's finaliser
     x ^= x >> 30; x *= 0xbf58476d1ce4e5b9ULL;
     x ^= x >> 27; x *= 0x94d049bb133111ebULL;
@@ -126,15 +133,16 @@ uint64_t NormalPlaySolver::key(const State& s, int* sym_used) const {
 int NormalPlaySolver::search(State s, int alpha, int beta) {
     const uint64_t nodes0 = nodes++;
     reduce(s);
-    const uint64_t k = key(s);
-    int tt_from = -1, tt_to = -1;
+    int image = 0;   // the symmetry that gives the key: the entry's move is written in that image
+    const uint64_t k = key(s, &image);
+    Move tt_move = Move::none();
     if (const Entry* e = probe(k)) {
         if (e->lo >= beta) return e->lo;
         if (e->hi <= alpha) return e->hi;
         if (e->lo == e->hi) return e->lo;
         alpha = std::max<int>(alpha, e->lo);
         beta = std::min<int>(beta, e->hi);
-        if (e->from != e->to) { tt_from = e->from; tt_to = e->to; }
+        if (e->from != e->to) tt_move = from_image(image, e->from, e->to);
     }
     const int alpha0 = alpha;
     Yolah y;
@@ -150,9 +158,7 @@ int NormalPlaySolver::search(State s, int alpha, int beta) {
         const bool white_moves = !(mw.size() == 1 && mw[0] == Move::none()) || s.credit < 0;
         return white_moves ? -1 : 0;                          // Black blocked: a White win, or both: a draw
     }
-    // the moves: the table's first (it is stored in the canonical frame: the same
-    // position may come back in another symmetric image, so it is a hint only), then
-    // the fewest replies for the opponent first
+    // the moves: the table's first, then the fewest replies for the opponent first
     Move moves[Yolah::MAX_NB_MOVES];
     int replies[Yolah::MAX_NB_MOVES];
     int n = 0;
@@ -163,7 +169,7 @@ int NormalPlaySolver::search(State s, int alpha, int beta) {
             const auto [b0, b1, b2, b3] = c.moves_bb(c.current_player());
             moves[n] = m;
             replies[n] = std::popcount(b0) + std::popcount(b1) + std::popcount(b2) + std::popcount(b3);
-            if (int(m.from_sq()) == tt_from && int(m.to_sq()) == tt_to) replies[n] = -1;
+            if (m == tt_move) replies[n] = -1;
             n++;
         }
     for (int i = 1; i < n; i++)   // insertion sort by replies
@@ -198,7 +204,7 @@ int NormalPlaySolver::search(State s, int alpha, int beta) {
     if (const Entry* d = probe(k)) { lo = d->lo; hi = d->hi; }
     if (best > alpha0) lo = std::max(lo, best);
     if (best < beta) hi = std::min(hi, best);
-    store(k, lo, hi, best_move, nodes - nodes0);
+    store(k, lo, hi, best_move == Move::none() ? best_move : to_image(image, best_move), nodes - nodes0);
     return best;
 }
 
@@ -227,7 +233,5 @@ Move NormalPlaySolver::hint(const Yolah& y) {
     int t = 0;
     const Entry* e = probe(key(s, &t));
     if (!e || e->from == e->to) return Move::none();
-    const int from = std::countr_zero(unsym(t, uint64_t(1) << e->from));
-    const int to = std::countr_zero(unsym(t, uint64_t(1) << e->to));
-    return Move(Square(from), Square(to));
+    return from_image(t, e->from, e->to);
 }

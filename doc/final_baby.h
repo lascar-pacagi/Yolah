@@ -135,12 +135,13 @@
 //  Pas besoin d'attendre tout : dès qu'une réponse blanche GAGNE, le coup noir
 //  est perdu ; dès qu'un coup noir GAGNE, le départ est gagné pour Noir.
 //
-//  Mesures locales (2026-12-03, un cœur) : 6 millions de nœuds en médiane à 20
-//  cases libres, 230 millions à 22, environ ×6 par case libre : de l'ordre de
-//  10^10 nœuds par tâche à 26 cases libres. Sur le cluster, la première vague
-//  a montré des tâches nettement plus longues que l'heure espérée : les
-//  positions juste après l'ouverture sont les plus dures. Mesuré sur 277 tâches
-//  (21 décembre 2026) : 66 heures en médiane, 182 pour la plus longue.
+//  Mesures locales (2026-12-03, un cœur) : 17 millions de nœuds en médiane à 20
+//  cases libres, 230 millions à 22, et environ ×3,6 par case libre entre 14 et
+//  22 : de l'ordre de 4 × 10^10 nœuds par tâche à 26 cases libres, quelques
+//  heures. Sur le cluster, les tâches sont nettement plus longues : les
+//  positions juste après l'ouverture sont les plus dures. Mesuré sur 153 tâches
+//  (9 décembre 2026) : 2 × 10^11 nœuds en médiane ; sur 277 tâches (21
+//  décembre) : 66 heures en médiane, 182 pour la plus longue.
 // =============================================================================
 
 #include "game.h"
@@ -246,11 +247,29 @@ Combined combine(const Tree& t, const std::vector<int>& values);
 // solveur trouve le coup en direct, en une fraction de seconde. Les positions
 // où un camp est bloqué ne sont pas gardées : la fin y est décidée quoi qu'on
 // joue.
-// Le suivi des erreurs (track_max) : dans une ligne nulle, une réponse de
-// l'adversaire peut être une erreur qui donne le gain à S. Après chaque réponse,
-// à au plus track_max cases libres, une question oui / non le dit ; S joue alors
-// pour le gain à partir de là. Au-dessus, la question coûterait une recherche
-// entière là où la preuve n'est pas allée : S garde la valeur qu'il avait.
+//
+// Le suivi des erreurs (track_max). Prenons une position nulle : bien jouée des
+// deux côtés, personne ne gagne. S la joue en visant le nul (t = 0). Mais
+// l'adversaire peut se tromper : après son mauvais coup, S peut GAGNER.
+//   • Sans suivi, S ne le remarque pas. Il continue de choisir des coups qui
+//     gardent « au moins le nul », et peut laisser passer le gain.
+//   • Avec suivi, après chaque réponse de l'adversaire, on pose au solveur la
+//     question « S gagne-t-il maintenant ? » (at_least(c, 1)). Si oui, la
+//     réponse était une erreur : à partir de là, S vise le gain (t = 1), et tous
+//     les coups gardés dans cette branche sont des coups gagnants.
+// Quand S vise déjà le gain, il n'y a rien à suivre : il ne peut pas avoir mieux.
+//
+// Pourquoi une limite ? La question peut coûter cher. Pour prouver le nul, la
+// résolution a seulement montré que S tient au moins le nul après chaque réponse ;
+// elle n'a pas cherché s'il pouvait gagner. La table ne connaît donc pas la
+// réponse : il faut une nouvelle recherche, d'autant plus longue qu'il reste de
+// cases libres (environ ×3,6 par case). On ne pose donc la question que s'il
+// reste au plus track_max cases libres (22 sur le cluster, pour les tâches que le
+// programme jouera ; 0 : jamais). Au-dessus, S continue de viser le nul, même si
+// l'adversaire vient de se tromper. Ce qu'on perd alors : peut-être un gain,
+// jamais le nul ; et si le gain existe encore quand on passe sous la limite, la
+// question posée après la réponse suivante le retrouve.
+//
 // Le fichier : un enregistrement de 28 octets par position de S (les bitboards
 // des Noirs, des Blancs et des trous, 3 × 8 octets ; le camp au trait ; les
 // cases de départ et d'arrivée du coup ; la valeur que S vise, +1 ou 0).
