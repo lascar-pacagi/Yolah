@@ -253,16 +253,38 @@ Solver::Solver(int tt_bits) {
     // vraies valeurs sont entre −1 et 1), pas de coup. Une vraie position dont
     // la clé vaudrait 0 serait prise pour vide : une chance sur 2^64.
     table.assign(size_t(1) << tt_bits, Entry{0, -2, 2, 0, 0, 0});
-    // Les cases vont par deux entrées voisines : on efface le bit 0 de l'indice,
-    // la clé désigne la case, la case a deux places (indices pair et impair).
+    // L'allocation ne sait rien des cases de deux entrées : c'est un tableau
+    // ordinaire de 2^tt_bits entrées, soit 2^(tt_bits − 1) cases. Le regroupement par
+    // deux n'existe que dans la façon de calculer l'indice, donc dans mask :
+    //      table.size() − 1    tous les indices possibles (8 entrées : 7 = 111)
+    //      & ~1                on efface le bit 0 : il ne reste que les pairs (110)
+    // probe et store lisent alors l'entrée d'indice pair et la suivante. On ne sort
+    // jamais du tableau : sa taille est paire (tt_bits ≥ 1), le plus grand indice
+    // pair est donc table.size() − 2, et le suivant est la dernière entrée.
     mask = (table.size() - 1) & ~uint64_t(1);
 }
 
 // La position de clé k dans la table : dans l'une des deux places de sa case, ou
 // absente (nullptr).
+//
+// La table est un seul long tableau, dont les entrées vont deux par deux. Avec 8
+// entrées (mask = 6, en binaire 110) :
+//
+//      entrée      0   1 | 2   3 | 4   5 | 6   7
+//      case          0   |   1   |   2   |   3
+//
+// Soit une clé qui finit par …101. k & mask garde …10 et met le dernier bit à 0 : 100,
+// soit 4, toujours un indice pair, celui de la première entrée d'une case. b est un
+// pointeur sur cette entrée, et les indices se comptent à partir de lui :
+//      b[0]  est  table[4]    la première place de la case (la recherche la plus chère)
+//      b[1]  est  table[5]    la seconde, juste après (la plus récente)
+// Beaucoup de positions partagent la même case : on compare donc la clé entière,
+// rangée dans l'entrée, pour savoir si l'une des deux est bien la nôtre.
 Solver::Entry* Solver::probe(uint64_t k) {
     Entry* b = &table[k & mask];
-    return b[0].key == k ? &b[0] : b[1].key == k ? &b[1] : nullptr;
+    return b[0].key == k ? &b[0]     // la première place
+         : b[1].key == k ? &b[1]     // la seconde
+         : nullptr;                  // ni l'une ni l'autre : position absente
 }
 
 // Ranger ce qu'on sait de la position k. Si elle est déjà dans la case, on met sa
