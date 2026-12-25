@@ -44,6 +44,14 @@ L'application fonctionne sous Windows, macOS et Linux. Vous pouvez jouer contre 
 
 ***
 
+## Comment Yolah est fait
+
+Pascal Garcia est l'auteur de Yolah : le jeu, le livre, les joueurs artificiels et l'application. Le projet commence en mars 2024. Depuis mai 2026, nous travaillons avec des assistants : Claude écrit une grande partie du code et de la documentation avec nous, Gemini et GPT les relisent et proposent des idées.
+
+Nous écrivons le livre en français (plus facile pour nous) et nous demandons à des assistants de le traduire en anglais. Les encarts interactifs de la version HTML du livre sont aussi réalisés avec leur aide.
+
+***
+
 ## Participer
 
-Si vous trouvez un bug, ou si vous inventez des puzzles (nous sommes vraiment preneurs !), [vous pouvez nous les envoyer ici](contribute.qmd).
+Si vous trouvez un bug, ou si vous inventez des puzzles (nous sommes vraiment preneurs !), [vous pouvez nous les envoyer ici](contribute.qmd).

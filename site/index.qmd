@@ -44,6 +44,14 @@ The application runs on Windows, macOS and Linux. You can play against fourteen 
 
 ***
 
+## How Yolah is made
+
+Pascal Garcia is the author of Yolah: the game, the book, the artificial players and the application. The project starts in March 2024. Since May 2026, we have been working with AI assistants: Claude writes a large part of the code and documentation with us, Gemini and GPT review them and suggest ideas.
+
+We write the book in French (easier for us) and ask AI assistants to translate it into English. The interactive boxes in the HTML version of the book are also made with their help.
+
+***
+
 ## Take part
 
 If you find a bug, or if you invent puzzles (we would really love them!), [you can send them to us here](contribute.qmd).

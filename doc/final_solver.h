@@ -24,11 +24,12 @@
 //                                    sans limite de temps (« Arrêter » le
 //                                    coupe)
 //
-//  Depuis, le vrai solveur s'est enrichi en deux étapes, chacune avec sa copie
+//  Depuis, le vrai solveur s'est enrichi en trois étapes, chacune avec sa copie
 //  commentée : la recherche partagée entre threads et les objectifs à cibles
-//  (doc/final_ybwc.h), puis, pour l'objectif « points » de l'application, un
+//  (doc/final_ybwc.h), puis les murs, « toutes les cibles » et les rois
+//  (doc/final_goals.h), puis, pour l'objectif « points » de l'application, un
 //  solveur sur un état réduit, bien plus rapide (doc/final_points.h). Celui
-//  d'ici reste la base des deux : tout ce qu'il explique y sert encore.
+//  d'ici reste la base des trois : tout ce qu'il explique y sert encore.
 //  Le solveur y a des options que l'éditeur n'utilise pas : la « règle du
 //  passe » (fausse pour les puzzles, voir plus bas), trois ordres de coups
 //  au choix, une taille de table, une limite de nœuds. Ici il ne reste que
@@ -37,7 +38,7 @@
 //  libres, et UN seul thread.
 //  Ce que cette copie ne reprend pas (voir player/endgame_solver.h) :
 //    • les autres objectifs des puzzles (EndgameGoal : cibles, rois), voir
-//      doc/final_ybwc.h, section 3 ;
+//      doc/final_goals.h ;
 //    • la recherche sur plusieurs threads (EndgameSolver::split, « young
 //      brothers wait ») : l'éditeur prouve le verdict sur 8 threads au plus
 //      (≈ 5 fois plus vite), avec une table partagée sans verrou (clé XOR

@@ -177,7 +177,7 @@
 //    • Collect, un camp bloqué pour toujours : l'autre prend au plus les
 //      cibles de sa zone, peut-être aucune.
 //
-//  Ce que cette copie ne reprend pas (player/endgame_solver.h le décrit) :
+//  Ce que cette copie ne reprend pas (doc/final_goals.h l'explique, à un thread) :
 //    • les MURS (game/target_rules.h) : une cible peut appartenir à un camp, ou
 //      avoir un numéro d'ordre ; elle est alors un mur pour le camp qui n'a pas
 //      (ou pas encore) le droit de la prendre ;
