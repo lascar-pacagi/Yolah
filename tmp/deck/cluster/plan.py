@@ -13,6 +13,7 @@
     python3 cluster/plan.py d        (after a and b) tournaments of decks at three budgets
     python3 cluster/plan.py prices   (after a and b) the prices, cluster/prices.tsv
     python3 cluster/plan.py pilot    the pilot of the duels: each change of the AI alone, against the current AI
+    python3 cluster/plan.py ai2      mctsgemini corrected (mctsgemini2) against mctsgemini, 20 000 iterations a move
     python3 cluster/plan.py m        duels with the MCTS: every pair of cards, one card each, visible and hidden hands
 
 All use the network of dev, the cards searched in the whole tree (card plies = depth),
@@ -529,6 +530,30 @@ def phase_ai():
                  for a, b in AI_MATCHES])
 
 
+# mctsgemini plays its cards too early. mctsgemini2 corrects it: is it stronger at the 20 000 iterations
+# that measure the cards, and with which least part of its search for them (share)? With share=0.5
+# only its other two corrections are left. Matches by parts (label "A_vs_B#part"), each on its own
+# random hands of 2 to 5 cards, the same for every match; the Rois 78 and 79 left out (removed from the game).
+AI2_OLD, AI2_NEW = "mctsgemini,it=20000", "mctsgemini2,it=20000"
+AI2_MATCHES = [(AI2_NEW, AI2_OLD),
+               (AI2_NEW + ",share=0.05", AI2_OLD),
+               (AI2_NEW + ",share=0.3", AI2_OLD),
+               (AI2_NEW + ",share=0.5", AI2_OLD),
+               (AI2_NEW + ",share=0.05", AI2_NEW),
+               (AI2_NEW + ",share=0.3", AI2_NEW)]
+AI2_PARTS, AI2_HANDS = 4, 125        # 4 × 125 hands × 2 colours = 1000 games a match
+AI2_SEED = 950001
+
+
+def phase_ai2():
+    rng = random.Random(11)
+    pool = [c for c in sorted(cards()) if c not in (78, 79)]
+    parts = [";".join(",".join(map(str, sorted(rng.sample(pool, rng.randint(2, 5))))) for _ in range(AI2_HANDS))
+             for _ in range(AI2_PARTS)]
+    write("ai2", [(f"{a}_vs_{b}#{k}", f"match --ai-a {a} --ai-b {b} --hands {hands} --n 1 --seed {AI2_SEED + 1000 * k} --mcts-mem 128 --split-tie 1")
+                  for a, b in AI2_MATCHES for k, hands in enumerate(parts)])
+
+
 # The strength of the cards: random visible hands of 2 to 5 cards, the same MCTS on both sides
 # (cluster/strength.py fits the strengths). It plays its simulations to the end, cards included, and
 # holds no opinion on the cards: their value shows in the results only. A fixed number of
@@ -550,7 +575,7 @@ if __name__ == "__main__":
             for c in sorted(p):
                 f.write(f"{c}\t{names[c]}\t{p[c]}\n")
         print(open(os.path.join(HERE, "prices.tsv")).read())
-    elif what in ("a", "ar", "tp", "tpb", "b", "b2", "b3", "c", "d", "pilot", "m", "m2", "ai", "decks"):
+    elif what in ("a", "ar", "tp", "tpb", "b", "b2", "b3", "c", "d", "pilot", "m", "m2", "ai", "ai2", "decks"):
         globals()["phase_" + what]()
     else:
         print(__doc__)

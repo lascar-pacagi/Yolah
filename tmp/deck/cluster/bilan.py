@@ -360,3 +360,39 @@ if os.path.exists(os.path.join(plan.MAN, "ai.tsv")):
         print("|---" * (len(ks) + 1) + "|")
         for c in dict.fromkeys(plan.ai_hands()):
             print(f"| {' + '.join(nm(int(x)) for x in c.split(',')) if c != '0' else '0 (sans carte)'} | " + " | ".join(f"{per[k][c]:.0f}" if c in per[k] else "" for k in ks) + " |")
+
+if os.path.exists(os.path.join(plan.MAN, "ai2.tsv")):
+    import math
+    print("\n## mctsgemini corrigé (mctsgemini2) contre mctsgemini, 20 000 itérations par coup\n")
+    print("A % : points de A (demi-point par nul), ± IC 95 % (par main, les deux couleurs ensemble). Coup médian : quand A et B jouent leurs cartes. "
+          "share : la part minimale de la recherche donnée aux cartes (mctsgemini2 : 0,15 par défaut).\n")
+    print("| A | B | parties | A % | Elo de A | 2 cartes | 3 | 4 | 5 | coup médian A / B | ms A / B |")
+    print("|---|---|---|---|---|---|---|---|---|---|---|")
+    matches = {}                    # match: the games of its finished parts
+    for l in open(os.path.join(plan.MAN, "ai2.tsv")):
+        i, label, _ = l.rstrip("\n").split("\t")
+        rows = matches.setdefault(label.split("#")[0], [])
+        t, g = (os.path.join(plan.RES, "ai2", i + e) for e in (".txt", ".games"))
+        if os.path.exists(t) and "# STATUS=OK" in open(t).read():
+            rows += [x.rstrip("\n").split("\t") for x in open(g)]
+    for label, rows in matches.items():
+        a, b = (x.replace(",it=20000", "") for x in label.split("_vs_"))
+        if not rows:
+            print(f"| {a} | {b} | en attente | | | | | | | | |")
+            continue
+        op, size, when, ms = {}, {}, {True: [], False: []}, [0, 0, 0, 0]
+        for hand, seed, colour, res, _, _, _, cards, ma, ta, _, _, mb, tb, _, _ in rows:
+            op.setdefault((hand, seed), []).append(float(res))
+            size.setdefault(hand.count(",") + 1, []).append(float(res))
+            for p in cards.split(";"):          # "side:card@ply", side 0 for Black
+                if "@" in p:
+                    when[(p[0] == "0") == (colour == "B")].append(int(p.split("@")[1].split(":")[0]))
+            ms = [x + float(y) for x, y in zip(ms, (ma, ta, mb, tb))]
+        x = [sum(v) / len(v) for v in op.values()]
+        m = sum(x) / len(x)
+        ci = 1.96 * math.sqrt(sum((v - m) ** 2 for v in x) / max(1, len(x) - 1) / len(x))
+        elo = f"{400 * math.log10(m / (1 - m)):+.0f}" if 0 < m < 1 else ""
+        med = [sorted(v)[len(v) // 2] if v else "" for v in (when[True], when[False])]
+        print(f"| {a} | {b} | {len(rows)} | {100 * m:.1f} ± {100 * ci:.1f} | {elo} | "
+              + " | ".join(f"{100 * sum(size[k]) / len(size[k]):.0f}" if k in size else "" for k in range(2, 6))
+              + f" | {med[0]} / {med[1]} | {ms[1] / ms[0]:.0f} / {ms[3] / ms[2]:.0f} |")

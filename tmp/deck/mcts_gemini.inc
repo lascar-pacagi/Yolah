@@ -744,7 +744,8 @@ size_t pick_card_child(const St& s, const std::vector<Child>& ch, bool from_lazy
     return 0;
 }
 
-double playout_gem(St s, WorkBuf& wb, bool with_cards, float guide, std::mt19937_64& rng) {
+// wait (mctsgemini2): a side under an Embargo keeps its cards while the Embargo ends before the game.
+double playout_gem(St s, WorkBuf& wb, bool with_cards, float guide, std::mt19937_64& rng, bool wait = false) {
     static const Hist none;
     auto draw = [&](size_t n) { return size_t(rng() % n); };
     const Hand cmask = counter_mask();
@@ -757,6 +758,10 @@ double playout_gem(St s, WorkBuf& wb, bool with_cards, float guide, std::mt19937
         int pick = 0;
         bool done = false;
         if (may) {
+            // the moves the side still has, about: the last squares are rarely all played
+            int rem = std::max(1, (free_count(s) - 8) / 2);
+            // a card played under an Embargo costs 2 points or a turn: only Libération, which lifts it
+            bool hold = wait && s.emb_turns[side] && rem > int(s.emb_turns[side]);
             int ctrs[NB_CARDS], nc = 0;
             int norms[NB_CARDS], nn = 0;
             Hand my_hand = s.hand[side];
@@ -772,7 +777,7 @@ double playout_gem(St s, WorkBuf& wb, bool with_cards, float guide, std::mt19937
             }
             for (Hand hh = my_hand; hh; hh &= hh - 1) {
                 int c = hctz(hh);
-                if (is_blindage(c) || permanent_objective(c)) continue;
+                if (is_blindage(c) || permanent_objective(c) || (hold && c != LIBERATION)) continue;
                 if (is_counter(c)) {
                     // LIBERATION and SABOTAGE do NOT require s.lastcard[opp]
                     bool trig = (c == LIBERATION || c == SABOTAGE) ? true : (s.lastcard[opp] != 0);
@@ -787,8 +792,9 @@ double playout_gem(St s, WorkBuf& wb, bool with_cards, float guide, std::mt19937
             if (nc && (rng() & 1)) {
                 pick = ctrs[draw(size_t(nc))];
             } else if (nn) {
-                int rem = std::max(1, (free_count(s) - 8) / 2);
-                if (draw(size_t(rem + 1)) < size_t(nn)) pick = norms[draw(size_t(nn))];
+                // every card played is followed by a turn without one: nn cards take nn − 1 moves more
+                int slots = wait ? std::max(1, rem - (nn - 1)) : rem;
+                if (draw(size_t(slots + 1)) < size_t(nn)) pick = norms[draw(size_t(nn))];
             }
         }
         if (pick) {
@@ -944,6 +950,8 @@ Child mcts_gemini(const St& real, const St& pub, const Hist& game, std::mt19937_
     const int its = !ME ? RULES.mcts : ME->it ? ME->it : INT_MAX;
     const bool with_cards = !ME || ME->cards != 0;
     const float guide = ME ? float(ME->g) : 1.0f;
+    const bool corrected = ME && ME->gemini == 2;
+    const float share = ME ? float(ME->share) : 0.5f;
     const double puct = ME ? ME->puct : 0.7;
     const double explore = ME ? ME->c : RULES.mcts_c;
     const bool timed = ME && ME->ms > 0;
@@ -977,13 +985,17 @@ Child mcts_gemini(const St& real, const St& pub, const Hist& game, std::mt19937_
             size_t m0 = keys.size();
             int chosen0 = 0;
             if (m0 > 1) {
-                // 1/2 for none, 1/2 shared equally by the playable cards (a Joker's part: by the
-                // cards it can copy)
+                // The cards' part of the prior, shared equally by the playable cards (a Joker's part:
+                // by the cards it can copy); the rest for none. With `share` = 1/2 (mctsgemini), half.
+                // Below (mctsgemini2), the number of cards over the moves left, between `share` and
+                // 1/2: early in the game the search goes to the slides, and the cards wait.
                 int copies[NB_CARDS] = {}, n_cards = 0;
                 for (size_t q = 1; q < m0; q++) n_cards += !copies[keys[q] / 256]++;
                 pr.resize(m0);
-                pr[0] = 0.5f;
-                for (size_t q = 1; q < m0; q++) pr[q] = 0.5f / float(n_cards * copies[keys[q] / 256]);
+                float moves = float(std::max(1, (free_count(s) - 8) / 2));
+                float of_cards = std::clamp(float(n_cards) / (moves + 1), share, 0.5f);
+                pr[0] = 1 - of_cards;
+                for (size_t q = 1; q < m0; q++) pr[q] = of_cards / float(n_cards * copies[keys[q] / 256]);
                 const GNode& me = T[cur];
                 double mean = 0.5;
                 if (cur == 0) {
@@ -1150,7 +1162,7 @@ Child mcts_gemini(const St& real, const St& pub, const Hist& game, std::mt19937_
             s = e->ch[lo].s;
         }
 
-        double r = terminal(s) ? result_black(s) : playout_gem(s, wb, with_cards, guide, rng);
+        double r = terminal(s) ? result_black(s) : playout_gem(s, wb, with_cards, guide, rng, corrected);
         for (size_t k = 1; k < path.size(); k++) {
             GNode& x = T[path[k]];
             x.n++;
@@ -1180,7 +1192,7 @@ Child mcts_gemini(const St& real, const St& pub, const Hist& game, std::mt19937_
         return best;
     };
 
-    int b0 = pick_root_child(0, true);
+    int b0 = pick_root_child(0, !corrected);
     if (b0 < 0) return root_ch[0];
     int key0 = T[b0].v;
     std::vector<int> chosen_vals;
