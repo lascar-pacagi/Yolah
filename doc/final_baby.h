@@ -281,9 +281,20 @@ struct Policy {
     uint64_t records = 0, checks = 0, tracks = 0, raised = 0;   // compteurs (le journal)
     std::unordered_set<uint64_t> seen;   // les positions déjà développées (l'arbre a des transpositions)
 
-    // Les politiques de la valeur v de y pour Noir (Noir au trait en y) : celle
-    // du gagnant, ou les deux pour un nul. false : un bogue (aucun coup ne garde
-    // la valeur que la résolution a donnée).
+    // Écrit dans le fichier la ou les politiques de la position y.
+    //   y : la position d'une tâche, déjà résolue ; c'est à Noir de jouer.
+    //   v : sa valeur, celle que solve(y) vient de rendre, vue de Noir.
+    // Selon v, on écrit :
+    //   v = +1 (Noir gagne)  : la politique de Noir, comment gagner ;
+    //   v = −1 (Blanc gagne) : la politique de Blanc, comment gagner ;
+    //   v =  0 (nul)         : les deux, comment Noir tient le nul, puis comment
+    //                          Blanc le tient.
+    // Pour un gain, le perdant n'a pas de politique : quoi qu'il joue, il perd.
+    // Rend true si tout s'est bien passé. Rend false si, à une position du camp S,
+    // aucun coup ne garde la valeur promise. C'est impossible si le programme est
+    // juste : une position gagnée a toujours au moins un coup qui reste gagnant,
+    // une position nulle au moins un coup qui tient le nul. false signale donc une
+    // erreur de programmation, pas une situation du jeu.
     bool run(const Yolah& y, int v);
 
 private:
