@@ -204,6 +204,29 @@ public:
     }
 
     // -------------------------------------------------------------------------
+    //  CE QUE LA SCÈNE DEMANDE DE MONTRER
+    // -------------------------------------------------------------------------
+    // La position dit où sont les pièces, mais pas à quoi elles ressemblent, ni s'il faut
+    // montrer un indice. La scène (scene_game, 01_boucle.cpp) remplit un `Look` à chaque
+    // image et le donne à `draw`. Le plateau n'a ainsi rien à savoir des réglages, des
+    // puzzles ou de l'analyse : la partie, le tutoriel et l'éditeur s'en servent tous.
+    // [0] est pour les Noirs, [1] pour les Blancs. Extrait :
+    struct Look {
+        const SpriteDef* sprite[2] = {nullptr, nullptr};   // la figurine de chaque camp…
+        std::vector<const SpriteDef*> units[2];            // … ou une par pièce, si le jeu de figurines en prévoit plusieurs
+        bool halo[2] = {false, false};                     // un halo autour des pièces de ce camp
+        std::string hole_style = "pit";                    // l'aspect des trous
+        bool coords = true;                                // écrire a…h et 1…8 autour du plateau
+        std::optional<Move> hint;                          // la flèche de l'indice (rien : pas d'indice)
+        std::string hint_label;                            // le texte à côté (« 62 % »)
+        std::vector<Move> pv;                              // la suite de coups prévue par l'analyse, en flèches pâles
+        bool human_turn = false;                           // à un humain de jouer : montrer ses coups possibles
+        int winner = -1;                                   // le camp qui a gagné : ses pièces font la fête (-1 : personne)
+        std::function<void()> under_pieces;                // une fonction de la scène, appelée juste avant de dessiner les pièces
+        // … (le camp gelé, les cases et décors d'un puzzle, ce que voit le réseau du joueur intuitif)
+    };
+
+    // -------------------------------------------------------------------------
     //  LE DESSIN : l'ordre est la profondeur
     // -------------------------------------------------------------------------
     // Pas de tampon de profondeur en 2D : ce qui est dessiné après recouvre ce
@@ -229,7 +252,7 @@ public:
             int k = sq >= 0 && unit[sq] >= 0 ? unit[sq] : 0;
             return *u[size_t(k) % u.size()];
         };
-        // [Le cadre : une ombre floue dessous, puis un dessin de l'atelier découpé
+        // [Le cadre : une ombre floue dessous, puis le dessin du cadre découpé
         //  en 3 × 3 (les coins gardent leur taille, les bords s'étirent), ou deux
         //  cadres arrondis aux couleurs du thème.]
 

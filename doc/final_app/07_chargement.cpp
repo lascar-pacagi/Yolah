@@ -50,6 +50,38 @@
 
 
 // -----------------------------------------------------------------------------
+//  0. UNE PLANCHE EN MÉMOIRE
+// -----------------------------------------------------------------------------
+// Un `Art` est un dessin animé de app/assets/art. Ses images sont rangées dans UN seul
+// PNG, la « planche » : une ligne par animation, une colonne par image.
+//
+//      idle      □ □ □ □ □ □ …     (au repos)
+//      move      □ □ □ …           (pendant un déplacement)
+//      blocked   □ □ □ □ …         (ne peut plus bouger)
+//      win       □ □ □ □ □ …       (la partie est gagnée)
+//
+// Afficher une image de l'animation, c'est copier à l'écran le bon carré de la planche.
+// Extrait de la structure :
+struct Art {
+    std::string id, name = "Nouveau dessin", kind = "piece";   // kind : pièce, case, trou, cadre ou décor
+    int size = 32;                        // le côté d'une image, en pixels
+    std::vector<ArtAnim> anims;           // les animations : nom, images par seconde, en boucle ou non
+    SDL_Texture* tex = nullptr;           // la planche sur la carte graphique (nullptr : pas chargée)
+    std::vector<SDL_Texture*> levels;   // la même, réduite de moitié 1, 2, … fois : pour dessiner petit sans scintiller
+    bool lazy = false;                    // figurine rendue : ses pixels restent sur le disque, lus seulement au besoin
+    size_t bytes = 0;                     // sa taille sur la carte graphique, pour respecter le budget
+    double used = 0, shown_at = 0; // quand elle a été dessinée la dernière fois ; quand elle est arrivée
+    bool loading = false, failed = false; // demandée, pas encore là ; illisible
+    bool wanted = false;                  // on a voulu la dessiner avant son arrivée : elle apparaîtra en fondu
+    bool ready();                         // peut-on la dessiner ? Sinon, la demande (plus bas)
+    float fade() const;                   // son opacité, de 0 à 1
+    void drop_textures();                 // la retire de la carte graphique
+    // …
+};
+// `find_art("fig_human")` retrouve un Art par son nom dans la table de tous les dessins.
+
+
+// -----------------------------------------------------------------------------
 //  1. L'ÉTAT PARTAGÉ : deux files, un verrou
 // -----------------------------------------------------------------------------
 constexpr size_t ART_BUDGET = size_t(768) << 20;   // 768 Mo sur la carte graphique : deux jeux de figurines
@@ -93,8 +125,8 @@ std::unique_ptr<Art> decode_art(const std::string& id) {
 }
 
 // Les textures d'une planche sont prêtes : on les donne au dessin de la table.
-// Entre la demande et maintenant, le dessin a pu être supprimé ou remplacé (par
-// l'atelier) : on le RECHERCHE par son nom au lieu de garder un pointeur, qui
+// Entre la demande et maintenant, le dessin a pu disparaître de la table ou être
+// remplacé : on le RECHERCHE par son nom au lieu de garder un pointeur, qui
 // pourrait ne plus être valable.
 void place_art(const std::string& id, std::vector<SDL_Texture*> made, size_t bytes) {
     Art* art = find_art(id);
@@ -177,7 +209,7 @@ void request_art(Art& art, bool urgent) {
 // réponse est non, la question vaut demande. Elle note aussi l'heure du dernier
 // usage, dont le cache se sert.
 bool Art::ready() {
-    if (!lazy) return true;                  // un petit dessin de l'atelier : ses pixels sont en mémoire
+    if (!lazy) return true;                  // un des rares petits dessins en pixels : tout est déjà en mémoire
     if (!tex) request_art(*this, true);
     if (!tex) return false;                  // (avec g_art_sync, elle est déjà là)
     used = now_seconds();
@@ -193,8 +225,8 @@ float Art::fade() const {
 // -----------------------------------------------------------------------------
 //  3. AU DÉMARRAGE : les descriptions
 // -----------------------------------------------------------------------------
-// Tous les .json, et les pixels des petits dessins de l'atelier (il les
-// modifie). Les fils se partagent le travail grâce à un compteur atomique :
+// Tous les .json, et les pixels des rares petits dessins en pixels (ils ne
+// pèsent presque rien). Les fils se partagent le travail grâce à un compteur atomique :
 // `fetch_add` rend l'ancienne valeur, donc chaque fil prend le dessin suivant,
 // sans verrou et sans que deux fils prennent le même. Les `jthread` sont
 // rejoints à la sortie du bloc : ensuite, tout est lu.

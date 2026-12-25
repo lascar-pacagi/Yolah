@@ -180,7 +180,7 @@ SDL_DestroyTexture(tex);                                 // when no longer neede
   </g>
   <text class="m c" x="410" y="206">LINEAR</text>
   <text class="s" x="540" y="80">NEAREST: pixel-art drawings,</text>
-  <text class="s" x="540" y="98">the workshop's canvas</text>
+  <text class="s" x="540" y="98">the theme “Prairie”</text>
   <text class="s" x="540" y="132">LINEAR: text, board squares,</text>
   <text class="s" x="540" y="150">photos, PNG sprites</text>
 </svg>
@@ -190,7 +190,7 @@ SDL_DestroyTexture(tex);                                 // when no longer neede
 <h3><span class="n">10.4</span>Tinting, fading, rotating</h3>
 <ul>
 <li><code>SDL_SetTextureColorMod(tex, r, g, b)</code> multiplies every texel by a colour: the glyph atlas is white, and each string is drawn in its colour this way.</li>
-<li><code>SDL_SetTextureAlphaModFloat(tex, k)</code> multiplies the opacity: the onion skin of the workshop (the previous frame at 30 %), fading pieces.</li>
+<li><code>SDL_SetTextureAlphaModFloat(tex, k)</code> multiplies the opacity: fading pieces and pictures.</li>
 <li><code>SDL_RenderTextureRotated(renderer, tex, src, dst, angle, centre, flip)</code>: the flipped board (180°), drawings mirrored horizontally (<code>SDL_FLIP_HORIZONTAL</code>).</li>
 </ul>
 
@@ -318,7 +318,7 @@ SDL_RenderClear(a->renderer);
 </section>
 
 <section id="sdl-services">
-<h2><span class="n">13</span>Files, dialogs, threads and small services</h2>
+<h2><span class="n">13</span>Files, threads and small services</h2>
 
 <div class="tablewrap"><table>
 <tr><th>Call</th><th>Use in the application</th></tr>
@@ -330,38 +330,38 @@ SDL_RenderClear(a->renderer);
 <tr><td><code>SDL_ShowSimpleMessageBox</code></td><td>the fonts are missing: an error box before quitting</td></tr>
 <tr><td><code>SDL_Log</code></td><td>messages on the terminal (JSON errors, missing files)</td></tr>
 <tr><td><code>SDL_EVENT_DROP_FILE</code></td><td>a file dropped on the window: <code>e->drop.data</code> is its path</td></tr>
-<tr><td><code>SDL_ShowOpenFileDialog</code></td><td>the system's “open” dialog, for images</td></tr>
 </table></div>
 
-<h3><span class="n">13.1</span>The file dialog: an answer from another thread</h3>
-<p><code>SDL_ShowOpenFileDialog</code> returns at once; the user's choice arrives later through a <strong>callback</strong>, and SDL may call it from another thread. The frame must not be touched from there. The callback only pushes the path into a list protected by a mutex; the next frame takes the list and hands it to the scene as <code>in.files</code>, exactly like a dropped file.</p>
+<h3><span class="n">13.1</span>Choosing a file: an answer on a later frame</h3>
+<p>SDL3 has functions that open the system's file dialogs (<code>SDL_ShowOpenFileDialog</code>), but on Linux they need a desktop portal or <code>zenity</code>, which WSL lacks. The application therefore draws its own file browser (<code>file_browser</code>), over the scene and with the same widgets.</p>
+<p>A function that waited for the answer would freeze the window. So <code>choose_image</code> only opens the browser and returns at once; the frames go on, the browser is drawn above the scene, and the scene receives an empty input meanwhile. When a file is chosen, its path is put in a list; the next frame takes the list and hands it to the scene as <code>in.files</code>. A file dropped on the window follows the same road, with the purpose “drop”.</p>
 
 <figure class="diagram">
-<svg viewBox="0 0 860 250" role="img" aria-label="The dialog's callback and the frame">
-  <text class="s" x="20" y="48">main thread</text>
-  <line class="ln" x1="130" y1="44" x2="840" y2="44"/>
-  <rect class="ba" x="150" y="28" width="140" height="32" rx="6"/><text class="ms c" x="220" y="48">choose_image("bg")</text>
-  <rect class="b0" x="330" y="28" width="70" height="32" rx="6"/><text class="xs c" x="365" y="48">frame</text>
-  <rect class="b0" x="420" y="28" width="70" height="32" rx="6"/><text class="xs c" x="455" y="48">frame</text>
-  <rect class="bg" x="620" y="28" width="200" height="32" rx="6"/><text class="ms c" x="720" y="48">in.files = take_files()</text>
-  <text class="s" x="20" y="188">dialog thread</text>
-  <line class="ln dash" x1="130" y1="184" x2="840" y2="184"/>
-  <rect class="b0" x="290" y="168" width="220" height="32" rx="6"/><text class="xs c" x="400" y="188">the user browses, picks a file</text>
-  <rect class="bb" x="530" y="168" width="150" height="32" rx="6"/><text class="ms c" x="605" y="188">callback(list)</text>
-  <rect class="bv" x="560" y="98" width="190" height="40" rx="6"/><text class="ms c" x="655" y="116">pending_files</text><text class="xs c" x="655" y="131">behind files_mutex</text>
-  <path class="ln" d="M220 60 L300 168"/><polygon class="fi" points="300,168 290,160 299,157"/>
-  <path class="lnb" d="M605 168 L620 138"/><polygon class="fb" points="620,138 612,145 622,148"/>
-  <path class="lng" d="M690 98 L705 60"/><polygon class="fg" points="705,60 697,67 707,70"/>
-  <text class="xs" x="600" y="230">push_file (any thread) → take_files (next frame)</text>
+<svg viewBox="0 0 860 230" role="img" aria-label="The file browser over several frames">
+  <text class="s" x="20" y="48">the scene</text>
+  <rect class="ba" x="130" y="28" width="190" height="32" rx="6"/><text class="ms c" x="225" y="48">choose_image("puzzle-…")</text>
+  <rect class="b0" x="350" y="28" width="90" height="32" rx="6"/><text class="xs c" x="395" y="48">no input</text>
+  <rect class="b0" x="456" y="28" width="90" height="32" rx="6"/><text class="xs c" x="501" y="48">no input</text>
+  <rect class="bg" x="690" y="28" width="150" height="32" rx="6"/><text class="ms c" x="765" y="48">reads in.files</text>
+  <text class="s" x="20" y="118">the browser</text>
+  <rect class="b0" x="350" y="98" width="90" height="32" rx="6"/><text class="xs c" x="395" y="118">drawn</text>
+  <rect class="b0" x="456" y="98" width="90" height="32" rx="6"/><text class="xs c" x="501" y="118">drawn</text>
+  <rect class="bb" x="562" y="98" width="110" height="32" rx="6"/><text class="xs c" x="617" y="118">a file is chosen</text>
+  <rect class="bv" x="522" y="164" width="190" height="40" rx="6"/><text class="ms c" x="617" y="182">pending_files</text><text class="xs c" x="617" y="197">the path and its purpose</text>
+  <path class="ln" d="M300 60 L350 104"/><polygon class="fi" points="350,104 339,101 345,94"/>
+  <path class="lnb" d="M617 130 L617 164"/><polygon class="fb" points="617,164 612,154 622,154"/>
+  <path class="lng" d="M712 178 L765 60"/><polygon class="fg" points="765,60 756,67 766,71"/>
+  <text class="xs" x="752" y="140">take_files()</text>
+  <text class="xs" x="130" y="222">time: one column per frame, from left to right</text>
 </svg>
-<figcaption>A purpose string travels with the path (“bg”, “studio-import”…), so the scene that asked knows the answer is for it.</figcaption>
+<figcaption>A purpose string travels with the path (“puzzle-import”, “puzzle-save”, “drop”…), so the scene that asked knows the answer is for it.</figcaption>
 </figure>
 
 <pre data-extract="void choose_image(const std::string& purpose) {" data-file="app/yolah_app.cpp"></pre>
 <pre data-extract="void push_file(const std::string& purpose, const std::string& path) {" data-file="app/yolah_app.cpp"></pre>
 <pre data-extract="std::vector&lt;std::pair&lt;std::string, std::string&gt;&gt; take_files() {" data-file="app/yolah_app.cpp"></pre>
 
-<p>On Linux the dialog needs a desktop portal or <code>zenity</code>; when none is there, the callback receives <code>nullptr</code> and the application reports the error and suggests dropping the file on the window instead.</p>
+<p>The list is behind a mutex, so that a path could also come from another thread, as it does with the callback of a system dialog.</p>
 
 <h3><span class="n">13.2</span>Threads in general</h3>
 <p>Only the main thread calls the renderer. Anything slow (an AI's search, the analysis) runs in a <code>std::thread</code> and communicates through atomics and mutex-protected snapshots that the frame reads (section <a href="#ai">19</a>). This keeps the window at 60 frames per second while an AI thinks for seconds.</p>

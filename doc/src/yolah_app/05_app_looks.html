@@ -1,7 +1,7 @@
 <section id="themes">
 <h2><span class="n">20</span>Themes (<code>@@THEME</code>)</h2>
 
-<p>A theme (<code>assets/themes/&lt;n&gt;_&lt;id&gt;.json</code>) gives the colours of the board, the holes, the highlights and the window background, the pattern of the squares, and optionally drawings of the workshop for the squares, the holes and the frame. The file names start with a number to set their order in the list.</p>
+<p>A theme (<code>assets/themes/&lt;n&gt;_&lt;id&gt;.json</code>) gives the colours of the board, the holes, the highlights and the window background, the pattern of the squares, and optionally drawings (section 22) for the squares, the holes and the frame. The file names start with a number to set their order in the list.</p>
 
 <h3><span class="n">20.1</span>Squares computed pixel by pixel</h3>
 <p>The 64 squares are one texture of the board's size in pixels, computed once per theme and size by <code>make_board_texture</code> and cached (<code>BoardTextures</code>, at most 24 entries). Every pixel gets the base colour of its square (light or dark), brightened or darkened by a pattern built from noise:</p>
@@ -34,7 +34,7 @@
 <tr><td><code>neon</code></td><td>glowing edges around each square</td></tr>
 <tr><td><code>flat</code></td><td>almost plain</td></tr>
 </table></div>
-<p>Each square also gets a small bevel (lighter top-left edges, darker bottom-right) that makes the board look carved; <code>seed</code> changes the random pattern, <code>pattern strength</code> its contrast. In the workshop, while a square colour is being changed, the texture is rebuilt at most five times a second.</p>
+<p>Each square also gets a small bevel (lighter top-left edges, darker bottom-right) that makes the board look carved; <code>seed</code> changes the random pattern, <code>pattern strength</code> its contrast.</p>
 <pre data-extract="SDL_Texture* make_board_texture(const Theme& t, int px) {" data-file="app/yolah_app.cpp" data-max="22"></pre>
 
 <h3><span class="n">20.2</span>Sceneries: a picture, stars</h3>
@@ -55,9 +55,9 @@
 
 <div class="tablewrap"><table>
 <tr><th>Kind</th><th>In the JSON</th><th>Drawing</th></tr>
-<tr><td>figurine</td><td><code>"art": "fig_&lt;name&gt;"</code> (a rendered drawing, section 22.6)</td><td>the figure on its base, standing above its square, its own shadow; the white side's drawing for White; mirrored after a move to the left</td></tr>
+<tr><td>figurine</td><td><code>"art": "fig_&lt;name&gt;"</code> (a rendered drawing, section 22.2)</td><td>the figure on its base, standing above its square, its own shadow; the white side's drawing for White; mirrored after a move to the left</td></tr>
 <tr><td>picture</td><td><code>"image": "file.png"</code></td><td>the PNG, scaled to the stone</td></tr>
-<tr><td>workshop drawing</td><td>(automatic) id <code>art:&lt;id&gt;</code>, category “Mes dessins”</td><td>its pixel-art animation (idle, move, blocked, win), on the stone of its side or alone</td></tr>
+<tr><td>pixel-art drawing</td><td>(automatic) id <code>art:&lt;id&gt;</code>, category “Mes dessins”</td><td>its pixel-art animation (idle, move, blocked, win), on the stone of its side or alone</td></tr>
 <tr><td>classic stone</td><td><code>"style": "go" | "flat" | "checkers" | "glass" | "marble"</code></td><td>a black or white stone without any sign</td></tr>
 <tr><td>emblem stone</td><td><code>"emblem"</code>, <code>"ring top"</code>, <code>"ring bottom"</code>, <code>"emblem color"</code>, <code>"tier"</code></td><td>stone + metal ring + emblem + pips</td></tr>
 </table></div>
@@ -113,11 +113,11 @@
 </section>
 
 <section id="art">
-<h2><span class="n">22</span>Pixel art and the workshop (<code>@@ART</code>, <code>@@SCENE_STUDIO</code>)</h2>
-<p>The workshop is put aside for now: its entries (the menu, the Themes scene, the puzzle editor) are commented out; the code and the drawings stay.</p>
+<h2><span class="n">22</span>Drawings and sprite sheets (<code>@@ART</code>)</h2>
+<p>Everything on the board that is not computed by the program is a drawing of <code>assets/art</code>: the figurines, the squares, the holes and the frames of the themes, the decorations of the puzzles. Almost all are rendered beforehand (section 22.2); a few are pixel art, such as the grass, the earth, the lava and the stone frame of the theme “Prairie”.</p>
 
 <h3><span class="n">22.1</span>A drawing</h3>
-<p>A drawing is a square of <em>size</em> × <em>size</em> pixels (16 to 64) with named animations; its <strong>kind</strong> decides which animations exist and where it can be used:</p>
+<p>A drawing is a square of <em>size</em> × <em>size</em> pixels with named animations; its <strong>kind</strong> decides which animations exist and where it can be used:</p>
 <div class="tablewrap"><table>
 <tr><th>Kind</th><th>Animations</th><th>Used as</th></tr>
 <tr><td><code>piece</code></td><td>idle, move (while sliding), blocked (no free square around), win (the winner's pieces)</td><td>a sprite, on its side's stone (“on stone”) or alone</td></tr>
@@ -127,7 +127,7 @@
 <tr><td><code>frame</code></td><td>idle</td><td>the board's frame, drawn in nine pieces</td></tr>
 </table></div>
 
-<p>On disk, <code>assets/art/&lt;id&gt;.json</code> gives the name, kind, size and each animation's speed, loop and number of frames; <code>&lt;id&gt;.png</code> holds the frames, <strong>one row per animation, one column per frame</strong>. In memory, the same layout becomes one texture, drawn with nearest scaling:</p>
+<p>On disk, <code>assets/art/&lt;id&gt;.json</code> gives the name, kind, size and each animation's speed, loop and number of frames; <code>&lt;id&gt;.png</code> holds the frames, <strong>one row per animation, one column per frame</strong>. In memory, the same layout becomes one texture, drawn with nearest scaling for pixel art and linear scaling for the rendered drawings:</p>
 
 <figure class="diagram">
 <svg viewBox="0 0 860 240" role="img" aria-label="The sprite sheet of a drawing">
@@ -156,36 +156,7 @@
 
 <p>Drawings are kept in <code>g_arts</code> (id → <code>Art</code>), loaded at start; the pieces among them are registered as sprites <code>art:&lt;id&gt;</code> so that the picker, the players and the puzzles use them like any other sprite.</p>
 
-<h3><span class="n">22.2</span>The pixel editor</h3>
-<p>The canvas is the drawing's texture drawn large over a checkerboard (what transparency looks like in image editors), with a grid. The mouse position becomes a pixel by dividing by the cell size:</p>
-<pre data-lang="cpp" data-title="studio_drawings: the pixel under the mouse">
-int px = int(std::floor((a.in.mouse.x - canvas.x) / cell)), py = int(std::floor((a.in.mouse.y - canvas.y) / cell));
-</pre>
-<div class="tablewrap"><table>
-<tr><th>Tool</th><th>Algorithm</th></tr>
-<tr><td>pencil, eraser (also the right button)</td><td>a pixel at the press, then a Bresenham line from the previous mouse pixel to the current one, so a fast stroke has no gaps</td></tr>
-<tr><td>fill</td><td>4-connected flood fill with an explicit stack (no recursion, no stack overflow)</td></tr>
-<tr><td>line, rectangle</td><td>the frame is restored from a copy taken at the press, then the shape is drawn to the current pixel: a live preview while dragging</td></tr>
-<tr><td>colour picker</td><td>reads the pixel's colour</td></tr>
-<tr><td>mirror</td><td>every plot also sets the pixel at <code>n − 1 − x</code></td></tr>
-<tr><td>undo / redo</td><td>a copy of all the frames before each change (60 levels): simple, and a 64 × 64 drawing is small</td></tr>
-</table></div>
-<pre data-extract="void plot_line(std::vector&lt;Pixel&gt;& f, int n, int x0, int y0, int x1, int y1, Pixel c, bool mirror) {" data-file="app/yolah_app.cpp"></pre>
-<pre data-extract="void flood_fill(std::vector&lt;Pixel&gt;& f, int n, int x, int y, Pixel c) {" data-file="app/yolah_app.cpp"></pre>
-
-<h3><span class="n">22.3</span>The colour picker</h3>
-<p>Colours are edited in HSV (hue, saturation, value), the natural space for choosing: the square is saturation (horizontal) × value (vertical) for the current hue, the bar below is the hue, the last bar the opacity. The square is two quads of <code>SDL_RenderGeometry</code>: white → pure hue from left to right, then transparent → black from top to bottom over it. While the button is held, the picker remembers which part is being dragged (<code>drag</code>), so the drag goes on when the mouse leaves it.</p>
-<pre data-extract="bool color_picker(App& a, Box b, Rgba& col, float& hue, float& sat, float& val, std::string& drag, const std::string& id) {" data-file="app/yolah_app.cpp"></pre>
-
-<h3><span class="n">22.4</span>Importing an image</h3>
-<p>An image chosen in the dialog or dropped on the window is fitted into the frame: each new pixel averages the pixels it covers, weighted by their opacity (a plain average would darken the edges with transparent black). A strip of square frames (width = k × height) becomes k frames of the current animation.</p>
-
-<h3><span class="n">22.5</span>The board editor</h3>
-<p>The second tab edits a theme: name, pattern and strength, the fifteen colours (each with the same picker), the drawings for the squares, the holes and the frame (“Dessiner” creates a drawing of the right kind and opens it; the workshop then comes back to the theme). The board on the right is a real <code>BoardView</code>, so what is seen is exactly what a game will show.</p>
-</section>
-
-<section id="fx">
-<h3><span class="n">22.6</span>Rendered drawings and figurines</h3>
+<h3><span class="n">22.2</span>Rendered drawings and figurines</h3>
 <p>The figurines of the players and the space theme's squares, holes and frame are drawings too, but <strong>rendered</strong> rather than drawn: <code>"smooth": true</code> in their JSON. They are made by the scripts of <code>app/tools/sprites</code> (Python and PyTorch, on the GPU):</p>
 <div class="tablewrap"><table>
 <tr><th>File</th><th>Role</th></tr>
@@ -216,8 +187,11 @@ int px = int(std::floor((a.in.mouse.x - canvas.x) / cell)), py = int(std::floor(
 <p><code>render(..., toon=True)</code> draws the manga look: flat shading in three bands, a hard highlight, a rim band, and ink lines where the silhouette, the depth or the normal jumps, and between different materials (never inside one material, so a patterned eye stays clean, never around what glows).</p>
 <p>On screen, a smooth drawing uses a <strong>linear</strong> filter, and a chain of textures each half the size of the previous one: a 192-pixel frame drawn on 70 pixels with a linear filter would read only 4 of the source pixels around each screen pixel and skip the others, so details would flicker as the figure moves (aliasing). <code>draw_art</code> takes the smallest level still at least as large as the box, the classic <em>mipmap</em> (SDL's renderer does not make them). The halving averages with premultiplied alpha, otherwise the transparent pixels' colour would leak in as a dark fringe.</p>
 <pre data-extract="void draw_art(Art& art, const std::string& n, double t, Box b, float alpha = 1, bool flip_h = false) {" data-file="app/yolah_app.cpp"></pre>
-<p>A figurine stands above its square: its JSON gives <code>"box"</code> (its size in squares) and <code>"anchor"</code> (the point of the frame placed at the square's centre: the middle of the base's top). The board draws the pieces from the top of the screen to the bottom, so a figure overlaps the one behind it, and each piece remembers whether its last move went left (<code>face_left</code>): the drawing is then mirrored. White uses the drawing named by <code>"white"</code>; that one carries <code>"variant of"</code> so that the lists do not offer it alone. Outside a board (panels, lists, the picker), the whole figurine is shrunk around the given centre. The workshop does not list smooth drawings: they are not pixel art.</p>
+<p>A figurine stands above its square: its JSON gives <code>"box"</code> (its size in squares) and <code>"anchor"</code> (the point of the frame placed at the square's centre: the middle of the base's top). The board draws the pieces from the top of the screen to the bottom, so a figure overlaps the one behind it, and each piece remembers whether its last move went left (<code>face_left</code>): the drawing is then mirrored. White uses the drawing named by <code>"white"</code>; that one carries <code>"variant of"</code> so that the lists do not offer it alone. Outside a board (panels, lists, the picker), the whole figurine is shrunk around the given centre.</p>
 
+</section>
+
+<section id="fx">
 <h2><span class="n">23</span>Animations and effects (<code>@@FX</code>)</h2>
 <p>Two kinds of motion. <strong>Tweens</strong> compute a value from the time elapsed since a start, through an easing curve: the sliding piece, a hole growing in, the cards fading in, the evaluation bar eased towards its target. <strong>Effects</strong> are small objects with a life of their own, kept in an <code>FxLayer</code>:</p>
 <pre data-extract="struct Effect {" data-file="app/yolah_app.cpp"></pre>

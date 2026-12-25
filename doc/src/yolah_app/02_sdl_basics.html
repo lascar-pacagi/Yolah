@@ -3,7 +3,7 @@
 <section id="sdl-what">
 <h2><span class="n">3</span>What SDL is</h2>
 
-<p>SDL (Simple DirectMedia Layer) is a C library that gives a program the few things every game needs from the operating system: a <strong>window</strong>, a way to <strong>draw</strong> into it, the <strong>events</strong> of the mouse and the keyboard, a <strong>clock</strong>, and small services (files, dialogs, cursors). It hides the differences between Linux (X11, Wayland), Windows and macOS, and between the graphics APIs (OpenGL, Vulkan, Direct3D, Metal): the same calls work everywhere.</p>
+<p>SDL (Simple DirectMedia Layer) is a C library that gives a program the few things every game needs from the operating system: a <strong>window</strong>, a way to <strong>draw</strong> into it, the <strong>events</strong> of the mouse and the keyboard, a <strong>clock</strong>, and small services (folders, cursors, sound). It hides the differences between Linux (X11, Wayland), Windows and macOS, and between the graphics APIs (OpenGL, Vulkan, Direct3D, Metal): the same calls work everywhere.</p>
 
 <figure class="diagram">
 <svg viewBox="0 0 860 300" role="img" aria-label="The layers below the application">
@@ -16,7 +16,7 @@
   <rect class="b0" x="194" y="128" width="146" height="46" rx="7"/><text class="m c" x="267" y="148">SDL_Renderer</text><text class="xs c" x="267" y="164">2D drawing</text>
   <rect class="b0" x="352" y="128" width="146" height="46" rx="7"/><text class="m c" x="425" y="148">SDL_Event</text><text class="xs c" x="425" y="164">mouse, keys, window</text>
   <rect class="b0" x="510" y="128" width="146" height="46" rx="7"/><text class="m c" x="583" y="148">SDL_GetTicksNS</text><text class="xs c" x="583" y="164">time</text>
-  <rect class="b0" x="668" y="128" width="156" height="46" rx="7"/><text class="m c" x="746" y="148">SDL_Dialog…</text><text class="xs c" x="746" y="164">files, paths, cursors</text>
+  <rect class="b0" x="668" y="128" width="156" height="46" rx="7"/><text class="m c" x="746" y="148">SDL_GetPrefPath</text><text class="xs c" x="746" y="164">folders, cursors, sound</text>
   <rect class="b0" x="20" y="212" width="400" height="70" rx="10"/>
   <text class="t c" x="220" y="238">the system</text>
   <text class="s c" x="220" y="258">X11 or Wayland (here WSLg), Windows, macOS</text>
@@ -235,5 +235,5 @@ if (!a->ui.focus.empty() != SDL_TextInputActive(a->window)) {
 }
 </pre>
 
-<p>Modifier keys are read when needed with <code>SDL_GetModState()</code> (the workshop's <kbd>Ctrl</kbd>+<kbd>Z</kbd>): <code>mods &amp; SDL_KMOD_CTRL</code>.</p>
+<p>Modifier keys are read when needed with <code>SDL_GetModState()</code> (the puzzle editor's <kbd>Ctrl</kbd>+<kbd>S</kbd>): <code>mods &amp; SDL_KMOD_CTRL</code>.</p>
 </section>
