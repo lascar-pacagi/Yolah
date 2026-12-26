@@ -116,9 +116,13 @@ commented line by line in French, each checked against the real code by
 (the private regions and their table), `final_retro_gpu.cu` (the same table on
 the GPU, with an introduction to CUDA) and `final_baby` (solving Baby Yolah, the
 6×6 board: the "blocked first" solver, the 304 cluster tasks and their combination;
-doc/solving.html sections 2 and 11). `final_deck.cpp` is the deck builder prototype
-(`tmp/deck/deck.cpp`) commented in French; `test/final_deck_check.sh` checks that, comments
-aside, it is the same code and gives the same games.
+doc/solving.html sections 2 and 11).
+`final_deck_mcts` (with `final_deck_cards.cpp`) is the AI of the deck builder, the MCTS
+which measures the strength of the cards (`mctsgemini2` in `tmp/deck/`), and the rules of
+the 115 cards: read `final_deck_mcts.h` first (the game, a search followed with its
+numbers, the glossary). `final_deck.cpp` is an older copy, the prototype of 2026-12-16
+with its alpha-beta: `tmp/deck/deck.cpp` has changed since, so `test/final_deck_check.sh`
+no longer passes.
 
 ## Rendering
 
