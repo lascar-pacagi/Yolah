@@ -2170,16 +2170,18 @@
       "nom": "Maçon",
       "categorie": "CONTRES",
       "regle": [
-        "Rouvrez les fermetures adverses hors départ.",
-        "Fermez près d’eux si possible, puis jouez."
+        "Rouvrez les cases que la carte adverse vient",
+        "de fermer. Fermez une case libre à côté",
+        "d’un disque adverse, puis jouez."
       ]
     },
     "en": {
       "nom": "Mason",
       "categorie": "Counters",
       "regle": [
-        "Undo enemy closures except the start.",
-        "Close near them if possible, then move."
+        "Reopen the squares the enemy card has just",
+        "closed. Close a free square next to an",
+        "enemy piece, then move."
       ]
     }
   },
