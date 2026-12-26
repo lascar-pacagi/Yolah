@@ -131,30 +131,51 @@ draw::R = a->renderer;                                       // the drawing func
 <tr><td><code>SDL_Texture</code></td><td>an image owned by the renderer, usually in GPU memory (section <a href="#sdl-textures">10</a>)</td></tr>
 </table></div>
 
-<h3><span class="n">5.1</span>Window units and pixels</h3>
-<p>With <code>SDL_WINDOW_HIGH_PIXEL_DENSITY</code>, a window on a high-density screen gets more pixels than its size in “window units”: a window of 1600 × 900 units on a 200 % screen has 3200 × 1800 pixels. The application draws in <strong>pixels</strong> (sharp everywhere) and asks every frame how many it has:</p>
+<h3><span class="n">5.1</span>Window units, pixels and the scale <code>s</code></h3>
+<p>Every length of the interface is written <strong>as if the image were 1600 × 900 pixels</strong>. The real image is almost never that size, so each length is multiplied by a scale, <code>s</code>, computed again at every frame from the real size:</p>
 
 <pre data-lang="cpp" data-title="SDL_AppIterate: the size and the scale, every frame">
-SDL_GetRenderOutputSize(a->renderer, &a->w, &a->h);    // pixels of the drawing surface (follows resizes)
+SDL_GetRenderOutputSize(a->renderer, &a->w, &a->h);    // the real size of the image, in pixels
 a->s = std::min(a->w / DESIGN_W, a->h / DESIGN_H);      // DESIGN_W × DESIGN_H = 1600 × 900
 </pre>
-
 <figure class="diagram">
-<svg viewBox="0 0 860 250" role="img" aria-label="Design pixels, window units and pixels">
-  <rect class="ba" x="24" y="30" width="240" height="135" rx="6"/>
-  <text class="t c" x="144" y="92">1600 × 900</text><text class="s c" x="144" y="112">design pixels</text>
-  <text class="xs c" x="144" y="190">every length of the code:</text>
-  <text class="ms c" x="144" y="206">200 * s</text>
-  <rect class="bb" x="320" y="40" width="200" height="112" rx="6"/>
-  <text class="t c" x="420" y="92">1280 × 720</text><text class="s c" x="420" y="112">a small window: s = 0.8</text>
-  <rect class="bg" x="576" y="14" width="260" height="164" rx="6"/>
-  <text class="t c" x="706" y="92">3200 × 1800</text><text class="s c" x="706" y="112">pixels at 200 %: s = 2</text>
-  <path class="ln" d="M264 97 L320 97"/><polygon class="fi" points="320,97 310,92 310,102"/>
-  <path class="ln" d="M520 97 L576 97"/><polygon class="fi" points="576,97 566,92 566,102"/>
-  <text class="s c" x="430" y="232">s = min(width / 1600, height / 900): the layout keeps its proportions and stays sharp</text>
+<svg viewBox="0 0 860 180" role="img" aria-label="From the size asked for to the scale">
+  <rect class="ba" x="15" y="40" width="240" height="82" rx="8"/>
+  <text class="t c" x="135.0" y="62">1. the program asks</text>
+  <text class="s c" x="135.0" y="81">a window of 1600 × 900</text>
+  <text class="s c" x="135.0" y="98">(window units, once, at the start)</text>
+  <line class="ln" x1="255" y1="81" x2="294.0" y2="81.0"/>
+  <path class="fi" d="M300 81 L292.7 77.7 L292.7 84.3 Z"/>
+  <rect class="b0" x="300" y="40" width="250" height="82" rx="8"/>
+  <text class="t c" x="425.0" y="62">2. the system decides</text>
+  <text class="s c" x="425.0" y="81">how many pixels it has:</text>
+  <text class="s c" x="425.0" y="98">3200 × 1800 on a Retina screen</text>
+  <line class="ln" x1="550" y1="81" x2="589.0" y2="81.0"/>
+  <path class="fi" d="M595 81 L587.7 77.7 L587.7 84.3 Z"/>
+  <rect class="bg" x="595" y="40" width="250" height="82" rx="8"/>
+  <text class="t c" x="720.0" y="62">3. at every frame</text>
+  <text class="s c" x="720.0" y="81">read the pixels, then the scale:</text>
+  <text class="s c" x="720.0" y="98">s = 3200 / 1600 = 2</text>
+  <text class="s c" x="430" y="160">then every length is multiplied by s:  a button of 200 × 50 is drawn with 400 × 100 pixels</text>
 </svg>
-<figcaption>The whole interface is written for an imaginary 1600 × 900 screen and multiplied by <code>a.s</code>. A button written <code>{x, y, 200 * s, 50 * s}</code> is 200 × 50 at 1600 × 900, 400 × 100 at 3200 × 1800 and 480 × 120 on a 4K screen (3840 × 2160, s = 2.4).</figcaption>
+<figcaption>1600 × 900 plays two parts here. It is the size asked for at the start, which the system is free to change, and it is the imaginary screen for which every length of the code is written, which never changes.</figcaption>
 </figure>
+
+<p>Why would the real size differ from the one asked for? <code>SDL_CreateWindowAndRenderer</code> takes the size in <strong>window units</strong>, those the system uses to place its windows. On some screens one unit is worth several pixels. The flag <code>SDL_WINDOW_HIGH_PIXEL_DENSITY</code> means “give me all these pixels”. On a MacBook Pro whose desktop measures 1728 units across, for the same request of 1600 × 900:</p>
+<div class="tablewrap"><table>
+<tr><th>Case</th><th>Window, in units</th><th>Image, in pixels</th><th><code>s</code></th></tr>
+<tr><td>with the flag</td><td>1600 × 900</td><td>3200 × 1800</td><td>2</td></tr>
+<tr><td>without it</td><td>1600 × 900</td><td>1600 × 900, enlarged by the system: blurred</td><td>1</td></tr>
+</table></div>
+<p>The flag changes the number of pixels, not the place the window takes on the desktop. It never gives fewer pixels than units. A <em>smaller</em> image has other causes:</p>
+<ul>
+<li><strong>The window does not fit on the screen.</strong> The system reduces it: on the same Mac, a request of 6000 × 3400 gives a window of 1728 × 980.</li>
+<li><strong>The player makes it smaller</strong>, down to 1024 × 600 units (<code>SDL_SetWindowMinimumSize</code>). With one pixel per unit, a window of 1280 × 720 gives s = 0.8.</li>
+</ul>
+<p>This is why <code>a->w</code> and <code>a->h</code> only hold 1600 × 900 until the first frame: from then on they are read, never assumed.</p>
+<p><strong>And if the proportions differ?</strong> <code>s</code> is the smaller of the two ratios, so that everything fits. In 2000 × 900, 2000 / 1600 = 1.25 and 900 / 900 = 1: s = 1, nothing is distorted, and 400 pixels are left over in width. The scenes share them out, because they place things from the real <code>a->w</code> and <code>a->h</code>: <code>s</code> gives the sizes, <code>w</code> and <code>h</code> give the positions.</p>
+<div class="note"><span class="h">Not every system counts in the same way</span>
+<p>macOS and Wayland count in units, as above. Windows and X11 count directly in pixels: there, a window of 1600 × 900 has 1600 × 900 pixels and s = 1, with or without the flag. On a very dense screen (4K at 200 %) the window is then sharp but small, until the player enlarges it.</p></div>
 
 <p>Mouse events arrive in window units; one call converts them to pixels so that the mouse and the drawing use the same unit (section <a href="#sdl-events">7</a>). Textures whose content depends on their size (the board's squares, the glyphs) are generated for the real pixel size and cached per size, so they stay sharp after a resize.</p>
 </section>
