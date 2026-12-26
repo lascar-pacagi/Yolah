@@ -107,7 +107,7 @@
     <text class="xs c" x="80" y="158">30 px: a soft shadow</text>
   </g>
 </svg>
-<figcaption>The outward direction at each outline vertex is the mean of the normals of its two edges. Every filled shape of the interface (buttons, stones, rings, arrows, emblems) goes through this one function.</figcaption>
+<figcaption>The outward direction at each outline vertex is the mean of the normals of its two edges. Most filled shapes of the interface (buttons, stones, emblems) go through this one function; a few, such as the rings, build their own triangles in the same way.</figcaption>
 </figure>
 
 <pre data-extract="void fan(V2 c, Rgba cc," data-file="app/yolah_app.cpp"></pre>
@@ -221,7 +221,7 @@ SDL_DestroyTexture(tex);                                 // when no longer neede
   <text class="s" x="710" y="92">edges: one direction</text>
   <text class="s" x="710" y="114">centre: both</text>
 </svg>
-<figcaption>The frame drawing is cut in thirds; the last argument of the call scales the corners so that the frame is <code>border</code> pixels thick on screen.</figcaption>
+<figcaption>The frame drawing is cut in thirds; the last argument but one, <code>border / third</code>, scales the corners so that the frame is <code>border</code> pixels thick on screen (the last one, <code>&amp;dst</code>, is where to draw).</figcaption>
 </figure>
 
 <pre data-extract="void draw_art_frame(Art& art, double t, Box b, float border) {" data-file="app/yolah_app.cpp"></pre>
@@ -264,7 +264,7 @@ SDL_RenderClear(a->renderer);
 <p>The same reasoning applies to every piece of renderer state: draw colour, render target, a texture's colour and alpha modulation. The code sets what it needs right before drawing instead of assuming what was left.</p>
 
 <h3><span class="n">11.2</span>Drawing into a texture</h3>
-<p>A texture created with <code>SDL_TEXTUREACCESS_TARGET</code> can receive drawing: <code>SDL_SetRenderTarget(renderer, tex)</code> redirects every call to it, and <code>SDL_SetRenderTarget(renderer, nullptr)</code> goes back to the window. <code>SDL_RenderReadPixels</code> then copies the result to memory as an <code>SDL_Surface</code> (an image in RAM). The button “Exporter les sprites en PNG” uses this to save every sprite on both stones:</p>
+<p>A texture created with <code>SDL_TEXTUREACCESS_TARGET</code> can receive drawing: <code>SDL_SetRenderTarget(renderer, tex)</code> redirects every call to it. While it is still the target, <code>SDL_RenderReadPixels</code> copies its content to memory as an <code>SDL_Surface</code> (an image in RAM). <code>SDL_SetRenderTarget(renderer, nullptr)</code> then goes back to the window; read after that, the pixels would be those of the window. The button “Exporter les sprites en PNG” uses this to save every sprite on both stones:</p>
 
 <pre data-extract="std::string export_sprites(App& a) {" data-file="app/yolah_app.cpp"></pre>
 
@@ -298,7 +298,7 @@ SDL_RenderClear(a->renderer);
   <text class="s" x="500" y="168">one SDL_RenderTexture per glyph,</text>
   <text class="s" x="500" y="186">tinted with SDL_SetTextureColorMod</text>
 </svg>
-<figcaption>An atlas is built on first use of a (font, size) pair and kept. Text at 18 px and at 40 px are two atlases: glyphs are never scaled, so they are always sharp.</figcaption>
+<figcaption>An atlas is built on first use of a (font, size) pair and kept. Text at 18 px and at 40 px are two atlases: up to 40 px, glyphs are never scaled, so they are always sharp; above, they come from the next larger atlas, scaled down by 12 % at most.</figcaption>
 </figure>
 
 <pre data-extract="float draw(Font f, float size, const std::string& s0, V2 p, Rgba col, Align al = Align::Left) {" data-file="app/yolah_app.cpp"></pre>
@@ -323,10 +323,10 @@ SDL_RenderClear(a->renderer);
 <div class="tablewrap"><table>
 <tr><th>Call</th><th>Use in the application</th></tr>
 <tr><td><code>SDL_GetBasePath()</code></td><td>the executable's folder: <code>assets/</code> is looked for there first, so a copied application finds its files</td></tr>
-<tr><td><code>SDL_GetPrefPath("Yolah", "YolahApp")</code></td><td>a per-user folder for <code>settings.json</code> (<code>~/.local/share/Yolah/YolahApp/</code> on Linux); free the string with <code>SDL_free</code></td></tr>
+<tr><td><code>SDL_GetPrefPath("Yolah", "YolahApp")</code></td><td>a per-user folder for <code>settings.json</code> (<code>~/.local/share/Yolah/YolahApp/</code> on Linux, <code>~/Library/Application Support/Yolah/YolahApp/</code> on macOS, <code>%APPDATA%\Yolah\YolahApp\</code> on Windows); free the string with <code>SDL_free</code></td></tr>
 <tr><td><code>SDL_GetTicksNS()</code></td><td>nanoseconds since <code>SDL_Init</code>: the clock of every animation (<code>now_seconds()</code>)</td></tr>
 <tr><td><code>SDL_CreateSystemCursor</code>, <code>SDL_SetCursor</code></td><td>the hand over anything clickable (<code>ui.hovering</code>), the arrow elsewhere</td></tr>
-<tr><td><code>SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "offscreen")</code></td><td>no window at all, plus <code>SDL_HINT_RENDER_DRIVER</code> = <code>"software"</code>: the screenshot mode</td></tr>
+<tr><td><code>SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "offscreen")</code></td><td>no window on the screen (on macOS the driver is <code>"dummy"</code>), plus <code>SDL_HINT_RENDER_DRIVER</code> = <code>"software"</code>: the screenshot mode</td></tr>
 <tr><td><code>SDL_ShowSimpleMessageBox</code></td><td>the fonts are missing: an error box before quitting</td></tr>
 <tr><td><code>SDL_Log</code></td><td>messages on the terminal (JSON errors, missing files)</td></tr>
 <tr><td><code>SDL_EVENT_DROP_FILE</code></td><td>a file dropped on the window: <code>e->drop.data</code> is its path</td></tr>
@@ -334,7 +334,7 @@ SDL_RenderClear(a->renderer);
 
 <h3><span class="n">13.1</span>Choosing a file: an answer on a later frame</h3>
 <p>SDL3 has functions that open the system's file dialogs (<code>SDL_ShowOpenFileDialog</code>), but on Linux they need a desktop portal or <code>zenity</code>, which WSL lacks. The application therefore draws its own file browser (<code>file_browser</code>), over the scene and with the same widgets.</p>
-<p>A function that waited for the answer would freeze the window. So <code>choose_image</code> only opens the browser and returns at once; the frames go on, the browser is drawn above the scene, and the scene receives an empty input meanwhile. When a file is chosen, its path is put in a list; the next frame takes the list and hands it to the scene as <code>in.files</code>. A file dropped on the window follows the same road, with the purpose “drop”.</p>
+<p>A function that waited for the answer would freeze the window. So <code>choose_image</code> only opens the browser and returns at once; the frames go on, the browser is drawn above the scene, and the scene receives an input without mouse nor keys meanwhile. When a file is chosen, its path is put in a list; the next frame takes the list and hands it to the scene as <code>in.files</code>. A file dropped on the window follows the same road, with the purpose “drop”.</p>
 
 <figure class="diagram">
 <svg viewBox="0 0 860 230" role="img" aria-label="The file browser over several frames">
@@ -364,5 +364,5 @@ SDL_RenderClear(a->renderer);
 <p>The list is behind a mutex, so that a path could also come from another thread, as it does with the callback of a system dialog.</p>
 
 <h3><span class="n">13.2</span>Threads in general</h3>
-<p>Only the main thread calls the renderer. Anything slow (an AI's search, the analysis) runs in a <code>std::thread</code> and communicates through atomics and mutex-protected snapshots that the frame reads (section <a href="#ai">19</a>). This keeps the window at 60 frames per second while an AI thinks for seconds.</p>
+<p>Only the main thread calls the renderer. Anything slow (an AI's search, the analysis) runs in a <code>std::thread</code> and communicates through atomics and mutex-protected snapshots that the frame reads (section <a href="#ai">19</a>). The window keeps its pace while an AI thinks for seconds.</p>
 </section>

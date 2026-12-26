@@ -134,6 +134,9 @@ th, td { text-align: left; vertical-align: top; padding: 7px 10px; border-bottom
 th { font-family: var(--font-display); font-size: 12.5px; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-3); font-weight: 700; }
 td code { white-space: nowrap; }
 .tablewrap { overflow-x: auto; }
+details.more { border: 1px solid var(--rule); border-radius: 10px; background: var(--panel); padding: 10px 16px; margin: 18px 0; max-width: 860px; }
+details.more summary { cursor: pointer; font-family: var(--font-display); font-weight: 700; font-size: 15px; }
+details.more[open] summary { margin-bottom: 10px; }
 kbd { font-family: var(--font-mono); font-size: .8em; border: 1px solid var(--rule); border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; background: var(--panel); }
 .cols2 { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
 @media (max-width: 760px) { .cols2 { grid-template-columns: 1fr; } }

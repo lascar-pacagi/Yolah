@@ -3,7 +3,7 @@
 <section id="arch">
 <h2><span class="n">14</span>Architecture</h2>
 
-<p>One source file, on purpose: everything the application does can be found with a search, and there is no build system to learn beyond one CMake file. The file reads <strong>from the bottom up</strong>: small tools first, then the engine wrapper and the AIs, then the drawing layers, the widgets and the board, the application state, the scenes that use all of it, and at the very end the four functions SDL calls. A section only uses the sections above it (a few forward declarations aside).</p>
+<p>One source file, on purpose: everything the application does can be found with a search, and there is no build system to learn beyond one CMake file. The file is written <strong>from the small to the large</strong>: small tools first, then the engine wrapper and the AIs, then the drawing layers, the widgets and the board, the application state, the scenes that use all of it, and at the very end the four functions SDL calls. A section only uses those written before it (a few forward declarations aside). The figure shows them the other way round, the last ones at the top, so that each box rests on those it uses.</p>
 
 <figure class="diagram">
 <svg viewBox="0 0 860 520" role="img" aria-label="The sections of yolah_app.cpp">
@@ -59,6 +59,79 @@
 
 <div class="note"><span class="h">Why no classes for scenes</span>
 <p>A scene has no constructor, no virtual functions, no lifecycle to manage: the frame calls it, it draws what the state says. The state lives in <code>App</code> (for example <code>App::game</code>), so a scene can be left and re-entered freely, and the command line can start any scene directly (section <a href="#tests">26</a>).</p></div>
+
+<h3><span class="n">14.3</span>The game itself: <code>Yolah</code>, <code>Move</code>, <code>Match</code></h3>
+<p>The rules and the AIs are not in <code>yolah_app.cpp</code>. They are the <strong>engine</strong>, in the folders <code>game/</code> and <code>player/</code>, the same code as in the tournaments. The application adds what a game on a screen needs. Six types share the work:</p>
+<div class="tablewrap"><table>
+<tr><th>Type</th><th>Where</th><th>What it knows</th><th>For example</th></tr>
+<tr><td><code>Yolah</code></td><td>engine</td><td>one position and the rules</td><td>the legal moves of the side to move</td></tr>
+<tr><td><code>Move</code></td><td>engine</td><td>two squares, or a pass (<code>Move::none()</code>)</td><td>e4 → f4</td></tr>
+<tr><td><code>Match</code></td><td>application</td><td>the first position, the moves played, the current position</td><td>take back the last move</td></tr>
+<tr><td><code>BoardView</code></td><td>application</td><td>where the board is on the screen, what is selected, what is moving</td><td>which square is under the mouse</td></tr>
+<tr><td><code>GameState</code></td><td>application</td><td>a game being played: a <code>Match</code>, a <code>BoardView</code>, the two players, the pause, the puzzle</td><td>is an AI thinking?</td></tr>
+<tr><td><code>App</code></td><td>application</td><td>everything, with the game in <code>App::game</code></td><td>which scene is shown</td></tr>
+</table></div>
+
+<p>The engine writes a set of squares as a <strong>bitboard</strong>: a 64-bit integer with one bit per square, bit 0 for a1, bit 1 for b1, up to bit 63 for h8. A position is mostly three of them: the black pieces, the white pieces, the holes. The square e4 is number 28, and many extracts of this page use these few expressions:</p>
+<pre data-lang="cpp" data-title="reading a position">
+uint64_t e4 = 1ULL << 28;                              // a set with e4 alone
+bool black_on_e4 = pos.bitboard(Yolah::BLACK) & e4;     // is a black piece there?
+int free = std::popcount(pos.free_squares());           // how many free squares? 56 at the start
+for (uint64_t b = pos.bitboard(Yolah::BLACK); b; b &= b - 1)
+    std::cout << std::countr_zero(b) << ' ';            // the squares of the black pieces: 0 28 35 63
+</pre>
+<p><code>Match</code> is short enough to be read whole. Its <code>walls</code> only serve the puzzles with targets (24.11):</p>
+<pre data-extract="class Match {" data-file="app/yolah_app.cpp"></pre>
+
+<h3><span class="n">14.4</span>One move, from the click to the AI's answer</h3>
+<p>The human has Black, an AI has White, and the human plays e4 → f4. Here is everything that happens, in order, with the function that does it:</p>
+<ol>
+<li><strong>The click.</strong> SDL reports the button; <code>SDL_AppEvent</code> writes it in <code>a.in</code>. Nothing else moves yet.</li>
+<li><strong>The choice.</strong> In the next frame, <code>scene_game</code> calls <code>BoardView::input</code>. A press on e4 selects the piece; another on f4 returns the move, after a check that it is legal.</li>
+<li><strong>The move.</strong> <code>App::play_move</code> calls <code>Match::play</code>: the position changes at once. It then starts the animation (<code>BoardView::on_move</code>), the sound and the “+1”, and adds one to <code>game.token</code>, the number of the current position.</li>
+<li><strong>The slide.</strong> For 0.34 s, each frame draws the piece a little further. Meanwhile <code>game_logic</code> looks at the clock and does nothing else.</li>
+<li><strong>The search.</strong> The piece has arrived: <code>game_logic</code> sees that it is an AI's turn and calls <code>AiAgent::think</code>, which copies the position and starts a thread. The frames go on.</li>
+<li><strong>The answer.</strong> At each frame <code>game_logic</code> asks <code>AiAgent::poll</code> whether the move of this position, known by its token, is ready. When it is, its legality is checked and it goes through <code>play_move</code>, like the human's.</li>
+</ol>
+<figure class="diagram">
+<svg viewBox="0 0 860 285" role="img" aria-label="One move over time">
+  <text class="t" x="20" y="62">the position</text>
+  <text class="xs" x="20" y="80">(Match)</text>
+  <rect class="b0" x="140" y="40" width="90" height="46" rx="6"/>
+  <text class="xs c" x="185.0" y="67">piece on e4</text>
+  <rect class="bv" x="230" y="40" width="610" height="46" rx="6"/>
+  <text class="s c" x="535.0" y="60">piece on f4, hole on e4, 1 – 0, White to move</text>
+  <text class="xs c" x="535.0" y="77">everything changes at once</text>
+  <text class="t" x="20" y="132">the picture</text>
+  <text class="xs" x="20" y="150">(BoardView)</text>
+  <rect class="b0" x="140" y="110" width="90" height="46" rx="6"/>
+  <text class="xs c" x="185.0" y="137">piece on e4</text>
+  <rect class="ba" x="230" y="110" width="299" height="46" rx="6"/>
+  <text class="s c" x="414.8" y="130">the piece slides</text>
+  <text class="xs c" x="414.8" y="147">the hole opens</text>
+  <rect class="b0" x="529" y="110" width="311" height="46" rx="6"/>
+  <text class="xs c" x="684.6" y="137">piece on f4, hole on e4</text>
+  <line class="lna" x1="300" y1="110" x2="300" y2="156"/>
+  <text class="t" x="20" y="202">the AI</text>
+  <text class="xs" x="20" y="220">(its thread)</text>
+  <rect class="b0" x="230" y="180" width="299" height="46" rx="6"/>
+  <text class="xs c" x="379.6" y="207">waits for the piece to arrive</text>
+  <rect class="bb" x="529" y="180" width="311" height="46" rx="6"/>
+  <text class="s c" x="684.6" y="207">searches a copy of the position</text>
+  <line class="ln" x1="140" y1="248" x2="840" y2="248"/>
+  <line class="ln" x1="230" y1="243" x2="230" y2="253"/>
+  <text class="xs c" x="230" y="270">0 s: the click</text>
+  <line class="ln" x1="300" y1="243" x2="300" y2="253"/>
+  <text class="xs c" x="300.4" y="270">0.08 s</text>
+  <line class="ln" x1="529" y1="243" x2="529" y2="253"/>
+  <text class="xs c" x="529.2" y="270">0.34 s</text>
+  <text class="xs c" x="800" y="270">later: its move</text>
+</svg>
+<figcaption>What is true, what is shown and what the AI does. The rules are instantaneous, the animation is not: keeping the two apart makes the rest simple.</figcaption>
+</figure>
+
+<p>Steps 2 and 3 are the subject of section <a href="#board">18</a>, steps 5 and 6 that of section <a href="#ai">19</a>. The function in the middle of it all:</p>
+<pre data-extract="    void play_move(Move m) {" data-file="app/yolah_app.cpp"></pre>
 </section>
 
 <section id="util">
@@ -95,7 +168,7 @@
 <figcaption>Input: time fraction from 0 to 1 (horizontal); output: progress (vertical).</figcaption>
 </figure>
 
-<p>The other tools: <code>strf</code> (printf into a <code>std::string</code>), <code>slug</code> (a file name from a title: “Deux d'avance” → <code>deux_d_avance</code>), <code>read_file</code>/<code>write_file</code>, <code>load_json</code> (comments allowed, errors logged, never throws), <code>jstr</code>/<code>jnum</code>/<code>jcolor</code> (read a key with a default), and <code>value_noise</code>/<code>fbm</code> for the procedural board textures (section <a href="#themes">20</a>).</p>
+<p>The other tools: <code>strf</code> (printf into a <code>std::string</code>), <code>slug</code> (a file name from a title: “Le grand écart” → <code>le_grand_ecart</code>; an apostrophe is dropped, “Deux d'avance” → <code>deux_davance</code>), <code>read_file</code>/<code>write_file</code>, <code>load_json</code> (comments allowed, errors logged, never throws), <code>jstr</code>/<code>jnum</code>/<code>jcolor</code> (read a key with a default), and <code>value_noise</code>/<code>fbm</code> for the procedural board textures (section <a href="#themes">20</a>).</p>
 </section>
 
 <section id="draw">
@@ -166,7 +239,7 @@ a.settings.time_index = a.ui.segmented("time", box, TIME_LABELS, a.settings.time
 </figure>
 
 <pre data-extract="float anim(const std::string& id, bool target, float speed = 14) {" data-file="app/yolah_app.cpp"></pre>
-<p><code>v += (target − v) × min(1, speed × dt)</code> moves the value a fraction of the way to its target each frame: an exponential approach, smooth and independent of the frame rate. With speed 14 the glow reaches 90 % in about 0.16 s.</p>
+<p><code>v += (target − v) × min(1, speed × dt)</code> moves the value a fraction of the way to its target each frame: an exponential approach. At 60 frames per second and speed 14, a frame covers 23 % of the distance left; at 144 it covers 10 %, but there are more frames, so the glow takes about the same time: 90 % in roughly 0.15 s.</p>
 
 <pre data-extract="bool button(const std::string& id, Box b, const std::string& label, Style st = Style::Normal, bool enabled = true, float font = 20) {" data-file="app/yolah_app.cpp"></pre>
 
@@ -222,7 +295,7 @@ a.settings.time_index = a.ui.segmented("time", box, TIME_LABELS, a.settings.time
   <text class="ms" x="346" y="200">then file, rank, s = rank·8 + file</text>
   <text class="s" x="330" y="240">e4 = 4 + 3 × 8 = 28 (orange); q = area.w / 8</text>
 </svg>
-<figcaption>a1 = 0 at the bottom left, h8 = 63 at the top right. A human playing White only gets the board flipped automatically.</figcaption>
+<figcaption>a1 = 0 at the bottom left, h8 = 63 at the top right. A human who plays White against an AI gets the board flipped automatically.</figcaption>
 </figure>
 
 <pre data-extract="Box square(int s) const {" data-file="app/yolah_app.cpp"></pre>
@@ -245,12 +318,12 @@ a.settings.time_index = a.ui.segmented("time", box, TIME_LABELS, a.settings.time
 <p>What the board shows comes in a <code>Look</code> structure filled by the scene (sprites, hole style, hint, variation, the puzzle's tiles and decorations), so the same <code>BoardView</code> draws the game, the tutorial and the editor.</p>
 
 <h3><span class="n">18.3</span>Input: click or drag</h3>
-<p>A human plays by clicking a piece then a destination, or by dragging the piece. <code>BoardView::input</code> handles both with three variables (<code>selected</code>, <code>drag_from</code>, <code>dragging</code>):</p>
+<p>A human plays in three ways: a click on a piece then on its destination, a drag of the piece, or a single click on a destination that only one piece can reach. <code>BoardView::input</code> handles them with three variables (<code>selected</code>, <code>drag_from</code>, <code>dragging</code>):</p>
 
 <figure class="diagram">
 <svg viewBox="0 0 860 220" role="img" aria-label="Board input state">
   <rect class="b0" x="20" y="80" width="140" height="56" rx="10"/><text class="t c" x="90" y="104">nothing</text><text class="xs c" x="90" y="122">selected = −1</text>
-  <rect class="ba" x="300" y="80" width="180" height="56" rx="10"/><text class="t c" x="390" y="104">piece selected</text><text class="xs c" x="390" y="122">selected = drag_from = s</text>
+  <rect class="ba" x="300" y="80" width="180" height="56" rx="10"/><text class="t c" x="390" y="104">piece selected</text><text class="xs c" x="390" y="122">selected = s, drag_from = s while held</text>
   <rect class="bb" x="640" y="20" width="200" height="56" rx="10"/><text class="t c" x="740" y="44">dragging</text><text class="xs c" x="740" y="62">moved &gt; 15 % of a square</text>
   <rect class="bg" x="640" y="140" width="200" height="56" rx="10"/><text class="t c" x="740" y="164">move returned</text><text class="xs c" x="740" y="182">if legal</text>
   <path class="ln" d="M160 100 L300 100"/><polygon class="fi" points="300,100 290,95 290,105"/><text class="xs c" x="230" y="92">press on own piece</text>
@@ -259,7 +332,7 @@ a.settings.time_index = a.ui.segmented("time", box, TIME_LABELS, a.settings.time
   <path class="ln" d="M740 76 L740 140"/><polygon class="fi" points="740,140 735,130 745,130"/><text class="xs" x="748" y="112">release on a square</text>
   <path class="ln dash" d="M300 128 C 230 170, 160 170, 110 136"/><polygon class="fi" points="110,136 114,146 120,138"/><text class="xs c" x="205" y="182">press elsewhere</text>
 </svg>
-<figcaption>The move goes to the <code>Match</code> at once; the board only <em>shows</em> it moving for 0.34 s. The next AI search waits for the animation to end.</figcaption>
+<figcaption>The move goes to the <code>Match</code> at once; the board only <em>shows</em> it moving for 0.34 s. The next AI search waits for the animation to end. Not drawn: with nothing selected, a press on a square that a single piece can reach returns that move at once.</figcaption>
 </figure>
 
 <pre data-extract="std::optional&lt;Move&gt; input(const Input& in, const Yolah& pos, bool human_turn, bool blocked) {" data-file="app/yolah_app.cpp"></pre>
@@ -268,14 +341,56 @@ a.settings.time_index = a.ui.segmented("time", box, TIME_LABELS, a.settings.time
 <p><code>on_move</code> remembers the move and its start time, sets when the hole must appear (0.08 s later), and throws debris. While <code>now &lt; t0 + 0.34</code>, the piece is drawn between the two squares with <code>ease_in_out_cubic</code>, lifted along a sine arc (<code>lift = sin(k·π)</code>), bigger and with a longer shadow, and playing its drawing's “move” animation if it has one.</p>
 <pre data-extract="void on_move(Move m, int side, double now, FxLayer& fx, const Theme& theme, std::mt19937& rng, float power = 0.4f) {" data-file="app/yolah_app.cpp"></pre>
 <h3><span class="n">18.5</span>Sounds (<code>@@AUDIO</code>)</h3>
-<p>Few sounds, on purpose, chosen among synthesized candidates: a piece put down (“move”, a small wooden piece on a felted board), a side blocked (“pass”), the end of a game against an AI (“win”: a synth fanfare, “lose”: the falling scale of a game over on marimba, “draw”: a marimba going up and back), a new best Exploit (“record”: a snare roll and a fanfare), a new level of the campaign (“armour”: a synth rise and a chord), the thunder armour (“thunder”: a close strike then a long rumble), and one for each power (“power_quake”, “power_leap”…, section 30), timed on its animation: the leap mutes the ordinary sound of a move (<code>App::mute_move</code>), its own landing comes at 1.07 s. The end of a game plays the rarest event first (thunder, armour, record, then the result). They are computed by synthesis (<code>app/tools/sounds/</code>: <code>synth.py</code> the instruments, <code>catalogue.py</code> the candidates and the chosen ones, <code>sounds.py</code> writes them; nothing recorded) as WAV files in <code>assets/sounds/</code>. <code>Audio</code> loads every WAV of that folder once, converted to 32-bit float mono at 44.1 kHz, and plays them through one SDL audio stream: its callback, on SDL's audio thread, mixes the sounds playing (several can overlap) under a mutex shared with <code>play()</code>. The audio subsystem starts, the sounds load and the stream opens on a thread of their own (<code>Audio::open</code>): a sound server that does not answer makes SDL wait 30 s before it gives up (WSL's did, December 2026), and the window opened only then; until it is ready, <code>play()</code> plays nothing, and an app closed meanwhile leaves at once (<code>std::_Exit</code> once everything is saved) instead of waiting for it. In fact any quit outside the test runs now does the same: once the settings and the editor's puzzle are saved, <code>SDL_AppQuit</code> flushes the output and calls <code>std::_Exit(0)</code>, without stopping the searches, joining the old AI threads or closing the sound (a sound server that answers badly made the quit wait some 20 s); the screenshot runs keep the full shutdown. The stream then stays open for the whole run (closing it after a silence and opening it again at the next sound made the sounds start badly). <code>Audio::clear()</code> also empties what the stream already holds. A level of puzzles finished (or finished again with fewer hints) plays “record” after “win”. The speaker button next to Français / English switches them off (<code>Settings::sound</code>, saved in settings.json); the screenshot mode never opens the device.</p>
+<p>There are few sounds, on purpose. They are WAV files of <code>assets/sounds/</code>, computed beforehand by the scripts of <code>app/tools/sounds/</code> (nothing is recorded):</p>
+<div class="tablewrap"><table>
+<tr><th>When</th><th>Sounds</th></tr>
+<tr><td>a move, a first pass</td><td><code>move</code>, <code>pass</code></td></tr>
+<tr><td>the end of a game</td><td><code>win</code>, <code>lose</code>, <code>draw</code></td></tr>
+<tr><td>something rare, played instead of <code>win</code> or after it</td><td><code>record</code> (a new best Exploit), <code>armour</code> (a level of the campaign), <code>thunder</code></td></tr>
+<tr><td>a power</td><td><code>power_quake</code>, <code>power_leap</code>… one for each, timed on its animation</td></tr>
+</table></div>
+<p>At the start, <code>Audio::open</code> loads every file, converted to the same format: one channel, 44 100 samples per second, each sample a <code>float</code>. From then on:</p>
+<figure class="diagram">
+<svg viewBox="0 0 860 276" role="img" aria-label="From play to the loudspeaker">
+  <text class="t c" x="160" y="24">main thread</text>
+  <text class="t c" x="640" y="24">SDL's audio thread</text>
+  <rect class="ba" x="40" y="40" width="240" height="48" rx="8"/>
+  <text class="t c" x="160.0" y="62">audio.play("move")</text>
+  <line class="ln" x1="160" y1="88" x2="160.0" y2="116.0"/>
+  <path class="fi" d="M160 122 L163.3 114.7 L156.7 114.7 Z"/>
+  <rect class="b0" x="40" y="122" width="240" height="64" rx="8"/>
+  <text class="t c" x="160.0" y="144">add a voice</text>
+  <text class="s c" x="160.0" y="163">sound, position, volume</text>
+  <line class="ln" x1="280" y1="154" x2="324.0" y2="154.0"/>
+  <path class="fi" d="M330 154 L322.7 150.7 L322.7 157.3 Z"/>
+  <rect class="bv" x="330" y="122" width="170" height="64" rx="8"/>
+  <text class="t c" x="415.0" y="144">the list of voices</text>
+  <text class="s c" x="415.0" y="163">behind a mutex</text>
+  <line class="ln" x1="500" y1="154" x2="534.0" y2="154.0"/>
+  <path class="fi" d="M540 154 L532.7 150.7 L532.7 157.3 Z"/>
+  <rect class="bb" x="540" y="40" width="280" height="48" rx="8"/>
+  <text class="t c" x="680.0" y="62">SDL asks for samples</text>
+  <line class="ln" x1="680" y1="88" x2="680.0" y2="116.0"/>
+  <path class="fi" d="M680 122 L683.3 114.7 L676.7 114.7 Z"/>
+  <rect class="b0" x="540" y="122" width="280" height="64" rx="8"/>
+  <text class="t c" x="680.0" y="144">add up the voices</text>
+  <text class="s c" x="680.0" y="163">0.30 + 0.45 = 0.75</text>
+  <line class="ln" x1="680" y1="186" x2="680.0" y2="208.0"/>
+  <path class="fi" d="M680 214 L683.3 206.7 L676.7 206.7 Z"/>
+  <rect class="bg" x="540" y="214" width="280" height="48" rx="8"/>
+  <text class="t c" x="680.0" y="236">keep within −1 … 1, play</text>
+</svg>
+<figcaption>Playing a sound only adds a line to a list. SDL calls the mixer on its own thread each time the sound card needs more samples; when two sounds overlap, their samples are added.</figcaption>
+</figure>
+
+<p><strong>Never wait for the sound.</strong> A sound server that does not answer can make SDL wait 30 seconds. So the device is opened on a thread of its own: until it is ready, <code>play</code> does nothing, and the window is already there. For the same reason the application quits without closing the sound (19.2). The speaker button next to the languages switches the sounds off (<code>Settings::sound</code>), and the screenshot runs never open the device.</p>
 <pre data-extract="struct Audio {" data-file="app/yolah_app.cpp"></pre>
 </section>
 
 <section id="ai">
 <h2><span class="n">19</span>AIs in threads (<code>@@AI</code>)</h2>
 
-<p>An AI may think for seconds. If it ran in the frame, the window would freeze for that long. So each search runs in its own <code>std::thread</code>, and the frame only asks, 60 times per second, “is it finished?”.</p>
+<p>An AI may think for seconds. If it ran in the frame, the window would freeze for that long. So each search runs in its own <code>std::thread</code>, and each frame only asks “is it finished?”.</p>
 
 <figure class="diagram">
 <svg viewBox="0 0 860 280" role="img" aria-label="The threads of a game">
@@ -304,8 +419,30 @@ a.settings.time_index = a.ui.segmented("time", box, TIME_LABELS, a.settings.time
 <figcaption>Three threads in a game against an AI: the frames, the AI's search, the analysis. Only the main thread draws.</figcaption>
 </figure>
 
+<div class="note"><span class="h">The words of the search</span>
+<table>
+<tr><th>Word</th><th>Meaning</th></tr>
+<tr><td><b>ply</b></td><td>one move of one side; a pass counts as one</td></tr>
+<tr><td><b>node</b></td><td>a position examined during a search</td></tr>
+<tr><td><b>depth</b></td><td>how many plies ahead the search looks</td></tr>
+<tr><td><b>evaluation</b></td><td>an estimate of who is ahead, given by a formula or a neural network</td></tr>
+<tr><td><b>principal variation</b></td><td>the line of play the search expects from both sides</td></tr>
+<tr><td><b>transposition table</b></td><td>the memory of the positions already examined</td></tr>
+<tr><td><b>proof</b></td><td>a result established by looking at everything that matters, not an estimate</td></tr>
+</table>
+<p>The AIs are of two families. <strong>Minimax</strong> looks at the replies to the replies, as deep as it can, with a small and fast network (<strong>NNUE</strong>) as its evaluation. <strong>MCTS</strong> grows a tree towards the promising moves, guided by a larger network (<strong>ResNet</strong>) or by random games. Section <a href="#courses">34</a> presents the courses that explain them.</p></div>
+
 <h3><span class="n">19.1</span>Tokens</h3>
-<p>Every position gets a number, <code>game.token</code>, incremented by each move and each undo. A search is started <em>for a token</em>, and its result is accepted only for that token. If the human undoes a move while the AI thinks, the token changes and the late answer is ignored. The same rule applies to the analysis snapshot: the bar only shows a snapshot whose token is the current one.</p>
+<p>Every position gets a number, <code>game.token</code>, incremented by each move and each undo. A search is started <em>for a token</em>, and its result is accepted only for that token. Suppose the player takes a move back while the AI thinks:</p>
+<div class="tablewrap"><table>
+<tr><th>Time</th><th>Main thread</th><th>The AI's thread</th></tr>
+<tr><td>0 ms</td><td>starts a search for token 7</td><td>searches</td></tr>
+<tr><td>200 ms</td><td>undo: asks the search to stop, puts its thread aside (19.2), the token becomes 8</td><td>still searching, for a position that no longer exists</td></tr>
+<tr><td>a little later</td><td>draws position 8, plays on</td><td>sees the request, stops, sets <code>done</code></td></tr>
+<tr><td>next frame</td><td>joins the finished thread; its move, for token 7, is never read</td><td></td></tr>
+</table></div>
+<p>The token keeps an old answer out of the game; the request to stop only saves computing time. The analysis follows the same rule: the bar only shows a value whose token is the current one.</p>
+<p>In <code>think</code>, the last two parameters, <code>dead</code> and <code>keys</code>, only serve the puzzles (24.11 and 24.12).</p>
 
 <pre data-extract="void think(const Yolah& pos, uint64_t token, uint8_t dead = 0, KeyState keys = {}) {" data-file="app/yolah_app.cpp"></pre>
 <pre data-extract="bool poll(uint64_t token, Move& move, double& seconds, std::string& error) {" data-file="app/yolah_app.cpp"></pre>
@@ -319,15 +456,31 @@ a.settings.time_index = a.ui.segmented("time", box, TIME_LABELS, a.settings.time
 </ul>
 
 <h3><span class="n">19.2</span>The graveyard</h3>
-<p>A search cannot be killed safely in C++. When it is no longer wanted, its <code>std::thread</code> is moved to <code>g_graveyard</code>; it finishes on its own and is joined later (every frame for the finished ones, all of them when the application quits). Before that, the search is asked to stop: every player whose search lasts implements <code>Player::request_stop()</code> (only the random player, which answers at once, ignores it): an atomic flag its search loop reads (the minimax players at each node, Monte Carlo after each round of playouts, the MCTS players every 32 simulations, the exact solver and its fallback), so an abandoned search ends within a fraction of a second instead of using every core for the rest of its time. <code>AiAgent</code> knows the player in <code>play()</code> through <code>Shared::running</code>; a cancel that comes before <code>play()</code> starts is seen through <code>Job::cancelled</code> (<code>play()</code> clears the player's flag when it starts). The minimax players' clock threads wake as soon as the search ends rather than sleeping out the whole time (a <code>condition_variable_any</code> wait on the <code>jthread</code>'s stop token).</p>
+<p>A search cannot be killed safely in C++. When it is no longer wanted, its <code>std::thread</code> is moved to <code>g_graveyard</code>; it finishes on its own, and each frame joins those that have finished. Quitting does not wait for them: once the settings are saved, <code>SDL_AppQuit</code> leaves at once with <code>std::_Exit</code> (only the screenshot runs stop everything in order). Before that, the search is asked to stop: every player whose search lasts implements <code>Player::request_stop()</code> (only the random player, which answers at once, ignores it): an atomic flag its search loop reads (the minimax players at each node, Monte Carlo after each round of playouts, the MCTS players every 32 simulations, the exact solver and its fallback), so an abandoned search ends within a fraction of a second instead of using every core for the rest of its time. <code>AiAgent</code> knows the player in <code>play()</code> through <code>Shared::running</code>; a cancel that comes before <code>play()</code> starts is seen through <code>Job::cancelled</code> (<code>play()</code> clears the player's flag when it starts). The minimax players' clock threads wake as soon as the search ends rather than sleeping out the whole time (a <code>condition_variable_any</code> wait on the <code>jthread</code>'s stop token).</p>
 <pre data-extract="struct Graveyard {" data-file="app/yolah_app.cpp"></pre>
 
 <h3><span class="n">19.3</span>The game logic</h3>
-<p><code>game_logic</code> runs every frame of a game: end of game (confetti, a puzzle's goal), automatic passes after 0.8 s, and the AI's turn (start a search for the current token if none runs, collect the move when it is ready, check that it is legal).</p>
+<p><code>scene_game</code> calls <code>game_logic</code> once per frame. It never waits: it looks at the state of the game, does at most one thing, and returns. For an ordinary game it asks these questions in order, and stops at the first yes:</p>
+<div class="tablewrap"><table>
+<tr><th></th><th>Question</th><th>If yes</th></tr>
+<tr><td>1</td><td>Is the game over?</td><td>once the last piece has arrived, a single time: the winner, the Exploit, the sound, the celebration</td></tr>
+<tr><td>2</td><td>Is a piece still moving?</td><td>nothing: the next frame will ask again</td></tr>
+<tr><td>3</td><td>Is this side frozen by a power?</td><td>it passes after 0.7 s</td></tr>
+<tr><td>4</td><td>Is this side without a legal move?</td><td>it passes: after 0.8 s the first time, to leave the message readable, then at once</td></tr>
+<tr><td>5</td><td>Is it a human's turn, or is the game paused?</td><td>nothing: the human's move comes from the board (18.3)</td></tr>
+<tr><td>6</td><td>Has the AI no search for this position?</td><td>start one; its move will come in a later frame</td></tr>
+<tr><td>7</td><td>Is its move ready?</td><td>check it, then play it; an error or an illegal move pauses the game with a message</td></tr>
+</table></div>
+<p>Questions 4 to 7 in the code. The passes:</p>
+<pre data-extract="    if (must_pass(g.match.pos, g.match.walls)) {" data-file="app/yolah_app.cpp"></pre>
+<p>The AI's turn (its middle part, about the “intuitive” player, only leaves time to see on the board what its network prefers):</p>
+<pre data-extract="    if (!sl.human() && !g.paused) {" data-file="app/yolah_app.cpp"></pre>
+<p>The rest of the function, much longer, is about the ends of puzzles: before question 1, it checks whether a target, a key piece or a blocked side settles the puzzle (24.11 to 24.13), and the end itself records the medals and the records.</p>
+<details class="more"><summary>The complete function, for a second reading</summary>
 <pre data-extract="void game_logic(App& a) {" data-file="app/yolah_app.cpp"></pre>
-
+</details>
 <h3><span class="n">19.4</span>The analysis engine</h3>
-<p>Whatever the players are, the <code>Analyzer</code> searches the current position with the dev minimax player, in slices of 120 ms (each slice restarts the iterative deepening; the transposition table makes the restart cheap), for up to 20 seconds, and publishes after each slice the value, the depth, the best move and the principal variation. It feeds the evaluation bar, the hint and the analysis tab.</p>
+<p>When something on the screen needs it (the evaluation bar, the hint, the variation or the analysis tab), and only where helps are allowed (not in the campaign, nor in a puzzle played from a level), the <code>Analyzer</code> searches the current position with the dev minimax player, whoever is playing, in slices of 120 ms (each slice restarts the iterative deepening; the transposition table makes the restart cheap), for up to 20 seconds, and publishes after each slice the value, the depth, the best move and the principal variation. </p>
 <p><strong>Values.</strong> The engine's value is for the side to move; the analyser turns it to Black's point of view. Below 30 000 in absolute value it is the network's tanh × 30 000, an expected result between −1 and 1: the bar gives Black the share (1 + v / 30 000) / 2, and the label shows that chance in percent for the side ahead. Above 30 000 the result is proven: 30 000 + the final score difference, shown as “Gain +3”.</p>
 <pre data-extract="float eval_share(int value) {" data-file="app/yolah_app.cpp"></pre>
 

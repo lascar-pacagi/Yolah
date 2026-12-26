@@ -1,21 +1,102 @@
 <section id="scenes">
 <h2><span class="n">24</span>The scenes</h2>
+<p>A scene is one screen: one value of the enum <code>Scene</code>, and one function that <code>SDL_AppIterate</code> calls at every frame (section 14.2). This section first shows how the scenes follow each other, then takes them one by one. The puzzles have the largest part, because they have the most rules: playing one (24.4 to 24.6), making one (24.7 to 24.10), their special goals (24.11 to 24.13), and proving that one can be solved (24.16 to 24.19).</p>
+<p>The interface is in French. Its labels are quoted as they are on screen, with their meaning the first time.</p>
 
+<h3><span class="n">24.1</span>How the scenes follow each other</h3>
+<figure class="diagram">
+<svg viewBox="0 0 860 376" role="img" aria-label="The scenes and the ways between them">
+  <rect class="ba" x="360" y="120" width="140" height="52" rx="8"/>
+  <text class="t c" x="430.0" y="142">Menu</text>
+  <text class="s c" x="430.0" y="161">scene_menu</text>
+  <rect class="b0" x="20" y="20" width="150" height="52" rx="8"/>
+  <text class="t c" x="95.0" y="42">Setup</text>
+  <text class="s c" x="95.0" y="61">who plays, time</text>
+  <rect class="b0" x="20" y="120" width="150" height="52" rx="8"/>
+  <text class="t c" x="95.0" y="142">Tutorial</text>
+  <text class="s c" x="95.0" y="161">“Apprendre à jouer”</text>
+  <rect class="b0" x="20" y="220" width="150" height="52" rx="8"/>
+  <text class="t c" x="95.0" y="242">Themes</text>
+  <text class="s c" x="95.0" y="261">“Thèmes”</text>
+  <rect class="b0" x="690" y="20" width="150" height="52" rx="8"/>
+  <text class="t c" x="765.0" y="42">Campaign</text>
+  <text class="s c" x="765.0" y="61">“Campagne”</text>
+  <rect class="b0" x="690" y="120" width="150" height="52" rx="8"/>
+  <text class="t c" x="765.0" y="142">Puzzles</text>
+  <text class="s c" x="765.0" y="161">levels, cards</text>
+  <rect class="b0" x="690" y="220" width="150" height="52" rx="8"/>
+  <text class="t c" x="765.0" y="242">Editor</text>
+  <text class="s c" x="765.0" y="261">“Éditeur de puzzles”</text>
+  <rect class="bb" x="340" y="300" width="180" height="58" rx="8"/>
+  <text class="t c" x="430.0" y="322">Game</text>
+  <text class="s c" x="430.0" y="341">scene_game, game_logic</text>
+  <line class="ln" x1="356" y1="146" x2="181.2" y2="48.9"/>
+  <path class="fi" d="M176 46 L180.8 52.4 L184.0 46.7 Z"/>
+  <line class="ln" x1="504" y1="146" x2="678.8" y2="48.9"/>
+  <path class="fi" d="M684 46 L676.0 46.7 L679.2 52.4 Z"/>
+  <line class="ln" x1="356" y1="146" x2="182.0" y2="146.0"/>
+  <path class="fi" d="M176 146 L183.3 149.3 L183.3 142.7 Z"/>
+  <line class="ln" x1="504" y1="146" x2="678.0" y2="146.0"/>
+  <path class="fi" d="M684 146 L676.7 142.7 L676.7 149.3 Z"/>
+  <line class="ln" x1="356" y1="146" x2="181.2" y2="243.1"/>
+  <path class="fi" d="M176 246 L184.0 245.3 L180.8 239.6 Z"/>
+  <line class="ln" x1="504" y1="146" x2="678.8" y2="243.1"/>
+  <path class="fi" d="M684 246 L679.2 239.6 L676.0 245.3 Z"/>
+  <path class="lnb" d="M20 46 C -8 46, -2 330, 60 330 L332 330"/>
+  <path class="fb" d="M340 330 L330 325 L330 335 Z"/>
+  <path class="lnb" d="M840 46 C 868 46, 862 346, 800 346 L528 346"/>
+  <path class="fb" d="M520 346 L530 341 L530 351 Z"/>
+  <path class="lnb" d="M690 160 C 600 175, 560 240, 505 293"/>
+  <path class="fb" d="M500 299 L503 288 L511 295 Z"/>
+  <path class="lnb" d="M765 276 L765 318 L528 318"/>
+  <path class="fb" d="M520 318 L530 313 L530 323 Z"/>
+  <text class="xs c" x="150" y="322">start a game</text>
+  <text class="xs c" x="610" y="310">test the puzzle</text>
+  <text class="xs c" x="640" y="362">next opponent</text>
+  <text class="xs c" x="560" y="208">play</text>
+</svg>
+<figcaption>Black arrows: the menu's buttons (“Retour” or Escape comes back). Blue arrows: the four ways into a game. The same scene <code>Game</code> plays them all; two flags of <code>GameState</code>, <code>campaign</code> and <code>puzzle_mode</code>, say which kind it is.</figcaption>
+</figure>
 <div class="tablewrap"><table>
 <tr><th>Scene</th><th>Function</th><th>What it does</th></tr>
-<tr><td>Menu</td><td><code>scene_menu</code></td><td>the title, the buttons, the players' sprites drifting on an ellipse</td></tr>
-<tr><td>Setup</td><td><code>scene_setup</code></td><td>the board (8×8 or Baby Yolah), who plays Black and White (a human or an AI of the roster), the handicaps and bonuses, time per move, options; “?” opens the course on an AI (section 34)</td></tr>
-<tr><td>Game</td><td><code>scene_game</code>, <code>game_logic</code></td><td>the board, the evaluation bar, the side panel (players, moves, analysis, AI), the end of game; a puzzle's introduction card</td></tr>
-<tr><td>Themes</td><td><code>scene_themes</code></td><td>the board themes as cards, the set of pieces, the sprite of each player (opens the sprite picker)</td></tr>
-<tr><td>Tutorial</td><td><code>scene_tutorial</code></td><td>lessons on the board, each with a goal checked by code</td></tr>
-<tr><td>Puzzles</td><td><code>scene_puzzles</code></td><td>the levels and their puzzles; each solved puzzle unlocks the next</td></tr>
+<tr><td>Menu</td><td><code>scene_menu</code></td><td>the title, the buttons, the players' figurines drifting on an ellipse</td></tr>
+<tr><td>Setup</td><td><code>scene_setup</code></td><td>the board (8 × 8 or Baby Yolah), who plays each side (a human or an AI), handicaps, bonuses, time per move; “?” opens the course on an AI (section 34)</td></tr>
+<tr><td>Game</td><td><code>scene_game</code>, <code>game_logic</code></td><td>the board, the evaluation bar, the side panel, the end of the game; a puzzle's introduction card</td></tr>
+<tr><td>Tutorial</td><td><code>scene_tutorial</code></td><td>short lessons on the board, each with a goal the code checks</td></tr>
 <tr><td>Campaign</td><td><code>scene_campaign</code></td><td>the six levels, the next opponent, the armour (section 29)</td></tr>
+<tr><td>Puzzles</td><td><code>scene_puzzles</code></td><td>the levels, then the cards of their puzzles</td></tr>
 <tr><td>Editor</td><td><code>scene_editor</code></td><td>create and change puzzles and levels</td></tr>
+<tr><td>Themes</td><td><code>scene_themes</code></td><td>the board themes, the set of pieces, the figurine of each player</td></tr>
 </table></div>
-<p>The source also contains a scene <code>Studio</code> (<code>@@SCENE_STUDIO</code>), a former drawing editor: no screen leads to it.</p>
+<p>The enum has a ninth value, <code>Studio</code>, a former drawing editor (<code>@@SCENE_STUDIO</code>): its code is still in the file, but no screen leads to it.</p>
 
-<h3><span class="n">24.1</span>The game screen's layout</h3>
-<p>A good example of layout by arithmetic: the panel takes 450 design pixels on the right; the board is the largest multiple of 24 pixels that fits the rest (whole pixels per square on 8×8 and on Baby Yolah's 6×6), with its frame and, when shown, the evaluation bar; everything is centred in what remains.</p>
+<h3><span class="n">24.2</span>The game screen's layout</h3>
+<p>No file describes the layout: a few lines of arithmetic compute the boxes at every frame, from the size of the window.</p>
+<ol>
+<li>The side panel takes 450 design pixels on the right.</li>
+<li>The board takes the largest square that fits in the rest, with its frame and room for the evaluation bar.</li>
+<li>That size is rounded down to a multiple of 24, because 24 is a multiple of 8 and of 6: a square is then a whole number of pixels on the 8 × 8 board and on Baby Yolah's 6 × 6, and its edges are sharp.</li>
+<li>Everything is centred in what remains.</li>
+</ol>
+<figure class="diagram">
+<svg viewBox="0 0 860 486" role="img" aria-label="The game screen at 1600 by 900">
+  <rect class="b0" x="30.0" y="26.0" width="800.0" height="450.0" rx="4"/>
+  <rect class="bv" x="588.0" y="43.0" width="225.0" height="416.0" rx="4"/>
+  <rect class="ba" x="116.0" y="46.0" width="410.0" height="410.0" rx="4"/>
+  <rect class="bg" x="129.0" y="59.0" width="384.0" height="384.0" rx="4"/>
+  <rect class="bb" x="92.0" y="59.0" width="13.0" height="384.0" rx="4"/>
+  <text class="t c" x="321.0" y="246.0">board: 768 × 768</text>
+  <text class="s c" x="321.0" y="266.0">8 squares of 96 pixels</text>
+  <text class="t c" x="700.5" y="246.0">side panel</text>
+  <text class="s c" x="700.5" y="266.0">450 × 832</text>
+  <text class="xs c" x="321.0" y="54.5">frame 26</text>
+  <text class="xs c" x="61.0" y="246.0">evaluation</text>
+  <text class="xs c" x="61.0" y="261.0">bar, 26 wide</text>
+  <text class="s" x="30" y="18">window 1600 × 900: every size of the code is multiplied by s = 1</text>
+  <text class="xs" x="129.0" y="470.0">(198, 66) is the board's top-left corner: bx, by</text>
+</svg>
+<figcaption>The boxes computed by the code below in a 1600 × 900 window. In a smaller window, <code>s</code> is smaller and the whole picture shrinks with it.</figcaption>
+</figure>
 <pre data-lang="cpp" data-title="scene_game: layout">
 const float margin = 34 * s, panel_w = 450 * s, bar_w = 26 * s, frame = 26 * s, gap = 22 * s;
 const float left_w = a.w - panel_w - 3 * margin;
@@ -27,110 +108,692 @@ float by = (a.h - B) / 2;
 g.board.area = {std::floor(bx), std::floor(by), B, B};
 Box panel{a.w - margin - panel_w, margin, panel_w, a.h - 2 * margin};
 </pre>
+<p>With the values of the figure: <code>left_w</code> = 1600 − 450 − 3 × 34 = 1048. The height leaves 900 − 68 − 52 − 10 = 770 pixels, the width 948, so <code>B</code> = 770, rounded down to 768 = 32 × 24.</p>
 
-<h3><span class="n">24.2</span>The tutorial</h3>
-<p>“Apprendre à jouer” is a list of lessons (<code>lessons()</code>). A lesson is a text, a task, a position and a goal that the code checks after the player's move:</p>
+<h3><span class="n">24.3</span>The tutorial</h3>
+<p>“Apprendre à jouer” (learn to play) is a list of nine lessons, built by <code>lessons()</code>. A lesson is a text, a task, a position and a goal. The goal is one of six kinds, and each kind has its own test after the player's action:</p>
 <div class="tablewrap"><table>
-<tr><th>Goal</th><th>Checked by</th></tr>
-<tr><td>Read</td><td>nothing: a Continue button</td></tr>
-<tr><td>Reach</td><td>the move ends on a blue square (<code>*</code> in the board)</td></tr>
-<tr><td>Moves</td><td>the player has made N moves (the opponent may answer at random)</td></tr>
-<tr><td>Immobilize</td><td>after the move, the white piece marked <code>X</code> has no move left</td></tr>
-<tr><td>Win</td><td>the game ends with the player ahead; the opponent plays perfectly (<code>solve</code>, a full negamax, fine in tiny endgames)</td></tr>
+<tr><th>Goal</th><th>Reached when</th><th>Example of task</th></tr>
+<tr><td><code>Read</code></td><td>the player presses the button to continue</td><td>the last lesson: “Lance ta première partie !”</td></tr>
+<tr><td><code>Find</code></td><td>the player has clicked each of their own pieces</td><td>“Clique sur chacune de tes 4 pièces.”</td></tr>
+<tr><td><code>Reach</code></td><td>the move ends on the blue square, written <code>*</code> in the board</td><td>“Amène ta pièce de d4 sur la case bleue.”</td></tr>
+<tr><td><code>Moves</code></td><td>the player has made N moves; the opponent may answer</td><td>“Joue 3 coups.”</td></tr>
+<tr><td><code>Immobilize</code></td><td>the white piece written <code>X</code> can no longer move</td><td>“En un seul coup, enferme la pièce blanche du coin h8.”</td></tr>
+<tr><td><code>Win</code></td><td>the game ends with the player ahead</td><td>a tiny endgame against a perfect opponent</td></tr>
 </table></div>
+<p>The perfect opponent of <code>Win</code> needs no engine. <code>solve</code> tries every game to its end and returns the best final lead of the side to move. That is only possible because very few squares are free:</p>
 <pre data-extract="int solve(Yolah& y, int depth = 0) {" data-file="app/yolah_app.cpp"></pre>
 
-<h3><span class="n">24.3</span>Puzzles and levels</h3>
-<p>The page of a level's puzzles scrolls down to its last row. In the Informatique theme only, it goes on some 25 screens further (about 300 notches of the wheel) to a note in a terminal at the very bottom (monospace, phosphor green, a blinking cursor).</p>
-<p><code>start_puzzle</code> launches an ordinary game from the puzzle's position (<code>App::launch</code>) with <code>game.puzzle_mode</code> set: the background image replaces the theme's gradient, the puzzle's theme, holes, sprites, tiles and decorations replace the player's, the analysis is off (it would give the solution, except when the editor tests a puzzle), and the game starts with the introduction card: the title, the designer's introduction, then the goal. Under an introduction, the automatic goal sentence is folded behind a small “Voir l'objectif détaillé” button and, unfolded, is smaller and dimmer than the designer's text (<code>GameState::intro_details</code>); without an introduction, or with a goal sentence written by the designer, the goal is shown at once in bold, in the theme's colour. The automatic sentence of the “all targets” goal mentions the targets of nobody only when the puzzle has some. The puzzle's starting bonuses are written into the position's scores (<code>puzzle_position</code>), so the score boxes start from them. At the end, the player's lead is compared with the goal; a success is saved in the settings and opens the next puzzle of the level. During a puzzle, “Recommencer” starts it again from its position (same players, no introduction), and “Indice” proves with the exact solver which of the player's moves still reach the goal (<code>PuzzleHint</code>, <code>prove_moves</code>, the same proofs as the key moves of “Vérifier”, in a thread, 10 min at most; while it runs, the button reads “Arrêter” (a second click stops it) and a line above the buttons, a turning wheel, says “Indice : recherche en cours… N s”): one of them is drawn on the board, the list is told in a message; “too early” with more than 44 free squares, and “no move reaches the goal any more” after a mistake (target goals and early end: 24.5; a game stopped because the player's pieces can no longer move says so, rather than “out of reach against the best defence”). On a puzzle in points without targets or walls (<code>p_points_plain</code>), the analysis engine searches at the same time as the proof (<code>PuzzleHint::fallback</code>: the dev minimax, 60 s at most, which knows neither targets nor walls): when no move is proved after about 4 s, its move is shown, told “Indice (sans preuve) : l'IA jouerait … ; la preuve continue…” and drawn with the label “IA” (<code>PuzzleHint::ai_move</code>); if the proof then ends, the proved moves replace it. On an open position (32 free squares) the first hint thus comes after about 4 s instead of 24; the other puzzles keep the message “pas de réponse dans le temps imparti”.</p>
-<p><b>Medals of a level</b> (<code>@@MEDALS</code>). Every hint counts once per position (asking again for the same position is free), and only once it gives a move (a proof, the moves proved before the budget ran out, or the engine's move): a hint that finds nothing costs nothing. The count of an attempt (<code>GameState::hints_used</code>) starts from <code>Settings::hints_pending</code> (key <code>"hints pending"</code>): the hints given for the puzzle while it is not solved, so a retry or a new launch does not wipe them. The first success records its count in <code>puzzle_hints</code> and clears the pending ones; from then on the count is final: playing the puzzle again, with or without hints, changes no medal (otherwise a hint, then a second run without one, would give the gold). The puzzle's end card says “Sans indice” or “Avec N indices”, and on a later run “Première réussite : …” (<code>GameState::replayed</code>). Once every puzzle of a level is solved, the level has a medal (<code>level_medal</code>): gold with no hint over the level (the counts of its puzzles, summed), silver with at most one hint for every two puzzles, bronze beyond. The best medal is kept in <code>level_medals</code>; when a success gives a level its first medal or a better one, <code>App::level_celebrate</code> plays after the puzzle's confetti and fanfare: the record's fanfare, the medal coming down on its ribbon over the board, swinging (<code>MedalShow</code>, <code>draw_medal</code>), the title “Niveau terminé !” (or “Meilleure médaille !”) with the level, the medal and its hints, and more of everything with the medal: bronze, confetti; silver, + fireworks; gold, + a flash, rays of light, gold confetti and glitter. The medal stays on the level's card in the Puzzles screen (with its hints) and at the foot of the armour on the Campagne screen, the best first. The puzzles solved before the hints were counted count as solved without hint. Test options: <code>--medals</code> (every level solved, gold, silver, bronze in turn, nothing saved) and <code>--celebrate-level M</code> (the celebration of medal M, 1 to 3). The Puzzles screen only plays: the editor is reached from the main menu. Its puzzle cards show a small picture of the board, always on the light wooden theme (“bois”), where the holes and pieces read best at that size.</p>
+<h3><span class="n">24.4</span>A puzzle, from its card to its end</h3>
+<figure class="diagram">
+<svg viewBox="0 0 860 352" role="img" aria-label="A puzzle from its card to its end">
+  <rect class="b0" x="10" y="20" width="150" height="76" rx="8"/>
+  <text class="t c" x="85.0" y="42">a click</text>
+  <text class="s c" x="85.0" y="61">the puzzle's card,</text>
+  <text class="s c" x="85.0" y="78">in the Puzzles screen</text>
+  <rect class="ba" x="195" y="20" width="150" height="76" rx="8"/>
+  <text class="t c" x="270.0" y="42">start_puzzle</text>
+  <text class="s c" x="270.0" y="61">position, bonuses,</text>
+  <text class="s c" x="270.0" y="78">sides, look</text>
+  <rect class="b0" x="380" y="20" width="150" height="76" rx="8"/>
+  <text class="t c" x="455.0" y="42">introduction</text>
+  <text class="s c" x="455.0" y="61">title, text, goal,</text>
+  <text class="s c" x="455.0" y="78">“Commencer”</text>
+  <rect class="bb" x="565" y="20" width="130" height="76" rx="8"/>
+  <text class="t c" x="630.0" y="42">the game</text>
+  <text class="s c" x="630.0" y="61">game_logic,</text>
+  <text class="s c" x="630.0" y="78">as in any game</text>
+  <rect class="br" x="730" y="20" width="120" height="76" rx="8"/>
+  <text class="t c" x="790.0" y="42">the end</text>
+  <text class="s c" x="790.0" y="61">blocked, or</text>
+  <text class="s c" x="790.0" y="78">goal settled</text>
+  <line class="ln" x1="162" y1="58" x2="187.0" y2="58.0"/>
+  <path class="fi" d="M193 58 L185.7 54.7 L185.7 61.3 Z"/>
+  <line class="ln" x1="347" y1="58" x2="372.0" y2="58.0"/>
+  <path class="fi" d="M378 58 L370.7 54.7 L370.7 61.3 Z"/>
+  <line class="ln" x1="532" y1="58" x2="557.0" y2="58.0"/>
+  <path class="fi" d="M563 58 L555.7 54.7 L555.7 61.3 Z"/>
+  <line class="ln" x1="697" y1="58" x2="722.0" y2="58.0"/>
+  <path class="fi" d="M728 58 L720.7 54.7 L720.7 61.3 Z"/>
+  <rect class="bv" x="400" y="140" width="130" height="54" rx="8"/>
+  <text class="t c" x="465.0" y="162">“Indice”</text>
+  <text class="s c" x="465.0" y="181">the hint, 24.5</text>
+  <path class="ln" d="M465 138 L465 118 L600 118 L600 106"/>
+  <path class="fi" d="M600 98 L595 108 L605 108 Z"/>
+  <rect class="b0" x="730" y="140" width="120" height="58" rx="8"/>
+  <text class="t c" x="790.0" y="162">goal reached?</text>
+  <text class="s c" x="790.0" y="181">puzzle_goal_met</text>
+  <line class="ln" x1="790" y1="98" x2="790.0" y2="130.0"/>
+  <path class="fi" d="M790 136 L793.3 128.7 L786.7 128.7 Z"/>
+  <rect class="bg" x="420" y="240" width="250" height="76" rx="8"/>
+  <text class="t c" x="545.0" y="262">yes</text>
+  <text class="s c" x="545.0" y="281">the puzzle is solved: saved in</text>
+  <text class="s c" x="545.0" y="298">the settings, the next one opens</text>
+  <path class="lng" d="M728 169 L545 169 L545 232"/>
+  <path class="fg" d="M545 238 L540 228 L550 228 Z"/>
+  <rect class="br" x="690" y="240" width="160" height="76" rx="8"/>
+  <text class="t c" x="770.0" y="262">no</text>
+  <text class="s c" x="770.0" y="281">“Recommencer”</text>
+  <text class="s c" x="770.0" y="298">from the same position</text>
+  <line class="ln" x1="800" y1="200" x2="791.6" y2="230.2"/>
+  <path class="fi" d="M790 236 L795.1 229.8 L788.8 228.1 Z"/>
+  <path class="ln dash" d="M770 318 L770 340 L270 340 L270 106"/>
+  <path class="fi" d="M270 98 L265 109 L275 109 Z"/>
+  <text class="xs c" x="400" y="334">no introduction the second time</text>
+</svg>
+<figcaption>A puzzle is an ordinary game that starts elsewhere and ends with a question: is the goal reached?</figcaption>
+</figure>
+<p>The steps, in order:</p>
+<ol>
+<li><b>Refuse a broken puzzle.</b> <code>puzzle_problem</code> returns a sentence when the puzzle cannot be played (a draft saved by the editor), an empty string otherwise.</li>
+<li><b>Launch a game.</b> <code>App::launch</code> receives the puzzle's position instead of the usual one. The bonus points are already in its scores (24.15), so the score boxes start from them.</li>
+<li><b>Dress it.</b> While <code>game.puzzle_mode</code> is set, the puzzle's theme, holes, figurines, special squares and decorations replace the player's own.</li>
+<li><b>Introduce it.</b> <code>game.intro</code> shows a card with the title, the designer's introduction and the goal.</li>
+<li><b>Play.</b> The analysis is off: it would give the solution. It is only allowed when the editor tests a puzzle.</li>
+<li><b>Judge.</b> At the end, <code>puzzle_goal_met</code> compares the result with the goal. A success is saved in the settings.</li>
+</ol>
 <pre data-extract="void start_puzzle(App& a, const Puzzle& p, const std::string& level, int pos, bool from_editor, const std::string& player_ai, const std::string& opponent_ai) {" data-file="app/yolah_app.cpp"></pre>
+<p><b>The goal on the card.</b> The designer's words come first. With an introduction, the automatic sentence (“Gagne avec les Noirs contre…”) is folded behind a small button, “Voir l'objectif détaillé” (<code>GameState::intro_details</code>). Without one, or when the designer wrote the goal's sentence, the goal is shown at once, in bold.</p>
 
-<h3><span class="n">24.4</span>The editor</h3>
-<p>The decorations (“Décor” brush): a button with the current one's picture opens a window (<code>decor_window</code>): every decoration as an animated picture in a grid, filtered by theme (the <code>"theme"</code> of its <code>.json</code>, written by <code>app/tools/sprites/decors.py</code>; the pixel-art ones under “Mes dessins”), the one under the mouse shown large, a click takes it. <code>--decor-window [THEME]</code> opens it at start (screenshots).</p>
-<p>The guide (“Aide”, or F1; <code>editor_help</code>, <code>editor_help_steps</code>): a tour of the editor in 18 steps, like “Apprendre à jouer”. Each step lights one part of the screen (the rest dimmed; the boxes recorded while the editor draws, <code>EditorState::spots</code>), explains it in a bubble on a card placed away from it, and some ask for an action the code checks (choose the black brush, dig a hole, open each tab of the right panel). The editor stays usable under the guide, except under its card; Escape closes it. Deleting: Shift+click selects puzzles, “Supprimer (n)” or the Delete key deletes them (two steps); the level's own button says “Supprimer le niveau” and is off while puzzles are selected (a level was deleted in their place, 2026-12-03).</p>
-<p>One screen in three columns. Left: the levels (unfold one to see its puzzles, rename, reorder, delete with a confirmation), each with “+ nouveau puzzle dans ce niveau…” (a dialog: the starting position or a copy of any puzzle). Middle: the brushes (free, hole, black, white, special square, decoration, target, king; keys 1–8) and the board, painted by pressing and dragging. Anything is moved the same way, whatever the brush: Shift held, a press on it, the button released on another square; or Shift + click on it (released on its own square: it stays held, <code>EditorState::move_held</code>, its square framed), then a click on the square where it goes (a right click puts it back; that click paints nothing). A decoration is only dragged. The thing taken is the one drawn on top (a piece, a target, a decoration, a hole, a special square); onto a square holding the same kind of thing the two swap (two pieces, two targets, two special squares, a hole and a piece); a target never goes under a piece, and a target that a moved piece or hole comes to cover goes to the square they left. While the button is held the board shows the result (<code>move_square</code> applied to a copy of the puzzle). A decoration is put on the grid, or anywhere with Ctrl held; with the “Décor” brush, a press on a decoration also takes it. A stroke erases when it starts with the right button, or with the left one on a square that already holds what the brush puts there (a hole for the hole brush, the same special square for the “Case” brush): clicking the same square twice takes back what the first click put. Erasing a square removes its special tile, and the board then shows the theme's square again. The “Case” brush starts on “Celle du thème”, the theme's own square, and its icon shows it; the free brush also removes the special tile. A decoration is removed with a right click or a second click on it within 0.4 s. With these two brushes, the row above the board holds the choice (the square, or the decoration and its size), a two-line hint recalling these gestures, and “Tout effacer” / “Tout retirer” (all special squares, all decorations); the row has a dark backing so that it stays readable on any background. In the list, a puzzle is dragged with the mouse: between two rows of a level (a line shows where), onto a level's header (at its end), or onto “Hors niveau” (out of its level). Right: the title and introduction (the text fields edit as in any application: click, Shift+click and drag to select, double click for a word, triple click for all; arrows by character, Ctrl+arrows by word, Shift to extend; Home, End, Backspace, Delete, Ctrl+Backspace/Delete for a word; Ctrl+A, Ctrl+C/X/V with the system clipboard, Ctrl+Z/Y to undo and redo; typing replaces the selection), then the goal's sentence, under the introduction (<code>"goal text"</code>; empty: the automatic sentence, shown greyed in the field; “Masquer”: none at all, <code>"hide goal"</code>; when the opponent is blocked from the start, the automatic sentence counts moves: “joue 29 coups”), then two pages. “Règles”: the opposing AI (among them “Solveur exact”, below), sides, goal (“Gagner”, “Gagner de N+” up to 50, or a target goal, next section; the mouse wheel scrolls any ‹ › choice, round like the arrows: past the last choice comes the first), the two starting bonuses on one row (0 to +20; the introduction says “Tu pars avec 5 points d'avance”: the difference counts), time, the early end (“Si gagné d'avance”, “Si perdu d'avance”: played to the end, at once, or 1 to 3 moves of the player later), and “Si bloqué” (<code>"stop when blocked"</code>, <code>"stop when ai blocked"</code>): when the player, or the opponent, can no longer move, stop at once instead of watching the other side play alone; the result is the exact one with the best play of the side that can still move (the exact solver, instant with the points goal since every region is then private to it; without an answer within its node budget the game goes on). Unlike “Si perdu d'avance”, it only acts on a blocked side: a player who has lost in advance but can still move may play on. (Older files' <code>"win when blocked"</code> / <code>"lose when blocked"</code> become “arrêter si je suis bloqué”.) “Présentation”: the level of the puzzle (“Niveau”: “Hors niveau” or a level, where it is moved at the end; a puzzle in no level is only played from “Tous les puzzles”), theme, holes, background with “Charger…” or a dropped image, sprites. Changing the player's side (“Le joueur a”) swaps the figurines between the sides, each square keeping its piece's colour: a side takes the other's chosen sprite, or by default the figurine shown there (left empty when the theme's default for the new owner already is it, as with the figurine casts); “Présentation” can then change them. In a puzzle, a side blocked from the start passes without the message “… ne peuvent plus bouger”. Below both pages, the tests: “Moi contre l'IA”, and “IA contre IA” with the AI of each side (“IA du joueur”, “IA adverse”, by default the puzzle's opponent; with a target goal the exact solver plays both)</p>
-<p><b>Import and export</b> (“Importer un fichier…”, “Exporter”, “Exporter le niveau”): the application's own file browser (<code>file_browser</code>, drawn over the scene; SDL3's system dialogs need a desktop portal that WSL lacks): shortcuts (home, Documents, Desktop, Downloads, the Windows folders of each user under WSL, the app's puzzles), the folder's sub-folders and <code>.json</code> files. It is drawn 60 times a second but reads the disk only when the folder changes or every 2 s (<code>FileBrowser::places</code>, <code>dirs</code>, <code>files</code>, <code>listed_at</code>): listing a Windows folder from WSL goes through a network protocol and costs milliseconds.</p>
-<p><b>A whole level</b> (“Exporter le niveau”, under the list of levels; <code>level_export</code>, <code>level_import</code>): a <code>.zip</code> with the level's name, which holds <code>level.json</code> (name, text, order of the puzzles) and each puzzle as “Exporter” writes it. The level is exported once all its puzzles can be played. “Importer un fichier…”, or a <code>.zip</code> dropped on the editor, adds the puzzles and a new level after the others; a zip made by hand from exported puzzles is accepted too (the level then takes the zip's name, the puzzles come by file name), and the files that are not puzzles are left out. The namespace <code>zip</code> reads and writes the format with the compression already present in stb_image and stb_image_write; as the file may come from anyone, every offset, size and checksum is verified, and the contents are limited to 2000 files and 512 MB. Without a window: <code>--export-level ID --out FILE.zip</code>, <code>--import-level FILE.zip</code>.</p>
-<p><b>Saving</b> (“Enregistrer”): a new puzzle gets the file <code>&lt;level&gt;_&lt;n&gt;.json</code> (the level's name as a slug, the first free number; <code>puzzle_&lt;n&gt;</code> out of a level). “Enregistrer” opens the same browser in save mode on the app's puzzles with that name proposed (<code>choose_save_file</code>, not remembered as the next folder). In <code>assets/puzzles</code>, a new name renames the file and the levels follow (the old id replaced by the new one, a level never listing a puzzle twice); in another folder, the puzzle is saved in place and a copy of its file written there (“Exporter” also brings the drawings, theme and image it uses). Ctrl+S saves in place without the browser (<code>editor_save_as</code>, <code>editor_save</code>).</p>
-<p><b>Target numbers</b>: the wheel over a target, whatever the brush, steps its number through 0 (none), 1, …, 16 (<code>MAX_TARGET_NUM</code>) and round (up: the next one).</p>
-<p>Above the board, with the piece brushes (free, hole, black, white), a row of actions: “Tout noircir” (every square becomes a hole, pieces included), “Tout vider” (every square free, pieces and special tiles removed), “Départ” and “Vérifier”, which proves the puzzle feasible or not (next section). Its verdict replaces the status line under the board (drawn on a dark backing too) (green: feasible, red: impossible, grey: unknown) for as long as the puzzle is the one that was checked; any change of the board, the side to move, the player's side, the goal or a bonus brings the status line back.</p>
+<h3><span class="n">24.5</span>The hint</h3>
+<p>During a puzzle, “Indice” (hint) looks for the moves that <em>still reach the goal, whatever the opponent answers</em>. It is a proof by the exact solver, the same as in the editor (24.16), so it can take time. When the goal is in points and the puzzle has no target, a second search runs beside it, to give something sooner:</p>
+<figure class="diagram">
+<svg viewBox="0 0 860 242" role="img" aria-label="What a hint shows as time passes">
+  <text class="s" x="20" y="22">“Indice” is clicked at t = 0</text>
+  <line class="ln" x1="150" y1="210" x2="840" y2="210"/>
+  <line class="grid" x1="150" y1="40" x2="150" y2="214"/>
+  <text class="xs c" x="150" y="230">0 s</text>
+  <line class="grid" x1="398" y1="40" x2="398" y2="214"/>
+  <text class="xs c" x="398" y="230">about 4 s</text>
+  <line class="grid" x1="708" y1="40" x2="708" y2="214"/>
+  <text class="xs c" x="708" y="230">the proof ends</text>
+  <text class="t" x="20" y="72">exact solver</text>
+  <rect class="bb" x="150" y="52" width="558" height="32" rx="6"/>
+  <text class="s c" x="429.0" y="73">proves each move: does it still reach the goal?</text>
+  <text class="t" x="20" y="122">dev minimax</text>
+  <rect class="bv" x="150" y="102" width="682" height="32" rx="6"/>
+  <text class="s c" x="274" y="123">searches a good move</text>
+  <text class="t" x="20" y="176">on the board</text>
+  <rect class="ba" x="398" y="154" width="310" height="34" rx="6"/>
+  <text class="s c" x="553.0" y="176">arrow “IA”: likely, not proved</text>
+  <rect class="bg" x="708" y="154" width="124" height="34" rx="6"/>
+  <text class="s c" x="770" y="176">“indice”: proved</text>
+</svg>
+<figcaption>A puzzle in points without targets. When the proof ends before 4 seconds, the engine's move is never shown.</figcaption>
+</figure>
+<div class="tablewrap"><table>
+<tr><th>What happened</th><th>What the player sees</th></tr>
+<tr><td>some moves are proved</td><td>one of them on the board, and the list in a message: “Indice : 2 bons coups, …”</td></tr>
+<tr><td>no proof yet after about 4 s</td><td>the move of the dev minimax, labelled “IA”, and “la preuve continue…” (the proof goes on)</td></tr>
+<tr><td>no move is good any more</td><td>“plus aucun coup ne permet d'atteindre l'objectif”: the player has made a mistake earlier</td></tr>
+<tr><td>more than 44 free squares</td><td>“trop tôt dans la partie pour un calcul exact”</td></tr>
+<tr><td>10 minutes without an answer</td><td>“pas de réponse dans le temps imparti”, or the moves proved so far</td></tr>
+</table></div>
+<p>While it runs, the button reads “Arrêter” (stop). Playing a move also ends the search: the hint was for the position before. In the code, <code>PuzzleHint</code> holds the job, <code>prove_moves</code> makes the proofs, and <code>PuzzleHint::ai_move</code> is the move without proof.</p>
 
-<h3><span class="n">24.5</span>Early end and the exact solver as opponent</h3>
-<p><b>Early end.</b> A puzzle can stop before the end of the game once its outcome is settled (<code>Puzzle::end_win</code>, <code>end_loss</code>, keys <code>"end on win"</code> and <code>"end on loss"</code>: −1 to the end, 0 at once, 1 to 3 player moves later). After each move, a thread (<code>PuzzleOutcome</code>, 4 s budget) settles the new position: <em>won in advance</em> when no moves of either side can prevent the goal (<code>can_fail</code>: a search over every game, cut by a bound: a side can still move to at most the free squares of the free regions next to its pieces, since squares never become free again); <em>lost in advance</em> when the goal is out of reach against the best defence (the exact solver, as “Vérifier”). “Won” is not “feasible”: a feasible puzzle can be won from its first move and must still be played. The game stops (<code>Match::stopped</code>) when the same outcome has lasted for the chosen number of player moves; an open position breaks the streak, a position without an answer in time leaves it as it is. The final card then says why instead of giving the final lead.</p>
-<p><b>Target goals.</b> With the brush “Cible” (key 7), squares of the board become targets (on free squares only; covered by a hole or a piece, a target goes). A target is taken by the piece that lands on it, once: its square is then occupied, then a hole. Two goals use them (<code>Puzzle::goal</code>, key <code>"goal"</code>: <code>points</code>, <code>collect</code>, <code>first</code>; <code>"targets"</code>: the squares): “Plus de cibles” / “N cibles de plus” (<code>collect</code>: take at least N more targets than the opponent; equal is a draw, so not reached), and “Première cible” (<code>first</code>: the first move onto a target ends the game, won for its player; nobody: a draw). The other AIs play for points, so the opponent of these puzzles is always the exact solver (<code>puzzle_opponent</code>; the editor shows “Solveur exact (imposé)”, and “IA contre IA” uses it on the player's side too); the starting bonuses do not apply. The board shows the targets in red, then a small badge of the taker's colour; the player cards count the targets (the points under them). The solver needs one change for them (<code>EndgameGoal</code>, <code>EndgameSolverOptions::targets</code>): what a move earns is 1 on a target (Collect), a win on a target (First), instead of 1 point; the values still depend on the board only, so the table works as is, and the bounds “one side blocked” count the targets in the regions a side can reach. Checked against a brute-force search: 2320 positions, no difference. “Vérifier” and the early end use the same goals.</p>
-<p><b>Owned and numbered targets (walls).</b> The brush “Cible” has two settings: <em>Pour</em> (tous, Noirs, Blancs) and <em>Ordre</em> (non, 1 to 16). A click puts a target with them; a click on a target just like the brush (same side, same number) removes it, on another target it gives it the brush's settings (a target renumbered). With a number, the brush numbers as it goes: each target put raises <em>Ordre</em> by one (up to 16); a numbered target removed (that click, or the right button) gives its number back to the brush; choosing another side in <em>Pour</em> sets <em>Ordre</em> to the number after that side's last target (keys <code>"target owners"</code>: <code>{"c6": "black"}</code>, <code>"target order"</code>: <code>{"c6": 1}</code>; <code>Puzzle::target_only</code>, <code>target_order</code>). The rules (<code>game/target_rules.h</code>, <code>TargetRules</code>):</p>
+<h3><span class="n">24.6</span>Levels and medals</h3>
+<p>A level is a list of puzzles. Its first puzzle is open; each next one opens when the one before is solved. A level opens when every puzzle of the level before is solved. The card “Tous les puzzles” (all the puzzles) lists them all, open, in any order. The cards show a small picture of the board, always in the light wooden theme, the easiest to read at that size.</p>
+<p>A finished level earns a medal (<code>@@MEDALS</code>, <code>level_medal</code>). It depends only on the number of hints, added over the puzzles of the level:</p>
+<div class="tablewrap"><table>
+<tr><th>Medal</th><th>Hints in the level</th><th>For a level of 42 puzzles</th></tr>
+<tr><td>gold</td><td>none</td><td>0</td></tr>
+<tr><td>silver</td><td>at most one for two puzzles</td><td>1 to 21</td></tr>
+<tr><td>bronze</td><td>more</td><td>22 and more</td></tr>
+</table></div>
+<p>Counting the hints takes four rules, or a medal could be cheated:</p>
 <ul>
-<li>a target of one side counts for that side only and is a <b>wall</b> for the other: it can neither land on it nor slide through it; a target of nobody counts for whoever lands on it first;</li>
-<li>each side takes its numbered targets (its own and those of nobody) in order: its next number is the smallest among those still free, and the larger ones are walls for it until then; several targets may share a number; a target of nobody taken by the opponent leaves the sequence;</li>
-<li>the walls follow from the board alone (a target is taken when its square is no longer free), so the solver's table works as is; but a side blocked now may be freed later (a wall opens when the opponent takes a target of nobody), so the game ends only when <em>both</em> sides are blocked, walls included, and the solver's "one side blocked" bounds are off when there are walls.</li>
+<li>Asking again before the next move counts once. After an undo, the same position is a new request, and counts again.</li>
+<li>A hint that gives no move costs nothing.</li>
+<li>Starting the puzzle again does not erase its hints. They wait in <code>Settings::hints_pending</code> until the puzzle is solved.</li>
+<li>The first success fixes the count, in <code>puzzle_hints</code>. Otherwise one run with hints, then one without, would give the gold.</li>
 </ul>
-<p>Every move of the game follows the walls: the human's (<code>BoardView::walls</code>, <code>legal_moves(y, walls)</code>), the forced pass and the end (<code>Match::walls</code>, <code>Match::over</code>), the solver (<code>EndgameSolverOptions::only</code>, <code>order</code>; <code>SolverPlayer</code> keys <code>"only black"</code>, <code>"only white"</code>, <code>"order"</code>; a fallback move that crosses a wall is replaced), “Vérifier”, the hint, the early end (<code>can_fail</code>, <code>reachable_free</code>: the opponent's targets are walls for good, the others may open) and the counting of the targets left (each side counts those it may take). The analysis knows nothing of walls: its hint is not shown when it crosses one. On the board, a target of one side has its outer ring in that side's colour, a numbered one its number in a yellow badge, and one closed by the order is dimmed with a padlock of the colour of each side it is closed to; the goal's sentence adds the rules in one line each. Checked against a plain negamax that follows <code>TargetRules</code> (random positions of 8 to 12 free squares, 2 to 6 targets with random owners and numbers, Collect and First): 800 positions, no difference.</p>
-<p><b>No target left for the player.</b> In the target goals, “Si perdu d'avance” offers “plus de cible pour moi” (<code>Puzzle::stop_no_target</code>, JSON <code>"stop when no target"</code>): the game stops, lost, as soon as no target the player may take is within its reach (All: as soon as it can no longer take all of its own, or is dead). In “Plus de cibles”, a player already at the goal is stopped only if the exact solver shows that the opponent catches up.</p>
-<p><b>“Toutes les cibles”</b> (<code>Puzzle::All</code>, <code>"goal": "all"</code>, <code>EndgameGoal::All</code>): the first side to take all its targets itself (its own and those of nobody) wins; a target of nobody taken by the opponent leaves a side unable to finish; nobody finishing is a draw (in “Plus de cibles”, a target of nobody simply counts for whoever takes it). Who took a target is not on the board (its square becomes a hole), so the solver carries two “dead” flags in its state (<code>Worker::dead</code>, <code>SplitPoint::dead</code>, xored into the table's key; restored after a thread helps elsewhere) and <code>solve()</code> takes those of the game (<code>TargetsTaken::dead</code>, from the moves played; <code>SolverPlayer::set_state</code>, set by <code>AiAgent::think</code>). A side can still win only if it is not dead and all its free targets are within its reach; when neither can, the value is 0. The game stops on the last target (<code>finishes_all</code>); the player cards show “k/n” (grey with “ne peut plus finir” when dead). Checked against the plain negamax with random dead flags at the root, 1 to 4 threads: 2000 positions × 3 goals, no difference.</p>
-<p><b>“Rois”</b> (key pieces) (<code>Puzzle::Keys</code>, <code>"goal": "keys"</code>, <code>EndgameGoal::Keys</code>, <code>game/key_rules.h</code>): some pieces are key pieces (<code>"key pieces"</code>: their squares at the start, marked with the brush “Roi”, key 8 (the goal is called “Rois” in the editor): a click on a piece marks it, a second click unmarks it; a piece moved in the editor keeps its mark, a piece removed loses it). After every move, if a key piece of the opponent can no longer move (no free square next to it), the side that moved wins; otherwise, if one of its own can no longer move, it loses. One move that blocks a key piece of each side wins for the side that moved it. A blocked piece stays blocked, because a square never becomes free again, so the game stops at once. A limit (<code>"turns"</code>, “Limite” in the editor, 0 to 30 turns, each a move of each side) ends the game after that many plies, passes included, with no verdict: the sides with key pieces have held, so one side alone wins, or both draw. With key pieces on one side only, a limit is required (<code>puzzle_problem</code>), since that side always ends up blocked otherwise. Key pieces on one side make the defence puzzles (“tiens 6 tours”, several pieces shut in from the start for a 4 against 1), on the other the hunting ones (“enferme-la en 5 tours”), and on both a race. The board does not tell the pieces apart, so the state follows the squares of the key pieces (<code>KeyState</code>: their squares per side and the plies left, <code>KeyState::after</code> after a move). The solver carries it like the dead flags (<code>Worker::keys</code>, <code>SplitPoint::keys</code>, <code>KeyState::hash</code> xored into the table's key, the old state out and the new one in at each move); <code>solve()</code> takes the game's one (<code>TargetsTaken::keys</code>, replayed from the puzzle's start, <code>puzzle_start_state</code>; <code>SolverPlayer::set_state</code>, set by <code>AiAgent::think</code>). The values are +1, 0 or −1, decided in <code>move_value</code> (<code>KeyState::ends</code>: the rule, then the limit); there are no lone-player bounds. The app's helpers <code>advance</code> (the state after a move) and <code>ends_at_once</code> (a move that ends the game: a target for “Première cible”, the last target for “Toutes les cibles”, a key piece or the limit here) serve “Vérifier”, the hint and the difficulty line alike. A gold ring under each key piece and a crown in its square's corner mark it, red once it is blocked (<code>draw_keys</code>); the player cards show the moves each side has left before the limit. Without a proof (more free squares than the solver settles in its time), the solver plays the move whose worst reply leaves its key pieces the most room, two plies deep (<code>SolverPlayer::keys_guess</code>: the room of a side is the fewest free squares around one of its key pieces), rather than the fallback, which plays for points. Checked against a plain minimax that follows the rule (<code>test/keys_check.cpp</code>: random positions of 6 to 13 free squares, 1 to 3 key pieces, limits of 1 to 9 plies or none; exact and win/draw/loss values, 4 threads, the move kept): 1000 positions, no difference.</p>
-<p><b>The exact solver as opponent.</b> “Solveur exact” (<code>player/solver_player.h</code>, <code>config/solver_player.cfg</code>; roster key <code>"puzzles only"</code>: not offered in the new-game screen) searches the game to its end when at most 36 squares are free and plays a move of best final lead, which is the best defence against every goal “win by N”. Before, or when the proof does not finish within 3 × the chosen time, its fallback plays (the dev minimax, embedded by the roster loader from <code>"fallback"</code>). Its table is kept from move to move: after the first proof, the next moves are instantaneous.</p>
-<p><b>Baby Yolah's perfect player.</b> “Joueur parfait” (roster id <code>baby</code>, key <code>"baby only"</code>, <code>AiSpec::baby_only</code>) is offered in the new-game screen only when the Baby Yolah board is chosen (a side holding it falls back to <code>dev</code> on the 8 × 8 board), shows “jeu parfait” instead of an Elo, has no settings and no lesson, and is left out of the campaign and the editor. Against it there is no bonus either (the setup screen says “aucun contre le joueur parfait” and the game starts from the plain Baby position). Until the cluster's strategy files exist it plays with the dev minimax's configuration.</p>
+<p>A new or better medal is celebrated by <code>App::level_celebrate</code>, with more effects for a better one (section 32). It then stays on the level's card and at the foot of the armour of the Campaign screen. To see them without playing: <code>--medals</code>, and <code>--celebrate-level 3</code> for the gold.</p>
 
-<h3><span class="n">24.6</span>Starting bonus and puzzle verification</h3>
-<p><b>The bonus.</b> A puzzle can give each side points before the first move (<code>Puzzle::bonus</code>). They are not a separate counter: <code>puzzle_position</code> writes them into the scores of the <code>Yolah</code> position (<code>set_state</code>), exactly as if the side had already made that many moves. So every part of the program that reads the score sees them, the AIs included, without any change to the AIs. What an AI does with them depends on where it reads the score:</p>
-<table>
+<h3><span class="n">24.7</span>The editor: one screen, three columns</h3>
+<figure class="diagram">
+<svg viewBox="0 0 860 420" role="img" aria-label="The three columns of the puzzle editor">
+  <rect class="b0" x="10" y="10" width="840" height="400" rx="10"/>
+  <text class="t" x="30" y="36">Éditeur de puzzles</text>
+  <rect class="ba" x="560" y="18" width="70" height="26" rx="6"/>
+  <text class="xs c" x="595.0" y="36">Aide</text>
+  <rect class="ba" x="640" y="18" width="120" height="26" rx="6"/>
+  <text class="xs c" x="700.0" y="36">Importer…</text>
+  <rect class="ba" x="770" y="18" width="66" height="26" rx="6"/>
+  <text class="xs c" x="803.0" y="36">Retour</text>
+  <rect class="b0" x="24" y="56" width="180" height="340" rx="8"/>
+  <text class="t c" x="114" y="80">levels and puzzles</text>
+  <text class="s" x="40" y="108">▾ Pascal</text>
+  <text class="s" x="40" y="130">&#160;&#160;&#160;pascal_1</text>
+  <text class="s" x="40" y="152">&#160;&#160;&#160;pascal_2</text>
+  <text class="s" x="40" y="174">&#160;&#160;&#160;+ nouveau puzzle…</text>
+  <text class="xs c" x="114" y="372">+ Nouveau niveau</text>
+  <rect class="ba" x="218" y="56" width="44" height="26" rx="5"/>
+  <text class="xs c" x="240" y="73">Libre</text>
+  <rect class="ba" x="266" y="56" width="44" height="26" rx="5"/>
+  <text class="xs c" x="288" y="73">Trou</text>
+  <rect class="ba" x="314" y="56" width="44" height="26" rx="5"/>
+  <text class="xs c" x="336" y="73">Noir</text>
+  <rect class="ba" x="362" y="56" width="44" height="26" rx="5"/>
+  <text class="xs c" x="384" y="73">Blanc</text>
+  <rect class="ba" x="410" y="56" width="44" height="26" rx="5"/>
+  <text class="xs c" x="432" y="73">Case</text>
+  <rect class="ba" x="458" y="56" width="44" height="26" rx="5"/>
+  <text class="xs c" x="480" y="73">Décor</text>
+  <rect class="ba" x="506" y="56" width="44" height="26" rx="5"/>
+  <text class="xs c" x="528" y="73">Cible</text>
+  <rect class="ba" x="554" y="56" width="44" height="26" rx="5"/>
+  <text class="xs c" x="576" y="73">Roi</text>
+  <rect class="bb" x="218" y="88" width="380" height="24" rx="5"/>
+  <text class="xs c" x="408" y="104">what this brush needs (or the actions: “Vérifier”…)</text>
+  <rect class="bg" x="288" y="124" width="240" height="240" rx="4"/>
+  <text class="t c" x="408" y="240">the board</text>
+  <text class="s c" x="408" y="260">press and drag to paint</text>
+  <text class="xs c" x="408" y="386">status, or the verdict of “Vérifier”</text>
+  <rect class="bv" x="612" y="56" width="224" height="340" rx="8"/>
+  <text class="t c" x="724" y="80">the puzzle</text>
+  <text class="xs c" x="724" y="112">title, introduction, goal's sentence</text>
+  <line class="grid" x1="626" y1="128" x2="822" y2="128"/>
+  <text class="xs c" x="724" y="158">page “Règles”: opponent, goal, end</text>
+  <line class="grid" x1="626" y1="174" x2="822" y2="174"/>
+  <text class="xs c" x="724" y="204">page “Présentation”: level, look</text>
+  <line class="grid" x1="626" y1="220" x2="822" y2="220"/>
+  <text class="xs c" x="724" y="250">test: “Moi contre l'IA”</text>
+  <line class="grid" x1="626" y1="266" x2="822" y2="266"/>
+  <text class="xs c" x="724" y="296">test: “IA contre IA”</text>
+  <line class="grid" x1="626" y1="312" x2="822" y2="312"/>
+  <text class="xs c" x="724" y="342">Enregistrer · Exporter · Supprimer</text>
+</svg>
+<figcaption>The three columns of <code>scene_editor</code>. Left: which puzzle. Middle: its board. Right: its rules and its look.</figcaption>
+</figure>
+<p>Everything the columns change is in one structure, <code>EditorState</code>, and above all in its member <code>p</code>, the <code>Puzzle</code> being edited. The board in the middle is the same <code>BoardView</code> as in a game (section 18).</p>
+<ul>
+<li><b>Left, the levels.</b> A level unfolds to show its puzzles. A puzzle is dragged to another place, to another level, or onto “Hors niveau” (in no level). Shift + click selects several puzzles; “Supprimer (n)” deletes them after a confirmation.</li>
+<li><b>Middle, the board</b> and its eight brushes (24.8).</li>
+<li><b>Right, the puzzle.</b> Its texts, then two pages, “Règles” (24.9) and “Présentation” (level, theme, holes, background, figurines). Below, the tests: “Moi contre l'IA” plays the puzzle at once, “IA contre IA” lets two AIs play it.</li>
+</ul>
+<p><b>The guide.</b> “Aide” (or F1) starts a tour of 19 steps (<code>editor_help_steps</code>). Each step lights one part of the screen and explains it on a card. For that, the scene records the box of each part while it draws it (<code>EditorState::spots</code>), so the light is always at the right place. Some steps wait for an action that the code checks, such as digging a hole.</p>
+
+<h3><span class="n">24.8</span>The editor: painting the board</h3>
+<div class="tablewrap"><table>
+<tr><th>Key</th><th>Brush</th><th>What a press puts on a square</th></tr>
+<tr><td>1</td><td>“Libre” (free)</td><td>nothing: the square becomes free, its special square goes too</td></tr>
+<tr><td>2</td><td>“Trou” (hole)</td><td>a hole</td></tr>
+<tr><td>3, 4</td><td>“Noir”, “Blanc”</td><td>a black or a white piece</td></tr>
+<tr><td>5</td><td>“Case” (square)</td><td>a special look for this square</td></tr>
+<tr><td>6</td><td>“Décor”</td><td>a decoration, chosen in a window (<code>decor_window</code>), on the grid or anywhere with Ctrl</td></tr>
+<tr><td>7</td><td>“Cible” (target)</td><td>a target (24.11)</td></tr>
+<tr><td>8</td><td>“Roi” (king)</td><td>the mark of a key piece, on a piece (24.12)</td></tr>
+</table></div>
+<p>The same gestures work with every brush:</p>
+<div class="tablewrap"><table>
+<tr><th>Gesture</th><th>Effect</th></tr>
+<tr><td>press and drag</td><td>paints; the right button erases</td></tr>
+<tr><td>click again on the same square</td><td>takes back what the first click put</td></tr>
+<tr><td>Shift + drag</td><td>moves the thing under the mouse; two things of the same kind change places</td></tr>
+<tr><td>Shift + click, then click</td><td>the same move in two clicks, the thing held in between (<code>EditorState::move_held</code>); a right click puts it back</td></tr>
+<tr><td>wheel over a target</td><td>changes its number, 0 to 16</td></tr>
+</table></div>
+<p>When several things share a square, the one drawn on top is moved. During the drag the board already shows the result: <code>move_square</code> is applied to a <em>copy</em> of the puzzle at every frame, and to the puzzle itself when the button is released. So giving up a drag needs no undo.</p>
+<p>With the brushes 1 to 4, the row above the board holds four actions: “Tout noircir” (every square a hole), “Tout vider” (every square free), “Départ” (the starting position) and “Vérifier” (24.16).</p>
+
+<h3><span class="n">24.9</span>The editor: the rules of a puzzle</h3>
+<p>The page “Règles” sets what the game must check. Each line is one key of the puzzle's file (25.4):</p>
+<div class="tablewrap"><table>
+<tr><th>Setting</th><th>Choices</th></tr>
+<tr><td>“IA adverse” (opponent)</td><td>an AI of the roster, or the exact solver (24.14)</td></tr>
+<tr><td>“Le joueur a”, “Commence”</td><td>the player's side; the side that moves first</td></tr>
+<tr><td>“Objectif” (goal)</td><td>win, win by N or more (up to 50), at least a draw, a goal with targets (24.11), or the kings (24.12)</td></tr>
+<tr><td>“Bonus”</td><td>0 to 20 points for each side before the first move (24.15)</td></tr>
+<tr><td>“Temps de l'IA”</td><td>the time per move of the opponent</td></tr>
+<tr><td>“Si gagné d'avance”, “Si perdu d'avance”, “Si bloqué”</td><td>whether the game stops before its end (24.13)</td></tr>
+</table></div>
+<p>Below the board, a status line says whether the puzzle can be played, and if not, why (<code>puzzle_problem</code>): at most four pieces a side, at least one for the player, at least one target for a goal with targets, a limit of turns when only one side has kings.</p>
+
+<h3><span class="n">24.10</span>The editor: saving and sharing</h3>
+<div class="tablewrap"><table>
+<tr><th>Button</th><th>What it writes</th></tr>
+<tr><td>“Enregistrer” (save), Ctrl+S</td><td>the puzzle's file in <code>assets/puzzles</code>, named after its level: <code>pascal_39.json</code>; the button lets the name be changed, and the levels that list the puzzle follow</td></tr>
+<tr><td>“Exporter”</td><td>one file with everything the puzzle needs: its rules, and the drawings, theme and image it uses</td></tr>
+<tr><td>“Exporter le niveau”</td><td>one <code>.zip</code>: <code>level.json</code> (name, text, order) and each puzzle as “Exporter” writes it</td></tr>
+<tr><td>“Importer un fichier…”</td><td>reads either of them back; a file dropped on the window does the same</td></tr>
+</table></div>
+<p>The files are chosen in the application's own browser (13.1). It is drawn at every frame but reads the disk only when the folder changes, or every 2 seconds: under WSL, listing a Windows folder takes milliseconds, too long for every frame.</p>
+<p><b>A file from someone else is not trusted.</b> The namespace <code>zip</code> reads and writes the archives with the compression already present in the stb libraries. It checks every offset, size and checksum, and refuses more than 2000 files or 512 MB. An archive made by hand from exported puzzles is accepted; its other files are ignored.</p>
+<p>Without a window: <code>--export-level ID --out FILE.zip</code> and <code>--import-level FILE.zip</code>.</p>
+
+<h3><span class="n">24.11</span>Goals with targets</h3>
+<p>A target is a marked free square. A piece that lands on it takes it, once: the square is then occupied, and later a hole. Three goals use targets:</p>
+<div class="tablewrap"><table>
+<tr><th>Goal</th><th><code>"goal"</code></th><th>The player succeeds when</th></tr>
+<tr><td>“Plus de cibles”, “N cibles de plus”</td><td><code>collect</code></td><td>they take more targets than the opponent, or at least N more</td></tr>
+<tr><td>“Première cible”</td><td><code>first</code></td><td>they are the first to land on a target; the game stops there</td></tr>
+<tr><td>“Toutes les cibles”</td><td><code>all</code></td><td>they are the first to have taken all their targets themselves; the game stops there</td></tr>
+</table></div>
+<p>A target may belong to one side, and may have a number. Three rules follow (<code>TargetRules</code>, in <code>game/target_rules.h</code>):</p>
+<figure class="diagram">
+<svg viewBox="0 0 860 342" role="img" aria-label="The three rules of targets, on one row of the board">
+  <text class="t" x="20" y="24">1. A target of White is a wall for Black</text>
+  <rect x="20" y="40" width="44" height="44" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <circle cx="42.0" cy="62.0" r="14.5" fill="#15181e" stroke="#000" stroke-width="1.5"/>
+  <rect x="64" y="40" width="44" height="44" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <circle cx="86.0" cy="62.0" r="5.7" fill="#2f6fcf"/>
+  <rect x="108" y="40" width="44" height="44" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <circle cx="130.0" cy="62.0" r="5.7" fill="#2f6fcf"/>
+  <rect x="152" y="40" width="44" height="44" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <circle cx="174.0" cy="62.0" r="15.8" fill="none" stroke="#ffffff" stroke-width="4"/><circle cx="174.0" cy="62.0" r="7.5" fill="#c8372d"/>
+  <path d="M158 46 L190 78 M190 46 L158 78" stroke="#c8372d" stroke-width="2.5" fill="none"/>
+  <rect x="196" y="40" width="44" height="44" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <rect x="240" y="40" width="44" height="44" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <rect x="284" y="40" width="44" height="44" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <circle cx="306.0" cy="62.0" r="14.5" fill="#fbfbf8" stroke="#6b6b66" stroke-width="1.5"/>
+  <rect x="480" y="40" width="44" height="44" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <circle cx="502.0" cy="62.0" r="14.5" fill="#15181e" stroke="#000" stroke-width="1.5"/>
+  <rect x="524" y="40" width="44" height="44" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <circle cx="546.0" cy="62.0" r="5.7" fill="#2f6fcf"/>
+  <rect x="568" y="40" width="44" height="44" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <circle cx="590.0" cy="62.0" r="5.7" fill="#2f6fcf"/>
+  <rect x="612" y="40" width="44" height="44" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <circle cx="634.0" cy="62.0" r="15.8" fill="none" stroke="#ffffff" stroke-width="4"/><circle cx="634.0" cy="62.0" r="7.5" fill="#c8372d"/>
+  <circle cx="634.0" cy="62.0" r="5.7" fill="#2f6fcf"/>
+  <rect x="656" y="40" width="44" height="44" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <circle cx="678.0" cy="62.0" r="5.7" fill="#2f6fcf"/>
+  <rect x="700" y="40" width="44" height="44" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <circle cx="722.0" cy="62.0" r="5.7" fill="#2f6fcf"/>
+  <rect x="744" y="40" width="44" height="44" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <circle cx="766.0" cy="62.0" r="14.5" fill="#fbfbf8" stroke="#6b6b66" stroke-width="1.5"/>
+  <text class="s" x="20" y="104">Black moves: it stops before the target</text>
+  <text class="s" x="480" y="104">White moves: it takes the target, or slides past it</text>
+  <text class="t" x="20" y="146">2. Numbered targets are taken in order</text>
+  <rect x="20" y="162" width="44" height="44" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <circle cx="42.0" cy="184.0" r="15.8" fill="none" stroke="#c8372d" stroke-width="4"/><circle cx="42.0" cy="184.0" r="7.5" fill="#c8372d"/>
+  <circle cx="54" cy="172" r="9" fill="#f2c230"/><text x="54" y="176" style="font-size:12px;font-weight:700;fill:#1a1206;text-anchor:middle">2</text>
+  <path d="M26 168 L58 200 M58 168 L26 200" stroke="#c8372d" stroke-width="2.5" fill="none"/>
+  <rect x="64" y="162" width="44" height="44" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <circle cx="86.0" cy="184.0" r="5.7" fill="#2f6fcf"/>
+  <rect x="108" y="162" width="44" height="44" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <circle cx="130.0" cy="184.0" r="14.5" fill="#15181e" stroke="#000" stroke-width="1.5"/>
+  <rect x="152" y="162" width="44" height="44" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <circle cx="174.0" cy="184.0" r="5.7" fill="#2f6fcf"/>
+  <rect x="196" y="162" width="44" height="44" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <circle cx="218.0" cy="184.0" r="15.8" fill="none" stroke="#c8372d" stroke-width="4"/><circle cx="218.0" cy="184.0" r="7.5" fill="#c8372d"/>
+  <circle cx="230" cy="172" r="9" fill="#f2c230"/><text x="230" y="176" style="font-size:12px;font-weight:700;fill:#1a1206;text-anchor:middle">1</text>
+  <circle cx="218.0" cy="184.0" r="5.7" fill="#2f6fcf"/>
+  <text class="s" x="20" y="226">next number: 1, so target 2 is closed (cross)</text>
+  <rect x="480" y="162" width="44" height="44" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <circle cx="502.0" cy="184.0" r="15.8" fill="none" stroke="#c8372d" stroke-width="4"/><circle cx="502.0" cy="184.0" r="7.5" fill="#c8372d"/>
+  <circle cx="514" cy="172" r="9" fill="#f2c230"/><text x="514" y="176" style="font-size:12px;font-weight:700;fill:#1a1206;text-anchor:middle">2</text>
+  <circle cx="502.0" cy="184.0" r="5.7" fill="#2f6fcf"/>
+  <rect x="524" y="162" width="44" height="44" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <circle cx="546.0" cy="184.0" r="5.7" fill="#2f6fcf"/>
+  <rect x="568" y="162" width="44" height="44" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <circle cx="590.0" cy="184.0" r="14.5" fill="#15181e" stroke="#000" stroke-width="1.5"/>
+  <rect x="612" y="162" width="44" height="44" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <circle cx="634.0" cy="184.0" r="5.7" fill="#2f6fcf"/>
+  <rect x="656" y="162" width="44" height="44" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <circle cx="678.0" cy="184.0" r="14.5" fill="#15181e" stroke="#000" stroke-width="1.5"/>
+  <text class="s" x="480" y="226">another piece is on 1: target 2 is open</text>
+  <text class="t" x="20" y="268">3. A target of nobody goes to the first who lands on it</text>
+  <rect x="20" y="284" width="44" height="44" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <circle cx="42.0" cy="306.0" r="14.5" fill="#15181e" stroke="#000" stroke-width="1.5"/>
+  <rect x="64" y="284" width="44" height="44" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <circle cx="86.0" cy="306.0" r="5.7" fill="#2f6fcf"/>
+  <rect x="108" y="284" width="44" height="44" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <circle cx="130.0" cy="306.0" r="5.7" fill="#2f6fcf"/>
+  <rect x="152" y="284" width="44" height="44" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <circle cx="174.0" cy="306.0" r="15.8" fill="none" stroke="#c8372d" stroke-width="4"/><circle cx="174.0" cy="306.0" r="7.5" fill="#c8372d"/>
+  <circle cx="174.0" cy="306.0" r="5.7" fill="#2f6fcf"/>
+  <rect x="196" y="284" width="44" height="44" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <circle cx="218.0" cy="306.0" r="5.7" fill="#2f6fcf"/>
+  <rect x="240" y="284" width="44" height="44" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <circle cx="262.0" cy="306.0" r="5.7" fill="#2f6fcf"/>
+  <rect x="284" y="284" width="44" height="44" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <circle cx="306.0" cy="306.0" r="14.5" fill="#fbfbf8" stroke="#6b6b66" stroke-width="1.5"/>
+  <text class="s" x="350" y="302">Black to move takes it now.</text>
+  <text class="s" x="350" y="320">If Black plays elsewhere, White can take it.</text>
+</svg>
+<figcaption>One row of a board. Blue dots: where the piece can go. The outer ring of a target has the colour of its owner (red: nobody).</figcaption>
+</figure>
+<ul>
+<li>A <b>wall</b> can be neither landed on nor passed. A target of the opponent is a wall for good.</li>
+<li>A numbered target is a wall until every smaller number of the same side has been taken. Two targets may share a number.</li>
+<li>If the opponent takes a target of nobody, that number leaves the order. So a wall may open thanks to the <em>opponent</em>: a side that is blocked now may move again later, and the game ends only when both sides are blocked.</li>
+</ul>
+<p>The walls depend on the board alone: a target is taken when its square is no longer free. Nothing else has to be remembered, and <code>TargetRules::walls</code> computes them from the free squares:</p>
+<pre data-extract="uint64_t walls(uint64_t free, int side) const {" data-file="game/target_rules.h"></pre>
+<p>Every part of the game asks the same function: the moves offered to the human (<code>legal_moves(y, walls)</code>), the forced pass and the end (<code>Match::over</code>), the solver, the hint. The goal “Toutes les cibles” needs one thing more: once the opponent has taken a target of nobody, the player can no longer take <em>all</em> of them. Two “dead” flags remember that, one per side (<code>TargetsTaken::dead</code>).</p>
+<p>The AIs of the roster only know how to play for points, so the opponent is always the exact solver when there are targets (<code>puzzle_opponent</code>). The starting bonuses do not apply.</p>
+
+<h3><span class="n">24.12</span>The goal “Rois”: key pieces</h3>
+<p>Some pieces are <b>kings</b> (key pieces, <code>KeyState</code> in <code>game/key_rules.h</code>). Whoever blocks a king of the opponent wins:</p>
+<figure class="diagram">
+<svg viewBox="0 0 860 246" role="img" aria-label="A move that blocks a king">
+  <text class="t" x="20" y="24">before</text>
+  <rect x="20" y="36" width="50" height="50" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <circle cx="45.0" cy="61.0" r="16.5" fill="#fbfbf8" stroke="#6b6b66" stroke-width="1.5"/>
+  <path d="M36.0 67.0 L35.0 55.0 L41.0 61.0 L45.0 53.0 L49.0 61.0 L55.0 55.0 L54.0 67.0 Z" fill="#d9a520" stroke="#7a5a08" stroke-width="1"/>
+  <rect x="70" y="36" width="50" height="50" fill="#2b2f38" stroke="#8d8068" stroke-width="1"/>
+  <rect x="120" y="36" width="50" height="50" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <rect x="170" y="36" width="50" height="50" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <rect x="220" y="36" width="50" height="50" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <rect x="20" y="86" width="50" height="50" fill="#2b2f38" stroke="#8d8068" stroke-width="1"/>
+  <rect x="70" y="86" width="50" height="50" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <circle cx="95.0" cy="111.0" r="6.5" fill="#2f6fcf"/>
+  <rect x="120" y="86" width="50" height="50" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <rect x="170" y="86" width="50" height="50" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <rect x="220" y="86" width="50" height="50" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <circle cx="245.0" cy="111.0" r="16.5" fill="#15181e" stroke="#000" stroke-width="1.5"/>
+  <rect x="20" y="136" width="50" height="50" fill="#2b2f38" stroke="#8d8068" stroke-width="1"/>
+  <rect x="70" y="136" width="50" height="50" fill="#2b2f38" stroke="#8d8068" stroke-width="1"/>
+  <rect x="120" y="136" width="50" height="50" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <rect x="170" y="136" width="50" height="50" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <rect x="220" y="136" width="50" height="50" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <line class="lnb" x1="215" y1="111" x2="111.0" y2="111.0"/>
+  <path class="fb" d="M105 111 L112.3 114.3 L112.3 107.7 Z"/>
+  <text class="s" x="20" y="212">The white king has one free neighbour left (dot).</text>
+  <text class="s" x="20" y="230">The black piece can reach it.</text>
+  <line class="ln" x1="300" y1="111" x2="364.0" y2="111.0"/>
+  <path class="fi" d="M370 111 L362.7 107.7 L362.7 114.3 Z"/>
+  <text class="t" x="400" y="24">after</text>
+  <rect x="400" y="36" width="50" height="50" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <circle cx="425.0" cy="61.0" r="16.5" fill="#fbfbf8" stroke="#6b6b66" stroke-width="1.5"/>
+  <path d="M416.0 67.0 L415.0 55.0 L421.0 61.0 L425.0 53.0 L429.0 61.0 L435.0 55.0 L434.0 67.0 Z" fill="#d9a520" stroke="#7a5a08" stroke-width="1"/>
+  <rect x="450" y="36" width="50" height="50" fill="#2b2f38" stroke="#8d8068" stroke-width="1"/>
+  <rect x="500" y="36" width="50" height="50" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <rect x="550" y="36" width="50" height="50" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <rect x="600" y="36" width="50" height="50" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <rect x="400" y="86" width="50" height="50" fill="#2b2f38" stroke="#8d8068" stroke-width="1"/>
+  <rect x="450" y="86" width="50" height="50" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <circle cx="475.0" cy="111.0" r="16.5" fill="#15181e" stroke="#000" stroke-width="1.5"/>
+  <rect x="500" y="86" width="50" height="50" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <rect x="550" y="86" width="50" height="50" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <rect x="600" y="86" width="50" height="50" fill="#2b2f38" stroke="#8d8068" stroke-width="1"/>
+  <rect x="400" y="136" width="50" height="50" fill="#2b2f38" stroke="#8d8068" stroke-width="1"/>
+  <rect x="450" y="136" width="50" height="50" fill="#2b2f38" stroke="#8d8068" stroke-width="1"/>
+  <rect x="500" y="136" width="50" height="50" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <rect x="550" y="136" width="50" height="50" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <rect x="600" y="136" width="50" height="50" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <text class="s" x="400" y="212">No free square touches the king: it is blocked.</text>
+  <text class="s" x="400" y="230">Black, who has just moved, wins at once.</text>
+</svg>
+<figcaption>A piece starts every move by one step onto a neighbouring free square, so a piece without a free neighbour can never move again. The square the black piece has left is now a hole.</figcaption>
+</figure>
+<div class="tablewrap"><table>
+<tr><th>After a move</th><th>Result</th></tr>
+<tr><td>a king of the opponent is blocked</td><td>the side that has just moved wins, even if one of its own kings is blocked too</td></tr>
+<tr><td>only a king of its own is blocked</td><td>the side that has just moved loses</td></tr>
+<tr><td>the limit of turns is reached</td><td>the sides that have a king have held: one side alone wins, two sides draw</td></tr>
+</table></div>
+<p>With kings on one side only, a limit is required, since every piece is blocked in the end. That makes three kinds of puzzles: defend (“tiens 6 tours”), hunt (“enferme un roi de… en 5 tours au plus”), or a race when both sides have kings. A turn is one move of each side: 6 turns are 12 moves.</p>
+<p><b>Why a structure of its own?</b> The board says where the pieces are, not which one is a king. <code>KeyState</code> therefore follows the kings' squares and the moves left before the limit; <code>after</code> gives the state after a move, <code>ends</code> applies the table above. The solver keeps it with each position, and mixes it into the key of its table (<code>KeyState::hash</code>): the same board with another king is another position.</p>
+<pre data-extract="int verdict(const Yolah& y, int mover) const {" data-file="game/key_rules.h"></pre>
+
+<h3><span class="n">24.13</span>When a puzzle stops before the end</h3>
+<p>A game normally goes on until nobody can move. A puzzle can stop sooner, for one of these reasons (<code>Match::stopped</code>):</p>
+<div class="tablewrap"><table>
+<tr><th>Reason</th><th>Setting</th><th>What is computed</th></tr>
+<tr><td>the goal decides it: first target, last target, king blocked, limit of turns</td><td>always</td><td>the rule itself</td></tr>
+<tr><td>“N cibles de plus” is certain</td><td>always</td><td>the player's lead, minus every target the opponent can still reach, is at least N</td></tr>
+<tr><td>the goal is won or lost in advance</td><td>“Si gagné d'avance”, “Si perdu d'avance”: at once, or 1 to 3 moves later</td><td>a thread, 4 s at most (<code>PuzzleOutcome</code>). Won: points and “Plus de cibles” only. Lost: tried from 36 free squares down</td></tr>
+<tr><td>no target left for the player</td><td>“plus de cible pour moi”</td><td>the free squares the player can still reach</td></tr>
+<tr><td>a side can no longer move (and could at the start)</td><td>“Si bloqué”</td><td>the exact result with the best play of the other side; if it takes more than 4 million positions, the game goes on</td></tr>
+</table></div>
+<p><b>Won in advance is not feasible.</b> A feasible puzzle can be won if the player finds the right moves. A game is won in advance only when <em>no move of either side</em> can lose it any more (<code>can_fail</code>). It is lost in advance when the goal is out of reach against the best defence.</p>
+<p>A delay lets the player see why. The game stops when the same answer has lasted for the chosen number of the player's moves:</p>
+<figure class="diagram">
+<svg viewBox="0 0 860 122" role="img" aria-label="The count of the early end">
+  <text class="t" x="20" y="20">The player's moves, “Si perdu d'avance” set to 2 moves later</text>
+  <rect class="br" x="44" y="40" width="92" height="46" rx="8"/>
+  <text class="xs c" x="90" y="60">after move 3</text>
+  <text class="t c" x="90" y="78">lost</text>
+  <line class="ln" x1="138" y1="63" x2="176.0" y2="63.0"/>
+  <path class="fi" d="M182 63 L174.7 59.7 L174.7 66.3 Z"/>
+  <rect class="b0" x="184" y="40" width="92" height="46" rx="8"/>
+  <text class="xs c" x="230" y="60">after move 4</text>
+  <text class="t c" x="230" y="78">open</text>
+  <line class="ln" x1="278" y1="63" x2="316.0" y2="63.0"/>
+  <path class="fi" d="M322 63 L314.7 59.7 L314.7 66.3 Z"/>
+  <rect class="br" x="324" y="40" width="92" height="46" rx="8"/>
+  <text class="xs c" x="370" y="60">after move 5</text>
+  <text class="t c" x="370" y="78">lost</text>
+  <line class="ln" x1="418" y1="63" x2="456.0" y2="63.0"/>
+  <path class="fi" d="M462 63 L454.7 59.7 L454.7 66.3 Z"/>
+  <rect class="br" x="464" y="40" width="92" height="46" rx="8"/>
+  <text class="xs c" x="510" y="60">after move 6</text>
+  <text class="t c" x="510" y="78">lost</text>
+  <line class="ln" x1="558" y1="63" x2="596.0" y2="63.0"/>
+  <path class="fi" d="M602 63 L594.7 59.7 L594.7 66.3 Z"/>
+  <rect class="br" x="604" y="40" width="92" height="46" rx="8"/>
+  <text class="xs c" x="650" y="60">after move 7</text>
+  <text class="t c" x="650" y="78">lost</text>
+  <line class="ln" x1="698" y1="63" x2="736.0" y2="63.0"/>
+  <path class="fi" d="M742 63 L734.7 59.7 L734.7 66.3 Z"/>
+  <rect class="ba" x="744" y="40" width="104" height="46" rx="8"/>
+  <text class="xs c" x="796" y="60">7 − 5 = 2</text>
+  <text class="t c" x="796" y="78">game stops</text>
+  <text class="xs c" x="90" y="108">count starts at 3</text>
+  <text class="xs c" x="230" y="108">count forgotten</text>
+  <text class="xs c" x="370" y="108">count starts at 5</text>
+  <text class="xs c" x="510" y="108">1 move later</text>
+  <text class="xs c" x="650" y="108">2 moves later</text>
+</svg>
+<figcaption>One wrong move of the opponent can reopen a lost puzzle: “open” breaks the series. A position without an answer in 4 seconds changes nothing.</figcaption>
+</figure>
+<pre data-extract="void puzzle_early_end(App& a) {" data-file="app/yolah_app.cpp"></pre>
+
+<h3><span class="n">24.14</span>The exact solver as opponent</h3>
+<p>“Solveur exact” (<code>player/solver_player.h</code>) is an AI for puzzles only. Its choice depends on the number of free squares:</p>
+<div class="tablewrap"><table>
+<tr><th>Position</th><th>What it plays</th></tr>
+<tr><td>at most 36 free squares</td><td>it searches to the end of the game and plays a move with the best final lead: a perfect defence against every goal “win by N”</td></tr>
+<tr><td>more, or the proof takes longer than 3 × the time per move</td><td>its fallback, the dev minimax, plays instead (with kings: the move that leaves its own kings the most room, <code>keys_guess</code>)</td></tr>
+</table></div>
+<p>Its table is kept from move to move, so after the first proof the next moves come at once. It is also the only opponent accepted with fewer than four pieces a side: the other AIs learnt on games of four against four.</p>
+<p><b>Baby Yolah's perfect player</b> (“Joueur parfait”, roster key <code>"baby only"</code>) is a different AI: it is offered in the Setup screen for the 6 × 6 board only, without an Elo, settings or bonus. Until its strategy files exist, it plays with the configuration of the dev minimax.</p>
+
+<h3><span class="n">24.15</span>The starting bonus</h3>
+<p>A puzzle can give a side points before the first move. There is no separate counter: <code>puzzle_position</code> writes them into the scores of the <code>Yolah</code> position, as if the side had already made that many moves. Every part of the program that reads the score then sees them, with no change. What an AI makes of them depends on where it reads the score:</p>
+<div class="tablewrap"><table>
 <tr><th>Where</th><th>Sees the bonus?</th><th>Consequence</th></tr>
-<tr><td>end of the game (all AIs)</td><td>yes</td><td>a finished game is won by the higher score, bonus included</td></tr>
-<tr><td>the dev's exact endgame search (regions, pockets, split scores)</td><td>yes</td><td>exact play once the position is small or split into regions</td></tr>
-<tr><td>the MCTS's terminal nodes</td><td>yes</td><td>same at the leaves that end the game</td></tr>
-<tr><td>the NNUE and ResNet evaluations</td><td>no</td><td>they read the board only (in normal play the score difference is always 0 or 1, they never needed it): with a large bonus on an open board, the AI misjudges the middle game</td></tr>
-</table>
-<p>So a bonus is safe in endgame puzzles (few free squares, or separate regions), and should stay small on an open board. Two uses: a handicap (give points to the weaker side), and goals that the AI really defends. With the goal “Gagner de 3+”, an AI that is already lost has no reason to limit the margin (a loss is a loss for it); with the goal “Gagner” and +2 for the AI, the same puzzle becomes a game the AI fights for, point by point. The same trick makes “survive N moves” puzzles: give the lone piece enough points that surviving long enough is winning, and the AI must shut it in to win.</p>
-
-<p><b>The verdict.</b> “Vérifier” runs the exact endgame solver (<code>player/endgame_solver.{h,cpp}</code>): a search to the very end of the game, with no evaluation, so its answer is a proof. It answers:</p>
+<tr><td>the end of the game</td><td>yes</td><td>the higher score wins, bonus included</td></tr>
+<tr><td>the exact endgame search of the dev minimax, the final nodes of MCTS</td><td>yes</td><td>exact play once the position is small enough</td></tr>
+<tr><td>the NNUE and ResNet networks</td><td>no</td><td>they read the board only: with a large bonus on an open board, the AI misjudges the middle game</td></tr>
+</table></div>
+<p>So a bonus is safe with few free squares, and should stay small on an open board. It has three good uses:</p>
 <ul>
-<li>Before any proof, <code>puzzle_problem</code> refuses a position with more than 4 pieces a side, a player with none, fewer than 4 pieces on a side with an opponent other than the exact solver (<code>puzzle_full</code>: the other AIs learnt on games of 4 against 4; then <code>start_puzzle</code> gives every AI side to the solver, “IA contre IA” included, so a puzzle needs no shut-in pieces to put some out of play; the engine's move generation, unrolled for 4 pieces, goes piece by piece otherwise: <code>Yolah::moves</code>, <code>Yolah::moves_bb</code>), a game already over, a target goal without target. <code>start_puzzle</code> refuses such a puzzle too (a draft saved by the editor, opened from the Puzzles screen).</li>
-<li><b>Faisable</b>: the player reaches the goal against any defence. The <b>key moves</b> are counted and listed (up to four): the moves after which the goal is still reached. When the opponent moves first, they are counted after its most demanding defence (<code>hardest_defence</code>, the same choice as in the difficulty line below), which is named: “2 coups clés sur 7 après la meilleure défense (e4→d5) : e3→d2, e3→f2”. A good puzzle often has a single one; “7 coups clés sur 9” means the puzzle is easy. Then a second line under the status measures the difficulty (<code>puzzle_difficulty</code>, written in <code>PuzzleCheck::details</code>): the most demanding line of play. At each of the player's turns, the good moves (those that still reach the goal, <code>prove_moves</code>) among the possible ones; the player takes the first good move, and the opponent answers with the reply after which the player has the fewest good moves (then the smallest share of them). The line stops when every move of the player is good (“puis tout gagne”), when the goal is reached, or at the end of the game. A <b>forced move</b> is a turn with a single good move among several. Example: “Difficulté : 4 coups forcés sur 5 : 1/5 · 1/3 · 1/6 · 1/8 · 4/6 · 6/6, puis tout gagne • preuve 1.9 s”. Stopped by the budget or “Arrêter”, it gives what it measured so far (“au moins”). The puzzle's “Indice” keeps to the list of good moves.</li>
-<li><b>Impossible</b>: the best defence stops every attempt (the line says whether it gets a draw or wins).</li>
-<li><b>Inconnu</b>: more than 44 free squares (no attempt), no proof within 10 minutes, or the check stopped (“Vérification arrêtée”; it also stops when the board changes, when another puzzle is opened, and when the editor is left for anything but a test game): while it runs, the button “Vérifier” becomes “Arrêter”, and the status line shows the time spent. The budget is generous on purpose: how long the proof takes tells the designer how hard the puzzle is. The puzzle then depends on the strength of the AI chosen to play it.</li>
+<li><b>a handicap</b>: points for the weaker side;</li>
+<li><b>a goal the AI defends</b>: with “win by 3”, an AI that is already lost has no reason to fight for the margin. With “win” and 2 points for the AI, the goal is the same, but the AI fights for each point;</li>
+<li><b>“survive N moves”</b>: a lone piece with enough points wins if it lasts, so the AI must shut it in.</li>
 </ul>
-<p>Measured examples (one core of an i7-12700K; with the first settings of the check, 10 s and 36 free squares at most, hence the “Inconnu” below):</p>
+
+<h3><span class="n">24.16</span>“Vérifier”: can the puzzle be solved?</h3>
+<p>The designer's question is: can the player reach the goal against <em>any</em> defence? “Vérifier” (check) answers with a search to the very end of the game, without any evaluation (<code>player/endgame_solver.{h,cpp}</code>). Its answer is a proof.</p>
+<figure class="diagram">
+<svg viewBox="0 0 860 222" role="img" aria-label="The steps of Vérifier">
+  <rect class="b0" x="10" y="20" width="150" height="76" rx="8"/>
+  <text class="t c" x="85.0" y="42">playable?</text>
+  <text class="s c" x="85.0" y="61">puzzle_problem:</text>
+  <text class="s c" x="85.0" y="78">pieces, targets, kings</text>
+  <rect class="b0" x="200" y="20" width="150" height="76" rx="8"/>
+  <text class="t c" x="275.0" y="42">44 free squares</text>
+  <text class="s c" x="275.0" y="61">at most? otherwise</text>
+  <text class="s c" x="275.0" y="78">no attempt</text>
+  <rect class="bb" x="390" y="20" width="170" height="76" rx="8"/>
+  <text class="t c" x="475.0" y="42">1. the verdict</text>
+  <text class="s c" x="475.0" y="61">is the goal reached</text>
+  <text class="s c" x="475.0" y="78">against any defence?</text>
+  <rect class="bb" x="600" y="20" width="120" height="76" rx="8"/>
+  <text class="t c" x="660.0" y="42">2. key moves</text>
+  <text class="s c" x="660.0" y="61">one proof</text>
+  <text class="s c" x="660.0" y="78">per first move</text>
+  <rect class="bb" x="750" y="20" width="102" height="76" rx="8"/>
+  <text class="t c" x="801.0" y="42">3. difficulty</text>
+  <text class="s c" x="801.0" y="61">the hardest</text>
+  <text class="s c" x="801.0" y="78">line</text>
+  <line class="ln" x1="162" y1="58" x2="190.0" y2="58.0"/>
+  <path class="fi" d="M196 58 L188.7 54.7 L188.7 61.3 Z"/>
+  <line class="ln" x1="352" y1="58" x2="380.0" y2="58.0"/>
+  <path class="fi" d="M386 58 L378.7 54.7 L378.7 61.3 Z"/>
+  <line class="ln" x1="562" y1="58" x2="590.0" y2="58.0"/>
+  <path class="fi" d="M596 58 L588.7 54.7 L588.7 61.3 Z"/>
+  <line class="ln" x1="722" y1="58" x2="740.0" y2="58.0"/>
+  <path class="fi" d="M746 58 L738.7 54.7 L738.7 61.3 Z"/>
+  <rect class="b0" x="10" y="150" width="150" height="58" rx="8"/>
+  <text class="t c" x="85.0" y="172">button off</text>
+  <text class="s c" x="85.0" y="191">the status says why</text>
+  <line class="ln" x1="85" y1="98" x2="85.0" y2="140.0"/>
+  <path class="fi" d="M85 146 L88.3 138.7 L81.7 138.7 Z"/>
+  <rect class="b0" x="200" y="150" width="150" height="58" rx="8"/>
+  <text class="t c" x="275.0" y="172">Inconnu</text>
+  <text class="s c" x="275.0" y="191">too many free squares</text>
+  <line class="ln" x1="275" y1="98" x2="275.0" y2="140.0"/>
+  <path class="fi" d="M275 146 L278.3 138.7 L271.7 138.7 Z"/>
+  <rect class="br" x="390" y="150" width="170" height="58" rx="8"/>
+  <text class="t c" x="475.0" y="172">Impossible</text>
+  <text class="s c" x="475.0" y="191">a draw, or a loss</text>
+  <line class="ln" x1="475" y1="98" x2="475.0" y2="140.0"/>
+  <path class="fi" d="M475 146 L478.3 138.7 L471.7 138.7 Z"/>
+  <rect class="bg" x="600" y="150" width="252" height="58" rx="8"/>
+  <text class="t c" x="726.0" y="172">Faisable</text>
+  <text class="s c" x="726.0" y="191">“un seul coup clé : …”, then the difficulty</text>
+  <line class="ln" x1="660" y1="98" x2="660.0" y2="140.0"/>
+  <path class="fi" d="M660 146 L663.3 138.7 L656.7 138.7 Z"/>
+  <line class="ln" x1="800" y1="98" x2="800.0" y2="140.0"/>
+  <path class="fi" d="M800 146 L803.3 138.7 L796.7 138.7 Z"/>
+</svg>
+<figcaption>White: checks that take no time. Blue: exact searches, in a thread; “Arrêter” ends them at any time.</figcaption>
+</figure>
+<p><b>1. The verdict.</b> “Faisable” (feasible), “Impossible”, or “Inconnu” (unknown) when more than 44 squares are free. There is no time limit: how long the proof takes tells the designer how hard the puzzle is. “Arrêter” during the verdict gives “Inconnu”; once the puzzle is known to be feasible, it only gives up counting the key moves.</p>
+<p><b>2. The key moves</b> are the first moves after which the goal can still be reached. One key move out of 26 makes a hard first move; seven out of nine, an easy one. If the opponent moves first, they are counted after its most demanding move (<code>hardest_defence</code>).</p>
+<p><b>3. The difficulty</b> follows the hardest line of play (<code>puzzle_difficulty</code>). At each turn the player makes a good move, and the opponent answers so as to leave the player the fewest good moves. For example:</p>
+<pre data-lang="text" data-title="pascal_1, the second line of the verdict">
+Difficulté : 3 coups forcés sur 3 : 1/7 · 1/7 · 1/2 · 3/3, puis tout gagne
+
+1/7   first turn:  1 good move among 7
+1/7   second turn: 1 good move among 7
+1/2   third turn:  1 good move among 2
+3/3   fourth turn: every move wins, the line stops ("puis tout gagne")
+</pre>
+<p>A <b>forced move</b> (“coup forcé”) is a turn with a single good move among several: here the first three turns.</p>
+<p>Measured examples (December 2026, Apple M5 Max, at most 8 threads; the time is that of the verdict and the key moves):</p>
 <table>
 <tr><th>Puzzle</th><th>Free squares</th><th>Verdict</th><th>Time</th></tr>
-<tr><td>shut the white piece in (example “encerclement”)</td><td>12</td><td>Faisable, 7 key moves out of 9</td><td>0.02 s</td></tr>
-<tr><td>the lone black piece against four white ones, bonus 0 / 5 / 6 / 8</td><td>21</td><td>Impossible</td><td>0.04 / 0.13 / 0.27 / 3.8 s</td></tr>
-<tr><td>same, bonus 10</td><td>21</td><td>Inconnu</td><td>10 s</td></tr>
-<tr><td>same, bonus 12 or more</td><td>21</td><td>Faisable (key moves not counted in time)</td><td>10 s</td></tr>
-<tr><td>an open middle game</td><td>44</td><td>Inconnu (too many free squares)</td><td>0 s</td></tr>
+<tr><td><code>pascal_1</code> with a bonus of 0 to 3 points</td><td>20</td><td>Impossible, the opponent wins</td><td>0.01 s</td></tr>
+<tr><td>same, bonus 4</td><td>20</td><td>Impossible, the best defence gets a draw</td><td>0.01 s</td></tr>
+<tr><td>same, bonus 5 (the puzzle of the application), 6 or 7</td><td>20</td><td>Faisable, 1 key move out of 7</td><td>0.02 to 0.03 s</td></tr>
+<tr><td>same, bonus 8</td><td>20</td><td>Faisable, 2 key moves out of 7</td><td>0.02 s</td></tr>
+<tr><td><code>pascal_8</code>, points</td><td>29</td><td>Faisable, 1 key move out of 26</td><td>0.17 s</td></tr>
+<tr><td><code>pascal_15</code>, points, four rooms joined by bridges</td><td>32</td><td>Faisable, 4 key moves out of 6</td><td>2.1 s</td></tr>
+<tr><td><code>tiens_bon</code>, key pieces, 6 turns</td><td>31</td><td>Faisable, 4 key moves out of 15</td><td>1.5 s</td></tr>
+<tr><td>any position with more than 44 free squares</td><td>45 and more</td><td>Inconnu, too many free squares</td><td>not tried</td></tr>
 </table>
-<p>Scanning the bonus like this answers the designer's question “how many points must the lone piece get for the puzzle to be playable?”: here between 9 and 12.</p>
+<p>Scanning the bonus like this answers the designer's question “how many points must the player get for the puzzle to be feasible?”: here exactly 5. With 4 the best defence draws; with 8 a second first move works, so the puzzle is easier.</p>
 
-<p><b>Three choices that make it exact and fast.</b></p>
+
+<h3><span class="n">24.17</span>Why the answer is a proof</h3>
+<p>Three choices keep the search exact, and affordable.</p>
 <ol>
-<li><b>“Win by N” is checked as “win” with N − 1 more points for the opponent.</b> The lead is ≥ N exactly when the lead minus (N − 1) is ≥ 1. The solver then only has to tell win / draw / loss (a narrow window around 0), which is far cheaper than the exact final score: on the lone-piece puzzle with the goal “Gagner de 3+”, the exact score had no answer in 10 s, the shifted win/loss check answers in 0.07 s.</li>
-<li><b>No “pass rule”.</b> The solver has an option saying that a player who must pass while the game is not over has lost. It holds in normal play (if White must pass, Black already has one move more and White will make no other; if Black must pass, the scores are equal and White can still move), and it saves the AlphaZero self-play and the hybrid player a lot of search. But it assumes the scores of a normal game: with a bonus, a blocked player can win, and a puzzle where White moves first at 0–0 does not have those scores either. The editor turns it off. (The dev player has its own copy of the rule, off by default and off in the app's configuration.)</li>
-<li><b>Bounds for a lone player.</b> Without the pass rule, a blocked side made the solver slow: the other side then plays alone to the end, and the solver tried every order of its moves to find how many it can make. Two facts give exact bounds instead, whatever the scores: a blocked side stays blocked (a free square never comes back), and every move fills one free square. So when the side to move must pass, the opponent will make at least one more move and at most one per free square it can reach (an 8-connected flood fill from its pieces through free squares); when the opponent is blocked, we will make at least one move and at most one per free square we can reach. When a bound is enough to leave the search window, it is returned at once. On the lone piece with a bonus of 6: 4.6 s → 0.27 s. These bounds are only used when the pass rule is off, so the other users of the solver are unchanged.</li>
+<li><b>“Win by N” becomes “win”.</b> The opponent is given N − 1 more points. A lead of at least 3 is then the same as a lead of at least 1 after giving 2 points: 8 to 5 becomes 8 to 7, still won; 7 to 5 becomes 7 to 7, not won. The solver only has to answer yes or no, much cheaper than the exact final score (<code>puzzle_lead</code>).</li>
+<li><b>No shortcut on a forced pass.</b> In a normal game, a player who must pass before the end has lost, and the solver has an option for it (<code>pass_rule</code>). With a bonus this is false: a blocked player may be far ahead. The puzzles turn the option off.</li>
+<li><b>Exact bounds when a side is blocked.</b> A free square never comes back, so without walls a blocked side stays blocked. The other side will make at least one move, and at most one per free square it can reach. When these two bounds are enough to answer, the search stops there.</li>
 </ol>
-
-<p><b>Faster checks (December 2026).</b> Measured on 7 puzzles of 15 to 45 s (8 threads): 174 s → 136 s in all, the same verdicts, key moves and difficulty lines on all 29 puzzles; pascal_21 78 s → 48 s, pascal_25 93 s → 53 s.</p>
-<ul>
-<li><b>One question.</b> The key moves, the difficulty line, the hint and the early end only need “is the goal reached?”: <code>puzzle_lead</code> asks it in a null window (<code>EndgameSolver::solve</code>, <code>at_least</code>: “final ≥ 1?”, or “the opponent's final ≥ 0?” when the opponent is to move). The verdict asks it too; only when a “win” puzzle is not feasible does a second question, “at least a draw?” (margin 0, on the same table), tell a draw from a loss for its sentence (“la meilleure défense obtient le nul”).</li>
-<li><b>A beaten defence is not counted to the end.</b> <code>hardest_defence</code> keeps the reply that leaves the fewest good moves (then the smallest share); counting another reply stops as soon as it can no longer beat it (<code>prove_moves</code>, <code>beat_good</code>, <code>beat_n</code>: the count only grows), and after a defence with a single good move, a reply leaving no more moves than it is not searched at all (on a feasible line every reply leaves at least one good move).</li>
-<li><b>The ordering.</b> The table's move is tried alone; the others are sorted only if it does not cut. Their replies are counted without playing them: a move leaves a hole where it starts (still occupied) and fills where it lands, so the opponent's moves after it are those of now minus, for each of its pieces, the squares behind the arrival on the same line (<code>RAY_BEHIND</code>): one move generation per node instead of one per move, the same order and the same nodes. Ties (same number of replies, frequent) go first to the moves that cut most often elsewhere in this solve (the history, weighted by the free squares squared).</li>
-<li><b>A lone player's paths.</b> With the goal “Toutes les cibles”, once one side is blocked for good (no free square next to its pieces) the other plays alone, and whether it takes all its targets is a path search, not a game (<code>EndgameSolver::lone_wins</code>, <code>EndgameSolverOptions::lone</code>). Exact cuts: every target left within reach (the opponent's targets are walls for good), and its ordered steps reachable one after the other, the later steps being walls meanwhile; a memory by the moving pieces and the free squares they can still reach. With one piece left that can move (<code>solo_wins</code>), the search goes from target to target rather than move by move: on the way to the next target it may take (several when the order allows a choice), what counts is only the set of squares it lands on meanwhile, which become holes, and more free squares never hurt a lone piece (every move stays legal). So a target reached in one slide is reached so, and a path is followed only while no earlier square of it could slide straight to a later one (that shortcut leaves fewer holes); of the sets found, those holding another are dropped. The memory keeps, by square and targets left, the other free squares of positions won (more of them: won too) and lost (fewer: lost too). Past 20 000 steps to one target, the search goes move by move from there. Checked against the minimax without it (<code>test/lone_check.cpp</code>, random positions of 9 to 18 free squares, 2 to 5 targets owned or not, ordered or not): 10 000 positions, no difference. france (36 free squares, 10 ordered targets): over 300 s → 0.7 s for the whole check.</li>
-<li><b>Alone first, while both move.</b> With the goal “Toutes les cibles”, a side that wins never sees the opponent take one of its targets (it could no longer take them all), so the opponent's moves only fill free squares, and its own moves would all be legal with more free squares: its win is also a win alone, from the free squares of now. So a side that cannot take all its targets alone cannot win, and its value is at most 0. The search asks it of the side whose win would decide the node (us when 0 is already enough to fail low, the opponent when 0 is enough to fail high), with the path search above, within 2 000 nodes (<code>EndgameSolverOptions::lone_nodes</code>; beyond, no cut). Checked by <code>test/lone_check.cpp both</code> (both sides with 1 or 2 moving pieces, against the minimax without any of this): 10 000 positions, no difference. pascal_17: 11.4 s → 0.6 s, the same texts.</li>
-<li><b>Bounds of the other target goals.</b> “Le plus de cibles”: each side takes at most the eligible targets it can still reach (through the free squares that are not the opponent's targets), whoever moves, so the value lies between minus the opponent's count and ours; before, these bounds were used only with one side blocked and no walls. “Première cible”: the first target taken ends the game, so no wall opens before; a side that reaches no eligible target through the squares that are not its walls cannot win (value ≤ 0). The same values on 5 000 random positions with both sides moving (owners and orders at random); nodes ÷39 for “Le plus de cibles”, −3 % for “Première cible”. The app's puzzles (one “Le plus de cibles”, instant already) are unchanged: 29 puzzles, the same texts. For “Gagner”, a bound of one move per free square is weaker than the regions' bounds already used.</li>
-<li><b>The points goal, reduced.</b> <code>EndgameSolver</code> hands the whole solve to <code>PointsSolver</code> (<code>player/points_solver.{h,cpp}</code>, <code>EndgameSolverOptions::reduced</code>) for the points goal, which searches a smaller state. A private region (one side alone reaches it) is a reserve of moves counted exactly by the cluster solver; it leaves the board and becomes a <i>tempo credit</i>, the side to move's reserves minus the opponent's: only the difference matters, since equal reserves cancel (a tempo is answered by a tempo, and never beats the best move of the contested part). A side with a positive credit has one more move, spending a tempo. The table's key leaves out the pieces with no free neighbour and the free squares nobody reaches, takes the smallest of the 8 symmetries of the board, and holds no side: the same position with the colours swapped has the same remaining value (16 symmetries in all). The table has buckets of 2 entries, the first kept for the costliest position, so a cheap leaf no longer evicts a long proof, and it is kept from the verdict to the key moves and the difficulty line: for this goal <code>prove_moves</code> proves the moves one after the other with the verdict's solver on all the threads, instead of one solver per move. The moves are sorted by 2 × the opponent's replies after them minus our own moves after them, and a bound by guaranteed moves (each defender piece keeps free neighbours of its own) cuts near the window. A null-window question (<code>at_least</code>, all that <code>puzzle_lead</code> asks) gets its answer alone: the move reaching it would cost a second search on the real children, made only for a solve that must play (the exact solver player). On pascal_15 (32 free squares, four rooms joined by four bridges): the verdict took 470 to 600 s and the key moves ran out of time; now the whole check (verdict, 4 key moves out of 6, the difficulty line of 13 turns) takes a few seconds. The values were compared with the solver's own search on thousands of random positions of 3 to 26 free squares and on positions from random play on the slow puzzles: no difference.</li>
-<li><b>The key pieces' last plies.</b> With the goal “Rois” and a limit of plies, when only one side has key pieces (the defender, whom the limit makes win), the last one or two plies are settled without a search (<code>EndgameSolver::keys_last_plies</code>). A key piece is blocked when its last free neighbour fills, and only a move landing there fills it: the attacker, one ply left, wins exactly when a key piece has a single free neighbour one of its pieces reaches along a ray. The defender, one or two plies left, holds when one of its moves blocks none of its key pieces and (two plies) leaves none the attacker can block next. The proofs of the moves then go one after the other with the verdict's solver, as for the points goal. tiens_bon 48 s → 4.7 s, pascal_21 50 s → 19 s, pascal_18 8.6 s → 4.2 s, same texts. A move order favouring the moves next to an enemy key piece was tried as well: pascal_18 3× slower, not kept.</li>
-<li><b>Smaller ones.</b> <code>TargetRules::blocked</code> tests the free squares next to the pieces (walls excepted) instead of generating moves; <code>solo::Split</code> keeps its clusters on the stack.</li>
-<li><b>Tried and not kept</b> (no gain): looking at the stop flag every 256 nodes only; two entries per table bucket (in <code>EndgameSolver</code>, for one solve; <code>PointsSolver</code> keeps them, its table serving many proofs); the one-sided bound of the “all targets” goal (one side unable to finish).</li>
-</ul>
-
-<p>The parallel solver has its own document, <code>doc/endgame_ybwc.html</code>, and a commented copy, <code>doc/final_ybwc.{h,cpp}</code>.</p>
-<p><b>Several cores.</b> The proof of the verdict shares its work between threads (<code>EndgameSolver::split</code>, “young brothers wait”, as in parallel chess and Othello solvers): at a node with at least 12 free squares, the first move is searched alone, then, if it has not cut and a thread is idle, the other moves are handed out one by one to the idle threads, each on its own copy of the position; a value ≥ beta stops all the threads below that node. The table is shared without a lock: an entry stores key XOR data next to the data, so an entry torn by two simultaneous writes is recognised and ignored, and the proofs stay exact. The key moves are then proved in parallel, one move per thread, each with its own solver (points goal: one after the other with the verdict's solver, see above). Measured on puzzles of 26 to 28 free squares: 4 to 5.6 times faster than on one core (for example 15.9 s → 2.9 s). The main proof uses at most 8 threads: beyond, the work searched in vain (the moves already started when another one wins) grows faster than the cores it uses. Two details mattered: the counters each thread writes at every node, and the cutoff flag read at every node, each have a cache line of their own (on a shared line, the speed-up fell from 3.3 to 1.9); and a copied <code>Yolah::MoveList</code> keeps its end pointer into the original, so a split point copies its moves into a plain array.</p>
-<p><b>The thread.</b> The check must not freeze the interface, so it runs in a thread of its own (<code>PuzzleCheck</code>, made by <code>puzzle_check_start</code>). A second thread, the watchdog, waits on a condition variable for the result or 10 minutes (<code>PuzzleCheck::BUDGET</code>), then sets the solver's <code>stop</code> flag; the solver sees it at its next node and returns an incomplete result, which becomes “Inconnu”. “Arrêter” sets the same flag. <code>stop</code> and <code>done</code> are always set under the mutex (<code>PuzzleCheck::signal</code>): set without it, a notification could fall between the waiter's test and its sleep and be lost, and the waiter would sleep until its timeout. The job is held by a <code>shared_ptr</code> in the editor's state; its destructor stops and joins both threads, so starting a new check or quitting never leaves a thread behind. The verdict is shown only while the puzzle's key (<code>puzzle_check_key</code>: board, side to move, player's side, goal, bonuses) is the one that was checked.</p>
-<pre data-extract="struct PuzzleCheck {" data-file="app/yolah_app.cpp"></pre>
-<pre data-extract="puzzle_check_start(const Puzzle& p, double now) {" data-file="app/yolah_app.cpp" data-max="95"></pre>
-<p>The bounds for a lone player, in the solver (none for the key pieces, then the target goals, then the points):</p>
+<p>The third choice, in the solver (no bounds for the kings; then the targets; then the points):</p>
 <pre data-extract="    if (options.goal == EndgameGoal::Keys) {" data-file="player/endgame_solver.cpp" data-max="47"></pre>
+<p>Each goal was also compared with a plain minimax that applies the rules and nothing else, on at least 1000 random positions: no difference. The commented copy <code>doc/final_solver.{h,cpp}</code> explains this solver line by line, in French, and <code>test/final_solver_check.sh</code> checks that it gives the same values, moves and node counts.</p>
 
-<p><b>The commented copy.</b> <code>doc/final_solver.{h,cpp}</code> holds the editor's solver alone, in French, commented line by line like <code>doc/final_dev</code> and <code>doc/final_mcts</code>: the “remaining score” values (why the table can share them between positions whose scores differ, which is what makes the bonus free for the table), the fail-soft window, the move ordering, the lone-player bounds with a worked example, and <code>verify</code>, the verdict without the thread. <code>test/final_solver_check.sh</code> proves it is the same code: on random positions (6 to 13 free squares, scores 0 to 6, either side to move) it gives the same values, the same moves and the same node counts as <code>EndgameSolver</code> configured like the editor, the same values as a plain negamax to the end of the game, and the same verdicts and key moves for goals “win by 1 to 3” (2000 positions, 0 mismatches).</p>
+<h3><span class="n">24.18</span>Why it is fast</h3>
+<p>The most useful idea is to stop searching what can be counted. When only one side can reach a region of free squares, the order of its moves there does not matter: the region is a <b>reserve</b> of moves.</p>
+<figure class="diagram">
+<svg viewBox="0 0 860 250" role="img" aria-label="Private regions become a number">
+  <rect class="b0" x="20" y="30" width="220" height="96" rx="8"/>
+  <text class="t c" x="130.0" y="52">Black's reserve</text>
+  <text class="s c" x="130.0" y="71">squares only Black can reach:</text>
+  <text class="s c" x="130.0" y="88">at most 3 moves in them</text>
+  <rect class="ba" x="320" y="30" width="220" height="96" rx="8"/>
+  <text class="t c" x="430.0" y="52">contested part</text>
+  <text class="s c" x="430.0" y="71">squares both sides can reach:</text>
+  <text class="s c" x="430.0" y="88">this is searched</text>
+  <rect class="b0" x="620" y="30" width="220" height="96" rx="8"/>
+  <text class="t c" x="730.0" y="52">White's reserve</text>
+  <text class="s c" x="730.0" y="71">squares only White can reach:</text>
+  <text class="s c" x="730.0" y="88">at most 1 move in them</text>
+  <line class="ln" x1="130" y1="128" x2="354.1" y2="174.8"/>
+  <path class="fi" d="M360 176 L353.5 171.3 L352.2 177.7 Z"/>
+  <line class="ln" x1="430" y1="128" x2="430.0" y2="166.0"/>
+  <path class="fi" d="M430 172 L433.3 164.7 L426.7 164.7 Z"/>
+  <line class="ln" x1="730" y1="128" x2="505.9" y2="174.8"/>
+  <path class="fi" d="M500 176 L507.8 177.7 L506.5 171.3 Z"/>
+  <rect class="bg" x="200" y="180" width="460" height="58" rx="8"/>
+  <text class="t c" x="430" y="204">what is left to search</text>
+  <text class="s c" x="430" y="224">the contested part, and one number: Black is 3 − 1 = 2 moves ahead</text>
+</svg>
+<figcaption>The solver never searches the order of the moves inside a reserve: it only counts them.</figcaption>
+</figure>
+<p>Only the difference counts, because equal reserves cancel out: each spare move is answered by a spare move. On <code>pascal_15</code> (32 free squares, four rooms joined by bridges), this and the smaller positions it gives brought the verdict from about 8 minutes to a few seconds. This is <code>PointsSolver</code> (<code>player/points_solver.{h,cpp}</code>), used for the goals in points.</p>
+<p>Each goal has its own way of counting instead of searching:</p>
+<div class="tablewrap"><table>
+<tr><th>Goal</th><th>What is counted instead of searched</th></tr>
+<tr><td>points</td><td>private regions, as above; positions equal by symmetry or by swapping the colours are searched once</td></tr>
+<tr><td>“Plus de cibles”</td><td>a side takes at most the targets it can still reach: the value lies between two known numbers</td></tr>
+<tr><td>“Première cible”</td><td>a side that can reach no target cannot win</td></tr>
+<tr><td>“Toutes les cibles”</td><td>a side that could not take all its targets even if it played alone cannot win</td></tr>
+<tr><td>“Rois”</td><td>the last one or two moves before the limit are settled by looking at the free neighbours of the kings</td></tr>
+</table></div>
+<p>Two savings serve every goal. The questions are always yes or no. And while looking for the hardest defence, the count of a reply stops as soon as it can no longer be the hardest.</p>
+<details class="more"><summary>For readers of the solver's code: each technique in detail</summary>
+<p><b>The order of the moves.</b> The table's move is tried alone; the others are sorted only if it does not cut. A move is good when it leaves the opponent few replies. These are counted without playing the move: the square it leaves is still an obstacle, the square it reaches becomes one, so the opponent only loses the squares behind the arrival on the same line (<code>RAY_BEHIND</code>). Between equal moves, the one that cut most often elsewhere comes first.</p>
+<p><b>The points solver.</b> The key of its table leaves out the pieces that can no longer move and the free squares nobody reaches, and takes the smallest of the 8 symmetries of the board. It holds no side to move: with the colours swapped, the remaining value is the same. Each bucket has two entries, the first kept for the position that cost most, so a cheap leaf does not push out a long proof. The same table serves the verdict, the key moves and the difficulty.</p>
+<p><b>A lone player's paths</b> (<code>EndgameSolver::lone_wins</code>). With “Toutes les cibles”, once a side is blocked for good, the other plays alone: taking all its targets is a path search, not a game. With a single piece left (<code>solo_wins</code>), the search goes from target to target. Only the set of squares used on the way matters, and a set that contains another is dropped, since a lone piece never suffers from one more free square.</p>
+<p><b>Alone first, while both move.</b> The opponent's moves only fill squares. So a side that wins against an opponent would also win alone, and a side that cannot take all its targets alone has a value of at most 0. This question is asked only where the answer would settle the node, within 2000 nodes (<code>EndgameSolverOptions::lone_nodes</code>).</p>
+<p><b>The last moves before the limit</b> (<code>EndgameSolver::keys_last_plies</code>). When only one side has kings: with one move left, the attacker wins exactly when a king has a single free neighbour that one of its pieces can reach.</p>
+<p><b>Checks.</b> <code>test/keys_check.cpp</code> and <code>test/lone_check.cpp</code> compare these shortcuts with a minimax that has none of them, on random positions: no difference.</p>
+</details>
+
+<h3><span class="n">24.19</span>Its threads</h3>
+<p>A proof can last seconds or minutes, and the window must go on drawing. “Vérifier” therefore starts a thread, and the editor keeps the job in a <code>PuzzleCheck</code>:</p>
+<figure class="diagram">
+<svg viewBox="0 0 860 206" role="img" aria-label="The threads of a verification">
+  <text class="t" x="20" y="62">main thread</text>
+  <text class="t" x="20" y="122">check thread</text>
+  <text class="t" x="20" y="182">up to 7 helpers</text>
+  <rect class="b0" x="170" y="40" width="34" height="32" rx="4"/>
+  <rect class="b0" x="211" y="40" width="34" height="32" rx="4"/>
+  <rect class="b0" x="252" y="40" width="34" height="32" rx="4"/>
+  <rect class="b0" x="293" y="40" width="34" height="32" rx="4"/>
+  <rect class="b0" x="334" y="40" width="34" height="32" rx="4"/>
+  <rect class="b0" x="375" y="40" width="34" height="32" rx="4"/>
+  <rect class="b0" x="416" y="40" width="34" height="32" rx="4"/>
+  <rect class="b0" x="457" y="40" width="34" height="32" rx="4"/>
+  <rect class="b0" x="498" y="40" width="34" height="32" rx="4"/>
+  <rect class="b0" x="539" y="40" width="34" height="32" rx="4"/>
+  <rect class="b0" x="580" y="40" width="34" height="32" rx="4"/>
+  <rect class="b0" x="621" y="40" width="34" height="32" rx="4"/>
+  <rect class="b0" x="662" y="40" width="34" height="32" rx="4"/>
+  <rect class="b0" x="703" y="40" width="34" height="32" rx="4"/>
+  <rect class="b0" x="744" y="40" width="34" height="32" rx="4"/>
+  <rect class="b0" x="785" y="40" width="34" height="32" rx="4"/>
+  <text class="s" x="20" y="20">The window goes on drawing (one box: one frame) while the proof is computed</text>
+  <rect class="bb" x="211" y="100" width="480" height="34" rx="6"/>
+  <text class="s c" x="451" y="122">EndgameSolver: verdict, key moves, difficulty</text>
+  <rect class="bv" x="240" y="160" width="420" height="34" rx="6"/>
+  <text class="s c" x="450" y="182">take the other moves of a position (young brothers wait)</text>
+  <line class="ln" x1="228" y1="74" x2="228.0" y2="92.0"/>
+  <path class="fi" d="M228 98 L231.3 90.7 L224.7 90.7 Z"/>
+  <text class="xs" x="236" y="92">start</text>
+  <line class="lng" x1="691" y1="98" x2="717.1" y2="79.5"/>
+  <path class="fg" d="M722 76 L714.2 77.6 L717.9 82.9 Z"/>
+  <text class="xs" x="728" y="92">done: text shown</text>
+</svg>
+<figcaption>The frame never waits: 60 times per second it reads <code>done</code>, an atomic flag, and shows the time spent until it is true.</figcaption>
+</figure>
+<ul>
+<li><b>Stopping.</b> “Arrêter” sets <code>stop</code>, an atomic flag the solver reads while it searches. The destructor of <code>PuzzleCheck</code> sets it too, then joins the thread: starting another check or closing the editor never leaves a thread behind.</li>
+<li><b>A verdict belongs to a position.</b> The job remembers the puzzle it checked (<code>puzzle_check_key</code>). As soon as the board or the goal changes, the verdict disappears.</li>
+<li><b>The hint is the same with a limit.</b> <code>PuzzleHint</code> has a second thread, the <b>watchdog</b>: it sleeps until the proof is done or 10 minutes have passed, then sets <code>stop</code>. The early end does so after 4 seconds.</li>
+</ul>
+<pre data-extract="struct PuzzleCheck {" data-file="app/yolah_app.cpp"></pre>
+<pre data-extract="puzzle_check_start(const Puzzle& p, double now) {" data-file="app/yolah_app.cpp" data-max="40"></pre>
+<p><b>Several cores for one proof.</b> The method is called “young brothers wait”: at a position with at least 12 free squares, the first move is searched alone. If it does not settle the position, the other moves, its younger brothers, are handed out to the idle threads. Searching the first one alone matters: it often settles everything, and the others would be work for nothing. For the same reason the proof uses at most 8 threads; on puzzles of 26 to 28 free squares, it is 4 to 5.6 times faster than with one.</p>
+<p>The parallel search has its own page, <code>doc/endgame_ybwc.html</code>, and a commented copy, <code>doc/final_ybwc.{h,cpp}</code>.</p>
 </section>
 
 <section id="files">
@@ -148,7 +811,7 @@ Box panel{a.w - margin - panel_w, margin, panel_w, a.h - 2 * margin};
 </pre>
 <div class="tablewrap"><table>
 <tr><th>Key</th><th>Meaning</th></tr>
-<tr><td><code>config</code></td><td>a file of <code>config/</code> (Minimax NNUE dev plays <code>search_study/dev_u29.cfg</code>: the dev player after the search campaigns, up to the cluster solver on the private regions and the exact value once the board is split, +7 Elo over <code>dev_u9_spsa</code> in 4000 games; with 4 threads, the default of the lazy SMP minimax AIs, its Elo is 3570, just below MCTS ResNet, 3600); its <code>"microseconds"</code> is replaced by the time per move chosen in the application, <code>"nb threads"</code> is capped to the cores minus two</td></tr>
+<tr><td><code>config</code></td><td>a file of <code>config/</code> (Minimax NNUE dev plays <code>search_study/dev_u29.cfg</code>: the dev player after the search campaigns, up to the cluster solver on the private regions and the exact value once the board is split, +7 Elo over <code>dev_u9_spsa</code> in 4000 games; with 4 threads, the default of the lazy SMP minimax AIs, its Elo is 3570, just below MCTS ResNet, 3600); its <code>"microseconds"</code> is replaced by the time per move chosen in the application, <code>"nb threads"</code> is capped to the cores minus two, unless the player chose the number in “Régler”</td></tr>
 <tr><td><code>overrides</code>, <code>torch overrides</code></td><td>keys that replace those of the .cfg (the second only when built with libtorch)</td></tr>
 <tr><td>weight paths</td><td><code>"../x"</code> is relative to <code>config/</code>, anything else to the repository; a missing file makes the AI unavailable (<code>missing hint</code> says what to do)</td></tr>
 <tr><td><code>time factor</code>, <code>random moves</code></td><td>multiply the time per move; probability of a random legal move instead of a search (weaker players from any AI)</td></tr>
@@ -179,19 +842,30 @@ Box panel{a.w - margin - panel_w, margin, panel_w, a.h - 2 * margin};
 <p><code>assignments.json</code>: <code>{"players": {"human": "classic_go", "dev": "art:visage"}}</code>.</p>
 
 <h3><span class="n">25.4</span>Puzzle and level</h3>
-<pre data-lang="json" data-title="assets/puzzles/deux_d_avance.json (rank 8 first: B black, W white, # hole, . free)">
-{ "name": "Deux d'avance", "text": "Gagner ne suffit pas : il faut deux points d'avance.",
-  "board": ["B.#W###.", ".#######", "########", "###.####", ".#..##.#", "#W#.##W#", "##B##.##", "B##.#WB."],
-  "to move": "black", "player": "black", "opponent": "dev", "margin": 2, "bonus black": 0, "bonus white": 0, "time index": 1, "end on win": -1, "end on loss": 0, "goal": "points", "targets": [],
-  "theme": "jade", "hole style": "bush", "sprite black": "", "sprite white": "", "background": "crepuscule.jpg",
-  "tiles": { "e4": "herbe" }, "decor": [ { "art": "flamme", "x": 8.4, "y": 1.2, "scale": 1 } ] }
+<pre data-lang="json" data-title="assets/puzzles/pascal_2.json, main keys (rank 8 first: B black, W white, # hole, . free)">
+{ "name": "Deux contre un !", "text": "Tu es notre dernier espoir, on compte sur toi",
+  "board": ["BB#..##W", "B######W", "###.#.##", "#...#..#", "#...B..#", "#......#", "##W...##", "##.W####"],
+  "to move": "black", "player": "black", "opponent": "solver", "goal": "points", "margin": 1,
+  "bonus black": 3, "bonus white": 0, "time index": 1, "end on win": -1, "end on loss": -1, "stop when blocked": true,
+  "theme": "espace", "hole style": "pit",
+  "decor": [ {"art": "decor_planet", "scale": 1.0, "x": 3.452054738998413, "y": 0.465753436088562},
+             {"art": "decor_planet", "scale": 1.0, "x": 4.479452133178711, "y": 0.4794520437717438} ] }
 </pre>
-<pre data-lang="json" data-title="assets/levels/premiers_defis.json, assets/levels/order.json">
-{ "name": "Premiers défis", "text": "Quatre fins de partie vérifiées par un solveur...",
-  "puzzles": ["deux_d_avance", "le_chemin_le_plus_long", "neuf_choix", "le_grand_ecart"] }
-{ "levels": ["premiers_defis", "nouveau_niveau"] }
+<table>
+<tr><th>Keys</th><th>Meaning</th></tr>
+<tr><td><code>goal</code>, <code>margin</code></td><td><code>points</code> (win by at least <code>margin</code>; 0: a draw is enough), <code>collect</code>, <code>first</code>, <code>all</code> (the goals with targets, 24.11) or <code>keys</code> (the goal “Rois”, 24.12)</td></tr>
+<tr><td><code>targets</code>, <code>target owners</code>, <code>target order</code></td><td>the squares of the targets, <code>["c6", "f3"]</code>; those of one side only, <code>{"c6": "black"}</code>; those with a number, <code>{"c6": 1}</code></td></tr>
+<tr><td><code>key pieces</code>, <code>turns</code></td><td>the squares of the key pieces at the start; the limit in turns (0: none)</td></tr>
+<tr><td><code>opponent</code>, <code>time index</code></td><td>the id of an AI of the roster (<code>solver</code>: the exact solver); its time per move, an index in the list of times</td></tr>
+<tr><td><code>stop when blocked</code>, <code>stop when ai blocked</code></td><td>stop as soon as the player, or the opponent, can no longer move</td></tr>
+<tr><td><code>goal text</code>, <code>hide goal</code></td><td>the designer's sentence for the goal (empty: the automatic one); no sentence at all</td></tr>
+<tr><td><code>background</code>, <code>sprite black</code>, <code>sprite white</code>, <code>tiles</code></td><td>the look: an image of <code>assets/backgrounds</code>, the figurines, the special squares, <code>{"e4": "herbe"}</code>; empty: those of the theme</td></tr>
+</table>
+<pre data-lang="json" data-title="assets/levels/pascal.json (beginning of the list), assets/levels/order.json">
+{ "name": "Pascal", "text": "", "puzzles": ["pascal_1", "pascal_2", "pascal_3", "pascal_4"] }
+{ "levels": ["pascal"] }
 </pre>
-<p><code>"bonus black"</code> and <code>"bonus white"</code> are the points each side starts with (0 to 20; absent in older files: 0), see 24.6. <code>"end on win"</code> and <code>"end on loss"</code>: the early end, see 24.5 (−1, absent in older files: played to the end). Hole styles: <code>pit</code> (the theme's), <code>lava</code>, <code>water</code>, <code>void</code>, <code>ice</code>, <code>bush</code>, or a drawing <code>art:&lt;id&gt;</code>. Decorations are placed in squares from the top-left corner of the board, so they may sit on the frame or outside it.</p>
+<p><code>"bonus black"</code> and <code>"bonus white"</code> are the points each side starts with (0 to 20; absent in older files: 0), see 24.15. <code>"end on win"</code> and <code>"end on loss"</code>: the early end, see 24.13 (−1, absent in older files: played to the end). Hole styles: <code>pit</code> (the theme's), <code>lava</code>, <code>water</code>, <code>void</code>, <code>ice</code>, <code>bush</code>, or a drawing <code>art:&lt;id&gt;</code>. Decorations are placed in squares from the top-left corner of the board, so they may sit on the frame or outside it.</p>
 
 <h3><span class="n">25.5</span>Drawing: <code>assets/art/&lt;id&gt;.json</code> + <code>.png</code></h3>
 <pre data-lang="json">
@@ -208,7 +882,7 @@ Box panel{a.w - margin - panel_w, margin, panel_w, a.h - 2 * margin};
 
 <section id="tests">
 <h2><span class="n">26</span>Screenshots and tests</h2>
-<p>The application can render without a window and save a picture: this is how the images of this page were made, and how a change is checked without clicking. <code>--screenshot</code> switches to SDL's <code>offscreen</code> video driver and the software renderer, runs <code>--frames</code> frames (animations included), reads the back buffer and quits.</p>
+<p>The application can render without a window and save a picture: this is how the images of this page were made, and how a change is checked without clicking. <code>--screenshot</code> switches to a video driver without a screen (<code>offscreen</code>, <code>dummy</code> on macOS) and the software renderer, runs <code>--frames</code> frames (animations included), reads the back buffer and quits.</p>
 <pre data-lang="bash">
 ./app/build/yolah_app --screenshot menu.bmp --scene menu
 ./app/build/yolah_app --screenshot game.bmp --scene game --black human --white dev --plies 16 --tab 1 --hint --frames 220
@@ -219,14 +893,14 @@ Box panel{a.w - margin - panel_w, margin, panel_w, a.h - 2 * margin};
 # --size 1600x900: the window's size; --lang en: in English; --theme ID, --pieces SET: another board, other pieces
 python3 -c "from PIL import Image; Image.open('menu.bmp').save('menu.png')"
 </pre>
-<p>The editor's “Vérifier” also runs without a window, on a puzzle id or any puzzle file, and prints the verdict; the commented copy of the solver has its own check:</p>
+<p>The editor's “Vérifier” also runs from the command line, on a puzzle id or any puzzle file: it prints the verdict and quits; the commented copy of the solver has its own check:</p>
 <pre data-lang="bash">
 ./app/build/yolah_app --verify-puzzle mon_puzzle          # assets/puzzles/mon_puzzle.json
 ./app/build/yolah_app --verify-puzzle /tmp/my_puzzle.json
 #   Faisable : le joueur gagne contre toute défense • 7 coups clés sur 9 : e3→d3, e3→d4, e3→e4, e3→c5, ….  (0.02 s)
 test/final_solver_check.sh 2000      # doc/final_solver.cpp = the editor's solver (values, moves, nodes)
 </pre>
-<p>The full list of options is at the top of <code>yolah_app.cpp</code>. To rebuild the images of this page and the page itself:</p>
+<p>Most options are listed at the top of <code>yolah_app.cpp</code>; those that show a state of the campaign, a power or a celebration (<code>--camp</code>, <code>--powers</code>, <code>--power</code>, <code>--celebrate</code>…) are explained where <code>SDL_AppInit</code> reads them. To rebuild the images of this page and the page itself:</p>
 <pre data-lang="bash">
 python3 doc/build_app_doc.py        # doc/src/yolah_app/*.html → doc/yolah_app.html
 </pre>

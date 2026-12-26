@@ -33,7 +33,7 @@ cmake -S app -B app/build -DYOLAH_APP_TORCH=OFF
 <tr><td><code>app/assets/sounds/</code></td><td>the sounds, computed by <code>app/tools/sounds/</code> (section 18.5)</td></tr>
 <tr><td><code>app/assets/puzzles/</code>, <code>levels/</code></td><td>one puzzle per file; a level lists puzzles; <code>levels/order.json</code> orders the levels</td></tr>
 <tr><td><code>app/assets/backgrounds/</code></td><td>the pictures behind the boards of the themes and the puzzles (rendered by <code>app/tools/sprites/*_scene.py</code>)</td></tr>
-<tr><td><code>~/.local/share/Yolah/YolahApp/settings.json</code></td><td>the user's settings and progress (<code>SDL_GetPrefPath</code>)</td></tr>
+<tr><td><code>~/.local/share/Yolah/YolahApp/settings.json</code></td><td>the user's settings and progress (<code>SDL_GetPrefPath</code>; on Linux, the other systems in section 13)</td></tr>
 </table></div>
 
 <p>Inside the source, every section starts with a tag: search for <code>@@AI</code>, <code>@@DRAW</code>… to jump there. The table of contents at the top of the file lists them, and section <a href="#arch">14</a> shows how they depend on each other.</p>
@@ -43,10 +43,279 @@ cmake -S app -B app/build -DYOLAH_APP_TORCH=OFF
 
 <section id="tour">
 <h2><span class="n">2</span>A tour of the application</h2>
+<h3><span class="n">2.1</span>The game in six rules</h3>
+<ul>
+<li>The board has 8 × 8 squares. Each side has four pieces. Black moves first.</li>
+<li>A piece moves like a chess queen: any number of free squares in a straight line or a diagonal.</li>
+<li>It never crosses a piece or a hole, and never lands on one.</li>
+<li>A move earns one point, and the square the piece leaves becomes a <strong>hole</strong>, for the rest of the game.</li>
+<li>A side that cannot move passes.</li>
+<li>When neither side can move, the game is over: the higher score wins.</li>
+</ul>
+<figure class="diagram">
+<svg viewBox="0 0 880 300" role="img" aria-label="The first position, before and after e4 to f4">
+  <rect x="60" y="34" width="30" height="30" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <circle cx="75.0" cy="49.0" r="9.9" fill="#fbfbf8" stroke="#6b6b66" stroke-width="1.5"/>
+  <rect x="90" y="34" width="30" height="30" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <rect x="120" y="34" width="30" height="30" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <rect x="150" y="34" width="30" height="30" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <rect x="180" y="34" width="30" height="30" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <rect x="210" y="34" width="30" height="30" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <rect x="240" y="34" width="30" height="30" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <rect x="270" y="34" width="30" height="30" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <circle cx="285.0" cy="49.0" r="9.9" fill="#15181e" stroke="#000" stroke-width="1.5"/>
+  <rect x="60" y="64" width="30" height="30" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <rect x="90" y="64" width="30" height="30" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <rect x="120" y="64" width="30" height="30" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <rect x="150" y="64" width="30" height="30" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <rect x="180" y="64" width="30" height="30" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <rect x="210" y="64" width="30" height="30" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <rect x="240" y="64" width="30" height="30" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <rect x="270" y="64" width="30" height="30" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <rect x="60" y="94" width="30" height="30" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <rect x="90" y="94" width="30" height="30" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <rect x="120" y="94" width="30" height="30" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <rect x="150" y="94" width="30" height="30" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <rect x="180" y="94" width="30" height="30" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <rect x="210" y="94" width="30" height="30" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <rect x="240" y="94" width="30" height="30" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <rect x="270" y="94" width="30" height="30" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <rect x="60" y="124" width="30" height="30" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <rect x="90" y="124" width="30" height="30" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <rect x="120" y="124" width="30" height="30" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <rect x="150" y="124" width="30" height="30" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <circle cx="165.0" cy="139.0" r="9.9" fill="#15181e" stroke="#000" stroke-width="1.5"/>
+  <rect x="180" y="124" width="30" height="30" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <circle cx="195.0" cy="139.0" r="9.9" fill="#fbfbf8" stroke="#6b6b66" stroke-width="1.5"/>
+  <rect x="210" y="124" width="30" height="30" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <rect x="240" y="124" width="30" height="30" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <rect x="270" y="124" width="30" height="30" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <rect x="60" y="154" width="30" height="30" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <rect x="90" y="154" width="30" height="30" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <rect x="120" y="154" width="30" height="30" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <rect x="150" y="154" width="30" height="30" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <circle cx="165.0" cy="169.0" r="9.9" fill="#fbfbf8" stroke="#6b6b66" stroke-width="1.5"/>
+  <rect x="180" y="154" width="30" height="30" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <circle cx="195.0" cy="169.0" r="9.9" fill="#15181e" stroke="#000" stroke-width="1.5"/>
+  <rect x="210" y="154" width="30" height="30" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <rect x="240" y="154" width="30" height="30" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <rect x="270" y="154" width="30" height="30" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <rect x="60" y="184" width="30" height="30" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <rect x="90" y="184" width="30" height="30" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <rect x="120" y="184" width="30" height="30" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <rect x="150" y="184" width="30" height="30" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <rect x="180" y="184" width="30" height="30" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <rect x="210" y="184" width="30" height="30" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <rect x="240" y="184" width="30" height="30" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <rect x="270" y="184" width="30" height="30" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <rect x="60" y="214" width="30" height="30" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <rect x="90" y="214" width="30" height="30" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <rect x="120" y="214" width="30" height="30" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <rect x="150" y="214" width="30" height="30" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <rect x="180" y="214" width="30" height="30" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <rect x="210" y="214" width="30" height="30" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <rect x="240" y="214" width="30" height="30" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <rect x="270" y="214" width="30" height="30" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <rect x="60" y="244" width="30" height="30" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <circle cx="75.0" cy="259.0" r="9.9" fill="#15181e" stroke="#000" stroke-width="1.5"/>
+  <rect x="90" y="244" width="30" height="30" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <rect x="120" y="244" width="30" height="30" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <rect x="150" y="244" width="30" height="30" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <rect x="180" y="244" width="30" height="30" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <rect x="210" y="244" width="30" height="30" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <rect x="240" y="244" width="30" height="30" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <rect x="270" y="244" width="30" height="30" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <circle cx="285.0" cy="259.0" r="9.9" fill="#fbfbf8" stroke="#6b6b66" stroke-width="1.5"/>
+  <text class="xs c" x="75.0" y="290">a</text>
+  <text class="xs c" x="105.0" y="290">b</text>
+  <text class="xs c" x="135.0" y="290">c</text>
+  <text class="xs c" x="165.0" y="290">d</text>
+  <text class="xs c" x="195.0" y="290">e</text>
+  <text class="xs c" x="225.0" y="290">f</text>
+  <text class="xs c" x="255.0" y="290">g</text>
+  <text class="xs c" x="285.0" y="290">h</text>
+  <text class="xs c" x="48" y="53.0">8</text>
+  <text class="xs c" x="48" y="83.0">7</text>
+  <text class="xs c" x="48" y="113.0">6</text>
+  <text class="xs c" x="48" y="143.0">5</text>
+  <text class="xs c" x="48" y="173.0">4</text>
+  <text class="xs c" x="48" y="203.0">3</text>
+  <text class="xs c" x="48" y="233.0">2</text>
+  <text class="xs c" x="48" y="263.0">1</text>
+  <rect x="181.5" y="155.5" width="27" height="27" fill="none" stroke="#c8372d" stroke-width="3"/>
+  <rect x="211.5" y="155.5" width="27" height="27" fill="none" stroke="#c8372d" stroke-width="3"/>
+  <text class="t c" x="180" y="22">Black to move, 0 – 0</text>
+  <line class="ln" x1="330" y1="154" x2="414.0" y2="154.0"/>
+  <path class="fi" d="M420 154 L412.7 150.7 L412.7 157.3 Z"/>
+  <text class="m c" x="375" y="142">e4 → f4</text>
+  <rect x="460" y="34" width="30" height="30" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <circle cx="475.0" cy="49.0" r="9.9" fill="#fbfbf8" stroke="#6b6b66" stroke-width="1.5"/>
+  <rect x="490" y="34" width="30" height="30" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <rect x="520" y="34" width="30" height="30" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <rect x="550" y="34" width="30" height="30" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <rect x="580" y="34" width="30" height="30" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <rect x="610" y="34" width="30" height="30" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <rect x="640" y="34" width="30" height="30" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <rect x="670" y="34" width="30" height="30" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <circle cx="685.0" cy="49.0" r="9.9" fill="#15181e" stroke="#000" stroke-width="1.5"/>
+  <rect x="460" y="64" width="30" height="30" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <rect x="490" y="64" width="30" height="30" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <rect x="520" y="64" width="30" height="30" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <rect x="550" y="64" width="30" height="30" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <rect x="580" y="64" width="30" height="30" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <rect x="610" y="64" width="30" height="30" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <rect x="640" y="64" width="30" height="30" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <rect x="670" y="64" width="30" height="30" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <rect x="460" y="94" width="30" height="30" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <rect x="490" y="94" width="30" height="30" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <rect x="520" y="94" width="30" height="30" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <rect x="550" y="94" width="30" height="30" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <rect x="580" y="94" width="30" height="30" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <rect x="610" y="94" width="30" height="30" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <rect x="640" y="94" width="30" height="30" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <rect x="670" y="94" width="30" height="30" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <rect x="460" y="124" width="30" height="30" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <rect x="490" y="124" width="30" height="30" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <rect x="520" y="124" width="30" height="30" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <rect x="550" y="124" width="30" height="30" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <circle cx="565.0" cy="139.0" r="9.9" fill="#15181e" stroke="#000" stroke-width="1.5"/>
+  <rect x="580" y="124" width="30" height="30" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <circle cx="595.0" cy="139.0" r="9.9" fill="#fbfbf8" stroke="#6b6b66" stroke-width="1.5"/>
+  <rect x="610" y="124" width="30" height="30" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <rect x="640" y="124" width="30" height="30" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <rect x="670" y="124" width="30" height="30" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <rect x="460" y="154" width="30" height="30" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <rect x="490" y="154" width="30" height="30" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <rect x="520" y="154" width="30" height="30" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <rect x="550" y="154" width="30" height="30" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <circle cx="565.0" cy="169.0" r="9.9" fill="#fbfbf8" stroke="#6b6b66" stroke-width="1.5"/>
+  <rect x="580" y="154" width="30" height="30" fill="#2b2f38" stroke="#8d8068" stroke-width="1"/>
+  <rect x="610" y="154" width="30" height="30" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <circle cx="625.0" cy="169.0" r="9.9" fill="#15181e" stroke="#000" stroke-width="1.5"/>
+  <rect x="640" y="154" width="30" height="30" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <rect x="670" y="154" width="30" height="30" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <rect x="460" y="184" width="30" height="30" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <rect x="490" y="184" width="30" height="30" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <rect x="520" y="184" width="30" height="30" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <rect x="550" y="184" width="30" height="30" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <rect x="580" y="184" width="30" height="30" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <rect x="610" y="184" width="30" height="30" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <rect x="640" y="184" width="30" height="30" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <rect x="670" y="184" width="30" height="30" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <rect x="460" y="214" width="30" height="30" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <rect x="490" y="214" width="30" height="30" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <rect x="520" y="214" width="30" height="30" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <rect x="550" y="214" width="30" height="30" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <rect x="580" y="214" width="30" height="30" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <rect x="610" y="214" width="30" height="30" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <rect x="640" y="214" width="30" height="30" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <rect x="670" y="214" width="30" height="30" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <rect x="460" y="244" width="30" height="30" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <circle cx="475.0" cy="259.0" r="9.9" fill="#15181e" stroke="#000" stroke-width="1.5"/>
+  <rect x="490" y="244" width="30" height="30" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <rect x="520" y="244" width="30" height="30" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <rect x="550" y="244" width="30" height="30" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <rect x="580" y="244" width="30" height="30" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <rect x="610" y="244" width="30" height="30" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <rect x="640" y="244" width="30" height="30" fill="#cdb68c" stroke="#8d8068" stroke-width="1"/>
+  <rect x="670" y="244" width="30" height="30" fill="#e9dcc2" stroke="#8d8068" stroke-width="1"/>
+  <circle cx="685.0" cy="259.0" r="9.9" fill="#fbfbf8" stroke="#6b6b66" stroke-width="1.5"/>
+  <text class="xs c" x="475.0" y="290">a</text>
+  <text class="xs c" x="505.0" y="290">b</text>
+  <text class="xs c" x="535.0" y="290">c</text>
+  <text class="xs c" x="565.0" y="290">d</text>
+  <text class="xs c" x="595.0" y="290">e</text>
+  <text class="xs c" x="625.0" y="290">f</text>
+  <text class="xs c" x="655.0" y="290">g</text>
+  <text class="xs c" x="685.0" y="290">h</text>
+  <text class="xs c" x="448" y="53.0">8</text>
+  <text class="xs c" x="448" y="83.0">7</text>
+  <text class="xs c" x="448" y="113.0">6</text>
+  <text class="xs c" x="448" y="143.0">5</text>
+  <text class="xs c" x="448" y="173.0">4</text>
+  <text class="xs c" x="448" y="203.0">3</text>
+  <text class="xs c" x="448" y="233.0">2</text>
+  <text class="xs c" x="448" y="263.0">1</text>
+  <text class="t c" x="580" y="22">White to move, 1 – 0</text>
+  <text class="s" x="725" y="150">e4 is now a hole:</text>
+  <text class="s" x="725" y="168">nobody will cross it</text>
+  <text class="s" x="725" y="186">nor stop there again</text>
+</svg>
+<figcaption>The first position, then the same after Black's move e4 → f4: one point for Black, one square less for everybody. Section 14.4 follows this same move through the program.</figcaption>
+</figure>
+
+<h3><span class="n">2.2</span>The screens</h3>
 <figure class="shot"><img src="figs/app_menu.png" alt="Main menu"><figcaption>The menu. The sprites of the players drift around the title on an ellipse and fade out when they pass behind the buttons.</figcaption></figure>
-<figure class="shot"><img src="figs/app_game.png" alt="A game"><figcaption>A game: the evaluation bar on the left, the hint (green arrow and the chance of winning of the side to move), the analysis tab with depth, nodes and the principal variation. Every piece is a figurine on a round base: the base tells the side (obsidian for Black, porcelain for White), the figure tells the player: a face for the human, a robot for each AI (section 22.2).</figcaption></figure>
-<figure class="shot"><img src="figs/app_puzzle_intro.png" alt="A puzzle's introduction"><figcaption>A puzzle's introduction: the scenery of its theme (or its own background image) over the whole window, the card centred with the title, the description and the goal.</figcaption></figure>
+<figure class="shot"><img src="figs/app_game.png" alt="A game"><figcaption>A game, Black to move. On the board, the hint: an arrow and the estimated share of the side to move, 81 %. On the right, the analysis tab: how far the search looks ahead (“Profondeur 19”: 19 moves, both sides counted), how many positions it examined (“nœuds”), and the line of play it expects (“Variante principale”). The switch at the bottom adds an evaluation bar to the left of the board. Every piece is a figurine on a round base: the base tells the side (obsidian for Black, porcelain for White), the figure tells the player: a face for the human, a robot for each AI (section 22.2).</figcaption></figure>
+<figure class="shot"><img src="figs/app_puzzle_intro.png" alt="A puzzle's introduction"><figcaption>A puzzle's introduction: the scenery of its theme (or its own background image) over the whole window, the card centred with the title and the description. When the designer wrote a text, the exact goal is behind “Voir l'objectif détaillé”.</figcaption></figure>
 <figure class="shot"><img src="figs/app_themes.png" alt="Themes"><figcaption>Themes: the board themes as cards, the set of pieces (“Jeu de pièces”) and the figurine of every player on the chosen board, for both sides.</figcaption></figure>
 <figure class="shot"><img src="figs/app_picker.png" alt="The sprite picker"><figcaption>The sprite picker: the pixel-art drawings first (“Mes dessins”), then the classic stones without any sign (Go, flat counter, draughts, glass, marble), then the figurines, set by set, and the sprites drawn by code.</figcaption></figure>
 <figure class="shot"><img src="figs/app_editor.png" alt="The puzzle editor"><figcaption>The puzzle editor: levels and puzzles on the left, the brushes and the board in the middle, the puzzle's settings and look on the right. Its “Thème” gives the board, the holes, the scenery and the pieces (holes and background “Selon le thème”; a new theme resets the puzzle's own choices).</figcaption></figure>
+<figure class="shot"><img src="figs/app_campaign.png" alt="The campaign"><figcaption>The campaign: six levels, and in each one every AI to beat, from the weakest to the strongest, with a head start that shrinks from level to level (section 29).</figcaption></figure>
+<figure class="shot"><img src="figs/app_powers.png" alt="A power in a game"><figcaption>A power, won in the campaign and used in a game: the freeze, which makes the opponent pass its next two turns. The medallions to the right of the board are the powers: the one used, those no longer available in this game, and the one still locked (section 30).</figcaption></figure>
+<figure class="shot"><img src="figs/app_course.png" alt="A course on an AI"><figcaption>“Comprendre cette IA”: a course on each AI, with animations and boards to change with the mouse (section 34).</figcaption></figure>
+<h3><span class="n">2.3</span>The program in one picture</h3>
+<figure class="diagram">
+<svg viewBox="0 0 860 330" role="img" aria-label="The program while it runs">
+  <rect class="bb" x="20" y="20" width="170" height="64" rx="8"/>
+  <text class="t c" x="105.0" y="42">SDL events</text>
+  <text class="s c" x="105.0" y="61">mouse, keys, window</text>
+  <line class="ln" x1="190" y1="52" x2="229.0" y2="52.0"/>
+  <path class="fi" d="M235 52 L227.7 48.7 L227.7 55.3 Z"/>
+  <rect class="b0" x="235" y="20" width="150" height="64" rx="8"/>
+  <text class="t c" x="310.0" y="42">Input</text>
+  <text class="s c" x="310.0" y="61">what was done</text>
+  <line class="ln" x1="385" y1="52" x2="424.0" y2="52.0"/>
+  <path class="fi" d="M430 52 L422.7 48.7 L422.7 55.3 Z"/>
+  <rect class="ba" x="430" y="14" width="410" height="76" rx="8"/>
+  <text class="t c" x="635.0" y="36">the current scene</text>
+  <text class="s c" x="635.0" y="55">one function, called at every frame</text>
+  <text class="s c" x="635.0" y="72">scene_game, scene_menu, scene_editor…</text>
+  <line class="ln" x1="480" y1="90" x2="480.0" y2="134.0"/>
+  <path class="fi" d="M480 140 L483.3 132.7 L476.7 132.7 Z"/>
+  <line class="ln" x1="520" y1="140" x2="520.0" y2="96.0"/>
+  <path class="fi" d="M520 90 L516.7 97.3 L523.3 97.3 Z"/>
+  <rect class="bv" x="400" y="140" width="190" height="64" rx="8"/>
+  <text class="t c" x="495.0" y="162">Match</text>
+  <text class="s c" x="495.0" y="181">the position, the moves</text>
+  <line class="ln" x1="700" y1="90" x2="700.0" y2="134.0"/>
+  <path class="fi" d="M700 140 L703.3 132.7 L696.7 132.7 Z"/>
+  <line class="ln" x1="740" y1="140" x2="740.0" y2="96.0"/>
+  <path class="fi" d="M740 90 L736.7 97.3 L743.3 97.3 Z"/>
+  <rect class="bb" x="630" y="140" width="210" height="64" rx="8"/>
+  <text class="t c" x="735.0" y="162">AI thread</text>
+  <text class="s c" x="735.0" y="181">searches a copy</text>
+  <text class="xs" x="528" y="120">plays, reads</text>
+  <text class="xs" x="748" y="120">move found</text>
+  <rect class="b0" x="20" y="140" width="320" height="64" rx="8"/>
+  <text class="t c" x="180.0" y="162">widgets, BoardView, effects</text>
+  <text class="s c" x="180.0" y="181">turn the state into shapes</text>
+  <line class="ln" x1="430" y1="80" x2="335.1" y2="136.9"/>
+  <path class="fi" d="M330 140 L337.9 139.0 L334.6 133.4 Z"/>
+  <line class="ln" x1="180" y1="204" x2="180.0" y2="242.0"/>
+  <path class="fi" d="M180 248 L183.3 240.7 L176.7 240.7 Z"/>
+  <rect class="bg" x="20" y="248" width="320" height="64" rx="8"/>
+  <text class="t c" x="180.0" y="270">drawing functions</text>
+  <text class="s c" x="180.0" y="289">triangles, images, text</text>
+  <line class="ln" x1="340" y1="280" x2="394.0" y2="280.0"/>
+  <path class="fi" d="M400 280 L392.7 276.7 L392.7 283.3 Z"/>
+  <rect class="bg" x="400" y="248" width="190" height="64" rx="8"/>
+  <text class="t c" x="495.0" y="270">SDL renderer</text>
+  <text class="s c" x="495.0" y="289">one image</text>
+  <line class="ln" x1="590" y1="280" x2="624.0" y2="280.0"/>
+  <path class="fi" d="M630 280 L622.7 276.7 L622.7 283.3 Z"/>
+  <rect class="b0" x="630" y="248" width="210" height="64" rx="8"/>
+  <text class="t c" x="735.0" y="270">the screen</text>
+  <text class="s c" x="735.0" y="289">about 60 images per second</text>
+</svg>
+<figcaption>What happens again and again while the application is open. The scene is in the middle: it reads the input, asks the game and the AI, and has the image drawn.</figcaption>
+</figure>
+
+<div class="tablewrap"><table>
+<tr><th>To understand…</th><th>Read</th></tr>
+<tr><td>how an image reaches the screen</td><td>part II, sections <a href="#sdl-callbacks">4</a> to <a href="#sdl-targets">11</a></td></tr>
+<tr><td>how the game is stored, and what a move does from the click to the AI's answer</td><td>section <a href="#arch">14</a>, then <a href="#board">18</a> and <a href="#ai">19</a></td></tr>
+<tr><td>how a screen is written</td><td>sections <a href="#ui">17</a> and <a href="#scenes">24</a></td></tr>
+<tr><td>how to add something</td><td>section <a href="#recipes">27</a></td></tr>
+</table></div>
 </section>

@@ -27,13 +27,25 @@
   <line class="ln" x1="220" y1="188" x2="220" y2="212"/>
   <line class="ln" x1="640" y1="188" x2="640" y2="212"/>
 </svg>
-<figcaption>The application never talks to the system directly: everything goes through SDL, which picks a back end at run time.</figcaption>
+<figcaption>The window, the drawing, the events and the sound all go through SDL, which picks a back end at run time. Files are read with the C++ standard library.</figcaption>
 </figure>
 
 <p>SDL does <em>not</em> draw text, read PNG files, lay out buttons or play animations: it is deliberately small. Everything above the boxes of this figure is in <code>yolah_app.cpp</code>, with three helper headers (stb) for fonts and images. That is why the file is long, and also why every pixel on screen can be explained by code you can read.</p>
 
 <div class="note sdl"><span class="h">Vocabulary</span>
-<p>An SDL function returns <code>true</code> on success in SDL3 (SDL2 returned 0), and <code>SDL_GetError()</code> gives the reason of the last failure. Objects are opaque pointers (<code>SDL_Window*</code>, <code>SDL_Texture*</code>) created by <code>SDL_Create…</code> and freed by <code>SDL_Destroy…</code>. Geometry uses floats: <code>SDL_FRect{x, y, w, h}</code>, <code>SDL_FPoint</code>, <code>SDL_FColor</code> (components in 0–1).</p></div>
+<p>Most SDL functions that can fail return a <code>bool</code>: <code>true</code> on success (SDL2 returned 0). Those that create an object return a pointer, null on failure. In both cases <code>SDL_GetError()</code> gives the reason of the last failure. Objects are opaque pointers (<code>SDL_Window*</code>, <code>SDL_Texture*</code>) created by <code>SDL_Create…</code> and freed by <code>SDL_Destroy…</code>.</p>
+<p>In a type's name, the letter <strong>F</strong> means <em>float</em>: the same structure as the one without F, but its numbers may have a fractional part.</p>
+<table>
+<tr><th>Integers</th><th>Floats</th><th>What it holds</th></tr>
+<tr><td><code>SDL_Point</code></td><td><code>SDL_FPoint{x, y}</code></td><td>a position, in pixels: <code>{10.5, 20.25}</code> is allowed, so a piece can slide smoothly</td></tr>
+<tr><td><code>SDL_Rect</code></td><td><code>SDL_FRect{x, y, w, h}</code></td><td>a rectangle: its top-left corner, its width and its height, in pixels</td></tr>
+<tr><td><code>SDL_Color</code></td><td><code>SDL_FColor{r, g, b, a}</code></td><td>a colour: how much red, green and blue, and its opacity <code>a</code></td></tr>
+</table>
+<p>For a colour, the scale changes too. In <code>SDL_Color</code> each of the four numbers is an integer from 0 (none) to 255 (the maximum); in <code>SDL_FColor</code> it is a float from 0.0 (none) to 1.0 (the maximum). From the first to the second, divide by 255. The same opaque orange, written both ways:</p>
+<pre>//                     red    green  blue   opacity
+SDL_Color  orange  = { 255,   128,   0,     255  };
+SDL_FColor orangeF = { 1.0f,  0.5f,  0.0f,  1.0f };  // 128/255 ≈ 0.5</pre>
+<p>The application needs <code>SDL_FColor</code> because the triangles given to <code>SDL_RenderGeometry</code> take their colours in this form; section 8 shows the conversion function, <code>fcolor</code>.</p></div>
 </section>
 
 <section id="sdl-callbacks">
@@ -52,7 +64,7 @@
   <rect class="bb" x="290" y="30" width="230" height="54" rx="10"/>
   <text class="m c" x="405" y="54">SDL_AppEvent</text><text class="xs c" x="405" y="72">once per event waiting</text>
   <rect class="bb" x="290" y="166" width="230" height="54" rx="10"/>
-  <text class="m c" x="405" y="190">SDL_AppIterate</text><text class="xs c" x="405" y="208">once per frame (60 per second)</text>
+  <text class="m c" x="405" y="190">SDL_AppIterate</text><text class="xs c" x="405" y="208">once per frame (often 60 per second)</text>
   <rect class="ba" x="690" y="98" width="150" height="54" rx="10"/>
   <text class="m c" x="765" y="122">SDL_AppQuit</text><text class="xs c" x="765" y="140">once</text>
   <path class="ln" d="M170 125 C 220 125, 240 57, 290 57"/>
@@ -69,7 +81,7 @@
 <figcaption>Before each frame SDL delivers the waiting events one by one to <code>SDL_AppEvent</code>, then calls <code>SDL_AppIterate</code>. As long as every call returns <code>SDL_APP_CONTINUE</code> it goes on.</figcaption>
 </figure>
 
-<p>Each function receives <code>appstate</code>, a pointer that belongs to the program: <code>SDL_AppInit</code> creates the <code>App</code> object (all the state of the application, section <a href="#arch">14</a>) and stores it there; the others cast it back. Nothing is global except a few caches.</p>
+<p>Each function receives <code>appstate</code>, a pointer that belongs to the program: <code>SDL_AppInit</code> creates the <code>App</code> object (all the state of the application, section <a href="#arch">14</a>) and stores it there; the others cast it back. A few values are global because small functions everywhere need them (the renderer <code>draw::R</code>, the loaded drawings, the list of abandoned searches); everything else is in <code>App</code>.</p>
 
 <pre data-lang="cpp" data-title="the shape of the four functions (the real ones are in @@MAIN)">
 SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[]) {
@@ -97,7 +109,7 @@ void SDL_AppQuit(void* appstate, SDL_AppResult result) { delete static_cast<App*
 <p><code>SDL_AppInit</code> starts SDL's video part, then creates the window and its renderer in one call:</p>
 
 <pre data-lang="cpp" data-title="app/yolah_app.cpp · SDL_AppInit (excerpt)">
-if (!SDL_Init(SDL_INIT_VIDEO)) {                    // video + events; audio is not used
+if (!SDL_Init(SDL_INIT_VIDEO)) {                    // video + events; the sound starts later, on another thread (18.5)
     SDL_Log("SDL_Init: %s", SDL_GetError());
     return SDL_APP_FAILURE;
 }
@@ -141,7 +153,7 @@ a->s = std::min(a->w / DESIGN_W, a->h / DESIGN_H);      // DESIGN_W × DESIGN_H 
   <path class="ln" d="M520 97 L576 97"/><polygon class="fi" points="576,97 566,92 566,102"/>
   <text class="s c" x="430" y="232">s = min(width / 1600, height / 900): the layout keeps its proportions and stays sharp</text>
 </svg>
-<figcaption>The whole interface is written for an imaginary 1600 × 900 screen and multiplied by <code>a.s</code>. A button written <code>{x, y, 200 * s, 50 * s}</code> is 200 × 50 at 1600 × 900, 400 × 100 on a 4K screen.</figcaption>
+<figcaption>The whole interface is written for an imaginary 1600 × 900 screen and multiplied by <code>a.s</code>. A button written <code>{x, y, 200 * s, 50 * s}</code> is 200 × 50 at 1600 × 900, 400 × 100 at 3200 × 1800 and 480 × 120 on a 4K screen (3840 × 2160, s = 2.4).</figcaption>
 </figure>
 
 <p>Mouse events arrive in window units; one call converts them to pixels so that the mouse and the drawing use the same unit (section <a href="#sdl-events">7</a>). Textures whose content depends on their size (the board's squares, the glyphs) are generated for the real pixel size and cached per size, so they stay sharp after a resize.</p>
@@ -150,7 +162,7 @@ a->s = std::min(a->w / DESIGN_W, a->h / DESIGN_H);      // DESIGN_W × DESIGN_H 
 <section id="sdl-frame">
 <h2><span class="n">6</span>One frame</h2>
 
-<p>The renderer draws into a hidden image, the <strong>back buffer</strong>. Nothing appears until <code>SDL_RenderPresent</code>, which shows that image and gives a fresh one for the next frame. With vertical synchronisation on, <code>SDL_RenderPresent</code> waits for the screen's refresh: the loop runs at the screen's rate (60 Hz, 144 Hz…) without burning the CPU.</p>
+<p>The renderer draws into a hidden image, the <strong>back buffer</strong>. Nothing appears until <code>SDL_RenderPresent</code>, which shows that image and gives a fresh one for the next frame. With vertical synchronisation on, <code>SDL_RenderPresent</code> waits for the screen's refresh: the loop runs at the screen's rate (60 Hz, 144 Hz…) without burning the CPU. The application slows down by itself when it can: 30 images per second in a menu where nothing happens, 10 when the window is hidden.</p>
 
 <figure class="diagram">
 <svg viewBox="0 0 860 210" role="img" aria-label="Clear, draw, present">
@@ -172,9 +184,78 @@ a->s = std::min(a->w / DESIGN_W, a->h / DESIGN_H);      // DESIGN_W × DESIGN_H 
 <figcaption>The painter's method: what is drawn later covers what was drawn before. The whole screen is redrawn every frame.</figcaption>
 </figure>
 
-<p>Here is the real frame function. Read it once from top to bottom: the rest of this document explains each line.</p>
+<p>This is what the renderer does. The program itself goes through six stages, always the same, whether the player is in a game or in a menu:</p>
+<figure class="diagram">
+<svg viewBox="0 0 870 205" role="img" aria-label="The six stages of a frame">
+  <rect class="b0" x="20" y="20" width="245" height="62" rx="8"/>
+  <text class="t c" x="142.5" y="42">1  Measure</text>
+  <text class="s c" x="142.5" y="61">the time, the window</text>
+  <line class="ln" x1="265" y1="51" x2="299.0" y2="51.0"/>
+  <path class="fi" d="M305 51 L297.7 47.7 L297.7 54.3 Z"/>
+  <rect class="b0" x="305" y="20" width="245" height="62" rx="8"/>
+  <text class="t c" x="427.5" y="42">2  Collect</text>
+  <text class="s c" x="427.5" y="61">images read by threads</text>
+  <line class="ln" x1="550" y1="51" x2="584.0" y2="51.0"/>
+  <path class="fi" d="M590 51 L582.7 47.7 L582.7 54.3 Z"/>
+  <rect class="b0" x="590" y="20" width="245" height="62" rx="8"/>
+  <text class="t c" x="712.5" y="42">3  Clear</text>
+  <text class="s c" x="712.5" y="61">a black image</text>
+  <rect class="ba" x="20" y="130" width="245" height="62" rx="8"/>
+  <text class="t c" x="142.5" y="152">4  Run the scene</text>
+  <text class="s c" x="142.5" y="171">read, decide, draw</text>
+  <line class="ln" x1="265" y1="161" x2="299.0" y2="161.0"/>
+  <path class="fi" d="M305 161 L297.7 157.7 L297.7 164.3 Z"/>
+  <rect class="b0" x="305" y="130" width="245" height="62" rx="8"/>
+  <text class="t c" x="427.5" y="152">5  Finish</text>
+  <text class="s c" x="427.5" y="171">effects, message, fade</text>
+  <line class="ln" x1="550" y1="161" x2="584.0" y2="161.0"/>
+  <path class="fi" d="M590 161 L582.7 157.7 L582.7 164.3 Z"/>
+  <rect class="b0" x="590" y="130" width="245" height="62" rx="8"/>
+  <text class="t c" x="712.5" y="152">6  Present, forget</text>
+  <text class="s c" x="712.5" y="171">show; clear the input</text>
+  <path class="ln" d="M712 82 L712 106 L142 106 L142 124"/>
+  <polygon class="fi" points="142,130 137,120 147,120"/>
+  <path class="ln dash" d="M835 161 L850 161 L850 8 L142 8 L142 14"/>
+  <polygon class="fi" points="142,20 137,10 147,10"/>
+</svg>
+<figcaption>One call of <code>SDL_AppIterate</code>. At 60 frames per second the whole tour has 16.7 ms; a move that slides for 0.34 s is seen over about 20 frames.</figcaption>
+</figure>
 
+<p>In code, with everything secondary taken out:</p>
+<pre data-lang="cpp" data-title="SDL_AppIterate, simplified">
+SDL_AppResult SDL_AppIterate(void* appstate) {
+    App* a = static_cast<App*>(appstate);
+    // 1. measure: the time since the last frame, the size of the window
+    const double t = now_seconds();
+    a->dt = std::min(0.1, t - a->time);
+    a->time = t;
+    SDL_GetRenderOutputSize(a->renderer, &a->w, &a->h);
+    a->s = std::min(a->w / DESIGN_W, a->h / DESIGN_H);
+    // 2. collect what other threads have prepared
+    g_graveyard.reap();                    // old searches that have ended (section 19)
+    pump_arts(0.004);                      // images decoded, 4 ms at most (section 33)
+    // 3. clear
+    SDL_SetRenderDrawColor(a->renderer, 0, 0, 0, 255);
+    SDL_RenderClear(a->renderer);
+    // 4. the current screen reads the input, decides and draws
+    switch (a->scene) {
+        case Scene::Menu: scene_menu(*a); break;
+        case Scene::Game: scene_game(*a); break;
+        ...                                // one line per scene
+    }
+    // 5. what goes over every screen: effects, message, fade
+    ...
+    // 6. show the image, then forget the clicks and the keys of this frame
+    SDL_RenderPresent(a->renderer);
+    a->in.pressed = a->in.released = false;
+    a->in.keys.clear();
+    return SDL_APP_CONTINUE;
+}
+</pre>
+<p>The real function has the same skeleton. What it adds: windows drawn over the scene (a course, the file browser) that take the mouse and the keys for themselves, the screenshots, and a slower pace when nothing moves or when the window is hidden.</p>
+<details class="more"><summary>The complete function, for a second reading</summary>
 <pre data-extract="SDL_AppResult SDL_AppIterate(void* appstate) {" data-file="app/yolah_app.cpp"></pre>
+</details>
 
 <ul>
 <li><strong>Time, not frames.</strong> <code>a->time</code> (seconds since start, from <code>SDL_GetTicksNS</code>) and <code>a->dt</code> (seconds since the previous frame, capped at 0.1) drive every animation, so an animation lasts the same time on a 60 Hz and a 144 Hz screen.</li>
@@ -225,7 +306,7 @@ a->s = std::min(a->w / DESIGN_W, a->h / DESIGN_H);      // DESIGN_W × DESIGN_H 
 <p><code>SDL_ConvertEventToRenderCoordinates(renderer, e)</code> rewrites the coordinates inside the event, from window units to the renderer's pixels. It is the first line of <code>SDL_AppEvent</code>: after it, <code>in.mouse</code> and every <code>Box</code> of the drawing code are in the same unit, and <code>box.contains(in.mouse)</code> is the whole hit test.</p>
 
 <h3><span class="n">7.2</span>Keys and typed text</h3>
-<p>Two different events exist for the keyboard. <code>SDL_EVENT_KEY_DOWN</code> gives a key code (<code>SDLK_ESCAPE</code>, <code>SDLK_H</code>…), for shortcuts; <code>e->key.repeat</code> is true for the automatic repeats of a held key, ignored except for Backspace. <code>SDL_EVENT_TEXT_INPUT</code> gives the <em>characters</em> typed, in UTF-8, after the keyboard layout and the dead keys (é, ç, ê): this is what a text field needs. SDL only sends text events between <code>SDL_StartTextInput</code> and <code>SDL_StopTextInput</code> (on some systems this opens the on-screen keyboard), so the frame turns text input on exactly while a text field has the focus:</p>
+<p>Two different events exist for the keyboard. <code>SDL_EVENT_KEY_DOWN</code> gives a key code (<code>SDLK_ESCAPE</code>, <code>SDLK_H</code>…), for shortcuts; <code>e->key.repeat</code> is true for the automatic repeats of a held key. Shortcuts ignore the repeats (<code>in.keys</code>); the keys that edit a text (arrows, Home, End, Delete, Backspace, and Ctrl with A, C, X, V, Z, Y) keep them (<code>in.edit_keys</code>), so holding Backspace erases letter after letter. <code>SDL_EVENT_TEXT_INPUT</code> gives the <em>characters</em> typed, in UTF-8, after the keyboard layout and the dead keys (é, ç, ê): this is what a text field needs. SDL only sends text events between <code>SDL_StartTextInput</code> and <code>SDL_StopTextInput</code> (on some systems this opens the on-screen keyboard), so the frame turns text input on exactly while a text field has the focus:</p>
 
 <pre data-lang="cpp" data-title="end of SDL_AppIterate">
 // Typed text only arrives while text input is on: on while a field has the focus.
