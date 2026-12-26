@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""The strength of each card, from the games between random hands (phase decks).
+"""The strength of each card, from the games between random hands (phases decks and decks2).
 
-    python3 cluster/strength.py [files.games ...] > cluster/strength.md      (needs numpy)
+    python3 cluster/strength.py [phase | files.games ...] > cluster/strength.md      (needs numpy; phase: decks2)
 
 The chances of Black: logistic(colour + Σ strengths of its cards − Σ strengths of White's), a draw
 counting as half a win. A card is judged with the other cards of both hands taken into account, and
@@ -20,8 +20,9 @@ import plan  # noqa: E402
 ELO = 400 / math.log(10)
 POINT = 20          # Elo a price point
 names = plan.cards()
-files = sys.argv[1:] or [f for f in glob.glob(os.path.join(plan.RES, "decks", "*.games"))
-                         if os.path.exists(f[:-6] + ".txt") and "# STATUS=OK" in open(f[:-6] + ".txt").read()]
+phase = sys.argv[1] if len(sys.argv) == 2 and not sys.argv[1].endswith(".games") else "decks2"
+files = [f for f in sys.argv[1:] if f.endswith(".games")] or [
+    f for f in glob.glob(os.path.join(plan.RES, phase, "*.games")) if os.path.exists(f[:-6] + ".txt") and "# STATUS=OK" in open(f[:-6] + ".txt").read()]
 A, B, y, played = [], [], [], {}
 for f in files:
     for l in open(f):

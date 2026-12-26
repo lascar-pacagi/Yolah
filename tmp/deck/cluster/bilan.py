@@ -384,9 +384,9 @@ if os.path.exists(os.path.join(plan.MAN, "ai2.tsv")):
         for hand, seed, colour, res, _, _, _, cards, ma, ta, _, _, mb, tb, _, _ in rows:
             op.setdefault((hand, seed), []).append(float(res))
             size.setdefault(hand.count(",") + 1, []).append(float(res))
-            for p in cards.split(";"):          # "side:card@ply", side 0 for Black
+            for p in cards.split(";"):          # "side:card@ply", side 0 for Black, then "!" if a Blindage stopped it
                 if "@" in p:
-                    when[(p[0] == "0") == (colour == "B")].append(int(p.split("@")[1].split(":")[0]))
+                    when[(p[0] == "0") == (colour == "B")].append(int(p.split("@")[1].rstrip("!")))
             ms = [x + float(y) for x, y in zip(ms, (ma, ta, mb, tb))]
         x = [sum(v) / len(v) for v in op.values()]
         m = sum(x) / len(x)

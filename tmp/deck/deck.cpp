@@ -3287,9 +3287,11 @@ int main(int argc, char** argv) {
         // k + n − 1. Game k draws an opening and two hands of --min to --max cards, each size apart
         // (hands of equal sizes only would give the strengths up to a constant); it is played
         // twice, the hands exchanged. The hands depend on --seed and k only. Lines of --games as in duel.
+        // --ban c,d: cards left out, drawn again (the hands without them stay the same).
         const Player A = parse_player(sopt("--ai", "mctsguide,it=20000"));
         long first = long(opt("--first", 0));
         int lo = int(opt("--min", 2)), hi = int(opt("--max", 5));
+        const Hand ban = parse_hand(sopt("--ban", "0"));
         std::vector<std::array<Hand, 2>> hands(n);
         std::vector<Result> rb(n), rw(n);
         auto t0 = std::chrono::steady_clock::now();
@@ -3300,7 +3302,7 @@ int main(int argc, char** argv) {
             for (Hand& h : hands[i]) {
                 h = 0;
                 int k = lo + int(rng() % uint64_t(hi - lo + 1));
-                while (hpop(h) < k) h |= hbit(int(1 + rng() % (NB_CARDS - 1)));
+                while (hpop(h) < k) h |= hbit(int(1 + rng() % (NB_CARDS - 1))) & ~ban;
             }
             rb[i] = play_game(hands[i][0], hands[i][1], sd, depth, opening, false, 1, 1, 0, &A, &A);
             rw[i] = play_game(hands[i][1], hands[i][0], sd, depth, opening, false, 1, 1, 1, &A, &A);

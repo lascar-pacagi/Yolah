@@ -14,6 +14,8 @@
     python3 cluster/plan.py prices   (after a and b) the prices, cluster/prices.tsv
     python3 cluster/plan.py pilot    the pilot of the duels: each change of the AI alone, against the current AI
     python3 cluster/plan.py ai2      mctsgemini corrected (mctsgemini2) against mctsgemini, 20 000 iterations a move
+    python3 cluster/plan.py decks    the strength of the cards: 200 000 games between random hands, mctsgemini
+    python3 cluster/plan.py decks2   the same games with the corrected AI, without the Rois 78 and 79
     python3 cluster/plan.py m        duels with the MCTS: every pair of cards, one card each, visible and hidden hands
 
 All use the network of dev, the cards searched in the whole tree (card plies = depth),
@@ -567,6 +569,17 @@ def phase_decks():
                     for k in range(DECKS_TASKS)])
 
 
+# The same games with the corrected AI (phase ai2: +121 Elo over mctsgemini, share=0.15 kept), which
+# waits for the right moment to play a card. The same openings and hands, but for the Rois 78 and 79,
+# replaced by another card: the two campaigns compare card by card.
+DECKS2_AI, DECKS2_BAN = AI2_NEW, "78,79"
+
+
+def phase_decks2():
+    write("decks2", [(f"decks2_{k:03d}", f"decks --ai {DECKS2_AI} --ban {DECKS2_BAN} --n {DECKS_N} --first {k * DECKS_N} --seed 77 --mcts-mem 128 --split-tie 1")
+                     for k in range(DECKS_TASKS)])
+
+
 if __name__ == "__main__":
     what = sys.argv[1] if len(sys.argv) > 1 else ""
     if what == "prices":
@@ -575,7 +588,7 @@ if __name__ == "__main__":
             for c in sorted(p):
                 f.write(f"{c}\t{names[c]}\t{p[c]}\n")
         print(open(os.path.join(HERE, "prices.tsv")).read())
-    elif what in ("a", "ar", "tp", "tpb", "b", "b2", "b3", "c", "d", "pilot", "m", "m2", "ai", "ai2", "decks"):
+    elif what in ("a", "ar", "tp", "tpb", "b", "b2", "b3", "c", "d", "pilot", "m", "m2", "ai", "ai2", "decks", "decks2"):
         globals()["phase_" + what]()
     else:
         print(__doc__)

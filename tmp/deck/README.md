@@ -196,7 +196,13 @@ With `puct=P`, the tree visits the strong slides first (the same ranking) instea
 
     python3 cluster/plan.py decks      # 40 tasks, 200 000 games, 20 000 iterations a move (DECKS_AI): some 10 s a game and thread locally
     bash cluster/run.sh submit decks
-    python3 cluster/strength.py > cluster/strength.md
+    python3 cluster/strength.py decks > cluster/strength.md
+
+Phase `decks2` plays the same games with the corrected AI: `mctsgemini` plays its cards too early, which lowers the cards that gain by waiting. Phase ai2 gave `mctsgemini2` 66.8 % ± 2.7 of 1000 games against it (+121 Elo). Its `share` stays at 0.15: 0.05 is not measurably better (51.7 % ± 2.7 against 0.15), 0.3 is worse (45.0 %), and with 0.5 the whole gain is lost (49.5 % against `mctsgemini`). The openings and the hands are those of phase decks, but for the Rois 78 and 79 (`--ban 78,79`), removed from the game and replaced by another card.
+
+    python3 cluster/plan.py decks2
+    bash cluster/run.sh submit decks2  # 40 tasks, 9 to 15 hours each
+    python3 cluster/strength.py decks2 > cluster/strength2.md
 
 On 200 000 made-up games with known strengths, the fit finds them within 4 Elo (rms), and the planted pair comes first.
 
