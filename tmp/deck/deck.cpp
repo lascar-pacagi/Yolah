@@ -729,7 +729,7 @@ struct Gen {
     template <class F> void enemy_slides(int owner, bool to_owner, uint8_t card, F fn) {
         Raw r(s.p);
         uint64_t occ = r.occ();
-        for (uint64_t bb = r.pc[owner]; bb; bb &= bb - 1) {
+        for (uint64_t bb = r.pc[owner] & ~off; bb; bb &= bb - 1) {
             int a = std::countr_zero(bb);
             for (int d = 0; d < 8; d++)
                 for (int f = fl(a) + DF[d], k = rk(a) + DR[d]; on(f, k); f += DF[d], k += DR[d]) {
@@ -845,7 +845,7 @@ struct Gen {
             break;
         case FORAGE: {
             int fs = active_forced(r);
-            for (uint64_t bb = r.pc[side]; bb; bb &= bb - 1) {
+            for (uint64_t bb = r.pc[side] & ~off; bb; bb &= bb - 1) {
                 int a = std::countr_zero(bb);
                 if (fs >= 0 && a != fs) continue;
                 for (uint64_t t = AROUND8[a] & r.hole; t; t &= t - 1) {
@@ -859,12 +859,12 @@ struct Gen {
         }
         case DOUBLE_PAS: {
             int fs = active_forced(r);
-            for (uint64_t bb = r.pc[side]; bb; bb &= bb - 1) {
+            for (uint64_t bb = r.pc[side] & ~off; bb; bb &= bb - 1) {
                 int a = std::countr_zero(bb);
                 if (fs >= 0 && a != fs) continue;
                 for (uint64_t t1 = AROUND8[a] & fr; t1; t1 &= t1 - 1) {
                     int x = std::countr_zero(t1);
-                    for (uint64_t t2 = AROUND8[x] & fr & ~bit(x); t2; t2 &= t2 - 1) {
+                    for (uint64_t t2 = AROUND8[x] & fr; t2; t2 &= t2 - 1) {
                         int b = std::countr_zero(t2);
                         if (blocked(bit(x) | bit(b))) continue;
                         Raw q = r; q.slide(side, a, x); q.slide(side, x, b);
@@ -3090,6 +3090,34 @@ int main(int argc, char** argv) {
             ME = nullptr;
             report("mctsgemini: uniform level breaks ties randomly (not a1)", high_rank > 0,
                    std::to_string(high_rank) + "/20 in upper half");
+            RULES = keep;
+        }
+        { // 11. Cadrans: no action of any card changes a square of the inactive quarters
+            Rules keep = RULES;
+            RULES.kc = RULES.ke = 0;
+            const uint64_t W = 0x0F0F0F0F0F0F0F0FULL;   // files a to d
+            long outside = 0, all = 0;
+            for (uint64_t sd = 1; sd <= 300; sd++) {
+                St s = position(sd);
+                const int side = s.p.current_player();
+                s.off[side] = sd % 2 ? W : ~W;
+                s.off_turns[side] = 3;
+                const Raw r(s.p);
+                for (int c = 1; c < NB_CARDS; c++) {
+                    if (c == LIBERATION) continue;       // it lifts the Cadrans
+                    s.hand[side] = hbit(c);
+                    std::vector<Child> out;
+                    Gen g(s, Hist{}, out);
+                    g.card(uint8_t(c));
+                    for (const Child& x : out) {
+                        const Raw q(x.s.p);
+                        outside += (((q.hole ^ r.hole) | (q.pc[0] ^ r.pc[0]) | (q.pc[1] ^ r.pc[1])) & s.off[side]) != 0;
+                        all++;
+                    }
+                }
+            }
+            report("Cadrans: no card acts in the inactive quarters", outside == 0 && all > 0,
+                   std::to_string(outside) + "/" + std::to_string(all));
             RULES = keep;
         }
         printf(fails ? "%d FAILED\n" : "all ok\n", fails);
