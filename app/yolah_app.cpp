@@ -12253,7 +12253,10 @@ void draw_power_bar(App& a, Box area) {
     const float r = std::min({30 * s, area.w * 0.34f, area.h / (NB_POWERS * 2.9f)});
     if (r < 12 * s) return;
     const float step = r * 2.7f, x = area.center().x, y0 = area.center().y - step * (NB_POWERS - 1) / 2;
-    a.text.draw(Font::Bold, 13 * s, "Pouvoirs", {x, y0 - r - 26 * s}, pal::dim, Align::Center);
+    // the title on a dark label: readable whatever the scenery behind it
+    const float tw = a.text.width(Font::Bold, 13 * s, "Pouvoirs") + 18 * s, th = a.text.line_height(Font::Bold, 13 * s) + 6 * s, ty = y0 - r - 29 * s;
+    draw::round_box({x - tw / 2, ty, tw, th}, th / 2, hex(0x10151d, 190));
+    a.text.draw(Font::Bold, 13 * s, "Pouvoirs", {x, ty + 3 * s}, pal::text, Align::Center);
     const bool can = power_can_act(a, side);
     int hovered = 0;
     for (int k = 1; k <= NB_POWERS; k++) {
