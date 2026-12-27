@@ -15,7 +15,8 @@
 #     bash nnue/sixsix_solve.sh prioritize # the pending tasks that decide the start's value go first
 #     bash nnue/sixsix_solve.sh restrategy # older strategies converted; the solved tasks with no policy, solved again for it
 #     bash nnue/sixsix_solve.sh track [I,J…] # the tasks the program plays (sixsix_solve --top), solved again
-#                                          # with the opponent's mistakes followed (a drawn line won after one)
+#                                          # with the opponent's mistakes followed (a drawn line won after one);
+#                                          # refused while a value is missing or one of them is still queued
 #
 # Estimate (local measures, 2026-12-03, one thread): median nodes 6 M at 20 free squares,
 # about 230 M at 22 (36 M to 733 M), ×6 per free square → about 10^10 nodes per task at 26,
@@ -51,6 +52,11 @@ submit() {   # $1: the array indices, $2: REDO (1: solved again for the policy, 
         --job-name="${4:-sixsix}" --output="${OUT_DIR}/logs/run_%A_%a.out" "${SCRIPT}"
 }
 
+queued_tasks() {   # $1: job names; the tasks queued or running under them, one per line. -r: one line per
+                   # array task (without it, the pending ones come grouped, "3,5-9%200")
+    squeue -u "${USER}" -n "$1" -h -r -o "%K"
+}
+
 login_solver() {   # sixsix_solve on the login node (in the container), for the stages that read the results
     export WORK_DIR="${OUT_DIR}"
     source "${YOLAH_DIR}/nnue/alphazero_common.sh"
@@ -69,7 +75,7 @@ if [[ "${STAGE}" == "resubmit" ]]; then
         [[ -s "${f}" && ! -s "${f%.tmp}.txt" ]] || continue
         cp "${f}" "${f%.tmp}.txt" && echo "kept the value of ${f##*/}"
     done
-    queued=$(squeue -u "${USER}" -n sixsix -h -o "%K" 2>/dev/null | tr ',' '\n' || true)
+    queued=$(queued_tasks sixsix)
     todo=()
     for i in $(seq 0 $((NB_TASKS - 1))); do
         [[ -s "${OUT_DIR}/results/task_${i}.txt" ]] && continue
@@ -90,9 +96,9 @@ if [[ "${STAGE}" == "restrategy" ]]; then
     # sixsix_redo, nice 5000: the tasks never solved start first.
     login_solver
     run bash -c "${BUILD_DIR}/sixsix_solve --convert /work/results" | tail -1
-    # Not queued: in sixsix_redo, nor in the main array (a task there writes its value first,
-    # then its policy: one with a value and no policy yet may still be writing it).
-    queued=$(squeue -u "${USER}" -n sixsix,sixsix_redo -h -o "%K" 2>/dev/null | tr ',' '\n' || true)
+    # Not queued: in sixsix_redo or sixsix_track, nor in the main array (a task there writes its
+    # value first, then its policy: one with a value and no policy yet may still be writing it).
+    queued=$(queued_tasks sixsix,sixsix_redo,sixsix_track)
     todo=()
     for i in $(seq 0 $((NB_TASKS - 1))); do
         [[ -s "${OUT_DIR}/results/task_${i}.txt" ]] || continue
@@ -122,13 +128,36 @@ if [[ "${STAGE}" == "track" ]]; then
     # opponent errs is then played for the win). It costs some six solves per drawn task,
     # nothing more for a won one: kept to these tasks. The value goes to tracked_<i>.txt
     # (checked), the policy replaces policy_<i>.bin. Job name sixsix_track.
-    login_solver
+    # Refused when a value is missing (without a list, all 304 are needed: one more value can
+    # change the first move or a reply, so the tasks played), or when a task chosen is still
+    # queued or running: the two would write the same policy_<i>.bin.tmp.
     list="${2:-}"
+    if [[ -n "${list}" && ! "${list}" =~ ^[0-9]+(,[0-9]+)*$ ]]; then echo "track: a list of task numbers, I,J,K"; exit 1; fi
+    need="${list//,/ }"
+    missing=()
+    for i in ${need:-$(seq 0 $((NB_TASKS - 1)))}; do
+        [[ -s "${OUT_DIR}/results/task_${i}.txt" ]] || missing+=("${i}")
+    done
+    if [[ ${#missing[@]} -gt 0 ]]; then
+        echo "track: not submitted, ${#missing[@]} tasks have no value yet: ${missing[*]}"
+        exit 1
+    fi
+    login_solver
     if [[ -z "${list}" ]]; then
         run bash -c "${BUILD_DIR}/sixsix_solve --top /work/results" | tail -2
         list=$(run bash -c "${BUILD_DIR}/sixsix_solve --top /work/results" | grep '^tasks played:' | cut -d: -f2 | xargs | tr ' ' ',')
     fi
     if [[ -z "${list}" ]]; then echo "no task to track yet"; exit 0; fi
+    queued=$(queued_tasks sixsix,sixsix_redo,sixsix_track)
+    busy=()
+    for i in ${list//,/ }; do
+        if grep -qx "${i}" <<< "${queued}"; then busy+=("${i}"); fi
+    done
+    if [[ ${#busy[@]} -gt 0 ]]; then
+        echo "track: not submitted, ${#busy[@]} of the tasks are still queued or running: ${busy[*]}"
+        echo "wait for them, or give the list without them: track I,J,..."
+        exit 1
+    fi
     echo "solving again, the mistakes followed: ${list}"
     submit "${list}" 2 0 sixsix_track
     exit 0

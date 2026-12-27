@@ -334,7 +334,7 @@ def solve(pos):
 
 <h3 id="sw-bucket"><span class="num">2.5</span>Keeping the right positions: a table under pressure</h3>
 <div class="col">
-<p>A Baby Yolah task visits about 10<sup>11</sup> positions; its table holds 2<sup>27</sup> ≈ 1.3 × 10<sup>8</sup> entries (2 GB). Hundreds of positions compete for each entry, and what is kept decides what has to be searched again. The first version kept one entry per slot and always replaced it: a position whose proof had cost millions of nodes was evicted by the next leaf that landed on the same slot.</p>
+<p>A Baby Yolah task visits 10<sup>11</sup> positions, the longest about 10<sup>12</sup>; its table holds 2<sup>27</sup> ≈ 1.3 × 10<sup>8</sup> entries (2 GB). A thousand positions or more compete for each entry, and what is kept decides what has to be searched again. The first version kept one entry per slot and always replaced it: a position whose proof had cost millions of nodes was evicted by the next leaf that landed on the same slot.</p>
 </div>
 <div class="diagram wide" id="d-bucket"></div>
 <div class="col">
@@ -348,10 +348,26 @@ def solve(pos):
 <tr><td>2<sup>22</sup> = 4.2 million entries (large enough)</td><td class="num-r">1 to 10</td><td class="num-r">100 %</td><td class="num-r">99 % (97 to 99)</td><td class="num-r">—</td></tr>
 </tbody></table></div>
 <div class="col">
-<p>How to read it: the same 6 positions (Baby Yolah, 20 free squares) are solved with tables of three sizes. The second column says how crowded the table is: the number of positions the search visits divided by the number of entries; a Baby Yolah task on the cluster is at several hundred, like the first two rows (tiny tables on small positions reproduce the cluster's pressure on a laptop). The last three columns compare the work. Each of the 6 positions is solved once with each way of keeping positions, and we count the nodes. Example, the first position with the smallest table: the old way needs 6.22 million nodes, the new way 5.77 million, that is 93 % of the old count (7 % less work). Doing this for the 6 positions gives 6 percentages; the table shows their average and, in brackets, the smallest and the largest. So “87 % (80 to 93)” reads: on average the new way needs 87 % of the nodes (13 % less work), 80 % on the position where it helps most, 93 % where it helps least. Lower is better; 100 % is the old way, the reference. When the table is large enough (last row), every position fits and the way of keeping them hardly matters.</p>
+<p>How to read it: the same 6 positions (Baby Yolah, 20 free squares) are solved with tables of three sizes. The second column says how crowded the table is: the number of positions the search visits divided by the number of entries; a Baby Yolah task on the cluster is at about 1 500 (the median on 9 December) and up to 8 000, like the first two rows (tiny tables on small positions reproduce the cluster's pressure on a laptop). The last three columns compare the work. Each of the 6 positions is solved once with each way of keeping positions, and we count the nodes. Example, the first position with the smallest table: the old way needs 6.22 million nodes, the new way 5.77 million, that is 93 % of the old count (7 % less work). Doing this for the 6 positions gives 6 percentages; the table shows their average and, in brackets, the smallest and the largest. So “87 % (80 to 93)” reads: on average the new way needs 87 % of the nodes (13 % less work), 80 % on the position where it helps most, 93 % where it helps least. Lower is better; 100 % is the old way, the reference. When the table is large enough (last row), every position fits and the way of keeping them hardly matters.</p>
 </div>
 <div class="col">
 <p>A modest gain (10 to 20 % at the cluster's pressure, where one entry per slot cost 1.6 to 2 times the nodes of a table large enough), but free. Four entries do worse: the search keeps more expensive positions but loses the recent ones it is about to revisit.</p>
+<p><strong>What a table too small costs.</strong> The same positions are solved again with tables of seven sizes, now with the two-entry buckets: 6 Baby Yolah positions at 22 free squares, those of 46 to 377 million nodes with the largest table. For each position, the nodes are divided by those of the largest table:</p>
+</div>
+<div class="tbl"><table>
+<thead><tr><th>Size of the table</th><th class="num-r">Positions visited per entry</th><th class="num-r">Nodes, against 2<sup>26</sup> entries</th><th>On the cluster, with 2<sup>27</sup> entries</th></tr></thead>
+<tbody>
+<tr><td>2<sup>14</sup></td><td class="num-r">7 700 to 85 000</td><td class="num-r">× 3.8 (2.7 to 4.1)</td><td></td></tr>
+<tr><td>2<sup>16</sup></td><td class="num-r">1 400 to 15 000</td><td class="num-r"><strong>× 2.6</strong> (2.0 to 2.7)</td><td>the longest tasks (about 8 000 per entry)</td></tr>
+<tr><td>2<sup>18</sup></td><td class="num-r">290 to 2 900</td><td class="num-r"><strong>× 2.0</strong> (1.6 to 2.0)</td><td>the median task (about 1 500 per entry)</td></tr>
+<tr><td>2<sup>20</sup></td><td class="num-r">60 to 590</td><td class="num-r">× 1.6 (1.4 to 1.6)</td><td></td></tr>
+<tr><td>2<sup>22</sup></td><td class="num-r">13 to 120</td><td class="num-r">× 1.3 (1.2 to 1.4)</td><td></td></tr>
+<tr><td>2<sup>24</sup></td><td class="num-r">3 to 26</td><td class="num-r">× 1.1 (1.0 to 1.2)</td><td></td></tr>
+<tr><td>2<sup>26</sup></td><td class="num-r">1 to 6</td><td class="num-r">1</td><td></td></tr>
+</tbody></table></div>
+<div class="col">
+<p>Each cell of the third column gives the median of the 6 positions and, in brackets, the smallest and the largest. A table full of a thousand positions per entry forgets proofs it needs again, and about half of the nodes of a cluster task are positions searched a second time. Going down two rows is a table four times larger: from 2<sup>18</sup> to 2<sup>20</sup>, 2.0 becomes 1.6, about 20 % fewer nodes; from 2<sup>16</sup>, about 25 %. A table 16 times larger (four doublings, 2<sup>31</sup> entries and 32 GB on the cluster) saves a third or a little more.</p>
+<p>The table does not explain all the long tasks: with the largest one, 8 positions at 22 free squares still go from 5 to 377 million nodes. The hard positions are hard first, and the table then makes them worse, since more nodes mean more positions per entry. Two limits of this measure: at equal pressure the cost was higher at 20 free squares than at 22, so it may be a little lower at the 26 of a task; and a table of 32 GB was not timed (from 2<sup>22</sup> to 2<sup>26</sup> entries the speed went from 4.1 to 3.8 million nodes per second). The size is a setting of the script: <code>TT_BITS=31 MEM=36G bash nnue/sixsix_solve.sh …</code></p>
 <p><strong>For the cluster.</strong> The first finished task took 1.12 × 10<sup>11</sup> nodes and 21 hours on an old Xeon, with the first version. The tasks started after these two changes should need roughly half the nodes: about 0.56 for the questions, times 0.85 to 0.9 for the table.</p>
 </div>
 
