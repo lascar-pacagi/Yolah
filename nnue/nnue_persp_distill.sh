@@ -96,6 +96,19 @@
 #   before 2026-11-12, e.g. the ref2 runs). The .val.jsonl also gets mse_truth_quantized:
 #   the mse against the outcome at ≤ 22 free squares and the teacher above
 #   (val_compare.py --truth); EVAL_MODEL gives it for an older network.
+#   YOLAH_L1_SIZE=2048 (with FROM_REF=1) the same two steps from a 2048 network, REF_MODEL
+#     (needed: the default reference has 1024), here the one of the 1.5 billion positions
+#     (relabel_teacher.sh). 7 then 13 epochs: about the 10 then 20 of the 1024 network, whose
+#     cache had 1 billion positions:
+#   cd nnue; export SIF=$HOME/AlphaZeroLearn/alphazero_learn.sif P7_CACHE_DIR=$HOME/DevData/cache_all_t256 \
+#       MODEL_ROOT=$HOME/DevData/models_t256 FROM_REF=1 YOLAH_L1_SIZE=2048 YOLAH_INPUT_BUCKETS=4 YOLAH_FC1_FACTOR=1
+#     V=k8_them_g046_qat_l2048_scratch_z22_az20
+#     REF_MODEL=$MODEL_ROOT/$V/nnue_persp_${V}_distill.9.pt YOLAH_NB_EPOCHS=7 sbatch --time=5-00:00:00 nnue_persp_distill.sh
+#                                                      → k8_them_g046_qat_l2048_ib4f_ref_z22_az20
+#     V=k8_them_g046_qat_l2048_ib4f_ref_z22_az20         (once the first one is finished)
+#     REF_MODEL=$MODEL_ROOT/$V/nnue_persp_${V}_distill.6.pt REF_TAG=2 UNFREEZE=1 YOLAH_NB_EPOCHS=13 YOLAH_LR=3e-5 \
+#         sbatch --time=5-00:00:00 nnue_persp_distill.sh
+#                                                      → k8_them_g046_qat_l2048_ib4f_ref2u_z22_az20
 #   UNFREEZE=1 (with FROM_REF=1)     nothing frozen: every weight learns (factorised: the
 #                                      shared set too), suffix u → …_ref<tag>u_az20
 # Auxiliary policy head during the training only (nnue_persp_distill.py PolicyAux): a
@@ -206,7 +219,9 @@ if [[ "${FROM_SPACELITE}" == "1" ]]; then
 fi
 WIDTH_SUFFIX=""
 if [[ "${YOLAH_L1_SIZE}" != "1024" ]]; then
-    if [[ "${SCRATCH}" != "1" ]]; then echo "YOLAH_L1_SIZE=${YOLAH_L1_SIZE} needs SCRATCH=1 (the starting networks have 1024)" >&2; exit 1; fi
+    if [[ "${SCRATCH}" != "1" && ! ( "${FROM_REF}" == "1" && -n "${REF_MODEL:-}" ) ]]; then
+        echo "YOLAH_L1_SIZE=${YOLAH_L1_SIZE} needs SCRATCH=1, or FROM_REF=1 with REF_MODEL, a network of that width (the default starting networks have 1024)" >&2; exit 1
+    fi
     WIDTH_SUFFIX="_l${YOLAH_L1_SIZE}"
 fi
 if [[ "${YOLAH_L2_SIZE}" != "64" || "${YOLAH_L2_SQUARE}" == "1" || "${YOLAH_PAIRWISE}" == "1" || "${YOLAH_THREATS}" == "1" ]] && [[ "${SCRATCH}" != "1" ]]; then

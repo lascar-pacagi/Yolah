@@ -1,0 +1,12 @@
+# T256: the 2048 network distilled from the resnet_ft 256x30 on the 1.5 billion positions, same search (dev_u29).
+# 1, 2: against the app's network (1024, 4 fc1 sets by phase, AlphaZero 256 teacher), at 0.2 s and 1 s
+# 3, 4: against the 2048 network of campaign ARCH1 (same shape and epochs, no fc1 sets either; AlphaZero 256
+#       teacher, 1 billion positions): what the teacher and the positions bring, at 0.2 s and 1 s
+# First, on the cluster, the weights under their own name (the training gives both 2048 networks the same one):
+#     N=$HOME/DevData/models_t256/k8_them_g046_qat_l2048_scratch_z22_az20/nnue_persp_k8_them_g046_qat_l2048_scratch_z22_az20_distill.9.pt
+#     cd ~/Yolah && cp $N models/nnue_persp_l2048_t256_distill.pt && singularity exec $HOME/AlphaZeroLearn/alphazero_learn.sif \
+#         bash -c "cd nnue && python3 export_value_nets.py --persp ../models/nnue_persp_l2048_t256_distill.pt"
+dev_u29_l2048_t256 dev_u29 200000 2000
+dev_u29_l2048_t256 dev_u29 1000000 2000
+dev_u29_l2048_t256 dev_u29_l2048 200000 2000
+dev_u29_l2048_t256 dev_u29_l2048 1000000 2000
