@@ -2009,8 +2009,13 @@ bool Playable::card(int c) const {
         att &= fr & ~forbid;
         if (!can_slide || std::popcount(att) < need) return false;
         if (c == CIBLES) return true;
-        // Zone : notre glissade ne doit pas finir dans la zone. Avec un seul premier pas
-        // possible et juste assez de cases, il faut regarder de près.
+        // Zone : notre glissade ne doit pas finir dans la zone.
+        //   • Plus de cases que nécessaire : une zone peut toujours éviter notre arrivée.
+        //   • Juste assez de cases (3 cases atteintes, zone de 3) : une seule zone possible,
+        //     qui les couvre toutes. Avec un seul premier pas, on génère pour savoir.
+        // Avec deux premiers pas, on répond oui sans vérifier, et c'est parfois faux : si
+        // toutes nos glissades arrivent dans la zone, la carte n'a aucune action. Le vrai
+        // joueur (card_legal) a le même défaut ; la recherche le supporte (Search::iteration).
         return std::popcount(att) > need || n_steps >= 2 || !(steps & att) || by_generating(c);
     }
 

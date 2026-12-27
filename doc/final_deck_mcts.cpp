@@ -326,6 +326,7 @@ void build_entry(const St& s, const std::vector<Child>& ch, bool after_effect, W
         e.ch.push_back(ch[i]);
         e.acts.push_back(wb.act[i]);
     }
+    if (e.ch.empty()) return;                         // une carte sans action (voir Search::iteration)
     // Le guide, s'il y a une glissade d'une de nos pièces à noter. Toutes les
     // actions d'une entrée ont la même forme : la première suffit pour le savoir.
     const Child& first = e.ch[0];
@@ -781,6 +782,12 @@ void Search::iteration() {
         // Étages 1 à 4 : les cases et la glissade. [lo, hi[ : les actions qui
         // correspondent aux décisions déjà prises.
         const Entry* e = card_actions(s, position, key);
+        // Une carte dite jouable, et pourtant aucune action. C'est rare : Zone interdite, en
+        // fin de partie, quand toutes nos arrivées sont dans la zone (Playable::card,
+        // final_deck_cards.cpp).
+        // La descente s'arrête là : la partie est finie au hasard depuis s, comme si la
+        // carte n'avait pas été jouée.
+        if (e->ch.empty()) break;
         int lo = 0, hi = int(e->acts.size());
         for (int lv = 1; lv < LEVELS; lv++) {
             // Un effet paresseux est entièrement choisi : ses glissades, maintenant.
@@ -876,7 +883,7 @@ Child Search::best(const std::vector<Child>& actions) const {
     do {
         cur = most_visited(cur);
         decided.push_back(T[cur].v);
-    } while (!T[cur].turn_end);
+    } while (!T[cur].turn_end && T[cur].first_child >= 0);
     for (const Child& c : actions) {
         const Act a = act_of(c, real);
         size_t pos = 0;
@@ -888,8 +895,7 @@ Child Search::best(const std::vector<Child>& actions) const {
         }
         if (same && pos == decided.size()) return c;
     }
-    assert(false);
-    return actions[0];
+    return actions[0];                                // la carte sans action de `iteration` : la première action
 }
 
 void Search::root_stats(std::vector<RootStat>& out) const {

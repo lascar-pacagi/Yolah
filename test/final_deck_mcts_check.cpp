@@ -46,6 +46,7 @@ struct Count { const char* what; long ok = 0, all = 0; void add(bool b) { all++;
 static Count ACT{"actions of a position"}, KEYS{"playable cards"}, CARD{"actions of a card"}, FEW{"move chosen, 200 iterations"},
              MANY{"move chosen, 20000 iterations"}, GAME{"whole games, 100 iterations a move"};
 static std::map<int, long> SEEN;       // the actions compared, per card; key −1: counters stopped by a Blindage
+static std::map<int, long> EMPTY;      // the cards said playable that had no action
 
 static void hand_of(std::mt19937_64& rng, int k, Hand& h) {
     h = 0;
@@ -78,7 +79,8 @@ static void random_positions(uint64_t seed) {
             sa.clear(); G_LAZY = true; { Gen x(s, h, sa); x.card(uint8_t(k / 256)); } G_LAZY = false;
             fd::card_children(t, g, k / 256, true, sb);
             bool ok = same(sa, sb);
-            if (ok && sb[0].lazy) {
+            if (sb.empty()) EMPTY[k / 256]++;   // said playable, and no action: the search must bear it
+            if (ok && !sb.empty() && sb[0].lazy) {
                 const size_t i = rng() % sb.size();
                 const Child lz = sa[i]; const fd::Child ly = sb[i];
                 sa.clear(); { Gen x(s, h, sa); G_FX = lz.x; G_FY = lz.y; x.card(lz.card); G_FX = G_FY = -99; }
@@ -192,6 +194,9 @@ int main(int argc, char** argv) {
     for (int c = 1; c < NB_CARDS; c++)
         if (!fd::permanent_objective(c) && !fd::is_blindage(c) && !SEEN[c]) missing += " " + std::to_string(c);
     printf("cards never playable in these games:%s\n", missing.empty() ? " none" : missing.c_str());
+    std::string empty;
+    for (auto [c, k] : EMPTY) empty += " " + std::to_string(c) + " (" + std::to_string(k) + ")";
+    printf("cards said playable with no action:%s\n", empty.empty() ? " none" : empty.c_str());
     printf("counters stopped by a Blindage: %ld\n", SEEN[-1]);
     printf(ok ? "ok\n" : "DIFFERENT\n");
     return !ok;

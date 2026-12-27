@@ -140,8 +140,8 @@
 //  22 : de l'ordre de 4 × 10^10 nœuds par tâche à 26 cases libres, quelques
 //  heures. Sur le cluster, les tâches sont nettement plus longues : les
 //  positions juste après l'ouverture sont les plus dures. Mesuré sur 153 tâches
-//  (9 décembre 2026) : 2 × 10^11 nœuds en médiane ; sur 277 tâches (21
-//  décembre) : 66 heures en médiane, 182 pour la plus longue.
+//  (9 décembre 2026) : 2 × 10^11 nœuds en médiane ; sur 281 tâches (25
+//  décembre) : 66 heures en médiane, 218 pour la plus longue.
 // =============================================================================
 
 #include "game.h"
