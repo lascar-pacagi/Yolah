@@ -106,9 +106,10 @@ struct RayBehind {
         for (int sq = 0; sq < 64; sq++)
             for (int dr = -1; dr <= 1; dr++)
                 for (int df = -1; df <= 1; df++) {   // les 8 directions (dr, df)
-                    if (!dr && !df) continue;
+                    if (!dr && !df) continue;        // (0, 0) n'est pas une direction
+                    // (r, f) : chaque case `to` de la ligne, jusqu'au bord
                     for (int r = sq / 8 + dr, f = sq % 8 + df; r >= 0 && r < 8 && f >= 0 && f < 8; r += dr, f += df) {
-                        uint64_t behind = 0;
+                        uint64_t behind = 0;         // de `to` jusqu'au bord, dans la même direction
                         for (int r2 = r, f2 = f; r2 >= 0 && r2 < 8 && f2 >= 0 && f2 < 8; r2 += dr, f2 += df)
                             behind |= uint64_t(1) << (r2 * 8 + f2);
                         t[sq][r * 8 + f] = behind;
@@ -242,6 +243,8 @@ void Solver::store(uint64_t key, int alpha, int beta, int value, Move move, int 
 
 // ── 4. La réduction et la clé ────────────────────────────────────────────────
 
+// Faut-il s'arrêter (le bouton « Arrêter ») ? Une fois vu, l'arrêt est retenu dans
+// `aborted`, que solve() lit à la fin pour dire que la réponse n'est pas une preuve.
 bool Solver::stopped() {
     if (stop && stop->load(std::memory_order_relaxed)) aborted = true;
     return aborted;
@@ -309,7 +312,7 @@ void Solver::sort_moves(const State& s, Move* moves, int first, int n) const {
     uint8_t sq[16], own_sq[16];          // où sont ces pièces
     int k_opp = 0, base_opp = 0, k_own = 0, base_own = 0;   // combien, et le total de leurs coups
     for (uint64_t th = s.theirs; th; th &= th - 1) {
-        const Square p = Square(std::countr_zero(th));
+        const Square p = Square(std::countr_zero(th));   // une pièce adverse après l'autre
         atk[k_opp] = attacks_bb(p, occ) & f;
         sq[k_opp] = uint8_t(p);
         base_opp += std::popcount(atk[k_opp++]);
@@ -539,6 +542,8 @@ static bool reaches(Solver& solver, const Yolah& y, uint8_t human, int margin, c
     return stm == human ? yes : !yes;
 }
 
+// Le verdict : « le joueur finit-il avec au moins `margin` points d'avance, quoi que
+// fasse l'adversaire ? », puis les coups clés, une question par coup.
 Check verify(const Yolah& start, uint8_t human, int margin, const std::atomic_bool* stop) {
     Check c;
     if (std::popcount(start.free_squares()) > MAX_FREE) return c;   // Inconnu, sans essayer

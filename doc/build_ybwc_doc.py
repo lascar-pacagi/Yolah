@@ -81,6 +81,18 @@ body = f'''<div class="page">
 <div class="col">
 <p>Every move fills a free square and frees none (its origin becomes a hole), so a position with k free squares ends in at most k moves: when k is small enough, the game can be searched to its very end, and the result is a proof. The solver computes the <strong>remaining</strong> value of a position, what the side to move will still gain minus what the opponent will, with perfect play. It depends on the board and the side to move only, not on the scores so far, so the transposition table can share it between positions reached with different scores.</p>
 <p>The search is a fail-soft alpha-beta. For a puzzle, the exact value is not needed, only whether the goal is reached: one question with two answers, asked with a null window (section 10), far cheaper; “win by N” is “win” with N − 1 more points for the opponent. Sections 2 to 5 are what makes the search parallel; the solver for points of section 9 shares its work in the same way.</p>
+<p><strong>Exact solver and YBWC are not two solvers.</strong> “Exact solver” says <em>what</em> the program does: it searches to the end of the game, so its answer is a proof. “YBWC” (young brothers wait) says <em>how</em> several cores share that search. The same class, <code>EndgameSolver</code>, does both:</p>
+</div>
+<div class="tbl"><table>
+<thead><tr><th></th><th><code>threads = 1</code></th><th><code>threads = 8</code></th></tr></thead>
+<tbody>
+<tr><td>How it searches</td><td>one core takes the moves one after the other</td><td>YBWC: the first move of a node alone, the next ones shared between the cores</td></tr>
+<tr><td>The answer</td><td>the exact value</td><td>the same exact value</td></tr>
+<tr><td>12 positions of 24 to 26 free squares (section 7.1)</td><td>18.6 s, 203 M nodes</td><td>5.3 s, 440 M nodes</td></tr>
+<tr><td>The commented copy</td><td><code>doc/final_solver</code>, to read first</td><td><code>doc/final_ybwc</code>, the same search plus the sharing</td></tr>
+</tbody></table></div>
+<div class="col">
+<p>With 8 cores the search visits more nodes, some of them for nothing, and still ends 3.5 times sooner.</p>
 </div>
 <div class="tbl wide"><table>
 <thead><tr><th>Where</th><th>What</th></tr></thead>
@@ -313,7 +325,7 @@ body = f'''<div class="page">
 </div>
 </section>
 <footer class="col" style="margin-top:56px; padding-top:14px; border-top:1px solid var(--rule); font-family:var(--font-display); font-size:13px; color:var(--ink-3)">
-Repository state: 25 December 2026. Measures on an i7-12700K (WSL2).
+Repository state: 27 December 2026. Measures on an i7-12700K (WSL2).
 </footer>
 </main>
 </div>'''

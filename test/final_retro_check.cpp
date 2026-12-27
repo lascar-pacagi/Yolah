@@ -64,7 +64,7 @@ int main(int argc, char** argv) {
                 if (r.value - y.score(us) != value[us] - value[1 - us]) bad_exact++;
             }
             if (i == nb) break;
-            Move m(Square(mv[2 * i]), Square(mv[2 * i + 1]));
+            Move m{Square(mv[2 * i]), Square(mv[2 * i + 1])};
             if (mv[2 * i] == mv[2 * i + 1]) m = Move::none();
             y.play(m);
         }

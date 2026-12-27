@@ -281,6 +281,9 @@ private:
         int side;
         bool operator==(const LoneKey& o) const { return pieces == o.pieces && free == o.free && side == o.side; }
     };
+    // Les fonctions de hachage de ces deux mémoires : chaque champ est multiplié par une
+    // grande constante impaire, pour que des clés voisines tombent loin l'une de l'autre.
+    // Une collision ne fait que ralentir : unordered_map compare ensuite les clés entières.
     struct LoneHash {
         size_t operator()(const LoneKey& k) const {
             return size_t((k.pieces * 0x9E3779B97F4A7C15ull) ^ (k.free + uint64_t(k.side)) * 0xC2B2AE3D27D4EB4Full);

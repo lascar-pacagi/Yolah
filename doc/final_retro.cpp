@@ -260,18 +260,21 @@ Table build_table(int max_free, int max_pieces) {
     t.layer_size.assign(max_free + 1, 0);
     std::vector<uint64_t> shapes = {1};   // couche 1 : une case
     for (int n = 1; n <= max_free; n++) {
+        // a) Les états de la couche : chaque forme, posée partout, avec ses pièces.
         std::unordered_set<Key, KeyHash> states;
         for (uint64_t sh : shapes)
             for (uint64_t f : placements(sh)) {
-                std::vector<uint64_t> ring;
+                std::vector<uint64_t> ring;   // les cases autour de la forme, une par une (r & −r : le bit le plus bas)
                 for (uint64_t r = grow(f) & ~f; r; r &= r - 1) ring.push_back(r & -r);
                 const int m = int(ring.size());
                 for (int a = 0; a < m; a++) {
-                    states.insert(canonical(f, ring[a]));
+                    states.insert(canonical(f, ring[a]));                       // une pièce en a
                     if (max_pieces >= 2)
-                        for (int b = a + 1; b < m; b++) states.insert(canonical(f, ring[a] | ring[b]));
+                        for (int b = a + 1; b < m; b++) states.insert(canonical(f, ring[a] | ring[b]));   // une autre en b ; b > a : chaque paire une fois
                 }
             }
+        // b) Leurs valeurs, dans un ordre fixe (celui d'un unordered_set dépend de la
+        //    bibliothèque) : la table est la même sur toutes les machines.
         std::vector<Key> layer(states.begin(), states.end());
         std::sort(layer.begin(), layer.end(), [](const Key& x, const Key& y) { return x.free != y.free ? x.free < y.free : x.pieces < y.pieces; });
         for (const Key& k : layer) {
@@ -280,6 +283,8 @@ Table build_table(int max_free, int max_pieces) {
         }
         t.layer_size[n] = layer.size();
         if (n == max_free) break;
+        // c) Les formes de n + 1 cases : chaque forme de n, plus une case voisine. La
+        //    forme canonique (sans pièce) enlève les doublons.
         std::unordered_set<uint64_t> next;
         for (uint64_t sh : shapes)
             for (uint64_t f : placements(sh))

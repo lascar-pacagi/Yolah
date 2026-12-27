@@ -93,7 +93,7 @@ void Solver::store(uint64_t hash, int alpha, int beta, int value, Move move) {
 // cible. First : FIRST_WIN sur une cible (la partie est gagnée là, sans
 // chercher plus loin), 0 sinon.
 int Solver::gain(Move m) const {
-    if (options.goal == Goal::Points) return m != Move::none();
+    if (options.goal == Goal::Points) return m != Move::none();   // 1 point par coup, 0 pour un passe
     const bool hit = m != Move::none() && (options.targets >> m.to_sq() & 1);
     if (options.goal == Goal::Collect) return hit;
     return hit ? FIRST_WIN : 0;
@@ -102,12 +102,12 @@ int Solver::gain(Move m) const {
 // Le coup de la table d'abord (le meilleur d'une recherche précédente de cette
 // position), puis « le plus rapide d'abord » : les coups qui laissent le moins
 // de réponses à l'adversaire (souvent forts, et leur sous-arbre est petit, donc
-// peu cher à réfuter quand ils ne le sont pas). Tri par insertion : quelques
-// dizaines de coups au plus. Expliqué en détail dans doc/final_solver.cpp.
-// Comme dans doc/final_solver.cpp, en deux temps : le coup de table seul
-// d'abord (tt_first), les autres triés seulement s'il n'a pas coupé
-// (sort_from), à égalité de réponses par l'historique du thread (w, pas à la
-// racine).
+// peu cher à réfuter quand ils ne le sont pas). Expliqué en détail dans
+// doc/final_solver.cpp. En deux temps, comme là-bas : le coup de table seul
+// d'abord (tt_first), les autres triés seulement s'il n'a pas coupé (sort_from).
+//
+// tt_first met le coup de la table en tête de la liste. Il rend le nombre de
+// coups déjà à leur place : 1, ou 0 si la table n'en donne pas.
 int Solver::tt_first(Move tt_move, Yolah::MoveList& moves) const {
     if (tt_move == Move::none()) return 0;
     for (size_t i = 0; i < moves.size(); i++)
@@ -118,17 +118,30 @@ int Solver::tt_first(Move tt_move, Yolah::MoveList& moves) const {
     return 0;
 }
 
+// Trie les coups à partir de `first`. La note d'un coup tient dans un entier de
+// 64 bits, la plus petite d'abord :
+//
+//     note = (réponses de l'adversaire) × 2^32 − historique du coup
+//
+// Les réponses sont dans les bits du haut : elles décident toujours, et
+// l'historique (les coupures de ce coup ailleurs, chacune comptée pour le carré
+// du nombre de cases libres ; 32 bits) ne sert qu'à égalité. Exemple : 5 réponses et un historique de 900 passe avant 5
+// réponses et 200, et après 4 réponses et 0. `w` est le thread, dont on lit
+// l'historique (chacun a le sien) ; nullptr à la racine, où il est vide.
 void Solver::sort_from(Yolah& yolah, Yolah::MoveList& moves, int first, const Worker* w) const {
     const int n = int(moves.size());
-    if (n - first > 1) {
-        int64_t replies[Yolah::MAX_NB_MOVES];
+    if (n - first > 1) {                         // un seul coup : rien à trier
+        int64_t replies[Yolah::MAX_NB_MOVES];    // la note de chaque coup
         for (int i = first; i < n; i++) {
-            yolah.play(moves[i]);
+            yolah.play(moves[i]);                // joué pour compter les réponses, puis repris
+            // Les cases d'arrivée de l'adversaire, un bitboard par pièce.
             const auto [b0, b1, b2, b3] = yolah.moves_bb(yolah.current_player());
             replies[i] = int64_t(std::popcount(b0) + std::popcount(b1) + std::popcount(b2) + std::popcount(b3)) << 32;
             if (w) replies[i] -= w->hist[moves[i].from_sq()][moves[i].to_sq()];
             yolah.undo(moves[i]);
         }
+        // Tri par insertion (quelques dizaines de coups au plus) : chaque coup recule
+        // tant que celui d'avant a une note plus grande. À égalité, il ne bouge pas.
         for (int i = first + 1; i < n; i++) {
             const Move m = moves[i];
             const int64_t r = replies[i];
@@ -508,8 +521,11 @@ static int lead(Solver& solver, const Yolah& y0, const Puzzle& p, std::array<int
     return sign * r.value;
 }
 
+// Le verdict : une preuve pour la position de départ, avec tous les threads, puis,
+// si le puzzle est faisable et que le joueur commence, une preuve par coup pour
+// compter les coups clés.
 Check verify(const Puzzle& p, int threads, const std::atomic_bool* stop) {
-    Check c;
+    Check c;                                     // Inconnu tant que rien n'est prouvé
     if (std::popcount(p.start.free_squares()) > MAX_FREE) return c;   // Inconnu sans essayer
     Options o;
     o.goal = p.goal;
@@ -519,8 +535,8 @@ Check verify(const Puzzle& p, int threads, const std::atomic_bool* stop) {
     Solver main_solver(o);                       // la preuve principale, partagée entre threads
     bool ok = false;
     c.lead = lead(main_solver, p.start, p, {0, 0}, stop, ok);
-    if (!ok) return c;
-    const bool feasible = c.lead > 0;
+    if (!ok) return c;                           // arrêté : Inconnu
+    const bool feasible = c.lead > 0;            // `lead` est vu du joueur, la marge déjà retirée
     c.verdict = feasible ? Verdict::Feasible : Verdict::Impossible;
     if (!feasible || p.start.current_player() != p.human) return c;
     // Les coups clés : une preuve par coup, indépendantes. Chaque thread a son
@@ -550,8 +566,8 @@ Check verify(const Puzzle& p, int threads, const std::atomic_bool* stop) {
             key[i] = !ok2 ? -1 : d > 0;
         }
     };
-    const int nb = std::clamp(threads, 1, int(n));
-    std::vector<std::thread> helpers;
+    const int nb = std::clamp(threads, 1, int(n));   // pas plus de threads que de coups
+    std::vector<std::thread> helpers;            // les nb − 1 autres ; ce thread-ci prouve aussi
     for (int k = 1; k < nb; k++) helpers.emplace_back(prove);
     prove();
     for (auto& h : helpers) h.join();

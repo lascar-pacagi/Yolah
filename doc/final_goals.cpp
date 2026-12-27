@@ -47,16 +47,18 @@ uint64_t reach(uint64_t pieces, uint64_t open) {
 
 // RAY_BEHIND.t[sq][to] : si `to` est sur une des 8 lignes qui partent de sq, les
 // cases de cette ligne à partir de `to` en s'éloignant ; sinon rien. Ce sont les
-// cases qu'une pièce en sq perd de vue quand `to` se remplit.
+// cases qu'une pièce en sq perd de vue quand `to` se remplit. Exemple : t[a1][a4] =
+// {a4, a5, a6, a7, a8}. Calculé une fois au lancement.
 struct RayBehind {
     uint64_t t[64][64] = {};
     RayBehind() {
         for (int sq = 0; sq < 64; sq++)
             for (int dr = -1; dr <= 1; dr++)
                 for (int df = -1; df <= 1; df++) {
-                    if (!dr && !df) continue;
+                    if (!dr && !df) continue;        // (dr, df) : une des 8 directions
+                    // (r, f) : chaque case `to` de la ligne, jusqu'au bord
                     for (int r = sq / 8 + dr, f = sq % 8 + df; r >= 0 && r < 8 && f >= 0 && f < 8; r += dr, f += df) {
-                        uint64_t behind = 0;
+                        uint64_t behind = 0;         // de `to` jusqu'au bord, dans la même direction
                         for (int r2 = r, f2 = f; r2 >= 0 && r2 < 8 && f2 >= 0 && f2 < 8; r2 += dr, f2 += df)
                             behind |= uint64_t(1) << (r2 * 8 + f2);
                         t[sq][r * 8 + f] = behind;
@@ -77,6 +79,8 @@ Yolah with_turn(const Yolah& y, int side) {
 
 // ── 2. Les règles ────────────────────────────────────────────────────────────
 
+// Y a-t-il au moins un mur possible : une cible réservée à un camp, ou une cible
+// numérotée ? Sinon le solveur garde les coups ordinaires du jeu, plus rapides.
 bool Walls::any() const {
     if (only[0] | only[1]) return true;
     for (uint64_t b = targets; b; b &= b - 1)          // b & (b − 1) retire le bit le plus bas
@@ -119,6 +123,8 @@ bool Walls::blocked(const Yolah& y, int side) const {
     return (grow(y.bitboard(uint8_t(side))) & free & ~closed(free, side)) == 0;
 }
 
+// Les rois après le coup m de `side` : un roi joué change de case, et il reste un
+// demi-coup de moins avant la limite (`left` négatif : pas de limite, il ne bouge pas).
 Kings Kings::after(int side, Move m) const {
     Kings k = *this;
     if (m != Move::none()) {
@@ -131,6 +137,7 @@ Kings Kings::after(int side, Move m) const {
     return k;
 }
 
+// Un de ces rois est-il enfermé, c'est-à-dire sans aucune case voisine libre ?
 bool Kings::any_shut(uint64_t kings, uint64_t free) {
     for (uint64_t b = kings; b; b &= b - 1)
         if ((shift_all_directions(b & -b) & free) == 0) return true;   // b & −b : un roi à la fois
@@ -159,6 +166,9 @@ uint64_t Kings::hash() const {
 
 Solver::Solver(const Options& o) : options(o), walls(options.walls), walled(walls.any()), table(size_t(1) << o.tt_bits) {}
 
+// L'entrée de cette clé, ou nullptr. La taille de la table est une puissance de 2 :
+// key & (taille − 1) garde les bits du bas, le numéro de la case. Deux clés peuvent
+// tomber sur la même : la clé entière, gardée dans l'entrée, est donc comparée.
 const Solver::Entry* Solver::probe(uint64_t key) const {
     const Entry& e = table[key & (table.size() - 1)];
     return e.valid && e.key == key ? &e : nullptr;
@@ -690,26 +700,30 @@ Solver::Result Solver::solve(const Yolah& position, const State& start, int alph
     for (int side : {0, 1}) if (state.dead >> side & 1) key ^= DEAD_KEY[side];
     if (options.goal == Goal::Kings) key ^= state.kings.hash();
 
+    // La racine : la même boucle que search(), qui retient en plus le coup. Les murs
+    // changent la liste des coups ; sans mur, ce sont ceux du jeu.
     Yolah::MoveList moves;
     if (walled) walls.moves(y, y.current_player(), moves);
     else y.moves(moves);
+    // Le coup de la table en tête (sorted_from = 1) ; les autres ne sont triés que
+    // s'il n'a pas coupé. Sans lui, tout est trié tout de suite.
     int sorted_from = 0;
     if (const Entry* e = probe(key); e && e->move != Move::none())
         for (size_t i = 0; i < moves.size(); i++)
             if (moves[i] == e->move) { std::swap(moves[0], moves[i]); sorted_from = 1; break; }
     if (sorted_from == 0) sort_moves(y, moves, 0, false);
-    int best = -127;
+    int best = -127;                                              // moins que toute valeur possible
     bool complete = true;
     for (size_t i = 0; i < moves.size(); i++) {
         if (i == 1 && sorted_from == 1) sort_moves(y, moves, 1, false);
         const int v = move_value(y, key, moves[i], alpha, beta);
-        if (stopped()) { complete = false; break; }
+        if (stopped()) { complete = false; break; }               // v n'a pas de sens : pas de preuve
         if (v > best) {
             best = v;
             res.move = moves[i];
             if (v > alpha) {
-                alpha = v;
-                if (v >= beta) break;
+                alpha = v;                                        // la fenêtre se resserre
+                if (v >= beta) break;                             // la question a sa réponse
             }
         }
     }
@@ -741,8 +755,9 @@ static bool reaches(Solver& solver, const Puzzle& p, const Yolah& y, const State
     return r.value < 1 - need;
 }
 
+// Le verdict : une question pour la position de départ, puis une par coup du joueur.
 Check verify(const Puzzle& p, const std::atomic_bool* stop) {
-    Check c;
+    Check c;                                           // Inconnu tant que rien n'est prouvé
     if (std::popcount(p.start.free_squares()) > MAX_FREE) return c;   // Inconnu, sans essayer
     Options o;
     o.goal = p.goal;
@@ -763,16 +778,19 @@ Check verify(const Puzzle& p, const std::atomic_bool* stop) {
     o.walls.moves(p.start, us, moves);
     for (Move m : moves) {
         const uint64_t to = m != Move::none() ? uint64_t(1) << m.to_sq() : 0;
-        const bool hit = o.walls.targets & to;
+        const bool hit = o.walls.targets & to;         // ce coup prend une cible
         Yolah y = p.start;
         y.play(m);
         State s = s0;
+        // Les trois premiers cas sont réglés par le coup lui-même, sans recherche.
         bool key;
         int v;
         if (p.goal == Goal::First && hit) key = true;                                    // il a gagné
         else if (p.goal == Goal::All && hit && !(o.walls.eligible(us) & y.free_squares())) key = true;   // sa dernière
         else if (s.kings = s0.kings.after(us, m); p.goal == Goal::Kings && s.kings.ends(y.free_squares(), us, v)) key = v > 0;
         else {
+            // Une cible à personne que nous prenons : l'adversaire ne pourra plus prendre
+            // toutes les siennes (le bit `dead` de son camp ; seul l'objectif All le lit).
             if (hit && !(o.walls.only[us] & to)) s.dead |= uint8_t(1 << them);
             key = reaches(solver, p, y, s, hit, stop, ok);
             if (!ok) return c;                         // faisable, coups clés non comptés

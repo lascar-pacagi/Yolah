@@ -39,8 +39,8 @@ static uint64_t reach(uint64_t pieces, uint64_t free) {
         const uint64_t row = b | ((b << 1) & NOT_A) | ((b >> 1) & NOT_H);
         return row | (row << 8) | (row >> 8);
     };
-    uint64_t r = grow(pieces) & free, prev = 0;
-    while (r != prev) {
+    uint64_t r = grow(pieces) & free, prev = 0;   // les cases libres voisines des pièces
+    while (r != prev) {                           // tant que le dernier tour a ajouté des cases
         prev = r;
         r = grow(r) & free;
     }
@@ -52,6 +52,7 @@ Solver::Solver(int tt_bits) {
     if (tt_bits > 0) table.resize(size_t(1) << tt_bits);
 }
 
+// Oublie tout : la table redevient vide et le compteur de nœuds repart à 0.
 void Solver::clear() {
     std::fill(table.begin(), table.end(), Entry{});
     nb_nodes = 0;
