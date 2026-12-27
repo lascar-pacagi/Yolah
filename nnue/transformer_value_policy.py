@@ -504,7 +504,13 @@ def recalibrate_bn(net, loader, device, amp_dtype, batches):
 
 
 def evaluate(model, loader, device, amp_dtype, max_batches=None):
+    """The metrics on a loader. A batch that overflows in fp16 (a loss not finite) is computed
+    again in fp32, otherwise one position would make the averages of the whole validation NaN."""
     model.eval()
+    # the network without DDP for the second computation: a forward through DDP can synchronise
+    # the buffers between the GPUs, and the others have no such batch
+    net = getattr(model, "module", model)
+    redone = 0
     m = Meter()
     with torch.no_grad():
         for i, (X, v_t, p_t) in enumerate(loader):
@@ -513,7 +519,14 @@ def evaluate(model, loader, device, amp_dtype, max_batches=None):
             X, v_t, p_t = X.to(device, non_blocking=True), v_t.to(device), p_t.to(device)
             with torch.autocast('cuda', dtype=amp_dtype):
                 v_pred, p_logits = model(X)
-            m.add(v_pred.float(), p_logits, v_t, p_t, *losses(v_pred, p_logits, v_t, p_t))
+            v_loss, p_loss = losses(v_pred, p_logits, v_t, p_t)
+            if not torch.isfinite(v_loss + p_loss):
+                v_pred, p_logits = net(X)
+                v_loss, p_loss = losses(v_pred, p_logits, v_t, p_t)
+                redone += 1
+            m.add(v_pred.float(), p_logits, v_t, p_t, v_loss, p_loss)
+    if redone:
+        print(f"validation: {redone} batches overflowed on {device}, computed again in fp32", flush=True)
     model.train()
     return m
 
