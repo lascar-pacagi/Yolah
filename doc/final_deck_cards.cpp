@@ -588,14 +588,15 @@ struct Gen {
             int fs = active_forced(r);
             for (uint64_t bb = r.pc[side] & ~off; bb; bb &= bb - 1) {
                 int a = std::countr_zero(bb);
-                if (fs >= 0 && a != fs) continue;
+                if (fs >= 0 && a != fs) continue;   // Sommation : seule la pièce sommée peut bouger
                 for (uint64_t t1 = AROUND8[a] & fr; t1; t1 &= t1 - 1) {
-                    int x = std::countr_zero(t1);
+                    int x = std::countr_zero(t1);   // le premier pas, vers une voisine libre de a
+                    // le second. fr est lu AVANT le premier pas : a n'y est pas, on ne peut pas revenir
                     for (uint64_t t2 = AROUND8[x] & fr; t2; t2 &= t2 - 1) {
                         int b = std::countr_zero(t2);
                         if (blocked(bit(x) | bit(b))) continue;
                         Raw q = r; q.slide(side, a, x); q.slide(side, x, b);
-                        out.push_back(make(q, c, 2, a, b, x));
+                        out.push_back(make(q, c, 2, a, b, x));   // 2 points : deux cases quittées
                     }
                 }
             }
@@ -1065,18 +1066,19 @@ struct Gen {
         case ENTRAVE: {
             Effects eff;
             std::array<uint64_t, 64> seen{};   // seen[x], bit y : la paire {x, y} est déjà dans eff
-            for (uint64_t bb = r.pc[opp]; bb; bb &= bb - 1) {
+            for (uint64_t bb = r.pc[opp]; bb; bb &= bb - 1) {   // chaque pièce adverse e
                 int e = std::countr_zero(bb);
                 uint64_t lib_all = AROUND8[e] & fr;
                 if (std::popcount(lib_all) < 3) continue;
                 uint64_t lib = lib_all & ~forbid;
                 if (std::popcount(lib) < 2) continue;
                 for (uint64_t t1 = lib; t1; t1 &= t1 - 1)
+                    // t1 & (t1 − 1) : les cases APRÈS x, donc chaque paire une seule fois
                     for (uint64_t t2 = t1 & (t1 - 1); t2; t2 &= t2 - 1) {
                         int x = std::countr_zero(t1), y = std::countr_zero(t2);
                         if (seen[size_t(x)] & bit(y)) continue;
                         seen[size_t(x)] |= bit(y);
-                        Raw q = r; q.hole |= bit(x) | bit(y);
+                        Raw q = r; q.hole |= bit(x) | bit(y);   // fermer une case : en faire un trou
                         eff.push_back({q, {int8_t(x), int8_t(y)}});
                     }
             }
@@ -1302,21 +1304,24 @@ struct Gen {
             Effects eff;
             uint64_t near = near_of(r.pc[side]);
             if (c == REPARATION) {
-                if (!s.lastcard[opp] || h.empty()) break;
+                if (!s.lastcard[opp] || h.empty()) break;   // un contre : seulement juste après une carte adverse
+                // h.back() : le plateau d'avant cette carte. Tout sauf les trous qui existaient déjà
                 near = ~h.back().p.empty_bitboard();
             }
             if (c == NASSE) {
                 for (uint64_t bb = r.pc[opp]; bb; bb &= bb - 1) {
-                    int x = std::countr_zero(bb);
-                    uint64_t z = fr & AROUND8[x];
+                    int x = std::countr_zero(bb);   // Nasse : la pièce visée x
+                    uint64_t z = fr & AROUND8[x];   // et ses voisines libres, qu'on ferme toutes
                     if (z && std::popcount(z) <= 2 && !blocked(z)) { Raw q = r; q.hole |= z; eff.push_back({q, {int8_t(x), -1}}); }
                 }
             } else
+                // Les quatre autres : une case v dont on inverse l'état.
                 for (uint64_t v = near & ~forbid & (c == IMPACT ? fr : r.hole); v; v &= v - 1) {
                     int x = std::countr_zero(v);
                     Raw q = r; q.hole ^= bit(x);
-                    if (c != TAQUIN) eff.push_back({q, {int8_t(x), -1}});
+                    if (c != TAQUIN) eff.push_back({q, {int8_t(x), -1}});   // Puits, Impact, Réparation : c'est tout
                     else
+                        // Taquin : le trou x vient d'être rouvert, il se referme en y
                         for (uint64_t t = AROUND8[x] & near & fr & ~forbid; t; t &= t - 1) {
                             int y = std::countr_zero(t);
                             Raw z = q; z.hole |= bit(y);
@@ -1390,13 +1395,14 @@ struct Gen {
         // : les impaires, les diagonales. `slides` lit dirs et maxlen.
         case TOUR_ADV: case FOU_ADV: case TOUR_TOUS: case FOU_TOUS: case LENTEUR: {
             uint8_t dirs = c == TOUR_ADV || c == TOUR_TOUS ? 0x55 : c == FOU_ADV || c == FOU_TOUS ? 0xAA : 0xFF;
-            uint8_t len = c == LENTEUR ? 2 : 7;
+            uint8_t len = c == LENTEUR ? 2 : 7;   // 7 : aucune limite, le plateau a 8 cases
             int turns = c == TOUR_TOUS || c == FOU_TOUS ? 4 : 3;
             bool both = c == TOUR_TOUS || c == FOU_TOUS;
             with_slide([&](Raw& q, int a, int b, int) {
                 Child ch = make(q, c, 1, a, b);
                 for (int t : {opp, side}) {
-                    if (t == side && !both) continue;
+                    if (t == side && !both) continue;   // nous ne sommes touchés que par les cartes « les deux »
+                    // après `make`, qui vient de retirer un tour aux effets de `side` : le nôtre commence entier
                     ch.s.dirs[t] = dirs; ch.s.maxlen[t] = len; ch.s.restr_turns[t] = uint8_t(turns);
                 }
                 out.push_back(ch);
@@ -1413,12 +1419,14 @@ struct Gen {
         // rouvrir qui rapporte le plus) et on prend les k premières. C'est une des deux
         // familles où le joueur ne voit pas toutes les actions.
         case ABNEGATION2: case ABNEGATION3: case ABNEGATION_TOUT: {
-            int kmax = c == ABNEGATION2 ? 2 : c == ABNEGATION3 ? 3 : 8;
+            int kmax = c == ABNEGATION2 ? 2 : c == ABNEGATION3 ? 3 : 8;   // 8 : une case n'a pas plus de voisines
             Effects eff;
             for (uint64_t bb = r.pc[side]; bb; bb &= bb - 1) {
-                int pce = std::countr_zero(bb);
+                int pce = std::countr_zero(bb);   // la pièce qui se sacrifie
                 uint64_t others = near_of(r.pc[side] & ~bit(pce));
                 uint64_t give = AROUND8[pce] & fr & ~forbid, take = others & r.hole & ~AROUND8[pce] & ~forbid;
+                // Les cases de m, la meilleure d'abord. On inverse chaque case seule (libre ↔ trou), et
+                // on compte nos glissades moins celles de l'adversaire. Le signe − : sort range du plus petit au plus grand.
                 auto ranked = [&](uint64_t m) {
                     std::vector<std::pair<int, int>> v;
                     for (uint64_t t = m; t; t &= t - 1) {
@@ -1429,12 +1437,14 @@ struct Gen {
                     std::sort(v.begin(), v.end());
                     return v;
                 };
-                auto g = ranked(give), t = ranked(take);
+                auto g = ranked(give), t = ranked(take);   // g : à fermer, t : à rouvrir
+                // on ferme autant qu'on rouvre : la plus courte des deux listes décide
                 int kk = std::min({kmax, int(g.size()), int(t.size())});
                 for (int k = 1; k <= kk; k++) {
                     Raw q = r;
+                    // l'effet k : fermer les k premières de g, rouvrir les k premières de t
                     for (int i = 0; i < k; i++) q.hole = (q.hole | bit(g[i].second)) & ~bit(t[i].second);
-                    eff.push_back({q, {int8_t(pce), int8_t(k)}});
+                    eff.push_back({q, {int8_t(pce), int8_t(k)}});   // l'action se note « telle pièce, k cases »
                 }
             }
             before_move(c, eff);
@@ -1466,21 +1476,23 @@ struct Gen {
         case CIBLES: {
             uint64_t att = 0;
             for (uint64_t bb = r.pc[side]; bb; bb &= bb - 1) att |= attacks_bb(Square(std::countr_zero(bb)), occ);
-            att &= fr & ~forbid;
+            att &= fr & ~forbid;   // attacks_bb compte aussi la première case occupée : on ne garde que les libres
             std::vector<std::pair<int, uint64_t>> pairs;
             for (uint64_t t1 = att; t1; t1 &= t1 - 1)
                 for (uint64_t t2 = t1 & (t1 - 1); t2; t2 &= t2 - 1) {
                     int x = std::countr_zero(t1), y2 = std::countr_zero(t2);
+                    // le nombre de voisines libres des deux cases ; − : les plus ouvertes d'abord
                     pairs.push_back({-(std::popcount(AROUND8[x] & fr) + std::popcount(AROUND8[y2] & fr)), bit(x) | bit(y2)});
                 }
             std::sort(pairs.begin(), pairs.end());
-            for (auto& [v, tg] : pairs)
+            for (auto& [v, tg] : pairs)   // tg : un bitboard des deux cases
                 with_slide([&](Raw& q, int a, int b, int) {
+                    // la plus petite case de tg, puis la plus grande
                     Child ch = make(q, c, 1, a, b, std::countr_zero(tg), 63 - std::countl_zero(tg));
                     ch.s.obj[side] |= O_CIBLES;
                     ch.s.targets[side] = tg;
                     ch.s.reached[side] = 0;
-                    check_objectives(ch.s, side);
+                    check_objectives(ch.s, side);   // la glissade qu'on vient de faire peut déjà en visiter une
                     out.push_back(ch);
                 });
             break;
@@ -1496,14 +1508,14 @@ struct Gen {
             bool near = c == ROI_PROCHE3 || c == ROI_PROCHE5;
             int turns = c == ROI_PROCHE3 || c == ROI_LOIN3 ? 3 : 5;
             with_slide([&](Raw& q, int a, int b, int) {
-                uint64_t qfr = q.free();
+                uint64_t qfr = q.free();   // les cases libres APRÈS notre glissade : elle a pu en prendre une à la pièce visée
                 for (uint64_t bb = q.pc[opp]; bb; bb &= bb - 1) {
-                    int t = std::countr_zero(bb), lib = std::popcount(AROUND8[t] & qfr);
-                    if (lib == 0 || (near ? lib > 2 : lib < 3)) continue;
+                    int t = std::countr_zero(bb), lib = std::popcount(AROUND8[t] & qfr);   // la pièce visée t, et ses libertés
+                    if (lib == 0 || (near ? lib > 2 : lib < 3)) continue;   // déjà enfermée, ou pas la bonne sorte de cible
                     Child ch = make(q, c, 1, a, b, t);
-                    if (ch.s.hunt_won >= 0) continue;
+                    if (ch.s.hunt_won >= 0) continue;   // un Roi déjà en cours finit la partie avec cette glissade
                     ch.s.king[side] = uint8_t(t);
-                    ch.s.king_turns[side] = uint8_t(turns);
+                    ch.s.king_turns[side] = uint8_t(turns);   // les tours ADVERSES qu'il lui reste pour garder une liberté
                     out.push_back(ch);
                 }
             });
@@ -1518,30 +1530,30 @@ struct Gen {
         // et on forme les zones avec les 6 meilleures (15 zones de 2 cases, 20 de 3).
         // C'est l'autre famille réduite.
         case ZONE2_3: case ZONE2_5: case ZONE3_3: case ZONE3_5: {
-            int y = c == ZONE2_3 || c == ZONE2_5 ? 2 : 3;
+            int y = c == ZONE2_3 || c == ZONE2_5 ? 2 : 3;   // le nombre de cases de la zone
             int turns = c == ZONE2_3 || c == ZONE3_3 ? 3 : 5;
             uint64_t att = 0;
             for (uint64_t bb = r.pc[opp]; bb; bb &= bb - 1) att |= attacks_bb(Square(std::countr_zero(bb)), occ);
             att &= fr & ~forbid;
-            std::vector<std::pair<int, int>> one;
+            std::vector<std::pair<int, int>> one;   // 1. chaque case atteignable, seule : (− ce qu'elle nous rapporte, la case)
             for (uint64_t t = att; t; t &= t - 1) {
-                Raw q = r; q.hole |= t & -t;
+                Raw q = r; q.hole |= t & -t;   // pour l'adversaire, une case interdite est comme un trou : on la note ainsi
                 one.push_back({-mobility(q, side), std::countr_zero(t)});
             }
             std::sort(one.begin(), one.end());
-            if (one.size() > 6) one.resize(6);
-            if (int(one.size()) < y) break;
-            std::vector<std::pair<int, uint64_t>> zones;
+            if (one.size() > 6) one.resize(6);   // 2. les six meilleures
+            if (int(one.size()) < y) break;   // l'adversaire atteint trop peu de cases : la carte ne se joue pas
+            std::vector<std::pair<int, uint64_t>> zones;   // 3. les zones formées avec elles, notées ensemble
             int n = int(one.size());
             auto add = [&](uint64_t z) { Raw q = r; q.hole |= z; zones.push_back({-mobility(q, side), z}); };
             for (int i = 0; i < n; i++)
                 for (int j = i + 1; j < n; j++) {
                     uint64_t z = bit(one[i].second) | bit(one[j].second);
-                    if (y == 2) add(z);
+                    if (y == 2) add(z);   // zone de 3 : une troisième case, après les deux premières
                     else for (int k = j + 1; k < n; k++) add(z | bit(one[k].second));
                 }
             std::sort(zones.begin(), zones.end());
-            for (auto& [v, z] : zones)
+            for (auto& [v, z] : zones)   // 4. chaque zone, après chaque glissade
                 with_slide([&](Raw& q, int a, int b, int) {
                     if (q.pc[side] & z) return;   // notre pièce s'y est arrêtée : ce n'est plus une case libre
                     Child ch = make(q, c, 1, a, b, std::countr_zero(z), 63 - std::countl_zero(z));
@@ -1565,15 +1577,15 @@ struct Gen {
             Hand pool = (c == JOKER_PAQUET ? s.played[opp] : s.hand[opp]) & ~(hbit(JOKER_PAQUET) | hbit(JOKER_MAIN));
             for (Hand hh = pool; hh; hh &= hh - 1) {
                 int c2 = hctz(hh);
-                size_t i0 = out.size();
-                card(uint8_t(c2));
+                size_t i0 = out.size();   // les actions ajoutées à partir d'ici sont celles de c2
+                card(uint8_t(c2));   // un appel récursif, une seule fois : c2 n'est pas un Joker
                 for (size_t i = i0; i < out.size(); i++) {
-                    out[i].s.hand[side] &= ~hbit(c);
+                    out[i].s.hand[side] &= ~hbit(c);   // le Joker quitte la main
                     if (s.hand[side] & hbit(c2)) out[i].s.hand[side] |= hbit(c2);   // notre propre exemplaire reste
                     out[i].s.played[side] = s.played[side] | hbit(c);
                     out[i].card = c;
                     out[i].copy = uint8_t(c2);
-                    out[i].s.lastid[side] = uint8_t(c2);
+                    out[i].s.lastid[side] = uint8_t(c2);   // un contre répond à la carte copiée, pas au Joker
                 }
             }
             break;
@@ -1670,21 +1682,24 @@ struct Gen {
         // free_s : l'état sans les effets que nous subissons. On y génère les glissades
         // ordinaires, puis chacune est marquée comme une carte.
         case LIBERATION: {
+            // subissons-nous quelque chose ? Le Roi adverse compte : c'est notre pièce qu'il vise.
             bool any = s.emb_turns[side] || s.restr_turns[side] || s.zone_turns[side] || s.off_turns[side]
                     || s.king_turns[opp] || s.forced_vs == side || s.shield_vs == side;
             if (!any) break;
-            St free_s = s;
+            St free_s = s;   // 1. le même état, tous nos effets levés
+            // 255 : les 8 directions permises ; 7 : toutes les longueurs
             free_s.emb_turns[side] = 0; free_s.restr_turns[side] = 0; free_s.dirs[side] = 255; free_s.maxlen[side] = 7;
             free_s.zone_turns[side] = 0; free_s.zone[side] = 0; free_s.off_turns[side] = 0; free_s.off[side] = 0;
             free_s.king_turns[opp] = 0; free_s.king[opp] = 64;
             if (free_s.forced_vs == side) { free_s.forced_vs = 2; free_s.forced_sq = 64; }
             if (free_s.shield_vs == side) { free_s.shield_vs = 2; free_s.shield = 0; }
             std::vector<Child> tmp;
-            Gen g(free_s, h, tmp);
+            Gen g(free_s, h, tmp);   // 2. les glissades de cet état : un second générateur, avec ses propres limites
             g.normal();
-            for (auto& ch : tmp) {
+            for (auto& ch : tmp) {   // 3. ce que `make` fait pour une carte, refait à la main : `normal` a joué sans carte
                 ch.card = c;
                 ch.s.hand[side] &= ~hbit(c); ch.s.played[side] |= hbit(c);
+                // rest : le repos ; lastcard, lastid : pour les contres adverses
                 ch.s.rest[side] = 1; ch.s.lastcard[side] = 1; ch.s.lastid[side] = c;
                 out.push_back(ch);
             }
@@ -1698,12 +1713,12 @@ struct Gen {
         case SABOTAGE: {
             uint8_t todo = s.obj[opp] & ~s.obj_done[opp];
             if (!todo) break;
-            for (int o = 1; o < 256; o <<= 1) {
+            for (int o = 1; o < 256; o <<= 1) {   // un bit d'Obj après l'autre
                 if (!(todo & o)) continue;
                 with_slide([&](Raw& q, int a, int b, int) {
                     Child ch = make(q, c, 1, a, b);
-                    ch.s.obj[opp] &= uint8_t(~o);
-                    if (o == O_CIBLES) ch.s.targets[opp] = 0;
+                    ch.s.obj[opp] &= uint8_t(~o);   // l'objectif disparaît : il ne pourra plus être atteint
+                    if (o == O_CIBLES) ch.s.targets[opp] = 0;   // ses deux cases ne servent plus
                     out.push_back(ch);
                 });
             }
@@ -1719,14 +1734,17 @@ struct Gen {
         case CADRANS_TOUS3: case CADRANS_TOUS5: case CADRANS_ADV3: case CADRANS_ADV5: {
             bool both = c == CADRANS_TOUS3 || c == CADRANS_TOUS5;
             int turns = c == CADRANS_TOUS3 || c == CADRANS_ADV3 ? 3 : 5;
+            // 0x0F : quatre cases d'une rangée, colonnes a à d ; 0xF0 : colonnes e à h. Quatre rangées
+            // de suite font un quart ; << 32 le monte de quatre rangées.
             const uint64_t Q[4] = {0x0F0F0F0FULL, 0xF0F0F0F0ULL, 0x0F0F0F0FULL << 32, 0xF0F0F0F0ULL << 32};
             for (int i = 0; i < 4; i++)
                 for (int j = i + 1; j < 4; j++) {
                     uint64_t inactive = ~(Q[i] | Q[j]);
                     with_slide([&](Raw& q, int a, int b, int) {
+                        // un quart se note par sa première case : a1, e1, a5 ou e5
                         Child ch = make(q, c, 1, a, b, std::countr_zero(Q[i]), std::countr_zero(Q[j]));
                         for (int t : {opp, side}) {
-                            if (t == side && !both) continue;
+                            if (t == side && !both) continue;   // 89 et 90 seulement nous touchent aussi
                             ch.s.off[t] = inactive; ch.s.off_turns[t] = uint8_t(turns);
                         }
                         out.push_back(ch);
@@ -1749,9 +1767,10 @@ struct Gen {
 void children(const St& s, const Hist& h, bool cards, std::vector<Child>& out) {
     out.clear();
     const int side = s.p.current_player();
+    // Une passe. counts : compte-t-elle pour la fin (deux de suite) ?
     auto pass = [&](bool counts) {
         Child c; c.s = s;
-        c.s.frozen &= uint8_t(~(1 << side));
+        c.s.frozen &= uint8_t(~(1 << side));   // le tour gelé est consommé
         c.s.p.play(Move::none());
         after_action(c.s, side, false, true, counts);
         out.push_back(c);
@@ -1769,6 +1788,7 @@ void children(const St& s, const Hist& h, bool cards, std::vector<Child>& out) {
     g.normal();
     const bool any_slide = !out.empty();
     const bool no_card = s.emb_turns[side] && s.emb_kind[side] == 1;      // Embargo 58
+    // les cartes : pas au repos, pas sous l'Embargo qui interdit
     if (cards && !s.rest[side] && !no_card)
         for (Hand hand = s.hand[side]; hand; hand &= hand - 1) g.card(uint8_t(hctz(hand)));
     // Sans glissade, la passe est toujours permise, même avec une carte jouable. Elle
@@ -1909,12 +1929,12 @@ bool Playable::card(int c) const {
     case ALIGN_DECL: case GEOLIER_DECL: case TERRITOIRE_DECL:
     case CADRANS_TOUS3: case CADRANS_TOUS5: case CADRANS_ADV3: case CADRANS_ADV5:
         return can_slide;
-    case ACCELERATION: return can_slide && std::popcount(fr) % 2 == 0;
+    case ACCELERATION: return can_slide && std::popcount(fr) % 2 == 0;   // seulement avec un nombre pair de cases libres
     case SABOTAGE: return can_slide && (s.obj[opp] & ~s.obj_done[opp]);
     case SANCTION: return s.lastcard[opp];             // jouable même sans glissade
 
     // Rien à glisser.
-    case ZUGZWANG1: case ZUGZWANG0: case ATTENTE2: return forced < 0;
+    case ZUGZWANG1: case ZUGZWANG0: case ATTENTE2: return forced < 0;   // une pièce sommée doit bouger : on ne peut pas passer
     case ATTENTE_PARITE: return forced < 0 && std::popcount(fr) % 2 != 0;
     case TEMPO: return forced < 0 && (fr & ~forbid);
     case SABLIER: return forced < 0 && (r.hole & ours & ~forbid);
@@ -1924,20 +1944,23 @@ bool Playable::card(int c) const {
     case METEORES: {
         const uint64_t ok = fr & ~forbid;
         if (std::popcount(ok) < 2) return false;
+        // 2 cases fermées en laissent une si nous avons 3 premiers pas ; sinon on essaie les paires
         return n_steps >= 3 || any_pair(ok, [&](uint64_t m) { return after_closing(m); });
     }
     case ECLAT: case IMPACT: {
-        const uint64_t ok = fr & ~forbid & (c == IMPACT ? ours : ~0ULL);
+        const uint64_t ok = fr & ~forbid & (c == IMPACT ? ours : ~0ULL);   // ~0ULL : tout le plateau (Éclat)
         return ok && (n_steps >= 2 || any_one(ok, [&](uint64_t m) { return after_closing(m); }));
     }
     case ENTRAVE:
         return any_one(r.pc[opp], [&](uint64_t piece) {
             const uint64_t lib = AROUND8[std::countr_zero(piece)] & fr;
+            // lib : les libertés de la pièce ; deux d'entre elles, permises, à fermer
             return std::popcount(lib) >= 3 && any_pair(lib & ~forbid, [&](uint64_t m) { return after_closing(m); });
         });
     case CAGE: case NASSE:
         return any_one(r.pc[opp], [&](uint64_t piece) {
             const uint64_t lib = AROUND8[std::countr_zero(piece)] & fr;
+            // toutes ses libertés à la fois : une seule interdite, et la carte ne s'applique pas à elle
             return lib && std::popcount(lib) <= (c == CAGE ? 4 : 2) && !(lib & forbid) && after_closing(lib);
         });
     case CLOISON: {
@@ -1945,7 +1968,7 @@ bool Playable::card(int c) const {
         for (uint64_t bb = r.pc[side]; bb; bb &= bb - 1) near2 |= AROUND_R2[std::countr_zero(bb)];
         const uint64_t ok = fr & ~forbid;
         return any_one(ok, [&](uint64_t x) {
-            for (int d : {0, 2}) {
+            for (int d : {0, 2}) {   // la voisine à droite ou au-dessus : chaque paire côte à côte une seule fois
                 const int y = ahead(std::countr_zero(x), d, 1);
                 if (y >= 0 && (ok & bit(y)) && ((x | bit(y)) & near2) && after_closing(x | bit(y))) return true;
             }
@@ -1972,6 +1995,7 @@ bool Playable::card(int c) const {
     case EXPLOSION:
         return any_one(r.pc[side], [&](uint64_t piece) {
             const uint64_t around = AROUND8[std::countr_zero(piece)], opened = around & r.hole;
+            // aucune pièce autour, au moins un trou, et tous les trous permis
             return !(around & (r.pc[0] | r.pc[1])) && opened && !(opened & forbid) && after_opening(opened);
         });
     case RIPOSTE:                                      // jouable aussi sans trou à rouvrir
@@ -1981,6 +2005,7 @@ bool Playable::card(int c) const {
     case GLISSEMENT: {
         const uint64_t from = r.hole & ~forbid, to = fr & ~forbid;
         if (!from || !to) return false;
+        // une case prise par le trou : il reste un premier pas s'il y en avait deux
         return n_steps >= 2 || any_one(from, [&](uint64_t x) {
             return any_one(to, [&](uint64_t y) { Raw q = r; q.hole = (q.hole & ~x) | y; return slide_on(q); });
         });
@@ -2021,16 +2046,17 @@ bool Playable::card(int c) const {
 
     // Revenir en arrière, puis glisser.
     case MACHINE2: case MACHINE4: case ANNULATION: {
-        const size_t n = c == MACHINE4 ? 4 : 2;
+        const size_t n = c == MACHINE4 ? 4 : 2;   // de combien d'actions on revient en arrière
         if (h.size() < n || forbid || (c == ANNULATION && !s.lastcard[opp])) return false;
         const St& old = h[h.size() - n];
-        return old.p.current_player() == side && slide_on(Raw(old.p));
+        return old.p.current_player() == side && slide_on(Raw(old.p));   // c'était à nous de jouer, et une glissade existait
     }
 
     // Les contres qui comparent le plateau à celui d'avant la carte adverse
     // (h.back()). Les calculs sont ceux de Gen::card, commentés là-bas.
     case CONTRE_TERRAIN: {
         if (!after_card) return false;
+        // les trous d'avant, ceux que la carte a ajoutés, ceux qu'elle a rouverts
         const uint64_t was = h.back().p.empty_bitboard(), added = r.hole & ~was, removed = was & fr;
         if (!(added | removed) || ((added | removed) & forbid)) return false;
         Raw q = r; q.hole = (q.hole & ~added) | removed;
@@ -2045,6 +2071,7 @@ bool Playable::card(int c) const {
         if (!after_card || category(s.lastid[opp]) != CAT_MOVE) return false;
         const Raw prev(h.back().p);
         const uint64_t gone = prev.pc[opp] & ~r.pc[opp], came = r.pc[opp] & ~prev.pc[opp];
+        // une pièce, une seule, a bougé
         if (std::popcount(gone) != 1 || std::popcount(came) != 1 || ((gone | came) & forbid)) return false;
         Raw q = r; q.pc[opp] = (q.pc[opp] & ~came) | gone; q.hole = (q.hole & ~gone) | came;
         return slide_on(q);
@@ -2057,7 +2084,7 @@ bool Playable::card(int c) const {
         if (!closed || (closed & forbid)) return false;
         Raw q0 = r; q0.hole &= ~closed;
         const uint64_t cand = near_of(q0.pc[opp]) & q0.free() & ~forbid;
-        if (!cand) return slide_on(q0);
+        if (!cand) return slide_on(q0);   // aucune case à fermer : rouvrir suffit
         return any_one(cand, [&](uint64_t m) { Raw q = q0; q.hole |= m; return slide_on(q); });
     }
     case EBOULEMENT: {

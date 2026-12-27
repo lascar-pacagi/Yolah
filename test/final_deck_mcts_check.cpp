@@ -153,7 +153,7 @@ static void example() {
     std::map<int, int> per;
     for (const auto& c : all) per[c.card]++;
     for (auto [c, n] : per) printf("%-14s %6d actions\n", c ? fd::CARD_NAME[c] : "aucune carte", n);
-    for (int it : {1000, 20000}) {
+    for (int it : {1, 100, 300, 1000, 2000, 3000, 5000, 5500, 6000, 7000, 8000, 10000, 15000, 20000}) {   // the same seed: each search is the start of the next
         std::mt19937_64 g(7);
         std::vector<fd::RootStat> st;
         auto t0 = std::chrono::steady_clock::now();

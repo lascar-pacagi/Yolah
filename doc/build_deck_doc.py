@@ -1,59 +1,230 @@
 #!/usr/bin/env python3
-"""build_deck_doc.py: doc/deck_ai.html, the AI of the deck builder and its use to gauge the cards.
+"""build_deck_doc.py: doc/deck_ai.html, the AI of the deck builder and how it measures the cards.
 
     python3 doc/build_deck_doc.py      (from the repository root)
 
-The page reuses the CSS and the scripts of doc/az_gen_loop.html; its code excerpts are
-cut from the current sources (tmp/deck/deck.cpp, tmp/deck/cluster/plan.py and run.sh), so
-re-running it after a change keeps them exact. The same code, commented line by line in
-French: doc/final_deck.cpp (checked by test/final_deck_check.sh).
+The page reuses the CSS and the scripts of doc/az_gen_loop.html. The code of the player is written
+here with English comments; `checked` stops the build if it is no longer the code of
+doc/final_deck_mcts.cpp (itself checked against tmp/deck by test/final_deck_mcts_check.sh).
+The numbers of the example (SEARCH, below) are
+printed by `test/final_deck_mcts_check.sh exemple`.
 """
 import html
+import json
+import re
+
 T = open('doc/az_gen_loop.html').read().split('\n')
-head = '\n'.join(T[:142]).replace('<title>Yolah Generations Loop</title>', '<title>Yolah Deck Builder AI</title>')
-style_end = T[142]  # </style>
+head = '\n'.join(T[:T.index('</style>') + 1]).replace('<title>Yolah Generations Loop</title>', '<title>Yolah Deck Builder AI</title>')
 tail_start = next(i for i, l in enumerate(T) if l.startswith('<svg width="0" height="0"'))
 diag_start = next(i for i, l in enumerate(T) if l.startswith('/* 1.2 one generation */'))
 rer = next(i for i, l in enumerate(T) if l.startswith('const rerender'))
 tail_a = '\n'.join(T[tail_start:diag_start])
 tail_b = '\n'.join(T[rer:])
 
-src = open('tmp/deck/deck.cpp').read()
-plan = open('tmp/deck/cluster/plan.py').read()
-run = open('tmp/deck/cluster/run.sh').read()
+
+def bare(text):
+    """The code without its comments and spaces."""
+    return re.sub(r'\s+', '', re.sub(r'//[^\n]*', '', text))
 
 
-def func(text, start, end='\n}\n'):
-    i = text.index(start)
-    j = text.index(end, i)
-    return text[i:j + len(end) - 1]
+PLAYER = bare(open('doc/final_deck_mcts.cpp').read())
 
 
-def between(text, a, b):
-    i = text.index(a)
-    j = text.index(b, i)
-    return text[i:j]
+def block(title, body, lang='cpp'):
+    return f'<script type="text/x-code" data-lang="{lang}" data-title="{html.escape(title)}">\n{body.strip()}\n</script>'
 
 
-def code(path, title, body, lang='cpp'):
-    return f'<script type="text/x-code" data-lang="{lang}" data-title="{html.escape(path)} · {html.escape(title)}">\n{body.rstrip()}\n</script>'
+def checked(title, body):
+    """Code of the player; a line "..." marks what is left out."""
+    for part in re.split(r'^\s*\.\.\.\s*$', body, flags=re.M):
+        if bare(part) not in PLAYER:
+            raise SystemExit(f'{title}: not the code of doc/final_deck_mcts.cpp any more:\n{part}')
+    return block('doc/final_deck_mcts.cpp · ' + title, body)
 
 
-D = 'tmp/deck/deck.cpp'
-c_rules = func(src, 'struct Rules {', '\n};\n')
-c_eval = between(src, 'int position_value(const Yolah& y, int side) {', 'struct Gen {')
-c_keep = between(src, '    // The children of a card, the best KC kept', '    // A slide followed by an effect')
-c_children = between(src, '// Every action of the side to move.', 'bool terminal(')
-c_value = between(src, '    int value(const St& s, int d, int alpha, int beta, int ply) {', '    // Hidden hands: the search')
-c_choose = between(src, '    // Hidden hands: the search', '    Child search(')
-c_search = between(src, '    Child search(const St& s, const Hist& game, std::mt19937_64& rng) {', '};\n\n// ─── games')
-c_game = between(src, '// ev: the evaluation of each side', '// ─── measures')
-c_duel = between(src, '// Hand a against hand b over n openings', 'Hand parse_hand(')
-c_progress = between(src, '// How far `side` is from its objectives not reached', '// Bookkeeping after an action')
-c_profiles = between(plan, '# Timing profiles (phase tp)', 'def timed_cards():')
-c_chosen = func(plan, 'def chosen_profiles():', '\n\n\n')
-c_gains = func(plan, 'def gains():', '\n\n\n')
-c_worker = between(run, '    out="$HERE/results/$phase/$id.txt"', '*)')
+def checked_fit(body):
+    """The fit of doc/final_deck_strength.py, its comments in English."""
+    code = lambda x: re.sub(r'\s+', '', re.sub(r'#[^\n]*', '', x))
+    if code(body) not in code(open('doc/final_deck_strength.py').read()):
+        raise SystemExit('fit: not the code of doc/final_deck_strength.py any more')
+    return block('doc/final_deck_strength.py · fit', body, 'python')
+
+
+c_fit = checked_fit('''
+def fit(X, y, ridge=0.5, show=None):
+    w = np.zeros(X.shape[1])                              # 1. every strength at 0
+    for _ in range(30):
+        p = 1 / (1 + np.exp(-X @ w))                      # the chance of Black in each game
+        H = (X * (p * (1 - p))[:, None]).T @ X + ridge * np.eye(len(w))
+        d = np.linalg.solve(H, X.T @ (y - p) - ridge * w) # 2. the correction, from the errors y - p
+        w += d
+        if show:
+            show(w)                                       # (prints the table above)
+        if np.abs(d).max() < 1e-8:                        # 3. nothing moves any more
+            break
+''')
+
+# The search of the example after so many iterations: the action it would play, then for no card,
+# Meteors, Cage and Zugzwang the visits and the wins in percent.
+SEARCH = [
+    [1, "d8-e7", [1, 100], [0, 0], [0, 0], [0, 0]],
+    [100, "d8-f6", [97, 69.1], [1, 0], [1, 0], [1, 50]],
+    [300, "a4-b3", [294, 66.5], [1, 0], [1, 0], [4, 50]],
+    [1000, "a4-b3", [979, 63.4], [1, 0], [1, 0], [19, 57.9]],
+    [2000, "a4-c2", [1974, 63.6], [2, 0], [4, 25], [20, 55]],
+    [3000, "a4-d1", [2974, 63.5], [2, 0], [4, 25], [20, 55]],
+    [5000, "d8-e7", [4971, 64.5], [3, 0], [5, 20], [21, 52.4]],
+    [5500, "d8-e7", [5471, 64.6], [3, 0], [5, 20], [21, 52.4]],
+    [6000, "d8-e7", [5924, 64.4], [41, 58.5], [14, 57.1], [21, 52.4]],
+    [7000, "d8-e7", [5924, 64.4], [41, 58.5], [1014, 75.4], [21, 52.4]],
+    [8000, "d8-e7", [5924, 64.4], [41, 58.5], [2014, 75.1], [21, 52.4]],
+    [10000, "d8-e7", [5924, 64.4], [41, 58.5], [4014, 73.1], [21, 52.4]],
+    [15000, "Cage on a5, then e4-f4", [5924, 64.4], [41, 58.5], [9013, 70.0], [22, 50]],
+    [20000, "Cage on a5, then e4-f4", [5940, 64.3], [48, 55.2], [13987, 65.7], [25, 46]],
+]
+
+c_priors = checked('Search::card_priors', '''
+void Search::card_priors(const St& s) {
+    int copies[NB_CARDS] = {}, cards = 0;             // cards: how many cards can be played now
+    // a Joker counts once, whatever it copies
+    for (size_t q = 1; q < values.size(); q++) cards += !copies[values[q] / 256]++;
+    const float part = std::clamp(float(cards) / (float(turns_left(s)) + 1), CARD_SHARE, 0.5f);  // 0.15
+    prior.resize(values.size());
+    prior[0] = 1 - part;                              // values[0]: no card
+    for (size_t q = 1; q < values.size(); q++) prior[q] = part / float(cards * copies[values[q] / 256]);
+}''')
+
+c_puct = checked('Search::by_puct', '''
+// values: the possible choices at this node; prior: the share given to each (their sum is 1).
+int Search::by_puct(int node, int side) {
+    const double mean = mean_of(node, side), rootN = std::sqrt(double(T[node].n) + 1.0);
+    double best = -1e18;
+    int chosen = 0, ties = 0, x = T[node].first_child;
+    for (size_t q = 0; q < values.size(); q++) {
+        while (x >= 0 && T[x].v < values[q]) x = T[x].next_sib;   // x: its node, if it has one
+        const bool known = x >= 0 && T[x].v == values[q];
+        const double n = known ? double(T[x].n) : 0.0;
+        // Q, or the node's mean for a choice never tried, + the exploration term
+        const double u = (known ? T[x].w / n : mean) + PUCT * prior[q] * rootN / (1.0 + n);   // 0.7
+        if (u > best + 1e-12) { best = u; ties = 1; chosen = int(q); }
+        else if (u >= best - 1e-12 && rng() % uint64_t(++ties) == 0) chosen = int(q);   // a tie: at random
+    }
+    return chosen;
+}''')
+
+c_ucb = checked('Search::by_ucb', '''
+int Search::by_ucb(int node) {
+    const Node& me = T[node];
+    // how many squares the node may work with after me.n visits: 2 √(n + 1), at least 2
+    const int target = std::min(int(vals.size()), std::max(2, int(std::ceil(2.0 * std::sqrt(double(me.n + 1))))));
+    int known = 0, unknown = 0, fresh = -1, chosen = 0, ties = 0;
+    const double lnN = std::log(double(std::max(2, me.n)));
+    int x = me.first_child;
+    for (size_t q = 0; q < vals.size(); q++) {                       // count those tried, draw one of the others
+        while (x >= 0 && T[x].v < vals[q].v) x = T[x].next_sib;
+        if (x >= 0 && T[x].v == vals[q].v) known++;
+        else if (++unknown == 1 || rng() % uint64_t(unknown) == 0) fresh = int(q);
+    }
+    if (known < target && fresh >= 0) return fresh;                  // room for a new square
+    double best = -1e18;
+    x = me.first_child;
+    for (size_t q = 0; q < vals.size(); q++) {                       // else the best UCB score among those tried
+        while (x >= 0 && T[x].v < vals[q].v) x = T[x].next_sib;
+        if (x < 0 || T[x].v != vals[q].v) continue;
+        const double u = T[x].w / T[x].n + EXPLORE * std::sqrt(lnN / T[x].n);   // 0.7
+        if (u > best + 1e-12) { best = u; ties = 1; chosen = int(q); }
+        else if (u >= best - 1e-12 && rng() % uint64_t(++ties) == 0) chosen = int(q);
+    }
+    return chosen;
+}''')
+
+c_card = checked('turns_left, playout_card', '''
+int turns_left(const St& s) { return std::max(1, (free_count(s) - 8) / 2); }   // the last 8 are rarely all played
+...
+    if (nc && (rng() & 1)) return counters[rng() % uint64_t(nc)];   // a counter with a target: every other time
+    if (n) {                                                        // n other cards in hand
+        const int turns = std::max(1, left - (n - 1));              // left = turns_left(s), less the rests
+        // the chance n / (turns + 1)
+        if (rng() % uint64_t(turns + 1) < uint64_t(n)) return others[rng() % uint64_t(n)];
+    }
+    return NONE;''')
+
+c_playout = checked('playout', '''
+double playout(St s, Work& wb, std::mt19937_64& rng) {
+    for (int k = 0; !terminal(s) && k < 200; k++) {
+        const bool cards_left = s.hand[0] | s.hand[1];
+        const int card = playout_card(s, wb.h, rng);                  // a card this turn? which one?
+        if (card && play_random_card(s, card, wb, rng)) continue;     // squares at random, slide with the guide
+        const int side = s.p.current_player();
+        const St before = s;
+        ordinary_slides(s, wb.mv);
+        if (wb.mv.empty()) {                                          // no slide: a pass, a frozen turn…
+            static const Hist none;
+            children(s, none, false, wb.ch);
+            s = wb.ch[rng() % wb.ch.size()].s;
+        } else {
+            Guide g(Raw(s.p), side);
+            wb.w.clear();
+            for (auto [a, b] : wb.mv) wb.w.push_back(g.note(a, b));   // the mark of each slide
+            const auto [a, b] = wb.mv[draw_softmax(wb.w, rng)];       // one drawn, e^mark / Σ e^mark
+            apply_plain_slide(s, side, a, b);
+        }
+        if (cards_left) wb.h.push_back(before);                       // the counters look at the state before
+    }
+    return result_black(s);                                           // 1: Black wins, 0.5: a draw, 0: White wins
+}''')
+
+c_iter = checked('Search::iteration (the choice at the levels 1 to 4 shortened)', '''
+void Search::iteration() {
+    St s = real;                                      // the real position
+    wb.h.assign(game.end() - std::min<long>(4, long(game.size())), game.end());
+    std::vector<int> path;                            // the nodes gone through
+    int cur = 0;
+    bool added = false;                               // has this iteration added a node?
+
+    // ── 1 and 2. GO DOWN, one whole turn at each pass, until a node is added ──
+    while (!terminal(s) && !added) {
+        const int side = s.p.current_player(), position = cur;
+
+        legal_card_keys(s, wb.h, values);             // level 0: no card, or which one?
+        int key = 0;
+        if (values.size() > 1) {
+            card_priors(s);
+            key = values[size_t(by_puct(cur, side))];
+        }
+        cur = step(cur, key, side, added);            // to its node, created if needed (then added = true)
+        path.push_back(cur);
+
+        const Entry* e = card_actions(s, position, key);      // the actions of that card, sorted
+        if (e->ch.empty()) break;
+        int lo = 0, hi = int(e->acts.size());                 // [lo, hi[: those that agree with the decisions taken
+        for (int lv = 1; lv < LEVELS; lv++) {
+            if (hi - lo == 1 && e->ch[lo].lazy) {             // the effect is chosen: its slides, only now
+                e = effect_slides(s, cur, e, lo);
+                lo = 0; hi = int(e->acts.size());
+            }
+            if (e->acts[lo].v[lv] == -1 && e->acts[hi - 1].v[lv] == -1) continue;   // nothing to decide
+            ...
+            cur = step(cur, vals[size_t(q)].v, side, added);  // the q-th possible value is chosen
+            path.push_back(cur);
+            lo = vals[size_t(q)].lo; hi = vals[size_t(q)].hi;
+        }
+        assert(hi - lo == 1);                         // every decision taken: one action is left
+        T[cur].turn_end = 1;
+        wb.h.push_back(s);
+        s = e->ch[lo].s;                              // the state after it
+    }
+
+    // ── 3. FINISH THE GAME at random ──
+    const double r = terminal(s) ? result_black(s) : playout(s, wb, rng);
+
+    // ── 4. GO BACK UP: one visit, and the result for the side that took each decision ──
+    for (int x : path) {
+        T[x].n++;
+        T[x].w += T[x].side == Yolah::BLACK ? r : 1.0 - r;
+    }
+    T[0].n++;
+}''')
 
 body = f'''<div class="page">
 <nav class="toc" aria-label="Contents">
@@ -62,295 +233,467 @@ body = f'''<div class="page">
 </nav>
 <main>
 <header class="hero">
-  <div class="eyebrow">Yolah · deck builder · tmp/deck/deck.cpp · tmp/deck/cluster/</div>
+  <div class="eyebrow">Yolah · deck builder · doc/final_deck_mcts.cpp</div>
   <h1>Yolah Deck Builder AI</h1>
-  <p class="lede">The cards of the deck builder are chosen before the game and played once, at any turn. To give each a price, an alpha-beta AI plays thousands of games with them, and what a card brings is measured against an empty hand on the same openings. This page explains that AI, built from the engine's players, which were never designed for cards; how it decides when to play a card; how a card's strength is measured on the cluster; and the limits of the measure. The same code, commented line by line in French: <code>doc/final_deck.cpp</code>.</p>
+  <p class="lede">In the deck builder, each player buys a hand of cards before the game. A fair price needs the strength of each card, and that strength is measured: one AI plays 200 000 games against itself with random hands. This page follows one move of that AI from the first iteration to the last, then shows how the results of the games become a strength and a price.</p>
   <div class="stat-row">
     <div class="stat"><b>115</b><span>cards in the prototype</span></div>
-    <div class="stat"><b>1000 × 2</b><span>openings × colours for the gain of one card</span></div>
-    <div class="stat"><b>± 0.1</b><span>point: the 95 % interval of such a gain</span></div>
-    <div class="stat"><b>3 – 4</b><span>plies of search, the network of dev as evaluation</span></div>
+    <div class="stat"><b>20 000</b><span>iterations for one move, about one second</span></div>
+    <div class="stat"><b>0</b><span>opinion on the cards: no network, no value given to a card</span></div>
+    <div class="stat"><b>200 000</b><span>games between random hands</span></div>
   </div>
 </header>
 <details class="mobile-toc"><summary>Contents</summary><ol id="toc-list-m"></ol></details>
 
 <section id="s1">
-<h2><span class="num">1</span>What is measured</h2>
+<h2><span class="num">1</span>The whole path, from a card to its price</h2>
 <div class="col">
-<p>A deck is a hand of cards bought with a budget: a card's <strong>price</strong> should match what it brings. What it brings is measured, not guessed: the AI plays a game with the card against the same AI with no card, from a random opening of 4 plies, then the same opening with the colours swapped. The <strong>gain</strong> is the card's side score minus the other's, averaged over the two games, then over the openings; the <strong>wins</strong> count a draw as half a win. Playing both colours cancels the advantage of the first player and of the opening, and the same seed gives the same opening to every card, so two cards (or two settings of one card) can be compared opening by opening.</p>
-<p>The gain is in points, the unit of the score: a card that gains +1 is worth one point of a normal game, the slide of one piece. A price of about twice the gain at depth 4 is the first rule (section 6).</p>
+<p>What is Cage worth? Nobody knows beforehand. So we let games answer:</p>
+</div>
+<div class="diagram wide" id="d-path"></div>
+<div class="col">
+<ol>
+<li>Two hands of 2 to 5 cards are drawn at random. Both players see both hands.</li>
+<li>The <strong>same AI</strong> plays both sides, from a random opening. Then the game is played again from the same opening with the hands exchanged, so neither the opening nor the first move favours a hand.</li>
+<li>After 200 000 games, each card has been in thousands of hands. A calculation finds the strength of each card that best explains who won (section 5).</li>
+<li>The price follows the strength: 1 point for 20 Elo.</li>
+</ol>
+<p>Everything rests on the AI: a card is measured as well as the AI plays it. Sections 2 to 4 explain how it plays.</p>
 </div>
 <div class="tbl wide"><table>
-<thead><tr><th>Where</th><th>What</th></tr></thead>
+<thead><tr><th>To read the code</th><th>What is there</th></tr></thead>
 <tbody>
-<tr><td><code>tmp/deck/deck.cpp</code></td><td>the prototype: the rules of the cards, the AI, the games and the measures (one file, built against the engine's sources, which it does not modify)</td></tr>
-<tr><td><code>tmp/deck/README.md</code></td><td>the commands, the rules of the new cards, the campaign</td></tr>
-<tr><td><code>tmp/deck/cluster/plan.py</code></td><td>the tasks of each phase (manifests), the profile chosen for each card, the gains and the prices</td></tr>
-<tr><td><code>tmp/deck/cluster/run.sh</code>, <code>bilan.py</code></td><td>the SLURM arrays (submit, status, resubmit) and the tables of the results</td></tr>
-<tr><td><code>app/assets/cards/cartes.json</code></td><td>the cards as the player sees them (names, texts, art)</td></tr>
-<tr><td><code>doc/final_deck.cpp</code></td><td>the prototype commented in French, checked by <code>test/final_deck_check.sh</code></td></tr>
+<tr><td><code>doc/final_deck_mcts.h</code></td><td>start here (the comments of the <code>doc/final_deck</code> files are in French): the game, the example of section 3, the glossary, the state of a game with cards</td></tr>
+<tr><td><code>doc/final_deck_mcts.cpp</code></td><td>the AI: the guide, the random games, the tree, the choice of the move</td></tr>
+<tr><td><code>doc/final_deck_cards.cpp</code></td><td>the rules of the 115 cards, to look up card by card</td></tr>
+<tr><td><code>doc/final_deck_games.cpp</code></td><td>the games between random hands (steps 1 and 2)</td></tr>
+<tr><td><code>doc/final_deck_strength.py</code></td><td>from the results to the strengths and the prices (steps 3 and 4)</td></tr>
+<tr><td><code>doc/final_deck_guide.py</code></td><td>where the weights of the guide come from (section 4.3)</td></tr>
+<tr><td><code>tmp/deck/deck.cpp</code>, <code>mcts_gemini.inc</code></td><td>the prototype that runs on the cluster. There, this AI is called <code>mctsgemini2</code>; the older AIs and the experiments are in the same files</td></tr>
+<tr><td><code>tmp/deck/cluster/</code></td><td>the campaigns (<code>plan.py</code>, <code>run.sh</code>), their tables (<code>bilan.py</code>) and the strength of the cards (<code>strength.py</code>)</td></tr>
+<tr><td><code>app/assets/cards/cartes.json</code></td><td>the cards as the player reads them</td></tr>
 </tbody></table></div>
 </section>
 
 <section id="s2">
-<h2><span class="num">2</span>A game with cards</h2>
+<h2><span class="num">2</span>A turn with cards</h2>
 <div class="col">
-<p>The engine knows only slides. The prototype keeps its position (<code>Yolah</code>) and adds, in a state <code>St</code>, everything the cards bring: the hands, the cards already played (a Joker copies them), the effects under way (Givre, Bouclier, Embargo, restrictions of movement, Zone interdite, Cadrans, the hunt of the Roi), the objectives and their targets. A card's effect is computed on the raw bitboards (<code>Raw</code>: pieces, holes, scores, ply), then put back into the engine's position. The state is copied whole at each action: the search keeps every child as it is, there is no move to undo.</p>
-<p>A card is played at the place of the slide (Saut libre, Percée), before it (Météores, Puits: an effect, then a slide), or after it (Sillage, Rempart: the slide, then an effect). It is spent; after a card, the side's next turn is an ordinary one. The permanent objectives (Alignement, Géôlier, Fraternité…) leave the hand at the deal and are active from the start: they are never “played”.</p>
+<p>Without cards, a turn is a slide: a piece moves like a chess queen, its starting square becomes a hole, and it scores 1 point. With cards, a side may instead play <strong>one card</strong> of its hand, once in the game:</p>
 </div>
-<h3 id="s2-gen"><span class="num">2.1</span>Too many actions: KE and KC</h3>
+<div class="tbl wide"><table>
+<thead><tr><th>What the card does</th><th>Example</th></tr></thead>
+<tbody>
+<tr><td>it replaces the slide</td><td>Free jump (Saut libre): a piece jumps to any free square</td></tr>
+<tr><td>an effect, <strong>then</strong> a slide</td><td>Cage: close all the free squares around an enemy piece that has 4 or fewer, then slide</td></tr>
+<tr><td>a slide, <strong>then</strong> an effect</td><td>Embargo: slide, and for 2, 4 or 6 turns the opponent pays if it plays a card (2 points, for example)</td></tr>
+<tr><td>it answers an enemy card (a <strong>counter</strong>)</td><td>Mason (Maçon): reopen the squares the enemy card has just closed, close one next to an enemy piece, then slide</td></tr>
+<tr><td>it is never played</td><td>a Shield (Blindage) stops the first enemy counter; a permanent objective gives points when it is reached</td></tr>
+</tbody></table></div>
 <div class="col">
-<p><code>Gen</code> generates the children: the ordinary slides, then for each card of the hand its actions. Some cards have more than a thousand: Météores closes any two free squares, each pair followed by every slide. Searching them all would drown the search, and would favour the cards rich in actions. Two cuts, both by the static value of the side that plays:</p>
-<ul>
-<li><strong>KE = 8</strong>: of the effects played before the move, the 8 best are kept, each followed by every slide;</li>
-<li><strong>KC = 10</strong>: of all the actions of one card, the 10 best are kept.</li>
-</ul>
-<p>The search thus sees the best ways to play each card. Measured: KE = 24 and KC = 30 give the same gains.</p>
+<p>Two rules matter for the AI. A card played is <strong>gone</strong>. And the turn after a card is a <strong>rest</strong>: it is played without a card. So the question is never only “which card?”, but also “<strong>now or later?</strong>”</p>
 </div>
-{code(D, 'Gen::keep_best, Gen::before_move', c_keep)}
-<div class="col">
-<p><code>children</code> puts it together. A card is offered unless the side played one at its previous turn, is under an Embargo “no card”, has more free squares than the AI's threshold (section 4), or is the side whose hand the searcher does not see. A side with no slide passes, even with cards in hand: they are optional.</p>
-</div>
-{code(D, 'children', c_children)}
 </section>
 
 <section id="s3">
-<h2><span class="num">3</span>The AI</h2>
-<h3 id="s3-eval"><span class="num">3.1</span>The static value</h3>
+<h2><span class="num">3</span>One move, followed to its end</h2>
 <div class="col">
-<p>The AI comes from the engine's players, which ignore the cards. Its static value of a state, for the side <em>s</em>, in thousandths of a point, is a sum:</p>
+<p>Black is to move after four slides. Black holds Meteors (Météores), Cage and Zugzwang; White holds Tempo and Mason.</p>
 </div>
-<div class="diagram wide" id="d-stat"></div>
+<div class="twocol wide with-board">
+<div class="diagram" id="d-board"></div>
+<div>
+<div class="tbl"><table>
+<thead><tr><th>Black can play</th><th class="num-r">Actions</th></tr></thead>
+<tbody>
+<tr><td>no card, a slide</td><td class="num-r">48</td></tr>
+<tr><td>Meteors: close any two free squares, then slide</td><td class="num-r">59 212</td></tr>
+<tr><td>Cage: only a5 has 4 free squares or fewer around it</td><td class="num-r">40</td></tr>
+<tr><td>Zugzwang: pass, for 1 point</td><td class="num-r">1</td></tr>
+</tbody></table></div>
+<p>The AI has 20 000 iterations. It cannot try each action even once. That is the difficulty of a game with cards.</p>
+</div>
+</div>
+
+<h3 id="s3-iter"><span class="num">3.1</span>One iteration</h3>
 <div class="col">
-<p>The <strong>position</strong> is the network of the dev player (<code>--eval nnue</code>, its value in [−1, 1] counted 4 points) or the minimax heuristic. With a card, a side can have more moves than the engine's move list holds (75, pieces moved early to the open centre); the heuristic, which lists them, is then replaced by the mobility. The network does not list moves.</p>
-<p>The <strong>progress</strong> guides the search towards the objectives it would only see a few plies away: an enemy piece one liberty from being enclosed (Géôlier), a group one piece short (Fraternité), a region almost big enough (Territoire), the targets in reach (Cibles), and, for the Roi, 4 points divided by the free neighbours of the hunted piece.</p>
-<p>The <strong>reserve</strong>, the value of the cards still in hand, decides when a card is played: section 4.</p>
+<p>To choose this one move, the AI repeats the same thing 20 000 times:</p>
 </div>
-{code(D, 'position_value, stat, hand_value', c_eval)}
-<details><summary>progress: the objectives not reached yet</summary>
-{code(D, 'progress', c_progress)}
-</details>
-<h3 id="s3-search"><span class="num">3.2</span>The search</h3>
+<div class="diagram wide" id="d-iter"></div>
 <div class="col">
-<p>A negamax alpha-beta at a fixed depth of 3 or 4 plies, with no table and no iterative deepening: simple, deterministic for a given seed, and fast enough to play hundreds of thousands of games. The cards are searched in the first <code>card_plies</code> plies only (the whole depth in the campaign: the search sees the opponent's answer to a card), the slides below. The children of a node of depth 2 or more are sorted by static value. A finished game is worth its score difference plus 200 points for the winner: a short win is preferred to a big lost score.</p>
+<p>The <strong>first</strong> iteration here: the tree is empty, the AI takes “no card”. This node is new: the tree knows nothing of what follows, so the rest of the turn is drawn at random, the slide d8-e7. The game is finished at random from there, and Black wins it. “No card”, “from d8” and “to e7” each get 1 visit and 1 win.</p>
+<p>One random game proves nothing. Thousands of them, always more often through the choices that win, do.</p>
 </div>
-{code(D, 'AI::value', c_value)}
+
+<h3 id="s3-steps"><span class="num">3.2</span>An action is decided in steps</h3>
 <div class="col">
-<p>At the root, every action is searched with a window that keeps the ties, and one of the best is drawn with the game's seed: two games of the same opening do not always repeat each other.</p>
+<p>59 212 separate actions for Meteors would be 59 212 nodes, each visited at most once. So an action is cut into small decisions, and each decision is a node of the tree: <strong>which card, which squares, from where, to where</strong>. Here is the tree of the example after 20 000 iterations, with the visits of each node:</p>
 </div>
-{code(D, 'AI::search', c_search)}
-<h3 id="s3-hidden"><span class="num">3.3</span>Hidden hands</h3>
+<div class="diagram wide" id="d-tree"></div>
 <div class="col">
-<p>The decks are built without seeing the opponent's; a card is revealed when it is played. With <code>--hidden 1</code>, each side searches a copy of the state where the opponent's hand is “blind”: there the opponent plays no card, its Blindages and its permanent objectives are unknown (no points for them in the search, and Sabotage cannot aim at them). The action chosen is then played in the real game, where a counter may meet a Blindage and fail. Without it, a side never plays a counter into a Blindage, and Blindage is never triggered: the phases about counters and Blindages (b3, c, d) are played with hidden hands.</p>
+<p>Two things are gained. Every game that starts from e4 teaches something about e4, whatever the arrival. And at the first step, Meteors is <strong>one</strong> choice against Cage, not 59 212 against 40: a card with many actions does not weigh more than another.</p>
+<p>The move played is read at the end: at each step, the most visited node. Cage, on a5, from e4, to f4.</p>
 </div>
-{code(D, 'AI::choose', c_choose)}
+
+<h3 id="s3-widget"><span class="num">3.3</span>How the visits are shared</h3>
+<div class="col">
+<p>Move the slider: it shows the first step (which card?) of the real search, after so many iterations.</p>
+</div>
+<div class="widget" id="w-search">
+  <div class="widget-head">
+    <div class="widget-title">After <span id="ws-n"></span> iterations</div>
+    <div class="controls">
+      <button id="ws-prev" type="button">◀ back</button>
+      <input id="ws-i" type="range" min="0" max="{len(SEARCH) - 1}" step="1" value="{len(SEARCH) - 1}" aria-label="iterations">
+      <button id="ws-next" type="button">next ▶</button>
+    </div>
+  </div>
+  <div style="overflow-x:auto"><svg id="ws-svg" width="860" height="230" viewBox="0 0 860 230" role="img" aria-label="visits and scores of each choice"></svg></div>
+  <div class="log" id="ws-out"></div>
+</div>
+<div class="col">
+<p>At each iteration the AI goes to the choice with the highest <strong>score</strong>, the sum of two terms:</p>
+</div>
+<div class="formula">score = Q + 0.7 × p × √(N + 1) / (1 + n)
+
+Q : the share of games won through this choice
+p : the share of the search it is given at the start (no card 0.85, each card 0.05)
+n : its visits        N : the visits of all the choices</div>
+<div class="col">
+<ul>
+<li><strong>Q</strong> pulls towards what has won so far.</li>
+<li>The <strong>second term</strong> pulls towards what is little known. It grows while the others are visited, and falls each time the choice is.</li>
+</ul>
+<p>This is what happens to Cage. Its first games are lost: at 5 000 iterations it has 5 visits and wins 20 %. But its second term keeps growing, so it is tried again from time to time. Shortly before 6 000 its new games are won: it passes in front and takes all the visits. White's answers are then searched too, and Q comes down from 75 % to 66 %. It is still better than playing no card (64 %).</p>
+<p>With 10 000 iterations the AI would have played d8-e7 and missed Cage. A card needs time to show what it is worth.</p>
+</div>
+{c_puct}
 </section>
 
 <section id="s4">
-<h2><span class="num">4</span>When to play a card</h2>
+<h2><span class="num">4</span>The four settings of the search</h2>
+<h3 id="s4-share"><span class="num">4.1</span>The share of the cards: now or later?</h3>
 <div class="col">
-<p>The rules let a card be played at any turn; choosing the moment is the player's skill. The price of a card should be its value <em>played at a good moment</em>. An AI of 3 plies does not see the end of the game: it plays a card as soon as the card brings more, within its horizon, than keeping it. Two settings of the AI, never of the rules, shape that choice.</p>
+<p>In the example, <em>p</em> was 0.85 for “no card” and 0.05 for each card. Where does it come from? If 3 cards must be played during the 22 turns that are left, about 3 turns in 23 are the turn of a card. So the cards together get:</p>
 </div>
-{code(D, 'Rules', c_rules)}
-<h3 id="s4-threshold"><span class="num">4.1</span>The threshold</h3>
-<div class="col">
-<p>The AI plays cards only when at most <code>threshold</code> squares are free. Phases a to b3 used 28, the middle of the game. Against an empty hand, allowing a card earlier can only help a perfect player (it can still wait), so a gain that falls when the threshold rises is a mistake of the AI's timing, not a property of the card. Measured (300 openings, depth 3): Cage gains +5.4 allowed at 56 free squares; Pont, Puits, Saut libre, Abnégation and Roi lose, spent at once. And 28 undervalues the cards of the opening: Sillage +0.43 at 28, +0.99 at 40. The default is now 64: the AI may play from the first move, and its timing is set per card by the reserve.</p>
-</div>
-<h3 id="s4-reserve"><span class="num">4.2</span>The reserve and the timing profiles</h3>
-<div class="col">
-<p>A card still in hand is worth <code>reserve</code> points to the AI (0.5 by default). With 0, any small gain plays the card; with 1, it waits for an action worth a point more than the ordinary move. The best value differs from card to card (500 openings, depth 3):</p>
-</div>
-<div class="tbl wide"><table>
-<thead><tr><th>Card</th><th class="num-r">reserve 0</th><th class="num-r">0.5</th><th class="num-r">1</th></tr></thead>
-<tbody>
-<tr><td>Météores</td><td class="num-r"><strong>+4.01</strong></td><td class="num-r">+3.58</td><td class="num-r">+3.32</td></tr>
-<tr><td>Percée</td><td class="num-r">+2.78</td><td class="num-r">+3.50</td><td class="num-r"><strong>+3.62</strong></td></tr>
-<tr><td>Sillage</td><td class="num-r"><strong>+0.46</strong></td><td class="num-r">+0.39</td><td class="num-r">+0.39</td></tr>
-</tbody></table></div>
-<div class="col">
-<p>A constant value does not tell the AI that a card kept for the end must not be kept forever: a card left in hand at the end is lost. A <strong>timing profile</strong> makes the value of a card in hand fall as the board fills: max(0, r0 + slope × (free − 20) / 36) points, free being the free squares (56 at the deal, about 20 in the middle game, 0 at the end). With a slope, the card is precious early and cheap late, so the AI keeps it for the right action and spends it before the end.</p>
-</div>
-<div class="widget" id="w-prof">
+<div class="formula">share of the cards = number of cards / (turns left + 1),    between 0.15 and 0.5
+turns left         = (free squares − 8) / 2</div>
+<div class="widget" id="w-share">
   <div class="widget-head">
-    <div class="widget-title">The value of a card in hand during the game</div>
+    <div class="widget-title">The share of the search given to the cards</div>
     <div class="controls">
-      <label for="pf-r">r0 <input id="pf-r" type="range" min="0" max="2" step="0.25" value="0.5"> <span id="pf-rv"></span></label>
-      <label for="pf-s">slope <input id="pf-s" type="range" min="0" max="10" step="0.5" value="5"> <span id="pf-sv"></span></label>
+      <label for="wh-c">playable cards <input id="wh-c" type="range" min="1" max="5" step="1" value="3"> <span id="wh-cv"></span></label>
+      <label for="wh-f">free squares <input id="wh-f" type="range" min="6" max="56" step="1" value="52"> <span id="wh-fv"></span></label>
     </div>
   </div>
-  <div style="overflow-x:auto"><svg id="pf-svg" width="760" height="250" viewBox="0 0 760 250" role="img" aria-label="value of a card in hand against the free squares"></svg></div>
-  <div class="readout" id="pf-out"></div>
+  <div style="overflow-x:auto"><svg id="wh-svg" width="860" height="70" viewBox="0 0 860 70" role="img" aria-label="share of the cards"></svg></div>
+  <div class="readout" id="wh-out"></div>
 </div>
 <div class="col">
-<p>In grey, the six profiles of phase tp: (r0, slope) = (0, 0), (0.5, 0), (1, 0), (0.5, 2.5), (0.5, 5), (0.5, 10). Measured with cards allowed from the first move (200 openings, depth 3):</p>
+<p>In the example: 52 free squares, 22 turns left, 3 / 23 = 0.13, below the minimum. So 0.15, that is 0.05 for each of the three cards.</p>
+<p><strong>It is the setting that counts.</strong> The previous version gave half of its search to the cards at every turn. “No card” was then studied too little, looked worse than it is, and the cards were spent too early: at the 9th half-move (median) instead of the 18th. Matches between the two versions, 1 000 games each, 20 000 iterations a move, the same hands on both sides:</p>
 </div>
 <div class="tbl wide"><table>
-<thead><tr><th>Card</th><th class="num-r">0.5 : 0</th><th class="num-r">0.5 : 2.5</th><th class="num-r">0.5 : 5</th></tr></thead>
+<thead><tr><th>Smallest share of the cards</th><th class="num-r">0.05</th><th class="num-r">0.15</th><th class="num-r">0.3</th><th class="num-r">0.5</th></tr></thead>
 <tbody>
-<tr><td>Pont</td><td class="num-r">+1.36</td><td class="num-r">+1.97</td><td class="num-r"><strong>+3.06</strong></td></tr>
-<tr><td>Puits</td><td class="num-r">+1.54</td><td class="num-r">+1.71</td><td class="num-r"><strong>+2.23</strong></td></tr>
-<tr><td>Saut libre</td><td class="num-r">+2.73</td><td class="num-r">+3.83</td><td class="num-r"><strong>+3.92</strong></td></tr>
+<tr><td>score against the previous version</td><td class="num-r">66.3 %</td><td class="num-r"><strong>66.8 %</strong></td><td class="num-r">62.7 %</td><td class="num-r">49.5 %</td></tr>
 </tbody></table></div>
 <div class="col">
-<p>A profile is a setting of the AI for one card (<code>--profile c:r0:slope</code>); the opponent's hidden cards count the common reserve. The counters, Jokers and Blindages are not timed (their moment is the opponent's card), nor the permanent objectives (never in hand).</p>
+<p>66.8 % ± 2.7 is worth +121 Elo. Between 0.05 and 0.15 there is no measurable difference (51.7 % ± 2.7 when they meet); 0.15 was kept.</p>
 </div>
+{c_priors}
+
+<h3 id="s4-ucb"><span class="num">4.2</span>The squares of an effect: no opinion</h3>
+<div class="col">
+<p>Meteors closes two squares among 52. Which ones? The AI must have no opinion, since the card is what we measure. But trying 52 squares at every node would waste the search. So the number of squares it works with grows slowly with the visits <em>n</em> of the node:</p>
+</div>
+<div class="tbl"><table>
+<thead><tr><th>Visits of the node</th><th class="num-r">0</th><th class="num-r">24</th><th class="num-r">99</th><th class="num-r">399</th></tr></thead>
+<tbody><tr><td>squares in play, 2 × √(n + 1)</td><td class="num-r">2</td><td class="num-r">10</td><td class="num-r">20</td><td class="num-r">40</td></tr></tbody></table></div>
+<div class="col">
+<p>New squares are drawn at random. Among those already tried, the AI takes the highest <strong>Q + 0.7 × √(ln N / n)</strong>. For a node with 399 visits: a square that wins 55 % in 40 visits scores 0.55 + 0.27 = 0.82; another that wins 45 % in 6 visits scores 0.45 + 0.70 = 1.15. The second one is visited again: we hardly know it.</p>
+</div>
+<details><summary>The code: Search::by_ucb</summary>
+{c_ucb}
+</details>
+
+<h3 id="s4-guide"><span class="num">4.3</span>The slides: a small guide</h3>
+<div class="col">
+<p>Slides are different: slides drawn blindly would make games that look nothing like Yolah. So each slide a → b gets a <strong>mark</strong>, the sum of ten simple counts, each multiplied by a weight. Here is the best slide of a real position, d5-d7:</p>
+</div>
+<div class="twocol wide with-board">
+<div class="diagram" id="d-guide"></div>
+<div class="tbl"><table>
+<thead><tr><th>Black slides d5-d7</th><th class="num-r">count</th><th class="num-r">weight</th><th class="num-r">adds</th></tr></thead>
+<tbody>
+<tr><td>slides possible from d7</td><td class="num-r">8</td><td class="num-r">0.175</td><td class="num-r">+1.40</td></tr>
+<tr><td>slides possible from d5, given up</td><td class="num-r">6</td><td class="num-r">−0.284</td><td class="num-r">−1.71</td></tr>
+<tr><td>free neighbours of d7</td><td class="num-r">6</td><td class="num-r">0.420</td><td class="num-r">+2.52</td></tr>
+<tr><td>free neighbours of d5, given up</td><td class="num-r">2</td><td class="num-r">−0.338</td><td class="num-r">−0.68</td></tr>
+<tr><td>enemy pieces that could slide to d7</td><td class="num-r">2</td><td class="num-r">0.488</td><td class="num-r">+0.98</td></tr>
+<tr><td>enemy pieces next to d7</td><td class="num-r">1</td><td class="num-r">−0.452</td><td class="num-r">−0.45</td></tr>
+<tr><td>the same, more if nearly enclosed</td><td class="num-r">1</td><td class="num-r">0.978</td><td class="num-r">+0.98</td></tr>
+<tr><td>our other pieces next to d7</td><td class="num-r">0</td><td class="num-r">−0.675</td><td class="num-r">0</td></tr>
+<tr><td>free squares within 2 of d7</td><td class="num-r">13</td><td class="num-r">0.182</td><td class="num-r">+2.37</td></tr>
+<tr><td>enemy pieces next to d5, left</td><td class="num-r">2</td><td class="num-r">−0.493</td><td class="num-r">−0.99</td></tr>
+<tr><td><strong>mark</strong></td><td></td><td></td><td class="num-r"><strong>+4.42</strong></td></tr>
+</tbody></table></div>
+</div>
+<div class="col">
+<p>The chance of a slide is e<sup>mark</sup> divided by the sum of e<sup>mark</sup> over all the slides. Here d5-d7 has 25 %. The last of the 35 slides, g4-g1, has a mark of −2.73 and a chance of 0.02 %.</p>
+<p>The weights were not chosen by hand. The alpha-beta with the NNUE network played 160 games without cards, and the weights were fitted so that the slide it played in each of 6 103 positions gets the largest chance (<code>doc/final_deck_guide.py</code>). There are four sets of weights, for four phases of the game. The guide says nothing about the cards: they were not in those games.</p>
+<p>The same chances are used as <em>p</em> in the tree, for the steps “from” and “to”.</p>
+</div>
+
+<h3 id="s4-playout"><span class="num">4.4</span>The end of the game, at random</h3>
+<div class="col">
+<p>Each iteration finishes a whole game, cards included. When does a card fall in it? With 9 turns left and one card, the chance is 1/10 at this turn, then 1/9, then 1/8… The card falls at each turn with the same chance, and stays in the hand one time in ten.</p>
+<p>A counter does not wait: when it has a target, it is played one time out of two.</p>
+</div>
+{c_card}
+{c_playout}
+<div class="note"><strong>Why no network here?</strong> The network of Yolah has never seen a card. For it, a hand of five cards is worth an empty hand. Finishing the games lets the cards speak for themselves: a card is worth what the games won with it are worth.</div>
+
+<h3 id="s4-code"><span class="num">4.5</span>The whole iteration</h3>
+<div class="col">
+<p>With the four settings in place, this is the iteration of section 3.1. The part left out (<code>...</code>) chooses <code>q</code> at the steps 1 to 4: with the guide for a slide (4.3), without an opinion for a square (4.2), at random once a node has been added.</p>
+</div>
+{c_iter}
 </section>
 
 <section id="s5">
-<h2><span class="num">5</span>Measuring a card</h2>
+<h2><span class="num">5</span>From 200 000 results to a price</h2>
+<h3 id="s5-model"><span class="num">5.1</span>The strength of a hand</h3>
 <div class="col">
-<p><code>duel</code> plays hand a against hand b on n openings, both colours, in parallel (OpenMP, one game per thread). <code>solo</code> is a duel of each card against the empty hand. Besides the gain and the wins, it counts how often the card was played (<em>jouée</em>; a permanent objective: reached). With <code>--dump</code>, each opening's result is written, “seed gain win played”: two runs with the same seed can then be compared opening by opening, which removes the variance of the openings.</p>
+<p>Each card <em>c</em> has a strength, a number of Elo points, that we are looking for. The strength of a hand is the <strong>sum</strong> of its cards. The difference between the two hands gives the chance to win:</p>
 </div>
-{code(D, 'duel', c_duel)}
+<div class="formula">chance of A = 1 / (1 + 10^(−(strength of A − strength of B) / 400))</div>
 <div class="col">
-<p>The 95 % interval is 1.96 standard deviations of the mean. At 1000 openings, the gain of a card is known to about ± 0.1 to 0.2 point, its wins to ± 0.5 to 1.5 %. A paired difference (the same openings) is tighter still, since most of the variance comes from the opening. Depth 4 is the reference (about 30 to 60 minutes per card for 1000 openings on 8 cores, 4 to 8 at depth 3): depth 3 can be off by half a point (Saut libre +4.34 at depth 3, +3.76 at depth 4).</p>
+<p>An example with four strengths of the first campaign: Quadrants for the opponent (Cadrans), 5 turns, +479; Free jump +371; Blast (Explosion) +352; Embargo, 6 turns, −18.</p>
 </div>
-{code(D, 'play_game', c_game)}
+<div class="tbl wide"><table>
+<thead><tr><th>Hand A</th><th>Hand B</th><th class="num-r">Difference</th><th class="num-r">Chance of A</th></tr></thead>
+<tbody>
+<tr><td>Free jump, Embargo (353)</td><td>nothing (0)</td><td class="num-r">+353</td><td class="num-r">88 %</td></tr>
+<tr><td>Free jump, Embargo (353)</td><td>Blast (352)</td><td class="num-r">+1</td><td class="num-r">50 %</td></tr>
+<tr><td>Free jump, Embargo (353)</td><td>Quadrants (479)</td><td class="num-r">−126</td><td class="num-r">33 %</td></tr>
+</tbody></table></div>
+<h3 id="s5-fit"><span class="num">5.2</span>Finding the strengths</h3>
+<div class="col">
+<p>In reality we know the results, not the strengths. The calculation goes the other way: start with every strength at 0, predict each game, look at the errors, correct the strengths, and start again until nothing moves. A card whose hands win more than predicted goes up. Since the other cards of both hands are in the sum, a weak card does not become strong by being drawn beside a strong one.</p>
+</div>
+<div class="col">
+<p>An example with three made-up cards of strengths 200, 100 and 0. 40 000 results are drawn with these strengths, and the calculation sees only the results:</p>
+</div>
+<div class="tbl wide"><table>
+<thead><tr><th></th><th class="num-r">Card 1</th><th class="num-r">Card 2</th><th class="num-r">Card 3</th></tr></thead>
+<tbody>
+<tr><td>start</td><td class="num-r">0</td><td class="num-r">0</td><td class="num-r">0</td></tr>
+<tr><td>after 1 round</td><td class="num-r">+175</td><td class="num-r">+88</td><td class="num-r">+4</td></tr>
+<tr><td>after 2 rounds</td><td class="num-r">+199</td><td class="num-r">+103</td><td class="num-r">+5</td></tr>
+<tr><td>after 3 rounds</td><td class="num-r">+200 ± 6</td><td class="num-r">+104 ± 5</td><td class="num-r">+5 ± 5</td></tr>
+<tr><td><strong>the true strengths</strong></td><td class="num-r"><strong>+200</strong></td><td class="num-r"><strong>+100</strong></td><td class="num-r"><strong>0</strong></td></tr>
+</tbody></table></div>
+{c_fit}
+<div class="col">
+<ul>
+<li><code>X</code> has one line per game and one column per card: +1 if Black holds it, −1 if White does, and a column of 1 for Black's advantage.</li>
+<li><code>y</code> is the result: 1, 0.5 or 0. <code>p</code> is the prediction, and <code>y - p</code> the error.</li>
+<li><code>w</code> holds the strengths; <code>w += d</code> corrects them.</li>
+<li>The rest of the function gives the interval (± 6). The two games of a pair of hands are counted together there, since they share their opening.</li>
+</ul>
+</div>
+<h3 id="s5-price"><span class="num">5.3</span>The price</h3>
+<div class="col">
+<p>1 point for 20 Elo, and at least 1. Free jump: 371 / 20 = 18.6, so 19 points. Embargo: 1.</p>
+<p>Is a price that adds up fair? Two checks on the first campaign say so. The sum of the strengths predicts the score within 0.3 % when one hand has more cards than the other. And hands of equal sums score between 49 and 51 %, whatever their number of cards (13 800 games). So two equal budgets are an equal game.</p>
+</div>
+<div class="note"><strong>These strengths are provisional.</strong> The first campaign (<code>decks</code>) was played by the previous version of the AI, which spends its cards too early, and with a fault, now corrected, in some movement cards under Quadrants. The second one (<code>decks2</code>) plays the same hands with the AI of this page. Its results will replace the figures of this section.</div>
 </section>
 
 <section id="s6">
-<h2><span class="num">6</span>The campaign on the cluster</h2>
-<div class="col">
-<p>Each phase is a list of tasks (<code>cluster/manifests/&lt;phase&gt;.tsv</code>, written by <code>plan.py</code>), submitted as a SLURM array by <code>run.sh</code>. A task compiles the prototype for its node, runs one command on 8 cores and writes its output, ending with <code>STATUS=OK</code>, and the result of each opening.</p>
-</div>
-{code('tmp/deck/cluster/run.sh', 'a task', c_worker, 'bash')}
+<h2><span class="num">6</span>The campaigns</h2>
 <div class="tbl wide"><table>
-<thead><tr><th>Phase</th><th>What</th><th>Settings</th></tr></thead>
+<thead><tr><th>Phase</th><th>Question</th><th>Games</th></tr></thead>
 <tbody>
-<tr><td>a</td><td>each card alone against the empty hand (not the Blindages)</td><td>depths 3 and 4, 1000 openings, threshold 28</td></tr>
-<tr><td>ar</td><td>the same with a reserve of 0 and of 1</td><td>depth 3</td></tr>
-<tr><td><strong>tp</strong></td><td>each card kept in hand with the six timing profiles</td><td>cards from the first move, depth 3, 200 openings (seed 101)</td></tr>
-<tr><td><strong>tpb</strong></td><td>the profile chosen for each card in tp</td><td>depth 4, 500 other openings (seed 5001)</td></tr>
-<tr><td>b, b2</td><td>the counters and Jokers against 6 big cards; each counter by category against its category</td><td>depth 3</td></tr>
-<tr><td>b3</td><td>a card with and without its Blindage against the counter of its category</td><td>hidden hands</td></tr>
-<tr><td>c</td><td>pairs (interactions); small cards against a big one at equal price</td><td>hidden hands</td></tr>
-<tr><td>d</td><td>tournaments of 12 decks at budgets 4, 8 and 12</td><td>hidden hands</td></tr>
+<tr><td><code>decks</code></td><td>the strength of each card, with the previous AI (<code>mctsgemini</code>)</td><td>200 000</td></tr>
+<tr><td><code>ai2</code></td><td>is the corrected AI (<code>mctsgemini2</code>) stronger, and with which share? (section 4.1)</td><td>6 matches of 1 000</td></tr>
+<tr><td><strong><code>decks2</code></strong></td><td>the strength of each card, with the corrected AI. The same openings and hands as <code>decks</code>, without the two Kings (Roi) 78 and 79, removed from the game</td><td>200 000</td></tr>
 </tbody></table></div>
-<h3 id="s6-choice"><span class="num">6.1</span>Choosing a profile without inflating the gain</h3>
+{block('on the cluster, in tmp/deck', """
+python3 cluster/plan.py decks2                             # writes the list of the 40 tasks (9 to 15 hours each)
+bash cluster/run.sh submit decks2                          # sends them
+bash cluster/run.sh status decks2                          # done, running, waiting
+bash cluster/run.sh resubmit decks2                        # those that were lost
+python3 cluster/strength.py decks2 > cluster/strength2.md  # the strength and the price of each card
+""", 'bash')}
+{block('on one computer, in tmp/deck', """
+./build.sh
+./deck list                                                # the cards and their numbers
+./deck match --ai-a "mctsgemini2,it=2000" --ai-b "mctsgemini,it=2000" --hands "11,29;10,44" --n 4
+./deck selftest                                            # the checks of the prototype
+""", 'bash')}
+<details><summary>Before this AI: the alpha-beta, and why it was left</summary>
 <div class="col">
-<p>Picking the best of six measures and reporting its value overestimates it: the winner is partly the luckiest (the winner's curse). So the choice and the measure are split. In tp, the six profiles of a card are played on the same 200 openings; the one with the best wins replaces the common one (0.5, 0) only if their paired difference, opening by opening, is significant. Then tpb measures the chosen profile at depth 4 on 500 other openings: that gain sets the price.</p>
+<p>The first AI of the prototype was an alpha-beta of 3 or 4 half-moves with the NNUE network, and each card was measured alone against an empty hand (phases <code>a</code> to <code>tpb</code>). It had three faults for this work:</p>
+<ul>
+<li>it needed a value for a card still in hand, set by us: this is an opinion on the cards, and it decided when they were played;</li>
+<li>it kept only the 8 or 10 best actions of a card, sorted by a network that does not know the cards;</li>
+<li>a card alone against nothing says little of a hand: counters answer cards, and cards help each other.</li>
+</ul>
+<p>Its options, its phases and its results are still described in <code>tmp/deck/README.md</code>, with the phases <code>pilot</code>, <code>m</code>, <code>m2</code> and <code>ai</code> that led to the present AI.</p>
 </div>
-{code('tmp/deck/cluster/plan.py', 'the profiles', c_profiles, 'python')}
-{code('tmp/deck/cluster/plan.py', 'chosen_profiles', c_chosen, 'python')}
-{code('tmp/deck/cluster/plan.py', 'gains', c_gains, 'python')}
-<h3 id="s6-prices"><span class="num">6.2</span>From gains to prices</h3>
-<div class="col">
-<p>The first prices (<code>plan.py prices</code>): twice the gain at depth 4, rounded, at least 1. A counter is worth what it gains against the cards it answers (phases b and b2), halved: it is worth something only against a deck with big cards. A Blindage: a quarter of what it saves against the counter (an eighth for one category). Phase a gave gains from −0.3 to +5.3 points; a third of the cards gain less than 0.4 point. Those are to be reworked (their effect, or the points they give), not dropped: a card can be weak alone and strong in a deck.</p>
-</div>
+</details>
 </section>
 
 <section id="s7">
-<h2><span class="num">7</span>Using it</h2>
-<div class="col">
-<p>Locally, in <code>tmp/deck</code> (<code>sh build.sh</code> builds <code>./deck</code>); keep runs short, the cluster is for the campaign:</p>
-</div>
-<script type="text/x-code" data-lang="bash" data-title="tmp/deck · a few commands">
-./deck list                                            # the cards and their numbers
-./deck game --black 10,48 --white 15 --seed 5          # one game, move by move
-./deck solo --cards 7,15 --n 100 --eval nnue           # each card against the empty hand
-./deck solo --cards 15 --n 100 --eval nnue --profile 15:0.5:5 --dump pont.tsv
-./deck duel --a 1,10 --b 28,103 --n 100 --hidden 1     # a hand against another
-./deck tournament --decks "A:1,2,3;B:4,5,6;C:7,8,9" --n 50
-./deck check --n 3000                                  # random games: the rules keep the invariants
-</script>
-<script type="text/x-code" data-lang="bash" data-title="on the cluster, in tmp/deck">
-bash cluster/run.sh submit tp                          # 498 tasks
-bash cluster/run.sh status tp
-python3 cluster/plan.py tpb && bash cluster/run.sh submit tpb
-python3 cluster/bilan.py > cluster/bilan.md            # the tables
-python3 cluster/plan.py prices                         # the prices
-</script>
-<div class="tbl wide"><table>
-<thead><tr><th>Option</th><th>Meaning</th></tr></thead>
-<tbody>
-<tr><td><code>--n</code>, <code>--seed</code>, <code>--opening</code></td><td>openings (each played with both colours), the first seed, random plies before the deal (4)</td></tr>
-<tr><td><code>--depth</code>, <code>--card-plies</code></td><td>plies of search (3); plies where cards are searched (2; 3 in the campaign)</td></tr>
-<tr><td><code>--eval nnue</code>, <code>--net</code></td><td>the network of dev as the position's value (else the heuristic); its file</td></tr>
-<tr><td><code>--threshold</code>, <code>--reserve</code>, <code>--profile</code></td><td>the AI's timing: free squares at most to play a card (64), value of a card in hand (0.5), per-card profiles</td></tr>
-<tr><td><code>--bonus</code>, <code>--hidden</code></td><td>points of an objective (2); hands hidden from the opponent's search</td></tr>
-<tr><td><code>--threads</code>, <code>--dump</code></td><td>games in parallel (8); the file of the result of each opening</td></tr>
-</tbody></table></div>
-<h3 id="s7-limits"><span class="num">7.1</span>What the measure does not say</h3>
+<h2><span class="num">7</span>What the measure does not say</h2>
 <div class="col">
 <ul>
-<li><strong>The AI's skill, not the card's.</strong> A 3-ply AI built for games without cards may miss a card's best use, or its timing. A low gain is first a question: is it the card, or the AI? The profiles answer part of it; looking at games (<code>game</code>) the rest.</li>
-<li><strong>Alone, not in a deck.</strong> The gain is against an empty hand. Cards combine (a hole made by one is used by another), and counters are worth something only against cards. The pairs (phase c) and tournaments (phase d) measure that, at a much higher cost.</li>
-<li><strong>Open hands.</strong> Without <code>--hidden 1</code>, each side sees the other's hand; the counters and Blindages are measured with hidden hands.</li>
-<li><strong>Depth.</strong> Depth 4 is the reference; deeper AIs would value the cards of the end of the game differently.</li>
+<li><strong>It is the strength of a card played by this AI.</strong> A better player could make more of a card, or answer it better.</li>
+<li><strong>The hands are visible.</strong> A card that lives by surprise is not measured as such.</li>
+<li><strong>The hands are random.</strong> A counter is worth what it brings against an average hand. In a real draft, the player who sees the opponent's cards can buy the right counter.</li>
+<li><strong>Two families are not explored in full.</strong> Abnegation (Abnégation) and Forbidden zone (Zone interdite) are only offered the squares that a count of moves finds best.</li>
+<li><strong>A rare fault remains.</strong> At the end of a game, Forbidden zone may be said playable although no action is left: the AI then loses the iteration.</li>
 </ul>
 </div>
-</section>
-
-<section id="s8">
-<h2><span class="num">8</span>Checks</h2>
+<h3 id="s7-checks"><span class="num">7.1</span>Checks</h3>
 <div class="col">
 <ul>
-<li><code>./deck check --n 3000</code>: random games with random hands of 4 cards, every action of every card: 4 pieces a side, disjoint bitboards, an end within 300 actions (170 347 actions, at most 79 per game).</li>
-<li>AddressSanitizer and UndefinedBehaviorSanitizer on <code>check</code>: they found the overflow of the engine's move list when a card is played early (75 moves at most), now avoided by the mobility (section 3.1).</li>
-<li>The changes that should not move the measures are checked on a known result: Bélier +0.62, played 42.5 %, before and after the optional pass and the hidden permanent objectives.</li>
-<li><code>test/final_deck_check.sh</code>: the commented copy <code>doc/final_deck.cpp</code> is the same code as the prototype (the two files without comments), and the two programs give the same output on random games, games, solos and duels, with both evaluations, hidden hands and profiles.</li>
+<li><code>bash test/final_deck_mcts_check.sh</code>: the commented code of this page and the prototype, in one program, on games with random hands. The same actions, the same playable cards, the same move chosen, the same next random number, the same whole games.</li>
+<li><code>bash test/final_deck_mcts_check.sh exemple</code>: the search of section 3, with the numbers of the slider.</li>
+<li><code>bash test/final_deck_measure_check.sh</code>: the commented games, strengths and guide against the prototype. The same games line for line, the same tables, the same weights.</li>
+<li><code>python3 doc/build_deck_doc.py</code> builds this page, and stops if an extract is no longer the code of <code>doc/final_deck_mcts.cpp</code> or <code>doc/final_deck_strength.py</code>.</li>
 </ul>
 </div>
 </section>
 <footer class="col" style="margin-top:56px; padding-top:14px; border-top:1px solid var(--rule); font-family:var(--font-display); font-size:13px; color:var(--ink-3)">
-Repository state: December 2026, the deck builder prototype and its calibration campaign (phases a to b3 done, tp and tpb prepared).
+Repository state: 27 December 2026. Times measured on one thread of an Apple laptop.
 </footer>
 </main>
 </div>'''
 
-diagrams = r'''
-/* 3.1 the static value */
-(function () {
+diagrams = 'const SEARCH = ' + json.dumps(SEARCH) + ';\n' + r'''
+/* a board: rows from 8 to 1; marks: {square: colour}; arrow: [from, to] */
+function board(id, rows, marks, arrow, label) {
+  const C = 34, X = 22, Y = 6;
   let s = "";
-  const parts = [["position", ["network × 4 pts", "or heuristic"], "k-b"], ["score", ["1000 per point"], ""],
-                 ["reserve", ["cards in hand", "hand_value"], "k-acc"], ["progress", ["objectives", "Roi"], "k-w"]];
-  parts.forEach(([t, sub, k], i) => {
-    const x = 10 + i * 175;
-    s += B(x, 20, 150, 56, t, sub, k);
-    if (i < 3) s += T(x + 157, 54, "+", "dg-t");
-  });
-  s += T(10, 104, "each term for s minus the same for the opponent; with --eval nnue the position is the dev player's network", "dg-lbl");
-  svg("d-stat", 720, 116, s, "the static value");
+  const at = q => [X + (q.charCodeAt(0) - 97) * C + C / 2, Y + (8 - Number(q[1])) * C + C / 2];
+  rows.forEach((row, r) => [...row].forEach((c, f) => {
+    const x = X + f * C, y = Y + r * C, q = "abcdefgh"[f] + (8 - r);
+    s += `<rect x="${x}" y="${y}" width="${C}" height="${C}" style="fill:${c === "#" ? "var(--hole)" : (marks || {})[q] || "var(--paper)"};stroke:var(--rule)"/>`;
+    if (c === "B" || c === "W")
+      s += `<circle cx="${x + C / 2}" cy="${y + C / 2}" r="11" style="fill:${c === "B" ? "#1b1f26" : "#ffffff"};stroke:${c === "B" ? "#8b94a3" : "#1b1f26"};stroke-width:1.5"/>`;
+  }));
+  for (let i = 0; i < 8; i++) {
+    s += T(X - 9, Y + i * C + C / 2 + 4, String(8 - i), "dg-lbl", "middle") + T(X + i * C + C / 2, Y + 8 * C + 15, "abcdefgh"[i], "dg-lbl", "middle");
+  }
+  if (arrow) { const [x1, y1] = at(arrow[0]), [x2, y2] = at(arrow[1]); s += `<path class="dg-a acc" style="stroke-width:2.6" d="M${x1},${y1} L${x2},${y2}"/>`; }
+  svg(id, X + 8 * C + 6, Y + 8 * C + 22, s, label);
+}
+board("d-board", ["#..B...#", "........", "........", "W..BW...", "B..WB..W", "........", "........", "#......#"],
+      {a6: "var(--accent-soft)", b6: "var(--accent-soft)", b5: "var(--accent-soft)", b4: "var(--accent-soft)"}, null,
+      "the position: in blue, the four free squares around the white piece a5, that Cage would close");
+board("d-guide", ["#......#", ".....W..", "#.W.#...", "..WB#...", "...##.B.", "..BWB..#", "..#.#...", "##...#.#"], {d7: "var(--accent-soft)"}, ["d5", "d7"],
+      "the slide d5-d7");
+
+/* 1 the path */
+(function () {
+  let s = B(10, 24, 150, 62, "two random hands", ["2 to 5 cards each"], "") + A(160, 55, 196, 55)
+        + B(196, 24, 170, 62, "the same AI, twice", ["hands exchanged"], "k-acc") + A(366, 55, 402, 55)
+        + B(402, 24, 150, 62, "200 000 results", ["win, draw, loss"], "") + A(552, 55, 588, 55)
+        + B(588, 24, 140, 62, "a strength", ["in Elo, per card"], "k-w") + A(728, 55, 764, 55)
+        + B(764, 24, 110, 62, "a price", ["1 per 20 Elo"], "k-good");
+  s += T(281, 108, "sections 2 to 4", "dg-lbl", "middle") + T(658, 108, "section 5", "dg-lbl", "middle") + T(819, 108, "section 5.3", "dg-lbl", "middle");
+  svg("d-path", 884, 118, s, "random hands, games, strengths, prices");
 })();
 
-/* 4.2 the profile widget */
+/* 3.1 one iteration */
 (function () {
-  if (!$("pf-svg")) return;
-  const PROF = [[0, 0], [0.5, 0], [1, 0], [0.5, 2.5], [0.5, 5], [0.5, 10]];
-  const v = (r, s, f) => Math.max(0, r + s * (f - 20) / 36);
-  const X0 = 50, Y0 = 210, W = 680, H = 190, VMAX = 10;
-  const px = f => X0 + W * (56 - f) / 56, py = y => Y0 - H * Math.min(y, VMAX) / VMAX;
-  function curve(r, s, style) {
-    let d = "";
-    for (let f = 56; f >= 0; f--) d += (d ? " L" : "M") + px(f).toFixed(1) + "," + py(v(r, s, f)).toFixed(1);
-    return `<path d="${d}" style="fill:none;${style}"/>`;
-  }
+  const t = [["1  go down", ["in the tree, to the", "most promising choice"], "k-acc"], ["2  add", ["the first choice that", "is not in the tree yet"], "k-acc"],
+             ["3  finish the game", ["at random, cards", "included, to its end"], "k-b"], ["4  go back up", ["a visit, and the result,", "for each node used"], "k-w"]];
+  let s = "";
+  t.forEach(([a, b, k], i) => { const x = 10 + i * 218; s += B(x, 14, 180, 74, a, b, k); if (i < 3) s += A(x + 180, 51, x + 218, 51); });
+  s += P("M754,88 L754,116 L100,116 L100,90", "dash") + T(427, 134, "20 000 times, then the most visited choice is played", "dg-lbl", "middle");
+  svg("d-iter", 854, 142, s, "the four parts of an iteration");
+})();
+
+/* 3.2 the tree */
+(function () {
+  const X = [10, 158, 306, 454, 602, 762];
+  const cols = ["", "which card?", "which piece?", "from", "to", "White's turn"];
+  let s = "";
+  cols.forEach((c, i) => { if (c) s += T(X[i] + 56, 14, c, "dg-lbl", "middle"); });
+  const N = (c, y, t, v, k) => B(X[c], y, 112, 38, t, v, k || "");
+  const L = (c, y1, y2, on) => A(X[c] + 112, y1 + 19, X[c + 1], y2 + 19, on ? "acc" : "");
+  s += L(0, 120, 30) + L(0, 120, 78) + L(0, 120, 126, 1) + L(0, 120, 174) + L(1, 126, 126, 1)
+     + L(2, 126, 54) + L(2, 126, 102, 1) + L(2, 126, 150) + L(2, 126, 198) + L(3, 102, 54) + L(3, 102, 102, 1) + L(3, 102, 150) + L(3, 102, 198)
+     + L(4, 102, 54) + L(4, 102, 102, 1) + L(4, 102, 150);
+  s += N(0, 120, "position", "20 000", "") + N(1, 30, "no card", "5 940") + N(1, 78, "Meteors", "48") + N(1, 126, "Cage", "13 987", "k-acc") + N(1, 174, "Zugzwang", "25")
+     + N(2, 126, "a5", "13 987", "k-acc") + N(3, 54, "d8", "3 365") + N(3, 102, "e4", "8 119", "k-acc") + N(3, 150, "a4", "2 230") + N(3, 198, "d5", "273")
+     + N(4, 54, "d3", "2 418") + N(4, 102, "f4", "3 456", "k-acc") + N(4, 150, "g6", "973") + N(4, 198, "…", "the others", "k-dim")
+     + N(5, 54, "Mason", "1 286") + N(5, 102, "no card", "2 157") + N(5, 150, "Tempo", "12");
+  svg("d-tree", 884, 246, s, "the tree of the example, with the visits of each node");
+})();
+
+/* 3.3 the search, step by step */
+(function () {
+  const NAMES = ["no card", "Meteors", "Cage", "Zugzwang"], PR = [0.85, 0.05, 0.05, 0.05];
+  const nf = n => String(n).replace(/\B(?=(\d{3})+$)/g, " ");
+  const SAY = {
+    1: "The first iteration: “no card”, the slide d8-e7, a game won.",
+    100: "Each card has been tried once. Meteors and Cage lost their only game.",
+    1000: "Almost everything goes to “no card”. Cage still has one visit.",
+    2000: "The second term of Cage has grown enough: it is tried a few more times.",
+    5000: "Cage wins 20 % of 5 games. It looks bad, but 5 games say little.",
+    6000: "Cage has won most of its new games: 57 % of 14.",
+    7000: "All the last iterations went to Cage: it wins 75 %.",
+    10000: "Cage wins more, but “no card” is still the most visited: the search would play d8-e7.",
+    15000: "Cage is now the most visited. White answers better, and Q comes down.",
+    20000: "The end. The four scores are close: the visits go to whichever is in front, and that brings its score down. Cage has the most visits: it is played."};
   function render() {
-    const r = parseFloat($("pf-r").value), sl = parseFloat($("pf-s").value);
-    $("pf-rv").textContent = r.toFixed(2); $("pf-sv").textContent = sl.toFixed(1);
-    let g = "";
-    for (let y = 0; y <= VMAX; y += 2) {
-      g += `<line x1="${X0}" y1="${py(y)}" x2="${X0 + W}" y2="${py(y)}" style="stroke:var(--rule)"/>`;
-      g += `<text x="${X0 - 8}" y="${py(y) + 4}" text-anchor="end" style="font-family:var(--font-display);font-size:11px;fill:var(--ink-3)">${y}</text>`;
-    }
-    for (let f = 56; f >= 0; f -= 8)
-      g += `<text x="${px(f)}" y="${Y0 + 16}" text-anchor="middle" style="font-family:var(--font-display);font-size:11px;fill:var(--ink-3)">${f}</text>`;
-    g += `<text x="${X0 + W}" y="${Y0 + 32}" text-anchor="end" style="font-family:var(--font-display);font-size:11.5px;fill:var(--ink-2)">free squares (the game goes this way →)</text>`;
-    g += `<text x="${X0 - 40}" y="14" style="font-family:var(--font-display);font-size:11.5px;fill:var(--ink-2)">points</text>`;
-    PROF.forEach(([a, b]) => { g += curve(a, b, "stroke:var(--ink-3);stroke-width:1;stroke-dasharray:4 3;opacity:.7"); });
-    g += curve(r, sl, "stroke:var(--accent);stroke-width:2.5");
-    $("pf-svg").innerHTML = g;
-    const at = f => v(r, sl, f).toFixed(2);
-    $("pf-out").textContent =
-      `--profile c:${r}:${sl}   value in hand: ${at(56)} pt at the deal (56 free), ${at(40)} at 40, ${at(20)} at 20, ${at(10)} at 10, ${at(0)} at the end\n` +
-      (sl > 0 ? `the AI keeps the card early (it is worth ${at(56)} points in hand) and spends it more easily as the board fills` :
-                `a constant reserve: the AI plays the card whenever an action is worth ${r} point more than the best slide`);
+    const [N, play, ...c] = SEARCH[Number($("ws-i").value)];
+    $("ws-n").textContent = nf(N);
+    let s = T(10, 16, "choice", "dg-lbl") + T(100, 16, "visits", "dg-lbl") + T(480, 16, "Q", "dg-lbl", "end") + T(660, 16, "0.7 × p × √(N + 1) / (1 + n)", "dg-lbl", "end") + T(760, 16, "score", "dg-lbl", "end");
+    const most = Math.max(...c.map(x => x[0]));
+    c.forEach(([n, q], i) => {
+      const y = 34 + i * 44, w = 270 * n / N, b = 0.7 * PR[i] * Math.sqrt(N + 1) / (1 + n);
+      s += T(10, y + 17, NAMES[i], "dg-t");
+      s += `<rect x="100" y="${y}" width="${Math.max(w, n ? 1.5 : 0)}" height="24" rx="3" style="fill:${n === most ? "var(--accent)" : "var(--neutral)"}"/>`;
+      s += T(108 + w, y + 17, nf(n), "dg-s");
+      s += T(480, y + 17, n ? (q / 100).toFixed(3) : "–", "dg-m", "end") + T(660, y + 17, b.toFixed(3), "dg-m", "end") + T(760, y + 17, n ? (q / 100 + b).toFixed(3) : "–", "dg-m", "end");
+    });
+    s += T(100, 222, "if the search stopped here, it would play: " + play, "dg-t");
+    $("ws-svg").innerHTML = s;
+    $("ws-out").textContent = SAY[N] || "";
+    $("ws-prev").disabled = Number($("ws-i").value) === 0;
+    $("ws-next").disabled = Number($("ws-i").value) === SEARCH.length - 1;
   }
-  $("pf-r").addEventListener("input", render);
-  $("pf-s").addEventListener("input", render);
+  const go = d => { $("ws-i").value = String(Number($("ws-i").value) + d); render(); };
+  $("ws-i").addEventListener("input", render);
+  $("ws-prev").addEventListener("click", () => go(-1));
+  $("ws-next").addEventListener("click", () => go(1));
+  render();
+})();
+
+/* 4.1 the share of the cards */
+(function () {
+  function render() {
+    const c = Number($("wh-c").value), f = Number($("wh-f").value);
+    $("wh-cv").textContent = c; $("wh-fv").textContent = f;
+    const left = Math.max(1, Math.trunc((f - 8) / 2)), raw = c / (left + 1), part = Math.min(0.5, Math.max(0.15, raw)), W = 840, w0 = W * (1 - part);
+    let s = `<rect x="10" y="10" width="${w0}" height="34" style="fill:var(--accent-soft);stroke:var(--accent)"/>` + T(10 + w0 / 2, 32, "no card " + (1 - part).toFixed(2), "dg-t", "middle");
+    for (let i = 0; i < c; i++) s += `<rect x="${10 + w0 + i * W * part / c}" y="10" width="${W * part / c}" height="34" style="fill:var(--black-soft);stroke:var(--black-pc)"/>`;
+    s += T(850, 62, `${c} card${c > 1 ? "s" : ""}: ${part.toFixed(2)}`, "dg-s", "end");
+    $("wh-svg").innerHTML = s;
+    $("wh-out").textContent = `turns left ${left}   ${c} / ${left + 1} = ${raw.toFixed(2)}` + (raw < 0.15 ? "  → the minimum, 0.15" : raw > 0.5 ? "  → the maximum, 0.50" : "") + `   for each card: ${(part / c).toFixed(3)}`;
+  }
+  $("wh-c").addEventListener("input", render); $("wh-f").addEventListener("input", render);
   render();
 })();
 '''
-out = head + '\n' + style_end + '\n' + body + '\n' + tail_a + '\n' + diagrams + '\n' + tail_b + '\n'
+body = ''.join(x if k % 2 else re.sub(r'(?<=\d) (?=\d{3}\b|%)', '\u00a0', x)     # 20 000, 66 %: not cut at the end of a line
+               for k, x in enumerate(re.split(r'(<script.*?</script>|<svg.*?</svg>)', body, flags=re.S)))
+extra = '<style>.widget svg text { font-family: var(--font-display); } .with-board { grid-template-columns: 340px minmax(0, 1fr); } @media (max-width: 760px) { .with-board { grid-template-columns: minmax(0, 1fr); } }</style>'
+out = head + '\n' + extra + '\n' + body + '\n' + tail_a + '\n' + diagrams + '\n' + tail_b + '\n'
 open('doc/deck_ai.html', 'w').write(out)
 print(len(out))

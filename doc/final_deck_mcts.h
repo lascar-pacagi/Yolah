@@ -28,6 +28,11 @@
 //                              joueur n'en utilise que les fonctions déclarées
 //                              à la fin de ce fichier
 //
+//  Et trois autres pour la mesure de la force des cartes :
+//    doc/final_deck_games.cpp    les parties entre deux mains tirées au hasard
+//    doc/final_deck_strength.py  de leurs résultats à la force et au prix d'une carte
+//    doc/final_deck_guide.py     d'où viennent les poids du guide
+//
 //  Dans le dépôt, le même code se trouve dans tmp/deck/deck.cpp (les cartes) et
 //  tmp/deck/mcts_gemini.inc (le joueur), mêlé aux IA précédentes, aux options
 //  d'expériences et aux mains cachées, retirées ici.
