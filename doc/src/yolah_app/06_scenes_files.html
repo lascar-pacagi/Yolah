@@ -311,7 +311,7 @@ Box panel{a.w - margin - panel_w, margin, panel_w, a.h - 2 * margin};
 <li><b>Middle, the board</b> and its eight brushes (24.8).</li>
 <li><b>Right, the puzzle.</b> Its texts, then two pages, “Règles” (24.9) and “Présentation” (level, theme, holes, background, figurines). Below, the tests: “Moi contre l'IA” plays the puzzle at once, “IA contre IA” lets two AIs play it.</li>
 </ul>
-<p><b>The guide.</b> “Aide” (or F1) starts a tour of 19 steps (<code>editor_help_steps</code>). Each step lights one part of the screen and explains it on a card. For that, the scene records the box of each part while it draws it (<code>EditorState::spots</code>), so the light is always at the right place. Some steps wait for an action that the code checks, such as digging a hole.</p>
+<p><b>The guide.</b> “Aide” (or F1) starts a tour of 27 steps (<code>editor_help_steps</code>). Each step lights one part of the screen and explains it on a card. For that, the scene records the box of each part while it draws it (<code>EditorState::spots</code>), so the light is always at the right place. Eleven steps have a small exercise that the code checks (<code>editor_help_done</code>): dig a hole, choose the goal “Toutes les cibles”, put a target for Black, number two targets, crown a piece… A step can also choose the brush or the page that its lit part needs (<code>HelpStep::tool</code>, <code>HelpStep::tab</code>). The exercises change the open puzzle, so <code>editor_help_open</code> keeps a copy of it; when the guide closes on a changed puzzle, a card asks whether to keep the changes or to put the puzzle back as it was.</p>
 
 <h3><span class="n">24.8</span>The editor: painting the board</h3>
 <div class="tablewrap"><table>
