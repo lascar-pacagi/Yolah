@@ -48,10 +48,15 @@ poisoned by a batch with huge activations; its policy loss had spikes of 1.9 and
       unchanged below ~10; ResNets with the from-to head; part of the checkpoint's config,
       0 for the older ones, and of the traced .ts);
     - a z-loss, YOLAH_TF_ZLOSS × logsumexp(logits)² (1e-4): the logits do not drift;
-    - a batch whose loss is not finite or above YOLAH_TF_SPIKE (5) × its running mean is
-      skipped on every GPU, and the running statistics restored from the last finite copy
-      (taken every 200 steps, checked then too);
-    - a checkpoint is written only with finite parameters AND buffers;
+    - a batch whose loss is above YOLAH_TF_SPIKE (5) × its running mean is learnt, but the
+      running statistics are restored from the last finite copy (taken every 200 steps);
+      skipping it, as until 2026-12-28, froze the 512x30 (see the spike guard in the loop);
+    - a batch whose loss or gradient is not finite is skipped on every GPU;
+    - a checkpoint is written only with finite parameters AND buffers, and not during a crisis
+      (> 5 % of the last ~1000 steps); the one before it stays as transformer_prev.pt;
+      above 50 % the job stops;
+    - transformer.e1.pt copied to transformer_last.pt resumes at the end of epoch 1, with a
+      new optimizer and a second warmup;
     - the log line shows the largest |logit| and the largest gradient norm (before clipping)
       of the last 5000 steps.
     `repair --model X.pt`: lists what is not finite in a checkpoint, recomputes the
@@ -116,6 +121,7 @@ VALUE_FC   = 256
 SOFTCAP    = float(os.environ.get("YOLAH_TF_SOFTCAP", "30"))   # from-to logits: c·tanh(s / c) (0: none)
 ZLOSS      = float(os.environ.get("YOLAH_TF_ZLOSS", "1e-4"))   # × logsumexp(logits)², averaged
 SPIKE      = float(os.environ.get("YOLAH_TF_SPIKE", "5"))      # skip a batch above this × the running loss (0: never)
+NORM       = os.environ.get("YOLAH_TF_NORM", "bn")             # resnet_ft: bn | gn | ln (see set_norm)
 # Against memorising the games (2026-11-20: transformer val value mse 0.31 vs 0.11 in training, the
 # ResNets 0.23 / 0.22): "auto" = on for the transformer, off for the ResNets (their runs unchanged).
 def _auto(name, on, off):
@@ -201,6 +207,39 @@ class TransformerNet(nn.Module):
         pass
 
 
+class LayerNorm2d(nn.Module):
+    """The transformers' LayerNorm on a (B, C, 8, 8) map: each cell of each position is
+    normalised over its own C channels."""
+    def __init__(self, channels):
+        super().__init__()
+        self.weight, self.bias = nn.Parameter(torch.ones(channels)), nn.Parameter(torch.zeros(channels))
+
+    def forward(self, x):
+        y = nn.functional.layer_norm(x.permute(0, 2, 3, 1), self.weight.shape, self.weight, self.bias)
+        return y.permute(0, 3, 1, 2)
+
+
+def set_norm(net, norm):
+    """
+    Replaces every BatchNorm2d of a ResNet: the mean and the variance come from
+        bn    the 1024 positions of the batch in training, running averages in play (the original);
+        gn    one position: its 64 cells, 32 groups of channels;
+        ln    one cell of one position, all its channels.
+    With gn and ln a position never acts on another one, and there are no running averages:
+    neither of the 512x30's two troubles (2026-12) can happen. The value head's map has
+    a single channel, whose level over the board IS the information: no norm there (and
+    no ReLU, see heads: without a norm it could be negative everywhere, a dead head).
+    """
+    if norm not in ("bn", "gn", "ln"):
+        raise ValueError(f"unknown norm {norm}")
+    for name, m in list(net.named_children()):
+        if not isinstance(m, nn.BatchNorm2d):
+            set_norm(m, norm)
+        elif norm != "bn":
+            c = m.num_features
+            setattr(net, name, nn.Identity() if c == 1 else nn.GroupNorm(32, c) if norm == "gn" else LayerNorm2d(c))
+
+
 class ResNetFromTo(R.Net):
     """
     The ResNet 256x30 (same trunk, same value head) with the transformer's
@@ -210,16 +249,19 @@ class ResNetFromTo(R.Net):
     policy head from the effect of attention. GPU (.ts) only: the C++ CPU
     backend knows only the original head.
     """
-    def __init__(self, channels=256, nb_blocks=30, softcap=0.0):
+    def __init__(self, channels=256, nb_blocks=30, softcap=0.0, norm="bn"):
         super().__init__(channels=channels, nb_blocks=nb_blocks)
-        self.softcap = float(softcap)
-        self.config = {"arch": "resnet_ft", "channels": channels, "nb_blocks": nb_blocks, "softcap": self.softcap}
+        self.softcap, self.norm = float(softcap), norm
+        self.config = {"arch": "resnet_ft", "channels": channels, "nb_blocks": nb_blocks, "softcap": self.softcap,
+                       "norm": norm}
         del self.policy_conv, self.policy_bn, self.policy_fc
         self.pol_from = nn.Conv2d(channels, POLICY_DIM, kernel_size=1)
         self.pol_to   = nn.Conv2d(channels, POLICY_DIM, kernel_size=1)
+        set_norm(self, norm)
 
     def heads(self, x):                                    # x: (B, C, 8, 8), relu'd trunk
-        v = torch.relu(self.value_bn(self.value_conv(x))).flatten(1)
+        v = self.value_conv(x)
+        v = (torch.relu(self.value_bn(v)) if self.norm == "bn" else v).flatten(1)
         v = torch.tanh(self.value_fc2(torch.relu(self.value_fc1(v)))).squeeze(-1)
         q = self.pol_from(x).reshape(-1, POLICY_DIM, 64)   # cell i = square 63 - i (as the planes)
         k = self.pol_to(x).reshape(-1, POLICY_DIM, 64)
@@ -250,13 +292,14 @@ class ResNetFromToCont(ResNetFromTo):
     """
     IN_PLANES = 5
 
-    def __init__(self, channels=256, nb_blocks=30, head_blocks=2, softcap=0.0):
-        super().__init__(channels=channels, nb_blocks=nb_blocks, softcap=softcap)
+    def __init__(self, channels=256, nb_blocks=30, head_blocks=2, softcap=0.0, norm="bn"):
+        super().__init__(channels=channels, nb_blocks=nb_blocks, softcap=softcap, norm=norm)
         self.config = {"arch": "resnet_ft_cont", "channels": channels, "nb_blocks": nb_blocks, "head_blocks": head_blocks,
-                       "softcap": self.softcap}
+                       "softcap": self.softcap, "norm": norm}
         self.last_embed  = nn.Conv2d(1, channels, kernel_size=1, bias=False)
         self.head_blocks = nn.Sequential(*[R.ResBlock(channels) for _ in range(head_blocks)])
         self.head_bn     = nn.BatchNorm2d(channels)
+        set_norm(self, norm)
 
     def policy_trunk(self, t, plane):
         return torch.relu(self.head_bn(self.head_blocks(t + self.last_embed(plane))))
@@ -342,7 +385,7 @@ def make_net(cfg=None):
         if arch == "resnet_ft_cont":
             base["head_blocks"] = HEAD_BLOCKS
         if arch in ("resnet_ft", "resnet_ft_cont"):
-            base["softcap"] = SOFTCAP
+            base["softcap"], base["norm"] = SOFTCAP, NORM
         return classes[arch](**{**base, **cfg})
     raise ValueError(f"unknown arch {arch}")
 
@@ -351,8 +394,8 @@ def load_net(path):
     ck = torch.load(path, map_location="cpu")
     sd = ck["model"] if "model" in ck else ck
     cfg = ck.get("config") if "model" in ck else None
-    if cfg and cfg.get("arch") in ("resnet_ft", "resnet_ft_cont") and "softcap" not in cfg:
-        cfg = {**cfg, "softcap": 0.0}                      # trained before the cap: none
+    if cfg and cfg.get("arch") in ("resnet_ft", "resnet_ft_cont"):
+        cfg = {"softcap": 0.0, "norm": "bn", **cfg}        # trained before these options existed
     net = make_net(cfg)
     net.load_state_dict({(k[7:] if k.startswith("module.") else k): v for k, v in sd.items()})
     return net
@@ -572,18 +615,24 @@ def train_worker(rank, world, args):
     opt = torch.optim.AdamW([{"params": decay, "weight_decay": WEIGHT_DECAY},
                              {"params": no_decay, "weight_decay": 0.0}], lr=LR, betas=(0.9, 0.95), fused=True)
     step = 0
+    rewarm = None                                          # resumed without the optimizer's state, at this step
+    loss_mean = None                                       # running mean of the normal losses (the spike guard)
     ck_path = os.path.join(args.out, "transformer_last.pt")
     if os.path.isfile(ck_path):
         ck = torch.load(ck_path, map_location="cpu")
         net.load_state_dict(ck["model"])
-        opt.load_state_dict(ck["opt"])
         step = ck["step"]
+        if "opt" in ck:
+            opt.load_state_dict(ck["opt"])
+        else:                                              # an end-of-epoch file (weights only): a second warmup
+            rewarm = step
+        loss_mean = ck.get("loss_mean")
         if "scaler" in ck and scaler.is_enabled():
             scaler.load_state_dict(ck["scaler"])
     if rank == 0:
         print(f"dataset {n_total:,} positions, train {n_train:,}; {world} GPU(s), batch {BATCH}/GPU; "
               f"{per_epoch:,} steps/epoch, {NB_EPOCHS} epochs; params {sum(p.numel() for p in net.parameters()):,}; "
-              f"start at step {step:,}", flush=True)
+              f"start at step {step:,}{', new optimizer: warmup again' if rewarm is not None else ''}", flush=True)
 
     model = torch.compile(DDP(net, device_ids=[rank], gradient_as_bucket_view=True, static_graph=True))
 
@@ -591,10 +640,14 @@ def train_worker(rank, world, args):
         if s < WARMUP:
             return LR * (s + 1) / WARMUP
         x = (s - WARMUP) / max(1, total - WARMUP)
-        return LR * (0.01 + 0.99 * 0.5 * (1 + math.cos(math.pi * min(1.0, x))))
+        up = 1.0 if rewarm is None else min(1.0, (s - rewarm + 1) / WARMUP)
+        return up * LR * (0.01 + 0.99 * 0.5 * (1 + math.cos(math.pi * min(1.0, x))))
 
     def save(tag=None):
         if rank != 0:
+            return
+        if crisis > 0.05:                                  # the checkpoint from before the crisis stays
+            print(f"step {step:,}: {crisis:.0%} of the recent steps in crisis, checkpoint NOT written", flush=True)
             return
         if not buffers_finite(net) and bn_good is not None:   # the running statistics: the last finite copy
             print(f"step {step:,}: running statistics not finite ({', '.join(not_finite(net)[:4])}), restored", flush=True)
@@ -605,9 +658,11 @@ def train_worker(rank, world, args):
             print(f"step {step:,}: parameters or buffers not finite ({', '.join(not_finite(net)[:4])}), checkpoint NOT written", flush=True)
             return
         ck = {"model": net.state_dict(), "opt": opt.state_dict(), "step": step, "config": net.config,
-              "scaler": scaler.state_dict()}
+              "scaler": scaler.state_dict(), "loss_mean": loss_mean}
         tmp = ck_path + ".tmp"
         torch.save(ck, tmp)
+        if os.path.isfile(ck_path):
+            os.replace(ck_path, os.path.join(args.out, "transformer_prev.pt"))
         os.replace(tmp, ck_path)
         if tag is not None:
             torch.save({"model": net.state_dict(), "config": net.config, "step": step},
@@ -622,13 +677,15 @@ def train_worker(rank, world, args):
             bn_good = [b.detach().clone() for b in net.buffers()]
 
     def restore_buffers():
+        if bn_good is None:
+            return
         with torch.no_grad():
             for b, g in zip(net.buffers(), bn_good):
                 b.copy_(g)
 
     snapshot_buffers()
-    loss_mean = None                                       # running mean of the loss (the spike guard)
-    skipped = 0
+    skipped = spikes = 0                                   # steps without update; steps with a loss far too high
+    crisis = 0.0                                           # their share among the last ~1000 steps
     max_logit = torch.zeros((), device=device)
     max_gnorm = torch.zeros((), device=device)
     bpc = train_loader.batches_per_chunk
@@ -651,35 +708,48 @@ def train_worker(rank, world, args):
                 v_pred, p_logits = model(X)
             v_loss, p_loss = losses(v_pred, p_logits, v_t, p_t)
             loss = v_loss + p_loss + (ZLOSS * z_loss(p_logits, p_t) if ZLOSS > 0 else 0)
-            # The spike guard: a batch whose loss is not finite or far above the running mean is
-            # skipped on every GPU (the same decision), its effect on the running statistics undone.
+            # The spike guard. In training mode the BatchNorm normalises a position with the others of
+            # its batch, and a deep trunk can amplify this until the whole batch collapses (loss ~8.7
+            # instead of 1.3). Such a batch is LEARNT, its gradient clipped like any other: it is what
+            # brings the network back. Until 2026-12-28 it was skipped, and the 512x30 froze: 91 % of the
+            # batches of each GPU in crisis, 3 good ones needed at once, 5 updates in 21,000 steps.
+            # Only its effect on the running statistics is undone. Not finite (loss or gradient): no update.
             lv = loss.detach().float()
-            bad = (~torch.isfinite(lv)).float()
+            nan = (~torch.isfinite(lv)).float()
+            high = torch.zeros_like(nan)
             if SPIKE > 0 and loss_mean is not None and step >= WARMUP:
-                bad = torch.maximum(bad, (lv > SPIKE * loss_mean).float())
-            dist.all_reduce(bad, op=dist.ReduceOp.MAX)
+                high = (lv > SPIKE * loss_mean).float()
+            flags = torch.stack([nan, high])               # the same decision on every GPU
+            dist.all_reduce(flags, op=dist.ReduceOp.MAX)
+            any_nan, any_high = flags.tolist()
+            if not any_nan and not high.item():
+                loss_mean = lv.item() if loss_mean is None else 0.99 * loss_mean + 0.01 * lv.item()
+                max_logit = torch.maximum(max_logit, p_logits.detach().float().abs().max())
             opt.zero_grad(set_to_none=True)
-            if bad.item() > 0:
-                skipped += 1
-                if rank == 0:
-                    print(f"step {step:,}: loss {lv.item():.3f} (running mean {loss_mean or 0:.3f}), batch skipped", flush=True)
-                if bn_good is not None:
-                    restore_buffers()
-                (loss * 0).backward()                      # DDP expects a backward after each forward; no step
+            scaler.scale(loss).backward()                  # always: DDP expects a backward after each forward
+            if not any_nan:
+                scaler.unscale_(opt)                       # clip the true gradients
+                gnorm = torch.nn.utils.clip_grad_norm_(net.parameters(), 1.0).detach().float()   # equal on every GPU
+                max_gnorm = torch.maximum(max_gnorm, gnorm)
+                if scaler.is_enabled():
+                    scaler.step(opt)                       # skipped if a gradient is inf / NaN (fp16)
+                    scaler.update()
+                elif torch.isfinite(gnorm):
+                    opt.step()
+                else:
+                    any_nan = 1.0
+            if any_nan or any_high:
                 opt.zero_grad(set_to_none=True)
-                step += 1
-                if step % (bpc * SAVE_CHUNKS) == 0:
-                    save()
-                if step >= total:
-                    break
-                continue
-            loss_mean = lv.item() if loss_mean is None else 0.99 * loss_mean + 0.01 * lv.item()
-            max_logit = torch.maximum(max_logit, p_logits.detach().float().abs().max())
-            scaler.scale(loss).backward()
-            scaler.unscale_(opt)                           # clip the true gradients
-            max_gnorm = torch.maximum(max_gnorm, torch.nn.utils.clip_grad_norm_(net.parameters(), 1.0).detach().float())
-            scaler.step(opt)                               # skipped if a gradient is inf / NaN (fp16)
-            scaler.update()
+                restore_buffers()
+                skipped += int(any_nan)
+                spikes += 1
+                if rank == 0 and spikes <= 100:
+                    print(f"step {step:,}: loss {lv.item():.3f} on GPU 0 (running mean {loss_mean or 0:.3f}), "
+                          f"{'not finite, batch skipped' if any_nan else 'spike, learnt'}", flush=True)
+            crisis += 0.001 * (float(bool(any_nan or any_high)) - crisis)
+            if crisis > 0.5:                               # does not heal: stop rather than burn the GPUs
+                raise RuntimeError(f"step {step:,}: more than half of the recent steps in crisis; the last good "
+                                   f"checkpoints are {ck_path} and transformer_prev.pt")
             step += 1
             if step % 200 == 0:
                 meter.add(v_pred.detach().float(), p_logits.detach(), v_t, p_t, v_loss.detach(), p_loss.detach())
@@ -694,7 +764,7 @@ def train_worker(rank, world, args):
                 t0 = time.time()
                 print(f"step {step:,}/{total:,} epoch {step / per_epoch:.3f} lr {lr_at(step):.2e} "
                       f"train(sampled) {meter.text()} | max |logit| {max_logit.item():.1f} max grad norm {max_gnorm.item():.2f}"
-                      f" skipped {skipped} | {rate:,.0f} pos/s", flush=True)
+                      f" spikes {spikes} skipped {skipped} | {rate:,.0f} pos/s", flush=True)
                 meter = Meter()
                 max_logit.zero_()
                 max_gnorm.zero_()

@@ -30,6 +30,9 @@
 #             sbatch --job-name=all_$c -p insa-gpu --gres=gpu:1 --exclude=crn21,crn22,crn23 nnue/transformer_value_policy.sh
 #     done
 #     (STAGE=eval with the same CACHE_DIR gives the validation of the new games and of the older ones apart)
+#     NORM=ln (LayerNorm; also gn, GroupNorm; default bn) in the same command, with its own TAG: no
+#     position acts on another one, no running statistics (see set_norm). The 512x30 with BatchNorm
+#     froze at step 579,048 (2026-12-28).
 #
 # First, once (CPU, ~1 h: writes CACHE_DIR/policies.i16, 2 GB):
 #     STAGE=policies sbatch -p insa-cpu --exclude=crn04,crn05,crn06,crn07,crn13,crn14,crn15 nnue/transformer_value_policy.sh
@@ -73,7 +76,7 @@ fi
 run_py() {
     singularity exec --nv "${WSL_BIND[@]}" --bind "${YOLAH_DIR}:/Yolah" --bind "${WORK_DIR}:/work" --bind "${BASE_DIR}:/base" \
         --bind "${CACHE_DIR}:/cache" \
-        --env "YOLAH_NB_EPOCHS=${YOLAH_NB_EPOCHS:-2},YOLAH_TF_LR=${YOLAH_TF_LR:-5e-4},YOLAH_TF_BATCH=${YOLAH_TF_BATCH:-1024},YOLAH_TF_ARCH=${ARCH},YOLAH_TF_CHANNELS=${CHANNELS:-256},YOLAH_TF_BLOCKS=${BLOCKS:-30},YOLAH_TF_TRAIN_POS=${TRAIN_POS:-0},YOLAH_TF_HEAD_BLOCKS=${HEAD_BLOCKS:-2},YOLAH_TF_SOFTCAP=${SOFTCAP:-30},YOLAH_TF_ZLOSS=${ZLOSS:-1e-4},YOLAH_TF_SPIKE=${SPIKE:-5}" \
+        --env "YOLAH_NB_EPOCHS=${YOLAH_NB_EPOCHS:-2},YOLAH_TF_LR=${YOLAH_TF_LR:-5e-4},YOLAH_TF_BATCH=${YOLAH_TF_BATCH:-1024},YOLAH_TF_ARCH=${ARCH},YOLAH_TF_CHANNELS=${CHANNELS:-256},YOLAH_TF_BLOCKS=${BLOCKS:-30},YOLAH_TF_TRAIN_POS=${TRAIN_POS:-0},YOLAH_TF_HEAD_BLOCKS=${HEAD_BLOCKS:-2},YOLAH_TF_SOFTCAP=${SOFTCAP:-30},YOLAH_TF_ZLOSS=${ZLOSS:-1e-4},YOLAH_TF_SPIKE=${SPIKE:-5},YOLAH_TF_NORM=${NORM:-bn}" \
         "${SIF}" bash -c "cd /Yolah/nnue && python3 transformer_value_policy.py $*"
 }
 
