@@ -204,6 +204,12 @@ Phase `decks2` plays the same games with the corrected AI: `mctsgemini` plays it
     bash cluster/run.sh submit decks2  # 40 tasks, 9 to 15 hours each
     python3 cluster/strength.py decks2 > cluster/strength2.md
 
+**Two value models on drafted hands (phase draft).** Two models of the chances of a hand against another, fitted on the games of decks2, agree on random hands and disagree on the hands of simulated drafts. `cluster/draft_hands.tsv` holds 24 pairs of hands with the two predictions, written before any game: the 8 largest disagreements, 8 of about 12.5 points, and 8 controls on Cadrans 92, alone or with its Blindage. Each pair of hands is played on 128 new openings, with both colours (`--hand-a`, `--hand-b`).
+
+    python3 cluster/plan.py draft
+    bash cluster/run.sh submit draft   # 24 tasks of 256 games, under an hour each; 3 to 15 hours for the three with Cibles
+    python3 cluster/draft.py           # the scores, and the squared errors of the two models compared by opening
+
 On 200 000 made-up games with known strengths, the fit finds them within 4 Elo (rms), and the planted pair comes first.
 
 Mode `pairs` plays many duels in one run, all their games shared by the threads: `--pairs "k:a-b,..."` (a, b: one card each, 0 for an empty hand).

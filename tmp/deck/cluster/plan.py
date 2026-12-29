@@ -16,6 +16,7 @@
     python3 cluster/plan.py ai2      mctsgemini corrected (mctsgemini2) against mctsgemini, 20 000 iterations a move
     python3 cluster/plan.py decks    the strength of the cards: 200 000 games between random hands, mctsgemini
     python3 cluster/plan.py decks2   the same games with the corrected AI, without the Rois 78 and 79
+    python3 cluster/plan.py draft    hands from simulated drafts on which two value models disagree (draft_hands.tsv)
     python3 cluster/plan.py m        duels with the MCTS: every pair of cards, one card each, visible and hidden hands
 
 All use the network of dev, the cards searched in the whole tree (card plies = depth),
@@ -580,6 +581,24 @@ def phase_decks2():
                      for k in range(DECKS_TASKS)])
 
 
+
+# Real games between hands of simulated drafts (cluster/draft_hands.tsv: group, two hands, and the
+# chances of the first one according to two value models, written before any game). The models agree
+# on random hands and disagree on these: which one to believe? One pair of hands a task, on openings
+# of its own (seed 150, never used before), both colours.
+DRAFT_N, DRAFT_SEED = 128, 150
+
+
+def draft_hands():
+    rows = [l.rstrip("\n").split("\t") for l in open(os.path.join(HERE, "draft_hands.tsv"))][1:]
+    return [(g, a, b, float(p), float(q)) for g, a, b, p, q in rows]
+
+
+def phase_draft():
+    write("draft", [(f"{g}_{k:02d}", f"decks --ai {DECKS2_AI} --hand-a {a} --hand-b {b} --n {DRAFT_N} --first {k * DRAFT_N} --seed {DRAFT_SEED} --mcts-mem 128 --split-tie 1")
+                    for k, (g, a, b, _, _) in enumerate(draft_hands())])
+
+
 if __name__ == "__main__":
     what = sys.argv[1] if len(sys.argv) > 1 else ""
     if what == "prices":
@@ -588,7 +607,7 @@ if __name__ == "__main__":
             for c in sorted(p):
                 f.write(f"{c}\t{names[c]}\t{p[c]}\n")
         print(open(os.path.join(HERE, "prices.tsv")).read())
-    elif what in ("a", "ar", "tp", "tpb", "b", "b2", "b3", "c", "d", "pilot", "m", "m2", "ai", "ai2", "decks", "decks2"):
+    elif what in ("a", "ar", "tp", "tpb", "b", "b2", "b3", "c", "d", "pilot", "m", "m2", "ai", "ai2", "decks", "decks2", "draft"):
         globals()["phase_" + what]()
     else:
         print(__doc__)
