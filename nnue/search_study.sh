@@ -4,7 +4,7 @@
 # array task, on a CPU node (proxy cut / MPC / ProbCut study, see
 # player/minmax_nnue_dev_player.h, N, O, P).
 #
-#     sbatch -p insa-cpu --exclude=crn14,crn15 --array=1-N nnue/search_study.sh campaign_Y1.txt
+#     sbatch -p insa-cpu --array=1-N nnue/search_study.sh campaign_Y1.txt
 #
 # Campaign file (config/search_study/): CANDIDATE REFERENCE TIME_US ROUNDS [SEED]
 # per line, the configurations being config/search_study/<name>.cfg (SEED,
@@ -26,6 +26,8 @@
 #SBATCH --cpus-per-task=24
 #SBATCH --mem=32G
 #SBATCH --time=1-00:00:00
+# Nodes without the container, without /home or without AVX2 (2026-12-21); an --exclude on the command line replaces this one.
+#SBATCH --exclude=crn01,crn02,crn03,crn04,crn05,crn06,crn07,crn13,crn14,crn15
 
 set -euo pipefail
 YOLAH_DIR="${YOLAH_DIR:-${HOME}/Yolah}"
