@@ -42,3 +42,7 @@
 .wd-two th:first-child, .wd-two td:first-child { text-align: left; }
 .wd-two tr.on td { background: var(--accent-soft); font-weight: 700; }
 @media (max-width: 760px) { .wd-two { grid-template-columns: 1fr; } }
+#wp-say { min-height: 5em; font: 500 14.5px/1.5 var(--font-display); }
+#w-puct pre { position: relative; }
+#w-puct pre code { position: relative; }
+#w-puct pre i { position: absolute; left: 0; right: 0; height: 1.55em; background: rgba(110, 150, 255, .26); border-left: 3px solid var(--accent); }

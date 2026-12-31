@@ -1,4 +1,4 @@
-// The search of doc/deck_ai.html, section 3.4, compiled to WebAssembly by doc/build_deck_doc.py.
+// The search of doc/deck_ai.html, section 3.5, compiled to WebAssembly by doc/build_deck_doc.py.
 //
 // It is the player itself: traced_player.cpp is doc/final_deck_mcts.cpp, where the build adds calls
 // to the see_... functions below. They only look, so the search stays the same number for number

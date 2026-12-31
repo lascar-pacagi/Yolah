@@ -1,5 +1,5 @@
 
-/* 3.4 the search itself, followed step by step (engine.cpp) */
+/* 3.5 the search itself, followed step by step (engine.cpp) */
 SearchEngine().then(module => {
   const END = 20000, LINES = 13, DEPTH = 7;
   const CARD = { 0: "no card", 10: "Meteors", 11: "Cage", 29: "Zugzwang", 44: "Tempo", 98: "Mason" };

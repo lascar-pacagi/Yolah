@@ -8,7 +8,7 @@ here with English comments; `checked` stops the build if it is no longer the cod
 doc/final_deck_mcts.cpp (itself checked against tmp/deck by test/final_deck_mcts_check.sh).
 The numbers of the example (SEARCH, below) are
 printed by `test/final_deck_mcts_check.sh exemple`.
-The tree of section 3.4 is the player itself, compiled to WebAssembly (doc/src/deck_ai, Emscripten in
+The tree of section 3.5 is the player itself, compiled to WebAssembly (doc/src/deck_ai, Emscripten in
 ~/emsdk); `node test/deck_ai_tree_check.mjs` compares it with the same code compiled for this computer.
 """
 import html
@@ -467,8 +467,43 @@ n : its visits        N : the visits of all the choices</div>
 <p>This is what happens to Cage. It loses its first games: at 3 000 iterations it has 4 visits and one win. But its second term keeps growing, so it is tried again from time to time. Before 5 000 its new games are won: it passes in front and takes the visits. White's answers are then searched too, and Q comes down from 74 % to 66 %. It is still better than playing no card (64 %).</p>
 <p>With 5 000 iterations the AI would have played Meteors and missed Cage. A card needs time to show what it is worth.</p>
 </div>
-{c_puct}
-<h3 id="s3-tree"><span class="num">3.4</span>Watch the tree grow</h3>
+<h3 id="s3-puct"><span class="num">3.4</span>The same choice in the code, line by line</h3>
+<div class="col">
+<p>The function <code>by_puct</code> computes this score for every choice, keeps the highest, and returns its place in the list. What it reads:</p>
+</div>
+<div class="tbl wide"><table>
+<thead><tr><th>Name</th><th>What it is</th></tr></thead>
+<tbody>
+<tr><td><code>values</code></td><td>the possible choices, sorted. Each is a number: 0 for no card, 256 × its number for a card (Meteors is card 10: 2560). For a square: 0 to 63</td></tr>
+<tr><td><code>prior</code></td><td>the <em>p</em> of the formula: <code>prior[q]</code> is the share given to <code>values[q]</code></td></tr>
+<tr><td><code>T</code></td><td>the tree: a table of nodes, and a node is designated by its place in the table. <code>node</code> is the place where we are</td></tr>
+<tr><td><code>T[x].v</code></td><td>the choice that leads to node <code>x</code>: one of the <code>values</code></td></tr>
+<tr><td><code>T[x].n</code>, <code>T[x].w</code></td><td>its visits, and the games won in them by the side that chose. So Q = w / n</td></tr>
+<tr><td><code>T[node].first_child</code>, <code>T[x].next_sib</code></td><td>the first child of a node, then from each child to the next one (its sibling). −1: there is no other. The children are sorted by <code>v</code>, and a choice never tried has none</td></tr>
+<tr><td><code>mean_of(node, side)</code></td><td>the share of games won at this node by <code>side</code>, the player who chooses now</td></tr>
+<tr><td><code>PUCT</code></td><td>0.7, the constant of the formula</td></tr>
+</tbody></table></div>
+<div class="col">
+<p>Follow it on a small node, with invented numbers: 24 visits, and Cage has never been tried. The lines being run are lit in the code.</p>
+</div>
+<div class="widget" id="w-puct">
+  <div class="widget-head">
+    <div class="widget-title">Step <span id="wp-n"></span></div>
+    <div class="controls"><button id="wp-prev" type="button">◀ back</button><button id="wp-next" type="button">next ▶</button></div>
+  </div>
+  <div style="overflow-x:auto"><svg id="wp-svg" width="860" height="216" viewBox="0 0 860 216" role="img" aria-label="the choices, the nodes of the tree and the scores"></svg></div>
+  <div class="log" id="wp-say"></div>
+  {c_puct}
+</div>
+<div class="col">
+<p>Three details:</p>
+<ul>
+<li><strong>Why <code>x</code> never goes back.</strong> <code>values</code> and the children are sorted the same way. So one walk along both is enough, instead of searching all the children again for each choice.</li>
+<li><strong>Equal scores.</strong> <code>ties</code> counts the choices that share the best score. The second one replaces the first with one chance in 2, a third replaces the winner with one chance in 3: in the end each has the same chance. Always keeping the first would favour the square a1, which comes first in the list.</li>
+<li><strong>Why <code>1e-12</code>.</strong> The computer rounds its results: two scores that should be equal can differ at the 16th digit. Below 0.000000000001 of difference, they count as equal.</li>
+</ul>
+</div>
+<h3 id="s3-tree"><span class="num">3.5</span>Watch the tree grow</h3>
 <div class="col">
 <p>Here the AI itself runs in the page, on the same example. <strong>Next step</strong> follows one iteration, choice after choice, then its random game. <strong>Run</strong> goes on by itself up to 20 000 iterations. Click a node to see its position and its choices.</p>
 </div>
@@ -745,7 +780,7 @@ python3 cluster/strength.py decks2 > cluster/strength2.md  # the strength and th
 <ul>
 <li><code>bash test/final_deck_mcts_check.sh</code>: the commented code of this page and the prototype, in one program, on games with random hands. The same actions, the same playable cards, the same move chosen, the same next random number, the same whole games.</li>
 <li><code>bash test/final_deck_mcts_check.sh exemple</code>: the search of section 3, with the numbers of the slider.</li>
-<li><code>node test/deck_ai_tree_check.mjs</code>: the search that runs in section 3.4 against the same code compiled for the computer, up to 20 000 iterations.</li>
+<li><code>node test/deck_ai_tree_check.mjs</code>: the search that runs in section 3.5 against the same code compiled for the computer, up to 20 000 iterations.</li>
 <li><code>bash test/final_deck_draft_check.sh</code>: the commented draft against the prototype, 64 drafts number for number; with <code>exemple</code>, the draft of section 6.3.</li>
 <li><code>bash test/final_deck_measure_check.sh</code>: the commented games, strengths and guide against the prototype. The same games line for line, the same tables, the same weights.</li>
 <li><code>python3 doc/build_deck_doc.py</code> builds this page, and stops if an extract is no longer the code of <code>doc/final_deck_mcts.cpp</code> or <code>doc/final_deck_strength.py</code>.</li>
@@ -889,7 +924,7 @@ board("d-guide", ["#......#", ".....W..", "#.W.#...", "..WB#...", "...##.B.", ".
   $("wh-c").addEventListener("input", render); $("wh-f").addEventListener("input", render);
   render();
 })();
-''' + 'const DRAFT = ' + json.dumps(draft_example()) + ';\n' + open('doc/src/deck_ai/draft.js').read() + open('doc/src/deck_ai/tree.js').read()
+''' + 'const DRAFT = ' + json.dumps(draft_example()) + ';\n' + open('doc/src/deck_ai/draft.js').read() + open('doc/src/deck_ai/puct.js').read() + open('doc/src/deck_ai/tree.js').read()
 body = ''.join(x if k % 2 else re.sub(r'(?<=\d) (?=\d{3}\b|%)', '\u00a0', x)     # 20 000, 66 %: not cut at the end of a line
                for k, x in enumerate(re.split(r'(<script.*?</script>|<svg.*?</svg>)', body, flags=re.S)))
 extra = '<style>' + open('doc/src/deck_ai/style.css').read() + '.widget svg text { font-family: var(--font-display); } .with-board { grid-template-columns: 340px minmax(0, 1fr); } @media (max-width: 760px) { .with-board { grid-template-columns: minmax(0, 1fr); } }</style>'
