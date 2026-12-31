@@ -599,6 +599,29 @@ def phase_draft():
                     for k, (g, a, b, _, _) in enumerate(draft_hands())])
 
 
+
+# Does the reference itself move with more search? The hands of phase draft, on the same openings,
+# at 1000, 5000 and 80 000 iterations a move (phase draft: 20 000).
+def phase_conv():
+    write("conv", [(f"it{it}_{k + 1:02d}", f"decks --ai mctsgemini2,it={it} --hand-a {a} --hand-b {b} --n {DRAFT_N} --first {k * DRAFT_N} --seed {DRAFT_SEED} --mcts-mem 128 --split-tie 1")
+                   for it in (1000, 5000, 80000) for k, (_, a, b, _, _) in enumerate(draft_hands())])
+
+
+# Drafts on simulated games only (draft.inc), then real games between the two hands, under several
+# rules: what is chosen, and what wins once well played.
+SCENARIOS = {
+    "c30": "--credit 30", "c40": "--credit 40", "credit": "--credit 15-50",
+    "cap": "--credit 30 --cap 5-27", "out": "--credit 30 --out 20-80", "all": "--credit 15-50 --cap 5-27 --out 20-80",
+}
+DRAFTS_TASKS, DRAFTS_N, DRAFTS_SEED = 4, 32, 300
+
+
+def phase_drafts():
+    write("drafts", [(f"{name}_{t}", f"draft {rules} --prices @HERE/draft_prices.tsv --draft-games 2400 --it 50 --levels 4 --rounds 8 --ai {DECKS2_AI}"
+                      f" --n {DRAFTS_N} --first {(k * DRAFTS_TASKS + t) * DRAFTS_N} --seed {DRAFTS_SEED} --mcts-mem 128 --split-tie 1")
+                     for k, (name, rules) in enumerate(SCENARIOS.items()) for t in range(DRAFTS_TASKS)])
+
+
 if __name__ == "__main__":
     what = sys.argv[1] if len(sys.argv) > 1 else ""
     if what == "prices":
@@ -607,7 +630,7 @@ if __name__ == "__main__":
             for c in sorted(p):
                 f.write(f"{c}\t{names[c]}\t{p[c]}\n")
         print(open(os.path.join(HERE, "prices.tsv")).read())
-    elif what in ("a", "ar", "tp", "tpb", "b", "b2", "b3", "c", "d", "pilot", "m", "m2", "ai", "ai2", "decks", "decks2", "draft"):
+    elif what in ("a", "ar", "tp", "tpb", "b", "b2", "b3", "c", "d", "pilot", "m", "m2", "ai", "ai2", "decks", "decks2", "draft", "conv", "drafts"):
         globals()["phase_" + what]()
     else:
         print(__doc__)

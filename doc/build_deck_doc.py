@@ -68,19 +68,19 @@ def fit(X, y, ridge=0.5, show=None):
 # Meteors, Cage and Zugzwang the visits and the wins in percent.
 SEARCH = [
     [1, "d8-e7", [1, 100], [0, 0], [0, 0], [0, 0]],
-    [100, "d8-f6", [97, 69.1], [1, 0], [1, 0], [1, 50]],
-    [300, "a4-b3", [294, 66.5], [1, 0], [1, 0], [4, 50]],
-    [1000, "a4-b3", [979, 63.4], [1, 0], [1, 0], [19, 57.9]],
-    [2000, "a4-c2", [1974, 63.6], [2, 0], [4, 25], [20, 55]],
-    [3000, "a4-d1", [2974, 63.5], [2, 0], [4, 25], [20, 55]],
-    [5000, "d8-e7", [4971, 64.5], [3, 0], [5, 20], [21, 52.4]],
-    [5500, "d8-e7", [5471, 64.6], [3, 0], [5, 20], [21, 52.4]],
-    [6000, "d8-e7", [5924, 64.4], [41, 58.5], [14, 57.1], [21, 52.4]],
-    [7000, "d8-e7", [5924, 64.4], [41, 58.5], [1014, 75.4], [21, 52.4]],
-    [8000, "d8-e7", [5924, 64.4], [41, 58.5], [2014, 75.1], [21, 52.4]],
-    [10000, "d8-e7", [5924, 64.4], [41, 58.5], [4014, 73.1], [21, 52.4]],
-    [15000, "Cage on a5, then e4-f4", [5924, 64.4], [41, 58.5], [9013, 70.0], [22, 50]],
-    [20000, "Cage on a5, then e4-f4", [5940, 64.3], [48, 55.2], [13987, 65.7], [25, 46]],
+    [100, "d5-c5", [76, 67.1], [21, 73.8], [2, 50], [1, 0]],
+    [300, "d8-b6", [205, 66.1], [92, 72.3], [2, 50], [1, 0]],
+    [1000, "d8-b6", [557, 64.1], [437, 66.6], [5, 40], [1, 0]],
+    [2000, "d8-b6", [1065, 63.2], [662, 65.5], [6, 33.3], [267, 66.1]],
+    [3000, "d8-b6", [1477, 63.4], [1199, 65.3], [6, 33.3], [318, 64.8]],
+    [5000, "Meteors on b1 and a2, then d8-f6", [2175, 63.5], [2493, 66], [9, 38.9], [323, 64.4]],
+    [5500, "Meteors on c7 and e7, then a4-c2", [2175, 63.5], [2993, 65.9], [9, 38.9], [323, 64.4]],
+    [6000, "Meteors on b1 and a2, then d8-f6", [2181, 63.5], [3305, 65.5], [191, 73.3], [323, 64.4]],
+    [7000, "Meteors on b1 and a2, then d8-f6", [2181, 63.5], [3305, 65.5], [1191, 69.1], [323, 64.4]],
+    [8000, "Meteors on b1 and a2, then d8-f6", [2181, 63.5], [3305, 65.5], [2191, 67.7], [323, 64.4]],
+    [10000, "Cage on a5, then e4-d3", [2181, 63.5], [3305, 65.5], [4191, 68.1], [323, 64.4]],
+    [15000, "Cage on a5, then e4-d3", [3964, 64], [3305, 65.5], [7408, 66.2], [323, 64.4]],
+    [20000, "Cage on a5, then d5-c4", [6502, 64.1], [3471, 65.3], [9696, 65.4], [331, 63.7]],
 ]
 
 c_priors = checked('Search::card_priors', '''
@@ -116,21 +116,21 @@ c_ucb = checked('Search::by_ucb', '''
 int Search::by_ucb(int node) {
     const Node& me = T[node];
     // how many squares the node may work with after me.n visits: 2 √(n + 1), at least 2
-    const int target = std::min(int(vals.size()), std::max(2, int(std::ceil(2.0 * std::sqrt(double(me.n + 1))))));
+    const int target = std::min(int(values.size()), std::max(2, int(std::ceil(2.0 * std::sqrt(double(me.n + 1))))));
     int known = 0, unknown = 0, fresh = -1, chosen = 0, ties = 0;
     const double lnN = std::log(double(std::max(2, me.n)));
     int x = me.first_child;
-    for (size_t q = 0; q < vals.size(); q++) {                       // count those tried, draw one of the others
-        while (x >= 0 && T[x].v < vals[q].v) x = T[x].next_sib;
-        if (x >= 0 && T[x].v == vals[q].v) known++;
+    for (size_t q = 0; q < values.size(); q++) {                       // count those tried, draw one of the others
+        while (x >= 0 && T[x].v < values[q]) x = T[x].next_sib;
+        if (x >= 0 && T[x].v == values[q]) known++;
         else if (++unknown == 1 || rng() % uint64_t(unknown) == 0) fresh = int(q);
     }
     if (known < target && fresh >= 0) return fresh;                  // room for a new square
     double best = -1e18;
     x = me.first_child;
-    for (size_t q = 0; q < vals.size(); q++) {                       // else the best UCB score among those tried
-        while (x >= 0 && T[x].v < vals[q].v) x = T[x].next_sib;
-        if (x < 0 || T[x].v != vals[q].v) continue;
+    for (size_t q = 0; q < values.size(); q++) {                       // else the best UCB score among those tried
+        while (x >= 0 && T[x].v < values[q]) x = T[x].next_sib;
+        if (x < 0 || T[x].v != values[q]) continue;
         const double u = T[x].w / T[x].n + EXPLORE * std::sqrt(lnN / T[x].n);   // 0.7
         if (u > best + 1e-12) { best = u; ties = 1; chosen = int(q); }
         else if (u >= best - 1e-12 && rng() % uint64_t(++ties) == 0) chosen = int(q);
@@ -185,18 +185,24 @@ void Search::iteration() {
     // ── 1 and 2. GO DOWN, one whole turn at each pass, until a node is added ──
     while (!terminal(s) && !added) {
         const int side = s.p.current_player(), position = cur;
+        const bool root_turn = position == 0 && !decided.empty();   // the last checks of a card square by square (3.2)
 
         legal_card_keys(s, wb.h, values);             // level 0: no card, or which one?
         int key = 0;
-        if (values.size() > 1) {
+        if (root_turn) {
+            key = decided[0];
+        } else if (values.size() > 1) {
             card_priors(s);
             key = values[size_t(by_puct(cur, side))];
         }
         cur = step(cur, key, side, added);            // to its node, created if needed (then added = true)
         path.push_back(cur);
 
-        const Entry* e = card_actions(s, position, key);      // the actions of that card, sorted
-        if (e->ch.empty()) break;
+        const int id = key & 255 ? key & 255 : key / 256;     // the card, or the one a Joker copies
+        Picks squares;                                // Targets, Forbidden zone, Abnegation: a node per square
+        if (by_squares(id)) squares = choose_squares(s, id, side, cur, added, path, root_turn);
+
+        const Entry* e = card_actions(s, position, cur, key, squares);   // the actions of that card, sorted
         int lo = 0, hi = int(e->acts.size());                 // [lo, hi[: those that agree with the decisions taken
         for (int lv = 1; lv < LEVELS; lv++) {
             if (hi - lo == 1 && e->ch[lo].lazy) {             // the effect is chosen: its slides, only now
@@ -211,8 +217,9 @@ void Search::iteration() {
         }
         assert(hi - lo == 1);                         // every decision taken: one action is left
         T[cur].turn_end = 1;
-        wb.h.push_back(s);
+        if (!e->ch[lo].failed) wb.h.push_back(s);     // a counter stopped by a Shield: the same turn goes on
         s = e->ch[lo].s;                              // the state after it
+        if (squares.n && !is_abnegation(id)) set_squares(s, side, id, squares);
     }
 
     // ── 3. FINISH THE GAME at random ──
@@ -287,10 +294,10 @@ body = f'''<div class="page">
 <tr><td>an effect, <strong>then</strong> a slide</td><td>Cage: close all the free squares around an enemy piece that has 4 or fewer, then slide</td></tr>
 <tr><td>a slide, <strong>then</strong> an effect</td><td>Embargo: slide, and for 2, 4 or 6 turns the opponent pays if it plays a card (2 points, for example)</td></tr>
 <tr><td>it answers an enemy card (a <strong>counter</strong>)</td><td>Mason (Maçon): reopen the squares the enemy card has just closed, close one next to an enemy piece, then slide</td></tr>
-<tr><td>it is never played</td><td>a Shield (Blindage) stops the first enemy counter; a permanent objective gives points when it is reached</td></tr>
+<tr><td>it is never played</td><td>a Shield (Blindage) stops the first enemy counter: both cards are spent, and the side that played the counter goes on with its turn; a permanent objective gives points when it is reached</td></tr>
 </tbody></table></div>
 <div class="col">
-<p>Two rules matter for the AI. A card played is <strong>gone</strong>. And the turn after a card is a <strong>rest</strong>: it is played without a card. So the question is never only “which card?”, but also “<strong>now or later?</strong>”</p>
+<p>Two rules matter for the AI. A card played is <strong>gone</strong>. And the turn after a card is a <strong>rest</strong>: it is played without a card, except a counter. A counter asks for no rest either, so it can itself be countered. So the question is never only “which card?”, but also “<strong>now or later?</strong>”</p>
 </div>
 </section>
 
@@ -330,8 +337,9 @@ body = f'''<div class="page">
 </div>
 <div class="diagram wide" id="d-tree"></div>
 <div class="col">
-<p>Two things are gained. Every game that starts from e4 teaches something about e4, whatever the arrival. And at the first step, Meteors is <strong>one</strong> choice against Cage, not 59 212 against 40: a card with many actions does not weigh more than another.</p>
-<p>The move played is read at the end: at each step, the most visited node. Cage, on a5, from e4, to f4.</p>
+<p>Two things are gained. Every game that starts from d5 teaches something about d5, whatever the arrival. And at the first step, Meteors is <strong>one</strong> choice against Cage, not 59 212 against 40: a card with many actions does not weigh more than another.</p>
+<p>The move played is read at the end: at each step, the most visited node. Cage, on a5, from d5, to c4.</p>
+<p>Three families choose their squares <strong>one by one</strong>, a node for each, because a list would be far too long: Targets (Cibles), Forbidden zone (Zone interdite) and Abnegation (Abnégation). A zone of 3 squares among 40 has 9 880 possibilities; the tree chooses the first square, then the second, then the third. These turns have many steps, and the last ones would get few visits. So when such a card is chosen at the end, the AI searches a little more before each step, with the steps already taken imposed, until the node has a quarter of the visits of the whole search.</p>
 </div>
 
 <h3 id="s3-widget"><span class="num">3.3</span>How the visits are shared</h3>
@@ -363,8 +371,8 @@ n : its visits        N : the visits of all the choices</div>
 <li><strong>Q</strong> pulls towards what has won so far.</li>
 <li>The <strong>second term</strong> pulls towards what is little known. It grows while the others are visited, and falls each time the choice is.</li>
 </ul>
-<p>This is what happens to Cage. Its first games are lost: at 5 000 iterations it has 5 visits and wins 20 %. But its second term keeps growing, so it is tried again from time to time. Shortly before 6 000 its new games are won: it passes in front and takes all the visits. White's answers are then searched too, and Q comes down from 75 % to 66 %. It is still better than playing no card (64 %).</p>
-<p>With 10 000 iterations the AI would have played d8-e7 and missed Cage. A card needs time to show what it is worth.</p>
+<p>This is what happens to Cage. Its first games are often lost: at 5 000 iterations it has 9 visits and wins 39 %. But its second term keeps growing, so it is tried again from time to time. Shortly before 6 000 its new games are won: it passes in front and takes all the visits. White's answers are then searched too, and Q comes down from 73 % to 65 %. It is still better than playing no card (64 %).</p>
+<p>With 5 000 iterations the AI would have played Meteors and missed Cage. A card needs time to show what it is worth.</p>
 </div>
 {c_puct}
 </section>
@@ -552,8 +560,8 @@ python3 cluster/strength.py decks2 > cluster/strength2.md  # the strength and th
 <li><strong>It is the strength of a card played by this AI.</strong> A better player could make more of a card, or answer it better.</li>
 <li><strong>The hands are visible.</strong> A card that lives by surprise is not measured as such.</li>
 <li><strong>The hands are random.</strong> A counter is worth what it brings against an average hand. In a real draft, the player who sees the opponent's cards can buy the right counter.</li>
-<li><strong>Two families are not explored in full.</strong> Abnegation (Abnégation) and Forbidden zone (Zone interdite) are only offered the squares that a count of moves finds best.</li>
-<li><strong>A rare fault remains.</strong> At the end of a game, Forbidden zone may be said playable although no action is left: the AI then loses the iteration.</li>
+<li><strong>The squares of Abnegation (Abnégation) are not random in the random games.</strong> There, a count of moves ranks them: with squares at random the card loses, keeping it in hand looks bad, and the AI spends it too early. In the tree, every square is possible.</li>
+<li><strong>The rules have changed since <code>decks2</code>.</strong> On 30 December 2026: counters without rest, a turn that goes on after a counter stopped by a Shield, Liberation playable under the Embargo that forbids cards, and every square possible for Forbidden zone and Abnegation. The strengths of these cards are to be measured again.</li>
 </ul>
 </div>
 <h3 id="s7-checks"><span class="num">7.1</span>Checks</h3>
@@ -567,7 +575,7 @@ python3 cluster/strength.py decks2 > cluster/strength2.md  # the strength and th
 </div>
 </section>
 <footer class="col" style="margin-top:56px; padding-top:14px; border-top:1px solid var(--rule); font-family:var(--font-display); font-size:13px; color:var(--ink-3)">
-Repository state: 27 December 2026. Times measured on one thread of an Apple laptop.
+Repository state: 31 December 2026. Times measured on one thread.
 </footer>
 </main>
 </div>'''
@@ -628,10 +636,10 @@ board("d-guide", ["#......#", ".....W..", "#.W.#...", "..WB#...", "...##.B.", ".
   s += L(0, 120, 30) + L(0, 120, 78) + L(0, 120, 126, 1) + L(0, 120, 174) + L(1, 126, 126, 1)
      + L(2, 126, 54) + L(2, 126, 102, 1) + L(2, 126, 150) + L(2, 126, 198) + L(3, 102, 54) + L(3, 102, 102, 1) + L(3, 102, 150) + L(3, 102, 198)
      + L(4, 102, 54) + L(4, 102, 102, 1) + L(4, 102, 150);
-  s += N(0, 120, "position", "20 000", "") + N(1, 30, "no card", "5 940") + N(1, 78, "Meteors", "48") + N(1, 126, "Cage", "13 987", "k-acc") + N(1, 174, "Zugzwang", "25")
-     + N(2, 126, "a5", "13 987", "k-acc") + N(3, 54, "d8", "3 365") + N(3, 102, "e4", "8 119", "k-acc") + N(3, 150, "a4", "2 230") + N(3, 198, "d5", "273")
-     + N(4, 54, "d3", "2 418") + N(4, 102, "f4", "3 456", "k-acc") + N(4, 150, "g6", "973") + N(4, 198, "…", "the others", "k-dim")
-     + N(5, 54, "Mason", "1 286") + N(5, 102, "no card", "2 157") + N(5, 150, "Tempo", "12");
+  s += N(0, 120, "position", "20 000", "") + N(1, 30, "no card", "6 502") + N(1, 78, "Meteors", "3 471") + N(1, 126, "Cage", "9 696", "k-acc") + N(1, 174, "Zugzwang", "331")
+     + N(2, 126, "a5", "9 696", "k-acc") + N(3, 54, "e4", "3 174") + N(3, 102, "d5", "3 976", "k-acc") + N(3, 150, "d8", "1 592") + N(3, 198, "a4", "954")
+     + N(4, 54, "a2", "703") + N(4, 102, "c4", "1 479", "k-acc") + N(4, 150, "d7", "631") + N(4, 198, "…", "the others", "k-dim")
+     + N(5, 54, "Mason", "724") + N(5, 102, "no card", "746") + N(5, 150, "Tempo", "8");
   svg("d-tree", 884, 246, s, "the tree of the example, with the visits of each node");
 })();
 
@@ -641,14 +649,14 @@ board("d-guide", ["#......#", ".....W..", "#.W.#...", "..WB#...", "...##.B.", ".
   const nf = n => String(n).replace(/\B(?=(\d{3})+$)/g, " ");
   const SAY = {
     1: "The first iteration: “no card”, the slide d8-e7, a game won.",
-    100: "Each card has been tried once. Meteors and Cage lost their only game.",
-    1000: "Almost everything goes to “no card”. Cage still has one visit.",
-    2000: "The second term of Cage has grown enough: it is tried a few more times.",
-    5000: "Cage wins 20 % of 5 games. It looks bad, but 5 games say little.",
-    6000: "Cage has won most of its new games: 57 % of 14.",
-    7000: "All the last iterations went to Cage: it wins 75 %.",
-    10000: "Cage wins more, but “no card” is still the most visited: the search would play d8-e7.",
-    15000: "Cage is now the most visited. White answers better, and Q comes down.",
+    100: "Meteors wins its first games and is visited often. Cage has 2 visits, Zugzwang one, lost.",
+    1000: "“No card” and Meteors share the visits. Cage wins 40 % of 5 games.",
+    2000: "Zugzwang was tried again, won, and took a few hundred visits.",
+    5000: "Cage wins 39 % of 9 games. It looks bad, but 9 games say little. The search would play Meteors.",
+    6000: "Cage has won most of its new games: 73 % of 191.",
+    7000: "All the last iterations went to Cage: it wins 69 %.",
+    10000: "Cage is now the most visited.",
+    15000: "White answers better, and the Q of Cage comes down: “no card” is visited again.",
     20000: "The end. The four scores are close: the visits go to whichever is in front, and that brings its score down. Cage has the most visits: it is played."};
   function render() {
     const [N, play, ...c] = SEARCH[Number($("ws-i").value)];

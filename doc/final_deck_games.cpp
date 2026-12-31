@@ -97,7 +97,7 @@ Game play(Hand black, Hand white, uint64_t seed, int salt, int iterations) {
             g.cards += std::to_string(s.p.current_player()) + ':' + std::to_string(c.card) + '@' + std::to_string(g.turns);
             if (c.failed) g.cards += '!';
         }
-        h.push_back(s);
+        if (!c.failed) h.push_back(s);                                // un contre arrêté par un Blindage : le même tour continue
         s = c.s;                                       // l'état après l'action, déjà calculé
         g.turns++;
     }

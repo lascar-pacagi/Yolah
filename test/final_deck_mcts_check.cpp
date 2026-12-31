@@ -43,7 +43,7 @@ static bool same(const std::vector<Child>& a, const std::vector<fd::Child>& b) {
 }
 
 struct Count { const char* what; long ok = 0, all = 0; void add(bool b) { all++; ok += b; } };
-static Count ACT{"actions of a position"}, KEYS{"playable cards"}, CARD{"actions of a card"}, FEW{"move chosen, 200 iterations"},
+static Count ACT{"actions of a position"}, KEYS{"playable cards"}, CARD{"actions of a card"}, SQUARES{"squares chosen one by one"}, FEW{"move chosen, 200 iterations"},
              MANY{"move chosen, 20000 iterations"}, GAME{"whole games, 100 iterations a move"};
 static std::map<int, long> SEEN;       // the actions compared, per card; key −1: counters stopped by a Blindage
 static std::map<int, long> EMPTY;      // the cards said playable that had no action
@@ -80,8 +80,8 @@ static void random_positions(uint64_t seed) {
             fd::card_children(t, g, k / 256, true, sb);
             bool ok = same(sa, sb);
             if (sb.empty()) EMPTY[k / 256]++;   // said playable, and no action: the search must bear it
-            if (ok && !sb.empty() && sb[0].lazy) {
-                const size_t i = rng() % sb.size();
+            // (a Joker can mix copies with and without lazy effects; the search takes one copy at a time)
+            if (const size_t i = sb.empty() ? 0 : rng() % sb.size(); ok && !sb.empty() && sb[i].lazy) {
                 const Child lz = sa[i]; const fd::Child ly = sb[i];
                 sa.clear(); { Gen x(s, h, sa); G_FX = lz.x; G_FY = lz.y; x.card(lz.card); G_FX = G_FY = -99; }
                 std::erase_if(sa, [&](const Child& c) { return c.copy != lz.copy || c.x != lz.x || c.y != lz.y; });
@@ -89,6 +89,28 @@ static void random_positions(uint64_t seed) {
                 ok = same(sa, sb);
             }
             CARD.add(ok);
+            const int id = k & 255 ? k & 255 : k / 256;
+            if (by_squares(id)) {      // a random walk in the choices of the squares, then the slides
+                Picks p; fd::Picks q;
+                std::vector<int> ta, tb;
+                std::vector<Child> none;
+                bool eq = true;
+                for (;;) {
+                    Gen(s, h, none).options(id, p, ta); fd::next_squares(t, id, q, tb);
+                    eq = eq && ta == tb;
+                    if (!eq || ta.empty()) break;
+                    const int v = ta[rng() % ta.size()];
+                    p.add(v); q.add(v);
+                }
+                if (eq) {
+                    sa.clear(); { Gen x(s, h, sa); x.only_copy = k & 255; x.picks = &p; x.card(uint8_t(k / 256)); }
+                    fd::card_children(t, g, k / 256, false, sb, k & 255, &q);
+                    const int side = s.p.current_player();
+                    if (!is_abnegation(id)) { for (auto& c : sa) set_squares(c.s, side, id, p); for (auto& c : sb) fd::set_squares(c.s, side, id, q); }
+                    eq = !sa.empty() && same(sa, sb);
+                }
+                SQUARES.add(eq);
+            }
         }
         // a card when there is one, half of the time, each card as likely
         size_t i = rng() % ca.size();
@@ -98,7 +120,7 @@ static void random_positions(uint64_t seed) {
             for (size_t j = 0; j < ca.size(); j++) if (ca[j].card == c) of.push_back(j);
             i = of[rng() % of.size()];
         }
-        h.push_back(s); g.push_back(t);
+        if (!ca[i].failed) { h.push_back(s); g.push_back(t); }
         s = ca[i].s; t = cb[i].s;
     }
 }
@@ -122,7 +144,7 @@ static void moves(uint64_t seed, int iterations, int every, Count& count) {
             const bool ok = same(x, y) && ra() == rb();
             count.add(ok);
             if (!ok) return;
-            h.push_back(s); g.push_back(t);
+            if (!x.failed) { h.push_back(s); g.push_back(t); }
             s = x.s; t = y.s;
         } else {                       // a guided random move, the same for both
             std::vector<Child> ca; std::vector<fd::Child> cb;
@@ -166,7 +188,7 @@ static void example() {
     for (int n = 0; !fd::terminal(s); n++) {
         const fd::Child c = fd::choose(s, h, g, 5000);
         printf("%2d %s %s\n", n, s.p.current_player() ? "B" : "N", fd::describe(c).c_str());
-        h.push_back(s);
+        if (!c.failed) h.push_back(s);
         s = c.s;
     }
     printf("Noir - Blanc : %d\n", fd::final_diff(s, 0));
@@ -186,7 +208,7 @@ int main(int argc, char** argv) {
     for (int i = 0; i < n / 4; i++) moves(seed * 3000017 + uint64_t(i), 100, 1, GAME);
     for (int i = 0; i < n / 12; i++) moves(seed * 4000037 + uint64_t(i), 20000, 20, MANY);
     bool ok = true;
-    for (const Count* c : {&ACT, &KEYS, &CARD, &FEW, &MANY, &GAME}) {
+    for (const Count* c : {&ACT, &KEYS, &CARD, &SQUARES, &FEW, &MANY, &GAME}) {
         printf("%-38s %ld/%ld\n", c->what, c->ok, c->all);
         ok = ok && c->ok == c->all && c->all > 0;
     }

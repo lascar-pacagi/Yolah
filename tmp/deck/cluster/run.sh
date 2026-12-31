@@ -25,6 +25,7 @@ time_limit() {   # measured locally: d3 ~ 8 min, d4 ~ 1 h per 1000 openings (8 c
     case "$1" in
         a) echo "1-00:00:00" ;;
         m|m2|decks|draft) echo "1-00:00:00" ;;   # draft: under an hour, but for the hands with Cibles
+        conv|drafts) echo "2-00:00:00" ;;
         decks2) echo "1-12:00:00" ;;   # decks took 11 h a task, 18 h at most
         *) echo "12:00:00" ;;
     esac
@@ -50,7 +51,7 @@ submit() {
     local phase=$1 ids=$2
     [ -z "$ids" ] && { echo "$phase: nothing to submit"; return; }
     mkdir -p "$HERE/results/$phase" "$HERE/logs/$phase"
-    local cmd=(sbatch --job-name="deck_$phase" --partition="$PARTITION" --cpus-per-task=$CPUS --mem="$([[ "$phase" = m* || "$phase" = ai* || "$phase" = decks* || "$phase" = draft* ]] && echo "${MEM_M:-16G}" || echo "$MEM")"
+    local cmd=(sbatch --job-name="deck_$phase" --partition="$PARTITION" --cpus-per-task=$CPUS --mem="$([[ "$phase" = m* || "$phase" = ai* || "$phase" = decks* || "$phase" = draft* || "$phase" = conv ]] && echo "${MEM_M:-16G}" || echo "$MEM")"
                --exclude="$EXCLUDE" --time="$(time_limit "$phase")" --array="$ids%$CONCURRENT"
                --output="$HERE/logs/$phase/%a.out" --export="ALL,YOLAH_DIR=$YOLAH_DIR,DECK_CLUSTER=$HERE"
                "$HERE/run.sh" worker "$phase")
@@ -67,7 +68,7 @@ resubmit)
     q=$(queued "$phase")
     submit "$phase" "$(tasks_todo "$phase" | grep -vxF -f <(echo "$q") | ranges)" ;;
 status)
-    for phase in ${2:-a ar tp tpb b b2 b3 c d pilot m m2 ai ai2 decks decks2 draft}; do
+    for phase in ${2:-a ar tp tpb b b2 b3 c d pilot m m2 ai ai2 decks decks2 draft conv drafts}; do
         m="$HERE/manifests/$phase.tsv"
         [ -f "$m" ] || continue
         total=$(wc -l < "$m")
@@ -81,9 +82,10 @@ worker)
     id=${SLURM_ARRAY_TASK_ID:?}
     line=$(awk -F'\t' -v i="$id" '$1 == i' "$HERE/manifests/$phase.tsv")
     label=$(cut -f2 <<< "$line"); args=$(cut -f3 <<< "$line")
+    args=${args//@HERE/$HERE}
     tmp=$(mktemp -d "${TMPDIR:-/tmp}/deck_XXXXXX")
     trap 'rm -rf "$tmp"' EXIT
-    cp "$ROOT/deck.cpp" "$ROOT/guide.inc" "$ROOT/mcts_gemini.inc" "$ROOT/build.sh" "$tmp/"
+    cp "$ROOT/deck.cpp" "$ROOT/guide.inc" "$ROOT/mcts_gemini.inc" "$ROOT/draft.inc" "$ROOT/build.sh" "$tmp/"
     Y="$YOLAH_DIR" ARCH=x86-64-v3 OUT="$tmp/deck" sh "$tmp/build.sh"
     mkdir -p "$HERE/results/$phase"
     out="$HERE/results/$phase/$id.txt"

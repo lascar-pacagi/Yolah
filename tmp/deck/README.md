@@ -56,6 +56,8 @@ Jumps are not limited. A pass caused by a restriction does not count towards the
 
 **Abnégation (k).** Before the slide, one of our pieces gives k of its free neighbours: they are closed. In exchange, k holes next to our other pieces are opened. The number of free squares stays the same.
 
+**Squares chosen one by one.** For Cibles, Zone interdite and Abnégation, `mctsgemini` and `mctsgemini2` choose the squares one after the other, each choice a node of the tree: every set of squares can be played. The alpha-beta and the first MCTS (`mcts`) keep the limits of the campaigns before 30 December 2026: the zones come from the 6 squares best for the heuristic, and it picks the squares of Abnégation. In the random games of `mctsgemini`, the squares of Cibles and of a Zone interdite are drawn at random; those of Abnégation are the best ones by the moves they leave: with random ones, keeping the card looked bad, and the search played it too early (Abnégation (2) against Cage, 1 000 iterations, 240 games: 39 % of wins, 61 % with this).
+
 **Objectives.** Reaching an objective gives 2 points (`--bonus`). There are two kinds:
 - permanent: active from the start, never played;
 - declared: played as a card, after the slide.
@@ -70,7 +72,7 @@ Jumps are not limited. A pass caused by a restriction does not count towards the
 
 **Roi.** After the slide, an enemy piece is designated: one with 1 or 2 free neighbours (78, 79), or with 3 or more (80, 81). If it has no free neighbour left after any action during the opponent's next 3 or 5 turns, the game ends and we win (the score difference counts as at least +1). The piece is followed when it moves. The hunt ends if it cannot be followed (several enemy pieces moved, as after a Machine).
 
-**Zone interdite.** Before the slide, 2 or 3 free squares are chosen among those the opponent reaches. During the opponent's next 3 or 5 turns, its pieces can neither stop on them nor cross them, and its cards cannot touch them. A pass caused by the zone does not count towards the end of the game. The AI picks the zones from the 6 squares it values most once closed.
+**Zone interdite.** Before the slide, 2 or 3 free squares are chosen among those the opponent reaches. During the opponent's next 3 or 5 turns, its pieces can neither stop on them nor cross them, and its cards cannot touch them. A pass caused by the zone does not count towards the end of the game. Our own piece may stop on one of them: the zone then has one square less.
 
 **Fraternité (permanent objectives).** Reached when one of our actions forms a group of 2, 3 or 4 touching pieces (horizontally, vertically or diagonally): 1, 2 or 3 points. At the start, d5-e4 and d4-e5 already touch: a group present before the action does not count.
 
@@ -79,6 +81,8 @@ Jumps are not limited. A pass caused by a restriction does not count towards the
 **Joker.** Played as a card of the opponent (93: a card it has already played; 94: a card still in its hand), with that card's rules. Only the Joker leaves our hand. Against an empty hand it is worth nothing: it is measured in phase b, with the counters.
 
 **Échange.** Instead of the move, we slide an enemy piece; the opponent's next turn is a slide of one of our pieces, with no card. The point of each of these two slides goes to the piece's side (95) or to the side that plays it (96).
+
+**One card a turn, then a rest.** After a card, a side plays no card at its next turn. The counters (Annulation, Réparation, Riposte, Contre-terrain, Sanction, 97–102, or a Joker that copies one) escape this rule: they can be played during the rest, and ask for none after them. A counter can therefore be countered. Under an Embargo that forbids the cards, only Libération can be played. These rules date from 30 December 2026: the campaigns before them let no counter be played during the rest, lost the turn of a counter stopped by a Blindage, and forbade Libération too.
 
 **Counters by category.** Played after an enemy card (Libération: while an effect is on us), then an ordinary slide:
 
@@ -93,7 +97,7 @@ Jumps are not limited. A pass caused by a restriction does not count towards the
 
 Maçon and Éboulement look at the squares the card changed: a card that moves a hole can be answered by both. Givre cannot be answered: its pass comes before any card.
 
-**Blindage.** Kept in hand, never played. The first counter the opponent plays against us fails: its card is spent, its turn is lost (no slide, no point), and the Blindage is spent. Blindage (103) stops any counter (Annulation, Réparation, Riposte, Contre-terrain, Sanction, 97–102); the other six stop only the counter of their category (104 Rappel, 105 Maçon, 106 Éboulement, 107 Ancrage, 108 Libération, 109 Sabotage). A Blindage cannot be countered. Against a deck without counters it is worth nothing: it is a bet on the opponent's deck.
+**Blindage.** Kept in hand, never played. The first counter the opponent plays against us fails: its card and the Blindage are spent, and the opponent goes on with its turn: another counter, or an ordinary action (no other card). Blindage (103) stops any counter (Annulation, Réparation, Riposte, Contre-terrain, Sanction, 97–102); the other six stop only the counter of their category (104 Rappel, 105 Maçon, 106 Éboulement, 107 Ancrage, 108 Libération, 109 Sabotage). A Blindage cannot be countered. Against a deck without counters it is worth nothing: it is a bet on the opponent's deck.
 
 **Rempart and Bélier.** Rempart (110, 111): a slide of 2 to 3 (or 4) squares; the squares crossed become holes, so with the departure the slide leaves a line of holes behind the piece, and each of them gives a point (with the slide's, 2 to 3 or 4 points). Bélier (112, 113): after the slide, an enemy piece next to the arrival square is pushed away from it, in the line from the arrival to that piece, up to the last free square before an edge, a hole or a piece; the square it leaves stays free (112) or becomes a hole (113). It must move at least one square. Only the slide gives its point.
 
@@ -209,6 +213,14 @@ Phase `decks2` plays the same games with the corrected AI: `mctsgemini` plays it
     python3 cluster/plan.py draft
     bash cluster/run.sh submit draft   # 24 tasks of 256 games, under an hour each; 3 to 15 hours for the three with Cibles
     python3 cluster/draft.py           # the scores, and the squared errors of the two models compared by opening
+
+**Drafts on simulated games only (phases conv and drafts).** `draft.inc` chooses the cards with no learned strength: whole games at 50 iterations a move between all the affordable cards; the weaker ones go to a reserve, tried again one time in five; then half the games at twice the iterations, and so on up to 400 iterations and 8 finalists. The prices (`cluster/draft_prices.tsv`) are the only numbers that come from decks2: a starting point, which the drafts may show to be wrong. Phase drafts plays 128 drafts, then 16 real games each, under six sets of rules (`SCENARIOS` in `plan.py`): 30 points, 40 points, a random credit, a random highest price, random cards removed, all three. Phase conv asks whether the reference itself is settled: the 24 pairs of hands of phase draft, on the same openings, at 1000, 5000 and 80 000 iterations a move.
+
+    ./deck draft --n 1 --threads 1 --draft-games 200 --levels 3 --rounds 0 --tell 1   # one draft, told turn by turn
+    bash cluster/run.sh submit conv      # 72 tasks: minutes at 1000 and 5000, 1 to 4 hours or so at 80 000
+    bash cluster/run.sh submit drafts    # 24 tasks of 32 drafts, some 3 to 6 hours each
+    python3 cluster/conv.py
+    python3 cluster/drafts.py            # taken often and losing: misjudged; taken often and winning: too cheap
 
 On 200 000 made-up games with known strengths, the fit finds them within 4 Elo (rms), and the planted pair comes first.
 

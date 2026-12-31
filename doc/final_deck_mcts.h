@@ -56,12 +56,18 @@
 //      l'accompagne (Cage : fermer des cases, PUIS glisser).
 //  Et quelques règles autour :
 //    • Une carte jouée quitte la main pour toujours.
-//    • Repos : le tour qui suit une carte se joue sans carte. Deux cartes d'un
-//      même camp sont donc séparées par au moins un tour ordinaire.
+//    • Repos : le tour qui suit une carte se joue sans carte, sauf un contre.
 //    • Contres (Maçon, Sanction, Rappel…) : ils répondent à une carte adverse et
-//      ne se jouent que juste après elle.
+//      ne se jouent que juste après elle (Libération et Sabotage : tant que l'effet
+//      ou l'objectif visé est là). Ils échappent au repos dans les deux sens : on
+//      peut en jouer un juste après une carte, et jouer une carte juste après. On
+//      peut donc contrer un contre.
 //    • Blindages : ils ne se jouent pas. Tant qu'un Blindage est en main, le
-//      premier contre adverse échoue.
+//      premier contre adverse échoue : les deux cartes sont dépensées, et le camp
+//      qui a joué le contre CONTINUE son tour, avec un autre contre ou une action
+//      ordinaire.
+//      Exemple : Noir joue Cage ; Blanc répond par Contre-terrain, le Blindage de
+//      Noir l'arrête ; Blanc joue aussitôt Sanction, qui réussit.
 //    • Objectifs permanents (Dernier mot, Alignement…) : ils ne se jouent pas non
 //      plus. Ils sont actifs dès le début et rapportent des points quand ils sont
 //      atteints.
@@ -79,9 +85,12 @@
 //    • Les parties sont donc jouées JUSQU'AU BOUT, cartes comprises. Une carte
 //      vaut ce que valent les parties finies après l'avoir jouée.
 //    • Dans ces parties au hasard, les cartes, et les cases où elles
-//      s'appliquent, sont tirées à chances égales. Seules les GLISSADES ne le
-//      sont pas : une formule simple (le guide) préfère les bonnes, car des
-//      glissades trop mauvaises feraient des parties sans rapport avec le jeu.
+//      s'appliquent, sont tirées à chances égales. Deux exceptions : les
+//      GLISSADES, qu'une formule simple (le guide) choisit plutôt bonnes, car des
+//      glissades trop mauvaises feraient des parties sans rapport avec le jeu ; et
+//      les cases d'Abnégation, celles que la mobilité préfère. Au hasard, la
+//      carte y ferait perdre, et l'IA la jouerait trop tôt pour s'en débarrasser.
+//      Dans l'ARBRE, en revanche, toutes ses cases sont possibles.
 //
 //  ---------------------------------------------------------------------------
 //  LA RECHERCHE EN UNE PAGE
@@ -113,6 +122,11 @@
 //      Les parties qui ferment d5 comptent alors pour d5, quelles que soient
 //      l'autre case et la glissade. Et une carte aux 60 000 actions ne pèse pas
 //      plus lourd, au moment de choisir une carte, qu'une carte qui en a deux.
+//
+//      Trois familles choisissent même leurs cases sans aucune liste : Cibles, Zone
+//      interdite et Abnégation (« case par case »). Une zone de 3 cases parmi 40
+//      a 9 880 possibilités ; l'arbre choisit la première case, puis la deuxième,
+//      puis la troisième (Picks, next_squares).
 //
 //    • RIEN N'EST GÉNÉRÉ D'AVANCE. On cherche seulement si chaque carte est
 //      jouable (legal_card_keys, rapide) ; ses actions ne sont calculées que si
@@ -150,32 +164,32 @@
 //    et la racine reçoivent une visite, et les 3 nœuds une victoire.
 //
 //  APRÈS 1 000 ITÉRATIONS, à l'étage 0 (Q : la proportion de victoires de Noir) :
-//      aucune carte 979 visites, Q 0,634     Météores 1     Cage 1, perdue
-//      Zugzwang 19 visites
-//    Cage a été essayée une seule fois, et cette partie-là était perdue. Rien n'est
-//    joué : tant qu'elle n'est pas revue, le terme d'exploration de PUCT monte.
+//      aucune carte 557 visites, Q 0,641     Météores 437, Q 0,666
+//      Cage           5 visites, Q 0,400     Zugzwang   1, perdue
+//    Cage a gagné 2 parties sur 5 : elle paraît mauvaise, mais 5 parties ne disent
+//    presque rien. Tant qu'elle n'est pas revue, le terme d'exploration de PUCT monte.
 //
 //  APRÈS 20 000 ITÉRATIONS (1,2 s) :
 //                      visites      Q    PUCT = Q + 0,7 × p × √20 001 / (1 + visites)
-//      Cage             13 987   0,657   0,657 + 0,7 × 0,05 × 141,4 / 13 988 = 0,657
-//      aucune carte      5 940   0,643   0,643 + 0,7 × 0,85 × 141,4 /  5 941 = 0,657
-//      Météores             48   0,552   0,552 + 0,7 × 0,05 × 141,4 /     49 = 0,653
-//      Zugzwang             25   0,460   0,460 + 0,7 × 0,05 × 141,4 /     26 = 0,650
+//      Cage              9 696   0,654   0,654 + 0,7 × 0,05 × 141,4 /  9 697 = 0,654
+//      aucune carte      6 502   0,641   0,641 + 0,7 × 0,85 × 141,4 /  6 503 = 0,654
+//      Météores          3 471   0,653   0,653 + 0,7 × 0,05 × 141,4 /  3 472 = 0,654
+//      Zugzwang            331   0,637   0,637 + 0,7 × 0,05 × 141,4 /    332 = 0,652
 //    Les quatre scores sont presque égaux : c'est ainsi que PUCT répartit les
 //    visites. Dès qu'un choix passe devant, il est visité et son score redescend.
-//    Un choix à peine meilleur (0,657 contre 0,643) finit avec bien plus de visites.
+//    Un choix à peine meilleur finit avec bien plus de visites.
 //
 //  LE COUP JOUÉ : à chaque étage, la valeur la plus visitée.
-//      carte       Cage   13 987
-//      pièce visée a5     13 987   (le seul choix)
-//      départ      e4      8 119   (d8 3 365, a4 2 230, d5 273)
-//      arrivée     f4      3 456   (d3 2 418, g6 973, …)
-//    Noir joue « Cage : e4-f4 (a5) ». La pièce a5 est enfermée.
+//      carte       Cage    9 696
+//      pièce visée a5      9 696   (le seul choix)
+//      départ      d5      3 976   (e4 3 174, d8 1 592, a4 954)
+//      arrivée     c4      1 479   (a2 703, d7 631, f7 343, …)
+//    Noir joue « Cage : d5-c4 (a5) ». La pièce a5 est enfermée.
 //
-//  L'ARBRE CONTINUE dessous avec le tour de Blanc : aucune carte 2 157 visites,
-//  Maçon 1 286 (il rouvre les cases fermées : la bonne réponse à Cage), Tempo 12.
-//  Total 3 455, une de moins que f4 : la visite qui a créé f4 s'est arrêtée là.
-//  20 000 itérations ont créé 38 350 nœuds, et gardé en mémoire 402 480 actions.
+//  L'ARBRE CONTINUE dessous avec le tour de Blanc : aucune carte 746 visites,
+//  Maçon 724 (il rouvre les cases fermées : la réponse directe à Cage), Tempo 8.
+//  Total 1 478, une de moins que c4 : la visite qui a créé c4 s'est arrêtée là.
+//  20 000 itérations ont créé 38 393 nœuds, et gardé en mémoire 254 177 actions.
 //
 //  `test/final_deck_mcts_check.sh exemple` refait cette recherche.
 //
@@ -189,7 +203,8 @@
 //      puis glissade a1-a4 ».
 //    • Enfant (`Child`) : une action et la position qu'elle donne.
 //    • Effet : ce que fait la carte AVANT la glissade (Cage : les cases fermées).
-//    • Étage (lv, « level ») : une des 5 décisions qui forment une action. Un
+//    • Étage (lv, « level ») : une des 5 décisions qui forment une action (plus une
+//      par case, pour les cartes « case par case »). Un
 //      nœud de l'arbre correspond à une décision prise, pas à une position.
 //    • Clé d'une carte : carte × 256 + carte copiée (par un Joker, 0 sinon).
 //      0 : aucune carte, une glissade ordinaire.
@@ -230,11 +245,11 @@
 //  ---------------------------------------------------------------------------
 //    • Il ne garde pas son arbre d'un coup à l'autre : chaque coup repart de zéro.
 //    • Il cherche avec un seul thread. La campagne joue une partie par thread.
+//    • Les mesures citées plus haut (phase ai2, campagne decks2) datent d'avant les
+//      règles actuelles des contres et des Blindages, et d'avant le choix « case par
+//      case » : la force de ces cartes-là est à mesurer de nouveau.
 //    • Un ARBRE, pas un graphe : deux ordres de coups qui mènent à la même
 //      position ont chacun leurs nœuds (doc/final_mcts.h les réunit).
-//    • Deux familles de cartes ne sont pas explorées en entier : Abnégation et
-//      Zone interdite ne proposent que les meilleures cases selon la mobilité
-//      (final_deck_cards.cpp). Leur force mesurée en dépend un peu.
 //
 //  ---------------------------------------------------------------------------
 //  VÉRIFICATION
@@ -380,7 +395,7 @@ struct St {
     Yolah p;
     Hand hand[2] = {0, 0};        // les cartes pas encore jouées
     Hand played[2] = {0, 0};      // les cartes déjà jouées (le Joker les copie)
-    uint8_t rest[2] = {0, 0};     // repos : 1 si le dernier tour de ce camp était une carte
+    uint8_t rest[2] = {0, 0};     // repos : 1 si ce camp vient de jouer une carte autre qu'un contre
     // La dernière action de ce camp était-elle une carte (les contres), et laquelle
     // (pour un Joker : la carte copiée) ?
     uint8_t lastcard[2] = {0, 0}, lastid[2] = {0, 0};
@@ -417,7 +432,8 @@ struct St {
 };
 inline int free_count(const St& s) { return std::popcount(s.p.free_squares()); }
 
-// L'historique : les états d'avant chaque action, le plus récent en dernier. Les
+// L'historique : les états d'avant chaque action, le plus récent en dernier (sauf un
+// contre arrêté par un Blindage, qui ne termine pas le tour). Les
 // contres et Machine en ont besoin (« ce que la carte adverse vient de fermer »
 // est la différence entre l'état et le précédent).
 using Hist = std::vector<St>;
@@ -429,9 +445,21 @@ struct Child {
     int8_t a = -1, b = -1;                   // le déplacement a → b (−1 : pas de déplacement)
     int8_t x = -1, y = -1;                   // la ou les cases choisies pour l'effet (−1 : aucune)
     uint8_t copy = NONE;                     // Joker : la carte copiée
-    bool failed = false;                     // un contre arrêté par un Blindage
+    bool failed = false;                     // un contre arrêté par un Blindage : s est au même camp, qui continue
     bool lazy = false;                       // un effet dont les glissades ne sont pas encore générées :
                                              // s est alors l'état d'AVANT l'action
+};
+
+// ── Picks : les cases d'une carte « case par case », dans l'ordre des choix ──
+//   Cibles, Zone interdite : 2 ou 3 cases, de la plus petite à la plus grande.
+//   Abnégation : la pièce, puis une case donnée, une prise, une donnée, une prise…,
+//   et STOP si l'on s'arrête avant le maximum de la carte.
+// Exemple, Abnégation avec la pièce d4 : {d4, c4, f5, STOP} ferme c4, rouvre f5.
+constexpr int STOP = 64;                     // pas une case : 0 à 63
+struct Picks {
+    int n = 0;
+    std::array<int8_t, 18> v{};              // au plus la pièce et 8 échanges de 2 cases
+    void add(int x) { v[size_t(n++)] = int8_t(x); }
 };
 
 // ── Les objectifs (Obj : un bit par objectif) ────────────────────────────────
@@ -443,18 +471,33 @@ constexpr int BONUS = 2;          // les points d'un objectif atteint (Fraternit
 bool is_counter(int c);                      // c est-elle un contre ?
 bool is_blindage(int c);
 uint8_t permanent_objective(int c);          // le bit Obj d'une carte permanente, 0 pour les autres
+Hand allowed(const St& s, int side);         // les cartes permises à ce tour : repos, Embargo « interdit »
+bool by_squares(int c);                      // Cibles, Zone interdite, Abnégation : « case par case »
+bool is_abnegation(int c);
 
 // Donne les mains. Les cartes à objectif permanent quittent la main aussitôt et
 // deviennent des objectifs actifs.
 void deal(St& s, Hand black, Hand white);
 
 // TOUTES les actions du camp au trait, glissades et cartes (ou, avec cards =
-// false, sans les cartes). Jamais vide : au pire, une passe.
+// false, sans les cartes). Jamais vide : au pire, une passe. Une réserve : pour
+// Zone interdite et Abnégation, seulement les cases que la mobilité préfère. Le
+// joueur ne s'en sert qu'avec cards = false, ou pour savoir si un coup est forcé.
 void children(const St& s, const Hist& h, bool cards, std::vector<Child>& out);
 
 // Les actions d'UNE carte. lazy = true : pour une carte à effet puis glissade, un
-// enfant paresseux par effet, sans ses glissades.
-void card_children(const St& s, const Hist& h, int card, bool lazy, std::vector<Child>& out);
+// enfant paresseux par effet, sans ses glissades. copy : pour un Joker, la seule carte
+// copiée (0 : toutes). picks : les cases déjà choisies d'une carte « case par case » ;
+// pour Cibles et Zone interdite, set_squares les pose ensuite.
+void card_children(const St& s, const Hist& h, int card, bool lazy, std::vector<Child>& out,
+                   int copy = 0, const Picks* picks = nullptr);
+
+// Les choix suivants d'une carte « case par case » après p (vide : tout est choisi).
+void next_squares(const St& s, int c, const Picks& p, std::vector<int>& to);
+// Les cases de Cibles ou d'une Zone interdite tirées au hasard ; faux s'il en manque.
+bool random_squares(const St& s, int c, std::mt19937_64& rng, Picks& p);
+// Pose dans s, la glissade faite, les cases de Cibles ou d'une Zone interdite.
+void set_squares(St& s, int side, int c, const Picks& p);
 
 // Les glissades qui suivent l'effet paresseux lz.
 void effect_children(const St& s, const Hist& h, const Child& lz, std::vector<Child>& out);

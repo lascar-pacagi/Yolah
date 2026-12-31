@@ -186,6 +186,11 @@ size_t draw_softmax(std::vector<float>& w, std::mt19937_64& rng) {
 //      Flanc        carte   départ   arrivée  case x   −      ← la glissade d'abord
 //      Météores     carte   case x   case y   départ   arrivée ← l'effet d'abord
 //      Tempo        carte   case x   −        −        −      ← pas de glissade
+//      Cibles       carte   −        −        départ   arrivée ← les cases AVANT, à part
+//
+// Cibles, Zone interdite et Abnégation ont trop de combinaisons de cases pour les
+// lister. Entre la carte et la glissade, l'arbre y ajoute un nœud par case choisie
+// (next_squares) : 2 pour Cibles, jusqu'à 17 pour Abnégation.
 //
 // « − » vaut −1 : il n'y a rien à décider, l'étage est sauté. On suit l'ordre
 // du jeu : ce qui se fait en premier se décide en premier.
@@ -221,18 +226,13 @@ bool slide_first(int id) {
 int rule_of(const Child& c) { return c.copy ? c.copy : c.card; }
 
 // L'action c, jouée depuis `parent`, en 5 étages. Deux actions différentes
-// doivent donner deux suites différentes : trois cas demandent un soin.
+// doivent donner deux suites différentes : deux cas demandent un soin.
 Act act_of(const Child& c, const St& parent) {
     const int k0 = c.card * 256 + c.copy;
     if (c.failed) return {{k0, -2, -2, -2, -2}};      // contre arrêté par un Blindage : une seule issue
     const int id = rule_of(c);
     int x = c.x, y = c.y;
-    if (id == ZONE3_3 || id == ZONE3_5) {
-        // Trois cases interdites, mais Child n'a que x (la première) et y (la dernière) :
-        // celle du milieu est ajoutée dans y.
-        const uint64_t middle = c.s.zone[c.s.p.current_player()] & ~(bit(c.x) | bit(c.y));
-        y += 64 * std::countr_zero(middle);
-    } else if (id == SABOTAGE) {
+    if (id == SABOTAGE) {
         // L'objectif annulé n'est dans aucun champ : c'est le bit qui a disparu.
         const int opp = 1 - parent.p.current_player();
         x = std::countr_zero(uint32_t(uint8_t(parent.obj[opp] ^ c.s.obj[opp])));
@@ -326,7 +326,6 @@ void build_entry(const St& s, const std::vector<Child>& ch, bool after_effect, W
         e.ch.push_back(ch[i]);
         e.acts.push_back(wb.act[i]);
     }
-    if (e.ch.empty()) return;                         // une carte sans action (voir Search::iteration)
     // Le guide, s'il y a une glissade d'une de nos pièces à noter. Toutes les
     // actions d'une entrée ont la même forme : la première suffit pour le savoir.
     const Child& first = e.ch[0];
@@ -371,7 +370,8 @@ void build_entry(const St& s, const std::vector<Child>& ch, bool after_effect, W
 // moins 2 = 13 tours ; probabilité 3/14 ≈ 21 % de jouer une carte à ce tour.
 //
 // LES CONTRES n'attendent pas : ils ne servent que juste après la bonne carte.
-// Un contre qui a une cible est joué une fois sur deux.
+// Un contre qui a une cible est joué une fois sur deux. S'il est arrêté par un
+// Blindage, le tour continue : la boucle du playout repasse au même camp.
 //
 // SOUS UN EMBARGO, jouer une carte coûte 2 points ou un tour : on garde ses
 // cartes tant que l'Embargo finira avant la partie, sauf Libération, qui le lève.
@@ -381,14 +381,14 @@ int turns_left(const St& s) { return std::max(1, (free_count(s) - 8) / 2); }
 // La carte que le camp au trait joue à ce tour du playout, NONE le plus souvent.
 int playout_card(const St& s, const Hist& h, std::mt19937_64& rng) {
     const int side = s.p.current_player(), opp = 1 - side;
-    // Pas de carte : main vide, repos, tour gelé, Échange à rendre, Embargo « interdit ».
-    if (!s.hand[side] || s.rest[side] || (s.frozen & (1 << side)) || s.swap_vs == side
-        || (s.emb_turns[side] && s.emb_kind[side] == 1)) return NONE;
-    const Hand jokers = hbit(JOKER_PAQUET) | hbit(JOKER_MAIN);
+    // Les cartes permises : pendant le repos, les contres seulement (allowed).
+    const Hand jokers = hbit(JOKER_PAQUET) | hbit(JOKER_MAIN), can = allowed(s, side);
+    const Hand hand = s.hand[side] & (can | jokers);
+    if (!hand || (s.frozen & (1 << side)) || s.swap_vs == side) return NONE;   // rien à jouer, tour gelé, Échange à rendre
     const int left = turns_left(s);
     const bool hold = s.emb_turns[side] && left > int(s.emb_turns[side]);
     int counters[NB_CARDS], nc = 0, others[NB_CARDS], n = 0;
-    for (Hand hh = s.hand[side]; hh; hh &= hh - 1) {
+    for (Hand hh = hand; hh; hh &= hh - 1) {
         const int c = hctz(hh);
         if (is_blindage(c) || (hold && c != LIBERATION)) continue;
         if (is_counter(c)) {
@@ -397,8 +397,8 @@ int playout_card(const St& s, const Hist& h, std::mt19937_64& rng) {
             const bool now = c == LIBERATION || c == SABOTAGE || s.lastcard[opp];
             if (now && card_playable(s, h, c)) counters[nc++] = c;
         } else {
-            if (c == JOKER_PAQUET && !(s.played[opp] & ~jokers)) continue;   // rien à copier
-            if (c == JOKER_MAIN && !(s.hand[opp] & ~jokers)) continue;
+            if (c == JOKER_PAQUET && !(s.played[opp] & ~jokers & can)) continue;   // rien à copier
+            if (c == JOKER_MAIN && !(s.hand[opp] & ~jokers & can)) continue;
             others[n++] = c;
         }
     }
@@ -429,17 +429,23 @@ size_t draw_child(const St& s, const std::vector<Child>& ch, bool after_effect, 
 // Joue la carte `card` au hasard : l'effet à chances égales, la glissade selon le
 // guide. Rend faux si elle n'a aucune action ici (le tour sera ordinaire).
 bool play_random_card(St& s, int card, Work& wb, std::mt19937_64& rng) {
-    card_children(s, wb.h, card, true, wb.ch);
-    if (wb.ch.empty()) return false;
+    int copy = NONE;
     if (card == JOKER_PAQUET || card == JOKER_MAIN) {
         // D'abord la carte copiée, chacune avec la même chance : sinon une carte aux
         // mille actions serait copiée presque toujours.
-        std::vector<int> copies;
-        for (const Child& x : wb.ch)
-            if (std::find(copies.begin(), copies.end(), x.copy) == copies.end()) copies.push_back(x.copy);
-        const int copy = copies[rng() % copies.size()];
-        std::erase_if(wb.ch, [&](const Child& x) { return x.copy != copy; });
+        legal_card_keys(s, wb.h, wb.keys);
+        std::erase_if(wb.keys, [&](int key) { return key / 256 != card; });
+        if (wb.keys.empty()) return false;
+        copy = wb.keys[rng() % wb.keys.size()] & 255;
     }
+    const int id = copy ? copy : card;
+    // Cibles et Zone interdite : des cases au hasard, puis la glissade. Abnégation
+    // choisit ses cases selon la mobilité (voir ABNEGATION2, final_deck_cards.cpp).
+    const bool drawn = by_squares(id) && !is_abnegation(id);
+    Picks squares;
+    if (drawn && !random_squares(s, id, rng, squares)) return false;
+    card_children(s, wb.h, card, true, wb.ch, copy, drawn ? &squares : nullptr);
+    if (wb.ch.empty()) return false;
     Child chosen;
     if (wb.ch[0].lazy) {                                      // l'effet, puis une de ses glissades
         const Child effect = wb.ch[rng() % wb.ch.size()];
@@ -447,8 +453,9 @@ bool play_random_card(St& s, int card, Work& wb, std::mt19937_64& rng) {
         chosen = wb.ch2[draw_child(s, wb.ch2, true, wb, rng)];
     } else {
         chosen = wb.ch[draw_child(s, wb.ch, false, wb, rng)];
+        if (drawn) set_squares(chosen.s, s.p.current_player(), id, squares);
     }
-    wb.h.push_back(s);
+    if (!chosen.failed) wb.h.push_back(s);                    // un contre arrêté ne termine pas le tour
     s = chosen.s;
     return true;
 }
@@ -501,7 +508,8 @@ double playout(St s, Work& wb, std::mt19937_64& rng) {
 //                │                  └─ 5 départ d5 ─── …               │  de Blanc)
 //                └─ 6 Cage ─── 7 pièce d4 ─── 8 départ a1 ─── 9 arrivée a3 ■
 //
-//      ■ : turn_end, une position est atteinte.
+//      ■ : turn_end, une position est atteinte. Le tour suivant est celui de l'autre
+//      camp, sauf après un contre arrêté par un Blindage : le même camp continue.
 //
 // Tous les nœuds sont dans un seul vecteur ; un enfant pointe vers son frère
 // suivant (next_sib), les frères étant triés par valeur v. Un nœud tient ainsi en
@@ -532,7 +540,7 @@ public:
         T.push_back(Node{});
     }
     void iteration();
-    Child best(const std::vector<Child>& actions) const;
+    Child best();
     void root_stats(std::vector<RootStat>& out) const;
 
 private:
@@ -541,6 +549,7 @@ private:
     std::mt19937_64& rng;
     std::vector<Node> T;             // l'arbre
     Work wb;
+    std::vector<int> decided;        // les premiers choix du tour de la racine, une fois faits (best)
 
     // Les actions déjà générées, pour ne pas les recalculer à chaque passage. Quand
     // la mémoire est pleine, on recalcule : plus lent, mêmes résultats.
@@ -553,7 +562,7 @@ private:
     // Les valeurs possibles à un étage : v, et l'intervalle [lo, hi[ des actions qui l'ont.
     struct Value { int v, lo, hi; };
     std::vector<Value> vals;
-    std::vector<int> values;         // les mêmes v seuls, pour by_puct
+    std::vector<int> values;         // les mêmes v seuls
     std::vector<float> prior;        // leur a priori
 
     int child(int parent, int v) const;
@@ -562,7 +571,9 @@ private:
     int by_puct(int node, int side);
     int by_ucb(int node);
     void card_priors(const St& s);
-    const Entry* card_actions(const St& s, int node, int key);
+    int without_prior(int node, bool added);
+    Picks choose_squares(const St& s, int id, int side, int& cur, bool& added, std::vector<int>& path, bool root_turn);
+    const Entry* card_actions(const St& s, int position, int node, int key, const Picks& squares);
     const Entry* effect_slides(const St& s, int node, const Entry* e, int i);
     int most_visited(int parent) const;
 };
@@ -643,7 +654,8 @@ int Search::by_puct(int node, int side) {
 }
 
 // ── 4.2 UCB et élargissement progressif : choisir SANS a priori ──────────────
-// La case d'un effet (Météores : 50 possibilités à chacun de ses deux étages). Le
+// La case d'un effet (Météores : 50 possibilités à chacun de ses deux étages), ou une
+// case de Cibles, d'une Zone interdite ou d'Abnégation. Rend un indice de `values`. Le
 // joueur n'a pas d'avis dessus : c'est justement ce qu'on veut. Mais essayer les
 // 50 cases une fois chacune, à chaque nœud, gaspillerait tout.
 //
@@ -663,29 +675,36 @@ int Search::by_puct(int node, int side) {
 // Le premier choix chanceux garderait presque toutes les visites.
 int Search::by_ucb(int node) {
     const Node& me = T[node];
-    const int target = std::min(int(vals.size()), std::max(2, int(std::ceil(2.0 * std::sqrt(double(me.n + 1))))));
+    const int target = std::min(int(values.size()), std::max(2, int(std::ceil(2.0 * std::sqrt(double(me.n + 1))))));
     int known = 0, unknown = 0, fresh = -1, chosen = 0, ties = 0;
     const double lnN = std::log(double(std::max(2, me.n)));
     // Premier passage : compter les cases connues, et en tirer une nouvelle
     // (réservoir : la k-ième inconnue remplace la précédente avec la probabilité 1/k).
     int x = me.first_child;
-    for (size_t q = 0; q < vals.size(); q++) {
-        while (x >= 0 && T[x].v < vals[q].v) x = T[x].next_sib;
-        if (x >= 0 && T[x].v == vals[q].v) known++;
+    for (size_t q = 0; q < values.size(); q++) {
+        while (x >= 0 && T[x].v < values[q]) x = T[x].next_sib;
+        if (x >= 0 && T[x].v == values[q]) known++;
         else if (++unknown == 1 || rng() % uint64_t(unknown) == 0) fresh = int(q);
     }
     if (known < target && fresh >= 0) return fresh;
     // Second passage : la meilleure des cases connues.
     double best = -1e18;
     x = me.first_child;
-    for (size_t q = 0; q < vals.size(); q++) {
-        while (x >= 0 && T[x].v < vals[q].v) x = T[x].next_sib;
-        if (x < 0 || T[x].v != vals[q].v) continue;
+    for (size_t q = 0; q < values.size(); q++) {
+        while (x >= 0 && T[x].v < values[q]) x = T[x].next_sib;
+        if (x < 0 || T[x].v != values[q]) continue;
         const double u = T[x].w / T[x].n + EXPLORE * std::sqrt(lnN / T[x].n);
         if (u > best + 1e-12) { best = u; ties = 1; chosen = int(q); }
         else if (u >= best - 1e-12 && rng() % uint64_t(++ties) == 0) chosen = int(q);
     }
     return chosen;
+}
+
+// L'indice choisi dans `values` sans a priori. Quand un nœud vient d'être ajouté, l'arbre
+// ne sait rien de la suite : au hasard.
+int Search::without_prior(int node, bool added) {
+    if (values.size() == 1) return 0;
+    return added ? int(rng() % values.size()) : by_ucb(node);
 }
 
 // ── 4.3 La part des cartes (étage 0) ─────────────────────────────────────────
@@ -722,17 +741,35 @@ void Search::card_priors(const St& s) {
 //  5. UNE ITÉRATION, DU HAUT EN BAS
 // =============================================================================
 
-// Les actions de la carte `key` dans l'état s, au nœud `node` : prises dans le
-// cache, ou générées. On ne garde que celles d'un nœud déjà visité : la plupart
-// des nœuds ne sont vus qu'une fois.
-const Entry* Search::card_actions(const St& s, int node, int key) {
-    const CacheKey k{node, key};
+// Les cases d'une carte « case par case », une décision à la fois : à chaque tour de
+// boucle, next_squares donne les cases encore possibles, on en choisit une, et l'arbre
+// descend d'un nœud. Zone de 2 cases : carte ─► e4 ─► g6, puis la glissade.
+Picks Search::choose_squares(const St& s, int id, int side, int& cur, bool& added, std::vector<int>& path, bool root_turn) {
+    Picks squares;
+    for (next_squares(s, id, squares, values); !values.empty(); next_squares(s, id, squares, values)) {
+        const size_t made = size_t(squares.n) + 1;    // les choix déjà faits à ce tour : la carte et les cases
+        const int v = root_turn && made < decided.size() ? decided[made] : values[size_t(without_prior(cur, added))];
+        cur = step(cur, v, side, added);
+        path.push_back(cur);
+        squares.add(v);
+    }
+    return squares;
+}
+
+// Les actions de la carte `key` dans l'état s : prises dans le cache, ou générées.
+// `position` : le nœud de l'état s ; `node` : le dernier nœud ajouté au chemin (la
+// carte, ou sa dernière case). Les glissades de Cibles et d'une Zone interdite sont les
+// mêmes quelles que soient les cases : une entrée par position. Celles d'Abnégation
+// dépendent des cases : une entrée par nœud. On ne garde que celles d'un nœud déjà
+// visité : la plupart des nœuds ne sont vus qu'une fois.
+const Entry* Search::card_actions(const St& s, int position, int node, int key, const Picks& squares) {
+    const int card = key / 256, copy = key & 255, id = copy ? copy : card;
+    const bool changed = is_abnegation(id);           // la glissade part d'un plateau déjà changé
+    const CacheKey k = changed ? CacheKey{node, -1} : CacheKey{position, key};
     if (auto f = cache_of.find(k); f != cache_of.end()) return &cache[f->second];
-    const int card = key / 256, copy = key & 255;
     if (card == NONE) children(s, wb.h, false, wb.ch);
-    else card_children(s, wb.h, card, true, wb.ch);
-    if (copy) std::erase_if(wb.ch, [&](const Child& c) { return c.copy != copy; });
-    build_entry(s, wb.ch, false, wb, tmp);
+    else card_children(s, wb.h, card, !changed, wb.ch, copy, by_squares(id) ? &squares : nullptr);
+    build_entry(s, wb.ch, changed, wb, tmp);
     if (T[node].n == 0 || kept + tmp.ch.size() > LIMIT) return &tmp;
     kept += tmp.ch.size();
     cache_of[k] = int(cache.size());
@@ -768,26 +805,28 @@ void Search::iteration() {
     // ── DESCENDRE, un tour complet (une action) à chaque passage ──
     while (!terminal(s) && !added) {
         const int side = s.p.current_player(), position = cur;
+        const bool root_turn = position == 0 && !decided.empty();   // best a déjà fixé les premiers choix
 
         // Étage 0 : quelle carte, ou aucune ?
         legal_card_keys(s, wb.h, values);
         int key = 0;                                  // aucune carte jouable : pas de choix
-        if (values.size() > 1) {
+        if (root_turn) {
+            key = decided[0];
+        } else if (values.size() > 1) {
             card_priors(s);
             key = values[size_t(by_puct(cur, side))];
         }
         cur = step(cur, key, side, added);
         path.push_back(cur);
 
-        // Étages 1 à 4 : les cases et la glissade. [lo, hi[ : les actions qui
-        // correspondent aux décisions déjà prises.
-        const Entry* e = card_actions(s, position, key);
-        // Une carte dite jouable, et pourtant aucune action. C'est rare : Zone interdite, en
-        // fin de partie, quand toutes nos arrivées sont dans la zone (Playable::card,
-        // final_deck_cards.cpp).
-        // La descente s'arrête là : la partie est finie au hasard depuis s, comme si la
-        // carte n'avait pas été jouée.
-        if (e->ch.empty()) break;
+        // Cibles, Zone interdite, Abnégation : les cases, une par une.
+        const int id = key & 255 ? key & 255 : key / 256;
+        Picks squares;
+        if (by_squares(id)) squares = choose_squares(s, id, side, cur, added, path, root_turn);
+
+        // Étages 1 à 4 : les cases des autres cartes et la glissade. [lo, hi[ : les actions
+        // qui correspondent aux décisions déjà prises.
+        const Entry* e = card_actions(s, position, cur, key, squares);
         int lo = 0, hi = int(e->acts.size());
         for (int lv = 1; lv < LEVELS; lv++) {
             // Un effet paresseux est entièrement choisi : ses glissades, maintenant.
@@ -830,10 +869,12 @@ void Search::iteration() {
                     float x = uniform(rng);
                     q = int(vals.size()) - 1;
                     for (size_t i = 0; i + 1 < vals.size(); i++) if ((x -= prior[i]) < 0) { q = int(i); break; }
-                } else if (added) {
-                    q = int(rng() % vals.size());
+                } else if (guided) {
+                    q = by_puct(cur, side);
                 } else {
-                    q = guided ? by_puct(cur, side) : by_ucb(cur);
+                    values.clear();
+                    for (const Value& v : vals) values.push_back(v.v);
+                    q = without_prior(cur, added);
                 }
             }
             cur = step(cur, vals[size_t(q)].v, side, added);
@@ -842,8 +883,9 @@ void Search::iteration() {
         }
         assert(hi - lo == 1);                         // toutes les décisions prises : une seule action
         T[cur].turn_end = 1;
-        wb.h.push_back(s);
+        if (!e->ch[lo].failed) wb.h.push_back(s);     // un contre arrêté : le même tour continue
         s = e->ch[lo].s;
+        if (squares.n && !is_abnegation(id)) set_squares(s, side, id, squares);
     }
 
     // ── FINIR LA PARTIE (sauf si la descente a atteint une vraie fin) ──
@@ -875,27 +917,62 @@ int Search::most_visited(int parent) const {
     return best;
 }
 
-// Suit les nœuds les plus visités jusqu'à la fin du tour, puis retrouve parmi
-// `actions` celle qui a ces étages-là (l'arbre ne garde que des nombres).
-Child Search::best(const std::vector<Child>& actions) const {
-    std::vector<int> decided;
+// Suit les nœuds les plus visités jusqu'à la fin du tour, puis retrouve l'action qui a
+// ces étages-là (l'arbre ne garde que des nombres).
+//
+// Cibles, Zone interdite, Abnégation : un seul tour demande beaucoup de décisions, et
+// les dernières n'auraient reçu que quelques visites. Avant chacune, la recherche
+// reprend donc, tous les choix déjà faits étant imposés (`decided`), jusqu'à ce que le
+// nœud ait reçu un quart des itérations.
+Child Search::best() {
+    const int key = T[most_visited(0)].v, card = key / 256, copy = key & 255, id = copy ? copy : card;
+    std::vector<Child> actions;
+    if (by_squares(id)) {
+        const int enough = T[0].n / 4, side = real.p.current_player();
+        int cur = most_visited(0);
+        auto decide = [&] {
+            while (T[cur].n < enough) iteration();
+            cur = most_visited(cur);
+            return T[cur].v;
+        };
+        Picks squares;
+        std::vector<int> next;
+        decided = {key};
+        for (next_squares(real, id, squares, next); !next.empty(); next_squares(real, id, squares, next)) {
+            const int v = decide();
+            decided.push_back(v);
+            squares.add(v);
+        }
+        const int a = decide(), b = T[most_visited(cur)].v;            // la glissade
+        card_children(real, game, card, false, actions, copy, &squares);
+        for (Child c : actions)
+            if (c.a == a && c.b == b) {
+                c.x = squares.v[0]; c.y = squares.v[1];
+                if (!is_abnegation(id)) set_squares(c.s, side, id, squares);
+                return c;
+            }
+    }
+    std::vector<int> path;
     int cur = 0;
     do {
         cur = most_visited(cur);
-        decided.push_back(T[cur].v);
+        path.push_back(T[cur].v);
     } while (!T[cur].turn_end && T[cur].first_child >= 0);
+    if (card) card_children(real, game, card, false, actions, copy);
+    else children(real, game, false, actions);
     for (const Child& c : actions) {
         const Act a = act_of(c, real);
         size_t pos = 0;
         bool same = true;
         for (int lv = 0; lv < LEVELS && same; lv++) {
             if (a.v[lv] == -1) continue;              // un étage sauté n'est pas dans l'arbre
-            same = pos < decided.size() && a.v[lv] == decided[pos];
+            same = pos < path.size() && a.v[lv] == path[pos];
             pos++;
         }
-        if (same && pos == decided.size()) return c;
+        if (same && pos == path.size()) return c;
     }
-    return actions[0];                                // la carte sans action de `iteration` : la première action
+    assert(false);                                    // l'action choisie vient toujours de ces listes
+    return actions[0];
 }
 
 void Search::root_stats(std::vector<RootStat>& out) const {
@@ -906,13 +983,15 @@ void Search::root_stats(std::vector<RootStat>& out) const {
 }  // namespace
 
 Child choose(const St& s, const Hist& h, std::mt19937_64& rng, int iterations, std::vector<RootStat>* stats) {
+    // Un coup forcé : rien à chercher. Deux actions ordinaires suffisent à l'exclure.
     std::vector<Child> actions;
-    children(s, h, true, actions);
-    if (actions.size() == 1) return actions[0];       // un coup forcé : rien à chercher
+    children(s, h, false, actions);
+    if (actions.size() == 1) children(s, h, true, actions);
+    if (actions.size() == 1) return actions[0];
     Search search(s, h, rng);
     for (int i = 0; i < iterations; i++) search.iteration();
     if (stats) search.root_stats(*stats);
-    return search.best(actions);
+    return search.best();
 }
 
 }  // namespace final_deck

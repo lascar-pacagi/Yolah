@@ -18,6 +18,7 @@
 #include <cstring>
 #include <map>
 #include <memory>
+#include <numeric>
 #include <random>
 #include <string>
 #include <tuple>
@@ -185,7 +186,7 @@ struct St {
     Yolah p;
     Hand hand[2] = {0, 0};       // the cards not yet played (bit = card id)
     Hand played[2] = {0, 0};     // the cards played so far, seen by the opponent (Joker)
-    uint8_t rest[2] = {0, 0};    // after a card, the next own turn is ordinary
+    uint8_t rest[2] = {0, 0};    // after a card, no card but a counter until the end of the next own turn
     uint8_t frozen = 0;          // bit per side: Givre / Riposte, the side passes its next turn
     uint8_t shield_vs = 2;       // Bouclier: the side that cannot enter `shield` during its next turn
     uint64_t shield = 0;
@@ -225,12 +226,23 @@ struct St {
     uint8_t blind = 2;
 };
 
+constexpr Hand JOKERS = Hand(1) << JOKER_PAQUET | Hand(1) << JOKER_MAIN;
+const Hand COUNTERS = [] { Hand m = 0; for (int c = 1; c < NB_CARDS; c++) if (is_counter(c)) m |= hbit(c); return m; }();
+// The cards that `side` may play this turn, or copy with a Joker: after a card, the counters only;
+// under an Embargo of cards, Libération only.
+Hand allowed(const St& s, int side) {
+    Hand m = ~Hand(0);
+    if (s.rest[side]) m &= COUNTERS;
+    if (s.emb_turns[side] && s.emb_kind[side] == 1) m &= hbit(LIBERATION);
+    return m;
+}
+
 struct Child {
     St s;
     uint8_t card = NONE;
     int8_t a = -1, b = -1, x = -1, y = -1;   // for the display
     uint8_t copy = NONE;                     // Joker: the card copied
-    bool failed = false;                     // a counter stopped by a Blindage
+    bool failed = false;                     // a counter stopped by a Blindage: the same side goes on
     bool lazy = false;                       // the MCTS: an effect before the move, its slides not yet generated
 };
 // The MCTS's generation of the cards played before the move (Météores, Glissement, Pont...):
@@ -407,20 +419,21 @@ int largest_group(uint64_t pc) {
 }
 // The largest region (8-connected free squares) next to `own` and to no piece of `other`.
 int largest_own_region(uint64_t own, uint64_t other, uint64_t free) {
-    int best = 0;
-    uint64_t left = free;
-    while (left) {
-        uint64_t reg = left & -left, grow;
-        do {
-            grow = reg;
-            uint64_t n = 0;
-            for (uint64_t b = reg; b; b &= b - 1) n |= AROUND8[std::countr_zero(b)];
-            reg |= n & free;
-        } while (reg != grow);
-        left &= ~reg;
-        uint64_t border = 0;
-        for (uint64_t b = reg; b; b &= b - 1) border |= AROUND8[std::countr_zero(b)];
-        if ((border & own) && !(border & other)) best = std::max(best, std::popcount(reg));
+    // Expand whole rows in parallel, masking file wrap before shifting.
+    auto halo=[](uint64_t x) {
+        uint64_t row=x|((x&0x7f7f7f7f7f7f7f7fULL)<<1)|((x&0xfefefefefefefefeULL)>>1);
+        return row|(row<<8)|(row>>8);
+    };
+    int best=0;
+    for(uint64_t left=free;left;) {
+        uint64_t region=left&-left, border;
+        for(;;) {
+            border=halo(region);
+            if((border&free)==region) break;
+            region=border&free;
+        }
+        left&=~region;
+        if((border&own) && !(border&other)) best=std::max(best,std::popcount(region));
     }
     return best;
 }
@@ -523,8 +536,8 @@ void after_action(St& c, int side, bool card, bool pass_counts, bool pass) {
     if (c.restr_turns[side] && --c.restr_turns[side] == 0) { c.dirs[side] = 255; c.maxlen[side] = 7; }
     if (c.zone_turns[side] && --c.zone_turns[side] == 0) c.zone[side] = 0;
     if (c.off_turns[side] && --c.off_turns[side] == 0) c.off[side] = 0;
-    if (!pass) check_objectives(c, side);
-    note_groups(c);
+    if (!pass && (c.obj[side] || c.targets[side])) check_objectives(c, side);
+    if ((c.obj[0]|c.obj[1]) & (O_FRAT2|O_FRAT3|O_FRAT4)) note_groups(c);
     // Roi: the hunted piece of each hunter, enclosed or not
     for (int t = 0; t < 2 && c.hunt_won < 0; t++) {
         if (!c.king_turns[t]) continue;
@@ -654,6 +667,39 @@ inline int stat(const St& s, int side) {
          + progress(s, side) - progress(s, 1 - side);
 }
 
+// The cards whose squares are chosen one after the other by mctsgemini, each choice a node of its
+// tree (Gen::options): Cibles, Zone interdite (2 or 3 squares) and Abnégation (our piece, then in
+// turn a square given and a square taken, until STOP).
+constexpr bool is_zone(int c) { return c >= ZONE2_3 && c <= ZONE3_5; }
+constexpr bool is_abnegation(int c) { return c >= ABNEGATION2 && c <= ABNEGATION_TOUT; }
+constexpr bool by_squares(int c) { return c == CIBLES || is_zone(c) || is_abnegation(c); }
+constexpr int squares_of(int c) { return c == ZONE3_3 || c == ZONE3_5 ? 3 : 2; }          // Cibles, Zone interdite
+constexpr int trades_of(int c) { return c == ABNEGATION2 ? 2 : c == ABNEGATION3 ? 3 : 8; }   // Abnégation: at most
+constexpr int STOP = 64;
+struct Picks {
+    int n = 0;
+    std::array<int8_t, 18> v{};
+    void add(int x) { v[size_t(n++)] = int8_t(x); }
+};
+// k squares of m, each set as likely.
+uint64_t random_squares(uint64_t m, int k, std::mt19937_64& rng) {
+    uint64_t out = 0;
+    while (k--) {
+        uint64_t t = m;
+        for (int j = int(rng() % uint64_t(std::popcount(m))); j; j--) t &= t - 1;
+        out |= t & -t; m ^= t & -t;
+    }
+    return out;
+}
+// The squares chosen for Cibles or a Zone interdite, once the slide is made.
+void set_squares(St& s, int side, int c, const Picks& p) {
+    uint64_t z = 0;
+    for (int i = 0; i < p.n; i++) z |= bit(p.v[size_t(i)]);
+    const uint64_t own = s.p.bitboard(uint8_t(side));
+    if (c == CIBLES) { s.obj[side] |= O_CIBLES; s.targets[side] = z; s.reached[side] = own & z; }
+    else { s.zone[1 - side] = z & ~own; s.zone_turns[1 - side] = c == ZONE2_3 || c == ZONE3_3 ? 3 : 5; }
+}
+
 struct Gen {
     const St& s;
     const Hist& h;
@@ -663,12 +709,93 @@ struct Gen {
     uint64_t off;      // Cadrans: the inactive squares, where this side's pieces cannot move
     int KE = ME ? ME->ke : RULES.ke, KC = ME ? ME->kc : RULES.kc;   // 0: no limit
 
+    // mctsgemini: the squares chosen for a card by_squares (nullptr: every action of the card, see
+    // the limits there). Cibles, Zone interdite: the slides alone, set_squares comes after them.
+    const Picks* picks = nullptr;
+    int only_copy = 0;   // a Joker: this card copied only (0: every one)
     Gen(const St& s_, const Hist& h_, std::vector<Child>& o) : s(s_), h(h_), out(o) {
         side = s.p.current_player(); opp = 1 - side;
         off = s.off_turns[side] ? s.off[side] : 0;
         forbid = (s.shield_vs == side ? s.shield : 0) | (s.zone_turns[side] ? s.zone[side] : 0) | off;
     }
     bool blocked(uint64_t touched) const { return touched & forbid; }
+
+    // The free squares that the pieces of `who` reach in one slide.
+    uint64_t reach(int who) const {
+        const Raw r(s.p);
+        uint64_t att = 0;
+        for (uint64_t bb = r.pc[who]; bb; bb &= bb - 1) att |= attacks_bb(Square(std::countr_zero(bb)), r.occ());
+        return att & r.free() & ~forbid;
+    }
+    bool mobile(const Raw& r) const {   // an ordinary slide exists in r
+        bool any = false;
+        if (s.dirs[side] == 255 && s.maxlen[side] > 0 && s.forced_vs != side) {
+            for (uint64_t b = r.pc[side] & ~off; b && !any; b &= b - 1)
+                any = bool(AROUND8[std::countr_zero(b)] & r.free() & ~forbid);
+        } else slides(r, [&](int, int, int) { any = true; });
+        return any;
+    }
+    // Abnégation: what piece p can give (its free neighbours) and take (the holes next to our others).
+    std::pair<uint64_t, uint64_t> trade(const Raw& r, int p) const {
+        uint64_t others = 0;
+        for (uint64_t o = r.pc[side] & ~bit(p); o; o &= o - 1) others |= AROUND8[std::countr_zero(o)];
+        return {AROUND8[p] & r.free() & ~forbid, others & r.hole & ~AROUND8[p] & ~forbid};
+    }
+    // The board after the squares given and taken so far.
+    Raw traded(const Picks& p) const {
+        Raw q(s.p);
+        for (int i = 1; i < p.n && p.v[size_t(i)] != STOP; i++) q.hole ^= bit(p.v[size_t(i)]);
+        return q;
+    }
+    // The next choice for card c after p, in increasing order; none: the choice is over. Squares are
+    // taken in increasing order, so that a set comes once; a slide must remain after each trade.
+    void options(int c, const Picks& p, std::vector<int>& to) const {
+        to.clear();
+        auto after = [](uint64_t m, int sq) { return m & ~((uint64_t(2) << sq) - 1); };   // the squares above sq
+        if (!is_abnegation(c)) {
+            const int left = squares_of(c) - p.n;
+            uint64_t m = reach(c == CIBLES ? side : opp);
+            if (p.n) m = after(m, p.v[size_t(p.n - 1)]);
+            if (left > 0) for (; std::popcount(m) >= left; m &= m - 1) to.push_back(std::countr_zero(m));
+            return;
+        }
+        const Raw r(s.p);
+        if (!p.n) {
+            std::vector<int> first;
+            for (uint64_t bb = r.pc[side]; bb; bb &= bb - 1) {
+                Picks one;
+                one.add(std::countr_zero(bb));
+                options(c, one, first);
+                if (!first.empty()) to.push_back(std::countr_zero(bb));
+            }
+            return;
+        }
+        const int trades = (p.n - 1) / 2;
+        if (p.v[size_t(p.n - 1)] == STOP || trades == trades_of(c)) return;
+        auto [give, take] = trade(r, p.v[0]);
+        if (trades) take = after(take, p.v[size_t(2 * trades)]), give = after(give, p.v[size_t(2 * trades - 1)]);
+        const Raw q = traded(p);
+        auto takes = [&](const Raw& z, auto fn) {   // the squares to take that leave a slide, until fn is true
+            for (uint64_t t = take; t; t &= t - 1) {
+                Raw y = z; y.hole ^= t & -t;
+                if (mobile(y) && fn(std::countr_zero(t))) return true;
+            }
+            return false;
+        };
+        if (p.n % 2 == 0) { takes(q, [&](int t) { to.push_back(t); return false; }); return; }
+        for (uint64_t g = give; g; g &= g - 1) {
+            Raw y = q; y.hole ^= g & -g;
+            if (takes(y, [](int) { return true; })) to.push_back(std::countr_zero(g));
+        }
+        if (trades && !to.empty()) to.push_back(STOP);
+    }
+    // The squares of Cibles or a Zone interdite in a random game: each set as likely. False if there is none.
+    bool random_picks(int c, std::mt19937_64& rng, Picks& p) const {
+        const uint64_t m = reach(c == CIBLES ? side : opp);
+        if (std::popcount(m) < squares_of(c)) return false;
+        for (uint64_t z = random_squares(m, squares_of(c), rng); z; z &= z - 1) p.add(std::countr_zero(z));
+        return true;
+    }
 
     // A child from a raw position: `pts` points for side, one ply.
     Child make(const Raw& r, uint8_t card, int pts, int a = -1, int b = -1, int x = -1, int y = -1) {
@@ -688,6 +815,7 @@ struct Gen {
         }
         follow_kings(c.s, s);
         after_action(c.s, side, card != NONE, false, false);
+        if (is_counter(card)) c.s.rest[side] = 0;   // a counter asks for no rest
         return c;
     }
     // Sommation: returns the forced square if active and still mobile in r, else -1.
@@ -706,7 +834,7 @@ struct Gen {
         return -1;
     }
     // Every ordinary slide in r (shield & Sommation respected): fn(a, b, dir).
-    template <class F> void slides(const Raw& r, F fn) {
+    template <class F> void slides(const Raw& r, F fn) const {
         uint64_t occ = r.occ();
         int fs = active_forced(r);
         uint64_t pcs = (fs >= 0) ? bit(fs) : r.pc[side];
@@ -767,9 +895,7 @@ struct Gen {
             std::erase_if(eff, [](const auto& e) { return e.second[0] != G_FX || e.second[1] != G_FY; });
         } else if (G_LAZY) {
             for (auto& [r, xy] : eff) {
-                bool any = false;
-                slides(r, [&](int, int, int) { any = true; });
-                if (!any) continue;
+                if (!mobile(r)) continue;
                 Child c;
                 c.s = s; c.card = card; c.x = xy[0]; c.y = xy[1]; c.lazy = true;
                 out.push_back(c);
@@ -1421,14 +1547,19 @@ struct Gen {
         // ── Abnégation: one of our pieces gives k free neighbours (closed) for k holes next to
         // our other pieces (opened), then the slide; the squares are chosen by their own value ──
         case ABNEGATION2: case ABNEGATION3: case ABNEGATION_TOUT: {
-            int kmax = c == ABNEGATION2 ? 2 : c == ABNEGATION3 ? 3 : 8;
+            const int kmax = trades_of(c);
             std::vector<std::pair<Raw, std::array<int8_t, 2>>> eff;
+            if (picks) {
+                eff.push_back({traded(*picks), {-1, -1}});
+                before_move(c, eff);
+                break;
+            }
+            // without a choice (alpha-beta, first MCTS, random games): for a piece and a number of squares, the
+            // best ones by our value
             Yolah y;
             for (uint64_t bb = r.pc[side]; bb; bb &= bb - 1) {
                 int pce = std::countr_zero(bb);
-                uint64_t others = 0;
-                for (uint64_t o = r.pc[side] & ~bit(pce); o; o &= o - 1) others |= AROUND8[std::countr_zero(o)];
-                uint64_t give = AROUND8[pce] & fr & ~forbid, take = others & r.hole & ~AROUND8[pce] & ~forbid;
+                auto [give, take] = trade(r, pce);
                 auto ranked = [&](uint64_t m, bool close) {
                     std::vector<std::pair<int, int>> v;
                     for (uint64_t t = m; t; t &= t - 1) {
@@ -1465,9 +1596,8 @@ struct Gen {
         case CIBLES: {
             // two free squares as targets (among those our pieces reach in one slide, the
             // most open first), then the slide; reached when a piece of ours has stood on both
-            uint64_t att = 0;
-            for (uint64_t bb = r.pc[side]; bb; bb &= bb - 1) att |= attacks_bb(Square(std::countr_zero(bb)), occ);
-            att &= fr & ~forbid;
+            if (picks) { with_slide([&](Raw& q, int a, int b, int) { out.push_back(make(q, c, 1, a, b)); }); break; }
+            const uint64_t att = reach(side);
             std::vector<std::pair<int, uint64_t>> pairs;
             for (uint64_t t1 = att; t1; t1 &= t1 - 1)
                 for (uint64_t t2 = t1 & (t1 - 1); t2; t2 &= t2 - 1) {
@@ -1476,15 +1606,22 @@ struct Gen {
                 }
             std::sort(pairs.begin(), pairs.end());
             if (KE > 0 && int(pairs.size()) > KE) pairs.resize(KE);
-            for (auto& [v, tg] : pairs)
-                with_slide([&](Raw& q, int a, int b, int) {
-                    Child ch = make(q, c, 1, a, b, std::countr_zero(tg), 63 - std::countl_zero(tg));
-                    ch.s.obj[side] |= O_CIBLES;
-                    ch.s.targets[side] = tg;
-                    ch.s.reached[side] = 0;
-                    check_objectives(ch.s, side);
-                    out.push_back(ch);
-                });
+            // The move is identical for every target pair. Compute its
+            // effects once per slide and retain the original pair-major order.
+            if (pairs.empty()) break;
+            std::vector<Child> base;
+            with_slide([&](Raw& q,int a,int b,int) {
+                base.push_back(make(q,c,1,a,b));
+            });
+            for (const auto& [v,tg]:pairs) for (Child ch:base) {
+                ch.x=std::countr_zero(tg);
+                ch.y=63-std::countl_zero(tg);
+                ch.s.obj[side]|=O_CIBLES;
+                ch.s.targets[side]=tg;
+                ch.s.reached[side]=0;
+                check_objectives(ch.s,side);
+                out.push_back(ch);
+            }
             break;
         }
         // ── Roi: the slide, then an enemy piece is hunted ──
@@ -1510,10 +1647,9 @@ struct Gen {
             int y = c == ZONE2_3 || c == ZONE2_5 ? 2 : 3;
             int turns = c == ZONE2_3 || c == ZONE3_3 ? 3 : 5;
             // the squares the opponent reaches in one slide, ranked by our value once closed;
-            // the zones from the best 6
-            uint64_t att = 0;
-            for (uint64_t bb = r.pc[opp]; bb; bb &= bb - 1) att |= attacks_bb(Square(std::countr_zero(bb)), occ);
-            att &= fr & ~forbid;
+            // the zones from the best 6 when every action is made at once (alpha-beta, first MCTS)
+            if (picks) { with_slide([&](Raw& q, int a, int b, int) { out.push_back(make(q, c, 1, a, b)); }); break; }
+            const uint64_t att = reach(opp);
             std::vector<std::pair<int, int>> one;
             Yolah yy;
             for (uint64_t t = att; t; t &= t - 1) {
@@ -1536,9 +1672,8 @@ struct Gen {
             if (KE > 0 && int(zones.size()) > KE) zones.resize(KE);
             for (auto& [v, z] : zones)
                 with_slide([&](Raw& q, int a, int b, int) {
-                    if (q.pc[side] & z) return;   // our piece stopped on it: not a free square any more
                     Child ch = make(q, c, 1, a, b, std::countr_zero(z), 63 - std::countl_zero(z));
-                    ch.s.zone[opp] = z;
+                    ch.s.zone[opp] = z & ~q.pc[side];   // our piece may stop on one: it is not free any more
                     ch.s.zone_turns[opp] = uint8_t(turns);
                     out.push_back(ch);
                 });
@@ -1547,10 +1682,10 @@ struct Gen {
         // ── Joker: the actions of a card of the opponent, the Joker leaves our hand ──
         case JOKER_PAQUET: case JOKER_MAIN: {
             // Joker (paquet): a card the opponent has already played; (main): a card of its hand
-            Hand pool = (c == JOKER_PAQUET ? s.played[opp] : s.hand[opp]) & ~(hbit(JOKER_PAQUET) | hbit(JOKER_MAIN));
+            Hand pool = (c == JOKER_PAQUET ? s.played[opp] : s.hand[opp]) & ~JOKERS & allowed(s, side);
             for (Hand hh = pool; hh; hh &= hh - 1) {
                 int c2 = hctz(hh);
-                if (permanent_objective(c2)) continue;   // not a card that is played
+                if (permanent_objective(c2) || (only_copy && c2 != only_copy)) continue;   // not a card that is played
                 size_t i0 = out.size();
                 card(uint8_t(c2));
                 for (size_t i = i0; i < out.size(); i++) {
@@ -1650,7 +1785,7 @@ struct Gen {
             for (auto& ch : tmp) {
                 ch.card = c;
                 ch.s.hand[side] &= ~hbit(c); ch.s.used[side]++; ch.s.played[side] |= hbit(c);
-                ch.s.rest[side] = 1; ch.s.lastcard[side] = 1; ch.s.lastid[side] = c;
+                ch.s.lastcard[side] = 1; ch.s.lastid[side] = c;
                 out.push_back(ch);
             }
             break;
@@ -1697,13 +1832,16 @@ struct Gen {
         if (out.size() > from && opp != s.blind)
             if (int bl = blindage_for(c, s.hand[opp])) { out.resize(from); out.push_back(failed(c, bl)); }
     }
-    // A counter stopped by Blindage bl: the card is spent, nothing else happens (no point), the
-    // Blindage is spent.
+    // A counter stopped by Blindage bl: the two cards are spent, the board does not change, and
+    // the same side goes on with its turn: another counter or an ordinary action.
     Child failed(uint8_t c, int bl) {
-        Child ch = make(Raw(s.p), c, 0);
+        Child ch;
+        ch.s = s; ch.card = c; ch.failed = true;
+        ch.s.hand[side] &= ~hbit(c); ch.s.used[side]++; ch.s.played[side] |= hbit(c);
         ch.s.hand[opp] &= ~hbit(bl); ch.s.used[opp]++; ch.s.played[opp] |= hbit(bl);
-        ch.s.lastcard[side] = 0;
-        ch.failed = true;
+        ch.s.rest[side] = 1;   // one card a turn, but for the counters
+        if (s.emb_turns[side] && s.emb_kind[side] == 0) { Raw z(ch.s.p); z.sc[opp] += 2; z.put(ch.s.p); }   // Embargo
+        if (s.emb_turns[side] && s.emb_kind[side] == 2) ch.s.frozen |= uint8_t(1 << side);   // the rest of the turn lost
         return ch;
     }
 };
@@ -1733,9 +1871,8 @@ void children(const St& s, const Hist& h, bool cards, std::vector<Child>& out) {
     }
     g.normal();
     bool slides = !out.empty();
-    bool may = !s.rest[side] && free_count(s) <= RULES.threshold && !(s.emb_turns[side] && s.emb_kind[side] == 1);
-    if (cards && may && side != s.blind)
-        for (Hand hand = s.hand[side]; hand; hand &= hand - 1) g.card(uint8_t(hctz(hand)));
+    if (cards && free_count(s) <= RULES.threshold && side != s.blind)
+        for (Hand hand = s.hand[side] & (allowed(s, side) | JOKERS); hand; hand &= hand - 1) g.card(uint8_t(hctz(hand)));
     if (!slides) {
         // No slide: a pass, also with cards (they are optional). It counts for the end unless
         // the side only waited for its rest.
@@ -1934,12 +2071,12 @@ double playout_cards(St s, Hist& h, std::mt19937_64& rng) {
     for (int k = 0; !terminal(s) && k < 200; k++) {
         int side = s.p.current_player();
         if (guide <= 0 && !s.hand[0] && !s.hand[1]) return playout(s, rng);   // no card left: nothing more to keep
-        bool may = s.hand[side] && !s.rest[side] && !(s.frozen & (1 << side)) && s.swap_vs != side && side != s.blind
-                && !(s.emb_turns[side] && s.emb_kind[side] == 1);
+        const Hand can = allowed(s, side), hand = s.hand[side] & (can | JOKERS);
+        bool may = hand && !(s.frozen & (1 << side)) && s.swap_vs != side && side != s.blind;
         int pick = 0;
         if (may) {
             int cards[NB_CARDS], n = 0;
-            for (Hand hh = s.hand[side]; hh; hh &= hh - 1) {
+            for (Hand hh = hand; hh; hh &= hh - 1) {
                 int c = hctz(hh);
                 if (is_counter(c)) { if (s.lastcard[1 - side] && !pick && rng() % 2) pick = c; }
                 else cards[n++] = c;
@@ -1991,7 +2128,7 @@ double playout_cards(St s, Hist& h, std::mt19937_64& rng) {
                 c = g.make(q, NONE, 1, a, b);
             }
         }
-        h.push_back(s);
+        if (!c.failed) h.push_back(s);
         s = c.s;
     }
     return result_black(s);
@@ -2161,7 +2298,7 @@ Child mcts_search(const St& real, const St& pub, const Hist& game, std::mt19937_
                 path.push_back(cur);
             }
             if (lo >= int(e->ch.size())) break;
-            h.push_back(s);
+            if (!e->ch[lo].failed) h.push_back(s);
             s = e->ch[lo].s;
         }
         double r = terminal(s) ? result_black(s) : leaf == 1 ? net_result(s)
@@ -2202,6 +2339,16 @@ struct AI {
     std::chrono::steady_clock::time_point end;
     long depths = 0;       // the sum of the depths finished, a move at a time
 
+    // The value of action c, of a state that is the last of hist, for the side that plays it:
+    // depth d with it. After a stopped counter, the same side goes on, the board as it was.
+    int value_of(const Child& c, int d, int alpha, int beta, int ply) {
+        if (!c.failed) return -value(c.s, d - 1, -beta, -alpha, ply);
+        const St before = hist.back();
+        hist.pop_back();
+        const int v = value(c.s, d, alpha, beta, ply);
+        hist.push_back(before);
+        return v;
+    }
     int value(const St& s, int d, int alpha, int beta, int ply) {
         nodes++;
         if (timed && nodes % 32 == 0 && std::chrono::steady_clock::now() >= end) throw Timeout{};
@@ -2210,7 +2357,7 @@ struct AI {
         if (d == 0) {
             // --react: right after an opponent's card, a side holding a reactive card gets one more
             // half-move, every legal action (ordinary slides included), each child valued statically
-            if (!RULES.react || !s.lastcard[1 - side] || side == s.blind || s.rest[side] || !reactive(s.hand[side]))
+            if (!RULES.react || !s.lastcard[1 - side] || side == s.blind || !reactive(s.hand[side] & allowed(s, side)))
                 return stat(s, side);
             ext++;
             if (int(buf.size()) <= ply) buf.resize(ply + 1);
@@ -2218,7 +2365,7 @@ struct AI {
             children(s, hist, true, ch);
             int best = -1000000;
             for (const Child& c : ch) {
-                int v = terminal(c.s) ? -terminal_value(c.s) : -stat(c.s, 1 - side);
+                int v = c.failed ? stat(c.s, side) : terminal(c.s) ? -terminal_value(c.s) : -stat(c.s, 1 - side);
                 if (v > best) best = v;
                 if (v > alpha) alpha = v;
                 if (alpha >= beta) break;
@@ -2239,8 +2386,8 @@ struct AI {
         int best = -1000000;
         hist.push_back(s);
         for (size_t i = 0; i < buf[ply].size(); i++) {
-            St c = buf[ply][i].s;
-            int v = -value(c, d - 1, -beta, -alpha, ply + 1);
+            Child c = buf[ply][i];
+            int v = value_of(c, d, alpha, beta, ply + 1);
             if (v > best) best = v;
             if (v > alpha) alpha = v;
             if (alpha >= beta) break;
@@ -2307,10 +2454,10 @@ struct AI {
             children(sk, hist, true, chk);   // with this hand, a counter of ours may meet its Blindage
             hist.push_back(sk);
             for (size_t i = 0; i < ch.size(); i++) {
-                St c = ch[i].s;
-                c.blind = 2; c.hand[opp] = h; c.obj[opp] = sk.obj[opp]; c.perm[opp] = 0;
-                for (const Child& x : chk) if (same_action(ch[i], x)) { c = x.s; break; }
-                sum[i] += -value(c, depth - 1, -1000000, 1000000, 1);
+                Child c = ch[i];
+                c.s.blind = 2; c.s.hand[opp] = h; c.s.obj[opp] = sk.obj[opp]; c.s.perm[opp] = 0;
+                for (const Child& x : chk) if (same_action(ch[i], x)) { c = x; break; }
+                sum[i] += value_of(c, depth, -1000000, 1000000, 1);
             }
             hist.pop_back();
         }
@@ -2353,7 +2500,7 @@ struct AI {
         std::vector<int> bests;
         hist.push_back(s);
         for (auto& [o, i] : ord) {
-            int v = -value(ch[i].s, depth - 1, -1000000, -alpha + 1, 1);
+            int v = value_of(ch[i], depth, alpha - 1, 1000000, 1);
             if (v > best) { best = v; bests = {i}; }
             else if (v == best) bests.push_back(i);
             if (v > alpha) alpha = v;
@@ -2414,7 +2561,7 @@ Result play_game(Hand hb, Hand hw, uint64_t seed, int depth, int opening, bool v
     Result r;
     int ev[2] = {ev_b < 0 ? RULES.eval : ev_b, ev_w < 0 ? RULES.eval : ev_w};
     // a MCTS that plays to the end never asks the network; the squares that Abnégation and the
-    // Zones interdites pick among are ranked by the moves they leave
+    // Zones interdites pick among (first MCTS) are ranked by the moves they leave
     for (int t = 0; t < 2; t++) if (pl[t] && pl[t]->kind == 1 && !pl[t]->leaf) ev[t] = 2;
     std::mt19937_64 tie(seed * 7 + 1 + (RULES.split_tie ? uint64_t(salt) * 0x9E3779B97F4A7C15ULL : 0));
     int n = 0;
@@ -2431,7 +2578,7 @@ Result play_game(Hand hb, Hand hw, uint64_t seed, int depth, int opening, bool v
         if (c.card != NONE)
             log += (log.empty() ? "" : ";") + std::to_string(s.p.current_player()) + ":" + std::to_string(c.card) + "@" + std::to_string(n) + (c.failed ? "!" : "");
         if (verbose) printf("%3d %s %s\n", s.p.nb_plies(), s.p.current_player() ? "B" : "N", describe(c).c_str());
-        game.push_back(s);
+        if (!c.failed) game.push_back(s);
         s = c.s;
         n++;
     }
@@ -2533,6 +2680,8 @@ Hand parse_hand(const std::string& s) {
     }
     return h;
 }
+
+#include "draft.inc"
 
 int main(int argc, char** argv) {
     magic::init();
@@ -2816,6 +2965,172 @@ int main(int argc, char** argv) {
             }
             report("rest: no card on the turn after a card", ok && tried > 0, std::to_string(tried) + " positions");
         }
+        { // 3b. the counters: no rest, before or after; a counter stopped by a Blindage leaves the turn
+            Rules keep = RULES;
+            RULES.kc = RULES.ke = 0;
+            int ok = 0, tried = 0, again = 0;
+            auto has = [](const St& t, const Hist& h, int c) {
+                std::vector<Child> v;
+                children(t, h, true, v);
+                return std::any_of(v.begin(), v.end(), [&](const Child& x) { return x.card == c; });
+            };
+            auto same = [](const St& a, const St& b) {
+                Raw x(a.p), y(b.p);
+                return x.pc[0] == y.pc[0] && x.pc[1] == y.pc[1] && x.hole == y.hole && x.ply == y.ply;
+            };
+            for (uint64_t sd = 1; sd <= 30; sd++) {
+                St s = position(sd);
+                if (s.p.game_over()) continue;
+                const int a = s.p.current_player(), b = 1 - a;
+                // a plays Eclat; b, that rests, may answer with Sanction but not play Tempo
+                s.hand[a] = hbit(ECLAT) | hbit(BLINDAGE); s.hand[b] = hbit(SANCTION) | hbit(MACON) | hbit(TEMPO);
+                s.rest[b] = 1;
+                std::vector<Child> v, w, z;
+                children(s, Hist{}, true, v);
+                auto e = std::find_if(v.begin(), v.end(), [](const Child& x) { return x.card == ECLAT; });
+                if (e == v.end()) continue;
+                const St s1 = e->s;
+                const Hist h{s};
+                children(s1, h, true, w);
+                if (std::none_of(w.begin(), w.end(), [](const Child& x) { return x.card == MACON; })) continue;
+                tried++;
+                bool good = has(s1, h, SANCTION) && !has(s1, h, TEMPO);
+                for (const Child& f : w) {
+                    if (f.card != SANCTION) continue;
+                    // stopped: both cards spent, the board and the turn kept, Tempo still not allowed
+                    good &= f.failed && same(f.s, s1) && f.s.p.current_player() == b && !f.s.hand[a]
+                         && !has(f.s, h, TEMPO) && !has(f.s, h, SANCTION);
+                    // Macon next: the same actions as without the Blindage and Sanction
+                    St free_s1 = s1; free_s1.hand[a] = 0; free_s1.hand[b] &= ~hbit(SANCTION);
+                    children(f.s, h, true, z);
+                    std::vector<Child> ref;
+                    children(free_s1, h, true, ref);
+                    good &= z.size() == ref.size();
+                    for (size_t i = 0; i < std::min(z.size(), ref.size()); i++) good &= z[i].card == ref[i].card && same(z[i].s, ref[i].s);
+                    for (const Child& m : z) {   // after Macon played, a may answer, and b plays Tempo at its next turn
+                        if (m.card != MACON) continue;
+                        again++;
+                        good &= !m.failed && !m.s.rest[b] && m.s.lastcard[b] && m.s.p.current_player() == a;
+                        break;
+                    }
+                }
+                ok += good;
+            }
+            report("counters: no rest, and the turn kept after a Blindage", ok == tried && again > 0, std::to_string(ok) + "/" + std::to_string(tried));
+            // Embargo of cards: Liberation only
+            St s;
+            s.hand[0] = hbit(LIBERATION) | hbit(TEMPO); s.emb_turns[0] = 3; s.emb_kind[0] = 1;
+            const bool lib = has(s, Hist{}, LIBERATION) && !has(s, Hist{}, TEMPO);
+            report("Liberation: played under an Embargo of cards", lib, "");
+            // Random games with ten cards each: the states kept in the history alternate the sides
+            int games = 0, stops = 0, chains = 0;
+            bool alternate = true;
+            for (uint64_t sd = 1; sd <= 300; sd++) {
+                std::mt19937_64 rng(sd);
+                St t;
+                Hand hb = 0, hw = 0;
+                for (int k = 0; k < 10; k++) { hb |= hbit(1 + int(rng() % 115)); hw |= hbit(k < 5 ? 97 + int(rng() % 13) : 1 + int(rng() % 115)); }
+                deal(t, hb, hw);
+                Hist game;
+                bool stopped = false;
+                for (int k = 0; !terminal(t) && k < 300; k++) {
+                    std::vector<Child> v, cards;
+                    children(t, game, true, v);
+                    for (const Child& x : v) if (x.card) cards.push_back(x);
+                    auto& from = cards.empty() || rng() % 2 ? v : cards;
+                    const Child c = from[rng() % from.size()];
+                    if (c.failed) alternate &= c.s.p.current_player() == t.p.current_player(), stops++;
+                    else { alternate &= c.s.p.current_player() != t.p.current_player(); game.push_back(t); }
+                    chains += stopped && c.card;
+                    stopped = c.failed;
+                    t = c.s;
+                }
+                games += terminal(t);
+            }
+            report("counters: random games end, the turns alternate", games == 300 && alternate && stops > 0 && chains > 0,
+                   std::to_string(stops) + " stopped, " + std::to_string(chains) + " followed by a counter");
+            RULES = keep;
+        }
+        { // 3c. the cards by_squares: the choices one by one give every set of squares, once, each
+          // with a slide; the tree and the random games play them, also through a Joker
+            Rules keep = RULES;
+            RULES.kc = RULES.ke = 0;
+            long sets = 0;
+            bool all = true, legal = true, chosen = true;
+            const Player mg = parse_player("mctsgemini2,it=300");
+            for (int c = 1; c < NB_CARDS; c++) {
+                if (!by_squares(c)) continue;
+                for (uint64_t sd = 1; sd <= 12; sd++) {
+                    St s = position(sd * 17);
+                    if (sd % 2) { Raw q(s.p); std::mt19937_64 rng(sd); q.hole |= random_squares(q.free(), 24, rng); q.put(s.p); }
+                    if (s.p.game_over()) continue;
+                    const int side = s.p.current_player();
+                    std::vector<Child> ch;
+                    Gen g(s, Hist{}, ch);
+                    std::vector<std::array<uint64_t, 3>> seen;   // the piece, the squares given (or chosen), taken
+                    auto walk = [&](auto self, const Picks& p) -> void {
+                        std::vector<int> to;
+                        g.options(c, p, to);
+                        if (to.empty()) {
+                            std::array<uint64_t, 3> z{};
+                            for (int i = 0; i < p.n && p.v[size_t(i)] != STOP; i++)
+                                (is_abnegation(c) ? (!i ? z[0] : i % 2 ? z[1] : z[2]) : z[1]) |= bit(p.v[size_t(i)]);
+                            seen.push_back(z);
+                            legal &= p.n > 0 && g.mobile(g.traded(is_abnegation(c) ? p : Picks{}));
+                            return;
+                        }
+                        for (int v : to) { Picks q = p; q.add(v); self(self, q); }
+                    };
+                    // the number of sets, counted apart
+                    auto binom = [](int n, int k) { double b = 1; for (int i = 0; i < k; i++) b = b * (n - i) / (i + 1); return long(b + 0.5); };
+                    const Raw r(s.p);
+                    long expect = 0;
+                    if (!is_abnegation(c)) expect = binom(std::popcount(g.reach(c == CIBLES ? side : 1 - side)), squares_of(c));
+                    else for (uint64_t b = r.pc[side]; b; b &= b - 1) {
+                        auto [give, take] = g.trade(r, std::countr_zero(b));
+                        for (int k = 1; k <= trades_of(c); k++) expect += binom(std::popcount(give), k) * binom(std::popcount(take), k);
+                    }
+                    if (expect > 0 && expect < 300000 && g.mobile(r)) {
+                        walk(walk, Picks{});
+                        std::sort(seen.begin(), seen.end());
+                        all &= std::adjacent_find(seen.begin(), seen.end()) == seen.end() && long(seen.size()) <= expect
+                            && (is_abnegation(c) || long(seen.size()) == expect);
+                        if (is_abnegation(c)) all &= long(seen.size()) >= expect * 9 / 10;   // a few leave no slide
+                        sets += long(seen.size());
+                    }
+                    for (int joker = 0; joker < 2; joker++) {
+                        St t = s;
+                        t.hand[side] = hbit(joker ? int(JOKER_PAQUET) : c);
+                        if (joker) t.played[1 - side] = hbit(c) | hbit(TEMPO);
+                        std::mt19937_64 rng(sd);
+                        long nodes = 0;
+                        ME = &mg;
+                        const Child x = mcts_gemini(t, t, Hist{}, rng, nodes);
+                        ME = nullptr;
+                        if (x.card && x.copy != TEMPO) chosen &= x.s.p.current_player() != side && x.a >= 0 && x.x >= 0;
+                    }
+                }
+            }
+            report("cards by squares: every set, once, a slide after it", all && legal && sets > 0, std::to_string(sets) + " sets");
+            report("cards by squares: chosen by the MCTS, also by a Joker", chosen, "");
+            long never = 0;
+            mcts_gem::WorkBuf wb;
+            for (int c = 1; c < NB_CARDS; c++) {
+                if (!by_squares(c)) continue;
+                const long before = CARDS_SEEN[c];
+                std::mt19937_64 rng{uint64_t(c)};
+                for (int k = 0; k < 300 && CARDS_SEEN[c] == before; k++) {
+                    St s = position(uint64_t(k + 1));
+                    if (s.p.game_over()) continue;
+                    s.hand[0] = hbit(c);
+                    wb.h.clear();
+                    mcts_gem::playout_gem(s, wb, true, 1.0f, rng, true);
+                }
+                never += CARDS_SEEN[c] == before;
+            }
+            report("cards by squares: played in the random games", never == 0, "");
+            RULES = keep;
+        }
         { // 4. --seek: "playable now" (1000) exactly when the generator has the card
             int agree[2] = {0, 0}, total = 0, ready[2] = {0, 0};
             for (uint64_t sd = 1; sd <= 400; sd++) {
@@ -2920,12 +3235,15 @@ int main(int argc, char** argv) {
                 // Check all 115 cards (including with active effects / objectives / history)
                 St prev = s;
                 if (sd % 2 == 0) { s.emb_turns[side] = 2; s.obj[opp] = O_ALIGN | O_GEOLIER; s.played[opp] = parse_hand("1,11,57"); }
+                if (sd % 3 == 0) s.rest[side] = 1;
+                if (sd % 5 == 0) { s.emb_turns[side] = 2; s.emb_kind[side] = 1; }
+                if (sd % 4 == 0) s.hand[opp] = hbit(BLINDAGE);
                 Hist hh = {prev, prev, prev, prev};
                 for (int c = 1; c < NB_CARDS; c++) {
                     if (permanent_objective(c)) continue;
                     St t = s; t.hand[side] = hbit(c);
-                    if (c == JOKER_MAIN) t.hand[opp] = parse_hand("1,10,11");
-                    if (is_counter(c)) { t.lastcard[opp] = 1; t.lastid[opp] = 1; }
+                    if (c == JOKER_MAIN) t.hand[opp] |= parse_hand("1,10,11,43,101");
+                    if (is_counter(c) || sd % 7 == 0) { t.lastcard[opp] = 1; t.lastid[opp] = 1; }
                     mcts_gem::legal_card_keys(t, hh, keys, scratch);
                     G_LAZY = true;
                     children(t, hh, true, full);
@@ -2955,7 +3273,7 @@ int main(int argc, char** argv) {
             G_LAZY = false;
             mcts_gem::WorkBuf wb;
             mcts_gem::GEntry ge;
-            mcts_gem::gen_card_entry(s, Hist{}, ENTRAVE * 256, true, wb, ge);
+            mcts_gem::gen_card_entry(s, Hist{}, ENTRAVE * 256, Picks{}, true, wb, ge);
             bool entrave_no_dup = raw_lazy.size() == ge.ch.size();
             bool entrave_unique = true;
             for (size_t i = 1; i < ge.acts.size(); i++)
@@ -3301,7 +3619,7 @@ int main(int argc, char** argv) {
                 if (rng() % 5 == 0) { std::vector<Child> ch; children(s, game, false, ch); c = ch[rng() % ch.size()]; }
                 else c = ai.choose(s, game, rng);
                 c.s.blind = 2;
-                game.push_back(s);
+                if (!c.failed) game.push_back(s);
                 s = c.s;
             }
             ME = nullptr;
@@ -3342,6 +3660,72 @@ int main(int argc, char** argv) {
         }
         double sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
         printf("%d games, %.0f s\n", 2 * n, sec);
+    } else if (mode == "draft") {
+        // Drafts (draft.inc), then real games between the two hands: the drafts --first k to k + n − 1,
+        // a thread each. A turn starts with --draft-games whole games at --it iterations a move (divided by t
+        // at turn t), then half the games at twice the iterations, --levels times. --rounds: openings of the real
+        // games (--ai), both colours. The rules of a draft are drawn in --credit, --cap (the highest
+        // price of a card) and --out (the number of cards removed), each "x" or "lo-hi".
+        // --dump: a line per draft; --games: its real games, as in decks; --tell 1: the choices printed.
+        const auto prices = drafting::read_prices(sopt("--prices", "cluster/draft_prices.tsv"));
+        const Player A = parse_player(sopt("--ai", "mctsgemini2,it=20000"));
+        const long first = long(opt("--first", 0));
+        const int games = int(opt("--draft-games", 2400)), its = int(opt("--it", 50)), levels = int(opt("--levels", 4)), rounds = int(opt("--rounds", 8));
+        const bool tell = opt("--tell", 0);
+        auto range = [&](const char* name, const char* def) {
+            int lo = 0, hi = 0; if (sscanf(sopt(name, def).c_str(), "%d-%d", &lo, &hi) < 2) hi = lo; return std::pair(lo, hi);
+        };
+        const auto credit = range("--credit", "30"), cap = range("--cap", "99"), out = range("--out", "0");
+        const auto t0 = std::chrono::steady_clock::now(); double sec[2] = {0, 0};
+#pragma omp parallel for schedule(dynamic) reduction(+ : sec[:2])
+        for (int k = 0; k < n; k++) {
+            const uint64_t sd = seed * 1000003ULL + uint64_t(first + k); std::mt19937_64 rng(sd * 31 + 7);
+            auto in = [&](std::pair<int, int> r) { return r.first + int(rng() % uint64_t(r.second - r.first + 1)); };
+            drafting::Rules r; r.credit = in(credit); const int highest = in(cap);
+            for (auto [c, p] : prices) if (p <= highest) r.price[c] = p, r.cards.push_back(c);
+            for (int x = in(out); x > 0 && r.cards.size() > 10; x--) r.cards.erase(r.cards.begin() + long(rng() % r.cards.size()));
+            const auto t1 = std::chrono::steady_clock::now();
+            drafting::Search search(r, opening, 0.35, rng()); drafting::State e(r);
+            std::string order[2], turns;                  // turns: "card:visits:score" of each player's choices, turn by turn
+            for (int t = 1; !e.done(); t++) {
+                std::string log; const auto a = search.turn(e, std::max(1, games / t), its, levels, log);
+                if (tell) printf("\nTurn %d (credit: A %d, B %d), iterations:cards out of the reserve for A/B: %s\n", t, e.left[0], e.left[1], log.c_str());
+                int pick[2] = {a[0].draw(search.rng), a[1].draw(search.rng)};
+                for (int s = 0; s < 2; s++) {
+                    if (e.over[s]) continue;
+                    if (tell) printf("   %c:", 'A' + s);
+                    int shown = 0; turns += (turns.empty() ? "" : ";") + std::string(1, char('A' + s)) + std::to_string(t) + "[" + log + "]";
+                    for (int i : a[s].best_first()) {
+                        if (shown++ >= 12) break;
+                        char b[64]; snprintf(b, sizeof b, " %d:%d:%.3f", a[s].card[i], a[s].games[i], a[s].score(i)); turns += b;
+                        if (tell && shown <= 5) printf(" %s (%d) %.0f %% of %d,", CARD_NAME[a[s].card[i]], r.price[a[s].card[i]], 100 * a[s].score(i), a[s].games[i]);
+                    }
+                    if (pick[s]) order[s] += (order[s].empty() ? "" : ",") + std::to_string(pick[s]);
+                    if (tell) printf("  -> %s\n", pick[s] ? CARD_NAME[pick[s]] : "nothing");
+                }
+                for (int s = 0; s < 2; s++) e.choose(r, s, pick[s]);
+            }
+            const auto t2 = std::chrono::steady_clock::now();
+            std::vector<Result> rb, rw; const uint64_t s0 = sd * 1000;
+            if (e.hand[0] != e.hand[1])                   // the same hands: 50 % by symmetry, nothing to play
+                for (int i = 0; i < rounds; i++) {
+                    rb.push_back(play_game(e.hand[0], e.hand[1], s0 + uint64_t(i), depth, opening, false, 1, 1, 0, &A, &A));
+                    rw.push_back(play_game(e.hand[1], e.hand[0], s0 + uint64_t(i), depth, opening, false, 1, 1, 1, &A, &A));
+                }
+            sec[0] += std::chrono::duration<double>(t2 - t1).count();
+            sec[1] += std::chrono::duration<double>(std::chrono::steady_clock::now() - t2).count();
+#pragma omp critical
+            {
+                write_games(e.hand[0], e.hand[1], s0, int(rb.size()), rb, rw);
+                if (FILE* f = DUMP.empty() ? nullptr : fopen(DUMP.c_str(), "a")) {
+                    std::string allowed; for (int c : r.cards) allowed += (allowed.empty() ? "" : ",") + std::to_string(c);
+                    fprintf(f, "%llu\t%d\t%d\t%s\t%s\t%d\t%d\t%s\t%s\n", (unsigned long long)sd, r.credit, highest, order[0].c_str(), order[1].c_str(), e.left[0], e.left[1], turns.c_str(), allowed.c_str());
+                    fclose(f);
+                }
+            }
+        }
+        printf("%d drafts: %.1f s a draft, %.1f s of real games (one thread each), %.0f s in all\n", n, sec[0] / n, sec[1] / n,
+               std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
     } else if (mode == "imitate") {
         // The data of GUIDE: games of ab (--depth) against itself without cards, a slide in five at
         // random. --dump: per position "phase chosen", then a line of features per slide, then "".
