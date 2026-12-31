@@ -8,10 +8,14 @@ here with English comments; `checked` stops the build if it is no longer the cod
 doc/final_deck_mcts.cpp (itself checked against tmp/deck by test/final_deck_mcts_check.sh).
 The numbers of the example (SEARCH, below) are
 printed by `test/final_deck_mcts_check.sh exemple`.
+The tree of section 3.4 is the player itself, compiled to WebAssembly (doc/src/deck_ai, Emscripten in
+~/emsdk); `node test/deck_ai_tree_check.mjs` compares it with the same code compiled for this computer.
 """
 import html
 import json
 import re
+
+from wasm import compiled
 
 T = open('doc/az_gen_loop.html').read().split('\n')
 head = '\n'.join(T[:T.index('</style>') + 1]).replace('<title>Yolah Generations Loop</title>', '<title>Yolah Deck Builder AI</title>')
@@ -40,6 +44,29 @@ def checked(title, body):
         if bare(part) not in PLAYER:
             raise SystemExit(f'{title}: not the code of doc/final_deck_mcts.cpp any more:\n{part}')
     return block('doc/final_deck_mcts.cpp · ' + title, body)
+
+
+def traced_player():
+    """doc/final_deck_mcts.cpp with the calls that let the page see the search (doc/src/deck_ai/engine.cpp)."""
+    code = open('doc/final_deck_mcts.cpp').read()
+    def add(old, new):
+        nonlocal code
+        if code.count(old) != 1:
+            raise SystemExit('traced_player: not once in doc/final_deck_mcts.cpp:\n' + old)
+        code = code.replace(old, new)
+    add('k < 200; k++) {\n', 'k < 200; k++) {\n        see_film(s);\n')
+    add('    const double black = result_black(s);\n', '    see_film(s);\n    const double black = result_black(s);\n')
+    head, guided, rest = re.split(r'(?=^int Search::by_puct)|(?=^int Search::by_ucb)', code, flags=re.M)
+    guided = guided.replace('    return chosen;\n', '    return see_choice(*this, node, side, chosen, true, false);\n', 1)
+    rest = rest.replace('return fresh;\n', 'return see_choice(*this, node, 0, fresh, false, true);\n', 1)
+    rest = rest.replace('    return chosen;\n', '    return see_choice(*this, node, 0, chosen, false, false);\n', 1)
+    code = head + guided + rest
+    assert code.count('see_choice') == 3
+    add('        cur = step(cur, key, side, added);\n', '        cur = step(cur, key, side, added);\n        see_kind(cur, \'c\');\n')
+    add('            cur = step(cur, vals[size_t(q)].v, side, added);\n', '            cur = step(cur, vals[size_t(q)].v, side, added);\n            see_kind(cur, e->slide_lv && lv >= e->slide_lv ? "ft"[lv - e->slide_lv] : \'s\');\n')
+    add('        if (squares.n && !is_abnegation(id)) set_squares(s, side, id, squares);\n', '        if (squares.n && !is_abnegation(id)) set_squares(s, side, id, squares);\n        see_state(cur, s);\n')
+    add('    T[0].n++;\n', '    T[0].n++;\n    see_path(path, r);\n')
+    return code
 
 
 def checked_fit(body):
@@ -392,6 +419,29 @@ n : its visits        N : the visits of all the choices</div>
 <p>With 5 000 iterations the AI would have played Meteors and missed Cage. A card needs time to show what it is worth.</p>
 </div>
 {c_puct}
+<h3 id="s3-tree"><span class="num">3.4</span>Watch the tree grow</h3>
+<div class="col">
+<p>Here the AI itself runs in the page, on the same example. <strong>Next step</strong> follows one iteration, choice after choice, then its random game. <strong>Run</strong> goes on by itself up to 20 000 iterations. Click a node to see its position and its choices.</p>
+</div>
+<div class="widget" id="w-tree">
+  <div class="widget-head">
+    <div class="widget-title"><span id="wt-n">0</span> iterations</div>
+    <div class="controls">
+      <button id="wt-step" type="button">Next step ▶</button>
+      <button id="wt-one" type="button">+ 1 iteration</button>
+      <button id="wt-run" type="button">Run ▶▶</button>
+      <button id="wt-again" type="button">Start again</button>
+    </div>
+  </div>
+  <div class="log" id="wt-say" aria-live="polite">Loading the AI…</div>
+  <div class="wt-scroll"><svg id="wt-tree" role="group" aria-label="the search tree"></svg></div>
+  <p class="wt-key"><span class="b">Black decides</span><span class="w">White decides</span><span>the number: its visits</span><span>the bar: the share of games won by the side that decides</span><span>+3: three more choices, not drawn</span><span class="p">the path followed, or the action that would be played now</span></p>
+  <div class="wt-low">
+    <svg id="wt-board" viewBox="0 0 300 300" role="img" aria-label="the position"></svg>
+    <div id="wt-rows"></div>
+  </div>
+</div>
+<div class="note">The search is the one of the previous sections, up to about 3 000 iterations. Then a browser rounds one operation differently, one random draw changes, and all the games that follow are others. The visits at the end are not the same, but Cage is played in both.</div>
 </section>
 
 <section id="s4">
@@ -503,14 +553,14 @@ turns left         = (free squares − 8) / 2</div>
 </div>
 <div class="formula">chance of A = 1 / (1 + 10^(−(strength of A − strength of B) / 400))</div>
 <div class="col">
-<p>An example with four strengths of the first campaign: Quadrants for the opponent (Cadrans), 5 turns, +479; Free jump +371; Blast (Explosion) +352; Embargo, 6 turns, −18.</p>
+<p>An example with four strengths of the campaign <code>decks2</code>: Quadrants for the opponent (Cadrans), 5 turns, +536; Free jump +395; Blast (Explosion) +395; Embargo, 6 turns, +102.</p>
 </div>
 <div class="tbl wide"><table>
 <thead><tr><th>Hand A</th><th>Hand B</th><th class="num-r">Difference</th><th class="num-r">Chance of A</th></tr></thead>
 <tbody>
-<tr><td>Free jump, Embargo (353)</td><td>nothing (0)</td><td class="num-r">+353</td><td class="num-r">88 %</td></tr>
-<tr><td>Free jump, Embargo (353)</td><td>Blast (352)</td><td class="num-r">+1</td><td class="num-r">50 %</td></tr>
-<tr><td>Free jump, Embargo (353)</td><td>Quadrants (479)</td><td class="num-r">−126</td><td class="num-r">33 %</td></tr>
+<tr><td>Free jump, Embargo (497)</td><td>nothing (0)</td><td class="num-r">+497</td><td class="num-r">95 %</td></tr>
+<tr><td>Free jump, Embargo (497)</td><td>Blast (395)</td><td class="num-r">+102</td><td class="num-r">64 %</td></tr>
+<tr><td>Free jump, Embargo (497)</td><td>Quadrants (536)</td><td class="num-r">−39</td><td class="num-r">44 %</td></tr>
 </tbody></table></div>
 <h3 id="s5-fit"><span class="num">5.2</span>Finding the strengths</h3>
 <div class="col">
@@ -539,10 +589,11 @@ turns left         = (free squares − 8) / 2</div>
 </div>
 <h3 id="s5-price"><span class="num">5.3</span>The price</h3>
 <div class="col">
-<p>1 point for 20 Elo, and at least 1. Free jump: 371 / 20 = 18.6, so 19 points. Embargo: 1.</p>
-<p>Is a price that adds up fair? Two checks on the first campaign say so. The sum of the strengths predicts the score within 0.3 % when one hand has more cards than the other. And hands of equal sums score between 49 and 51 %, whatever their number of cards (13 800 games). So two equal budgets are an equal game.</p>
+<p>1 point for 20 Elo, and at least 1. Free jump: 395 / 20 = 19.7, so 20 points. Embargo, 6 turns: 5.</p>
+<p>Is a price that adds up fair? Two checks on <code>decks2</code> say yes on average. The sum of the strengths predicts the score within 0.2 % when one hand has more cards than the other. And hands of nearly equal sums score between 49 and 50 %, whatever their number of cards (13 000 games).</p>
+<p>But a sum does not see which card meets which. Quadrants for the opponent, 5 turns, against a hand that holds Liberation (Libération), a counter: 620 Elo less than the sum says. That is what a draft is for: the player who sees Quadrants can buy Liberation.</p>
 </div>
-<div class="note"><strong>These strengths are provisional.</strong> The first campaign (<code>decks</code>) was played by the previous version of the AI, which spends its cards too early, and with a fault, now corrected, in some movement cards under Quadrants. The second one (<code>decks2</code>) plays the same hands with the AI of this page. Its results will replace the figures of this section.</div>
+<div class="note"><strong>These strengths are provisional.</strong> The rules of the counters, of the Shields, of Forbidden zone and of Abnegation have changed since this campaign (section 7).</div>
 </section>
 
 <section id="s6">
@@ -552,7 +603,8 @@ turns left         = (free squares − 8) / 2</div>
 <tbody>
 <tr><td><code>decks</code></td><td>the strength of each card, with the previous AI (<code>mctsgemini</code>)</td><td>200 000</td></tr>
 <tr><td><code>ai2</code></td><td>is the corrected AI (<code>mctsgemini2</code>) stronger, and with which share? (section 4.1)</td><td>6 matches of 1 000</td></tr>
-<tr><td><strong><code>decks2</code></strong></td><td>the strength of each card, with the corrected AI. The same openings and hands as <code>decks</code>, without the two Kings (Roi) 78 and 79, removed from the game</td><td>200 000</td></tr>
+<tr><td><strong><code>decks2</code></strong></td><td>the strength of each card, with the corrected AI. The same openings and hands as <code>decks</code>, without the two Kings (Roi) 78 and 79, removed from the game. It gives the figures of section 5</td><td>200 000</td></tr>
+<tr><td><code>ai3</code></td><td>is the AI stronger since it learns when to play a counter in the random games? (section 4.4) Not run yet</td><td>4 000</td></tr>
 </tbody></table></div>
 {block('on the cluster, in tmp/deck', """
 python3 cluster/plan.py decks2                             # writes the list of the 40 tasks (9 to 15 hours each)
@@ -596,6 +648,7 @@ python3 cluster/strength.py decks2 > cluster/strength2.md  # the strength and th
 <ul>
 <li><code>bash test/final_deck_mcts_check.sh</code>: the commented code of this page and the prototype, in one program, on games with random hands. The same actions, the same playable cards, the same move chosen, the same next random number, the same whole games.</li>
 <li><code>bash test/final_deck_mcts_check.sh exemple</code>: the search of section 3, with the numbers of the slider.</li>
+<li><code>node test/deck_ai_tree_check.mjs</code>: the search that runs in section 3.4 against the same code compiled for the computer, up to 20 000 iterations.</li>
 <li><code>bash test/final_deck_measure_check.sh</code>: the commented games, strengths and guide against the prototype. The same games line for line, the same tables, the same weights.</li>
 <li><code>python3 doc/build_deck_doc.py</code> builds this page, and stops if an extract is no longer the code of <code>doc/final_deck_mcts.cpp</code> or <code>doc/final_deck_strength.py</code>.</li>
 </ul>
@@ -724,10 +777,12 @@ board("d-guide", ["#......#", ".....W..", "#.W.#...", "..WB#...", "...##.B.", ".
   $("wh-c").addEventListener("input", render); $("wh-f").addEventListener("input", render);
   render();
 })();
-'''
+''' + open('doc/src/deck_ai/tree.js').read()
 body = ''.join(x if k % 2 else re.sub(r'(?<=\d) (?=\d{3}\b|%)', '\u00a0', x)     # 20 000, 66 %: not cut at the end of a line
                for k, x in enumerate(re.split(r'(<script.*?</script>|<svg.*?</svg>)', body, flags=re.S)))
-extra = '<style>.widget svg text { font-family: var(--font-display); } .with-board { grid-template-columns: 340px minmax(0, 1fr); } @media (max-width: 760px) { .with-board { grid-template-columns: minmax(0, 1fr); } }</style>'
-out = head + '\n' + extra + '\n' + body + '\n' + tail_a + '\n' + diagrams + '\n' + tail_b + '\n'
+extra = '<style>' + open('doc/src/deck_ai/tree.css').read() + '.widget svg text { font-family: var(--font-display); } .with-board { grid-template-columns: 340px minmax(0, 1fr); } @media (max-width: 760px) { .with-board { grid-template-columns: minmax(0, 1fr); } }</style>'
+engine = '<script id="tree-engine">' + compiled('doc/src/deck_ai/engine.cpp', 'SearchEngine', ['doc/final_deck_cards.cpp'],
+                                                    {'traced_player.cpp': traced_player()}, memory_mb=64) + '</script>'
+out = head + '\n' + extra + '\n' + body + '\n' + engine + '\n' + tail_a + '\n' + diagrams + '\n' + tail_b + '\n'
 open('doc/deck_ai.html', 'w').write(out)
 print(len(out))

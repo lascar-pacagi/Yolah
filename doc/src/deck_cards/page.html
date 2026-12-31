@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Les cartes de Yolah</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700;800&family=Literata:opsz,wght@7..72,400;7..72,600&display=swap">
+<style>
+@@STYLE@@
+</style>
+</head>
+<body>
+<header>
+  <h1>Les cartes de Yolah</h1>
+  <p>Les 115 cartes du deck builder. Cliquez sur une carte : à côté, un exemple montre son effet pas à pas, puis vous la jouez vous-même.</p>
+  <details>
+    <summary>Les règles communes à toutes les cartes</summary>
+    <ul>
+      <li>Chaque joueur a une main de cartes, achetées au début de la partie. Une carte sert une seule fois.</li>
+      <li>À son tour, on joue une carte ou une glissade ordinaire. La plupart des cartes contiennent leur glissade, qui rapporte 1 point comme d’habitude.</li>
+      <li>Après une carte, on se repose un tour : pas d’autre carte au tour suivant, sauf un contre.</li>
+      <li>Un <b>contre</b> répond à la carte que l’adversaire vient de jouer. Il ne demande pas de repos. On peut donc contrer un contre.</li>
+      <li>Un <b>Blindage</b> reste en main et arrête tout seul un contre adverse.</li>
+      <li>Un <b>objectif permanent</b> est actif dès le début de la partie, sans être joué.</li>
+      <li>Fermer une case, c’est en faire un trou. Rouvrir un trou, c’est en refaire une case libre. Les <b>libertés</b> d’une pièce sont les cases libres qui la touchent, coins compris.</li>
+      <li>Le nombre en haut à gauche d’une carte est son prix au draft. Il est provisoire : il vient d’une première mesure de la force des cartes, faite avant les règles actuelles des contres.</li>
+    </ul>
+  </details>
+</header>
+<div id="filters">
+  <input id="search" type="search" placeholder="Chercher une carte, un mot de sa règle…" aria-label="Chercher une carte">
+  <div id="cats" role="group" aria-label="Catégories"></div>
+</div>
+<div id="layout">
+  <main id="gallery"></main>
+  <aside id="panel" aria-label="Carte choisie">
+    <div class="top">
+      <div id="art" class="card"></div>
+      <div>
+        <div class="bar"><button id="previous-card" aria-label="Carte précédente">←</button><button id="next-card" aria-label="Carte suivante">→</button><button id="close">Fermer</button></div>
+        <h2 id="title"></h2>
+        <p id="meta"></p>
+        <p id="rule"></p>
+        <p id="kin"></p>
+      </div>
+    </div>
+    <div class="modes" role="group" aria-label="Mode"><button id="mode-example">L’exemple</button><button id="mode-own">À vous de jouer</button></div>
+    <p id="say" aria-live="polite"></p>
+    <div class="controls" id="example-controls"><button id="next" class="primary"></button><button id="back">◀ Retour</button><span id="count"></span></div>
+    <div class="controls" id="own-controls" hidden><span id="hand"></span><button id="undo">Annuler le coup</button><button id="restart">Recommencer</button></div>
+    <div id="board"></div>
+    <div id="score"></div>
+    <ul id="effects"></ul>
+    <h3>À savoir</h3>
+    <ul id="notes"></ul>
+    <p id="counters"></p>
+  </aside>
+</div>
+<p id="none" hidden>Aucune carte ne correspond.</p>
+<script id="engine">@@ENGINE@@</script>
+<script id="data">@@DATA@@</script>
+<script id="scenes">@@SCENES@@</script>
+<script id="game">@@GAME@@</script>
+<script id="board-code">@@BOARD@@</script>
+<script id="app">@@APP@@</script>
+</body>
+</html>
