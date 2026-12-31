@@ -37,6 +37,8 @@ def main():
 
     out = args.build / "dist" / "Yolah"
     if out.exists():
+        for dll in out.glob("*.dll"):   # Microsoft's are read-only: Windows would refuse to delete them
+            dll.chmod(0o666)
         shutil.rmtree(out)
     out.mkdir(parents=True)
     shutil.copy2(args.build / "yolah_app.exe", out / "Yolah.exe")

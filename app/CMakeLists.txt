@@ -170,7 +170,7 @@ set(R "${YOLAH_ROOT}")
 set(ENGINE_SOURCES
     ${R}/game/game.cpp ${R}/game/magic.cpp ${R}/game/move.cpp ${R}/game/zobrist.cpp
     ${R}/misc/misc.cpp
-    ${R}/player/random_player.cpp ${R}/player/monte_carlo_player.cpp ${R}/player/client_player.cpp
+    ${R}/player/random_player.cpp ${R}/player/monte_carlo_player.cpp ${R}/player/micro_player.cpp ${R}/player/client_player.cpp
     ${R}/player/MCTS_mem_nn_player.cpp ${R}/player/human_player.cpp
     ${R}/player/heuristic.cpp ${R}/player/basic_minmax_player.cpp ${R}/player/transposition_table.cpp
     ${R}/player/heuristic_weights_learner.cpp ${R}/player/player.cpp
