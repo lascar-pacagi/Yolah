@@ -63,7 +63,7 @@ def traced_player():
     code = head + guided + rest
     assert code.count('see_choice') == 3
     add('        cur = step(cur, key, side, added);\n', '        cur = step(cur, key, side, added);\n        see_kind(cur, \'c\');\n')
-    add('            cur = step(cur, vals[size_t(q)].v, side, added);\n', '            cur = step(cur, vals[size_t(q)].v, side, added);\n            see_kind(cur, e->slide_lv && lv >= e->slide_lv ? "ft"[lv - e->slide_lv] : \'s\');\n')
+    add('            cur = step(cur, branches[size_t(pick)].choice, side, added);\n', '            cur = step(cur, branches[size_t(pick)].choice, side, added);\n            see_kind(cur, e->slide_lv && lv >= e->slide_lv ? "ft"[lv - e->slide_lv] : \'s\');\n')
     add('        if (squares.n && !is_abnegation(id)) set_squares(s, side, id, squares);\n', '        if (squares.n && !is_abnegation(id)) set_squares(s, side, id, squares);\n        see_state(cur, s);\n')
     add('    T[0].n++;\n', '    T[0].n++;\n    see_path(path, r);\n')
     return code
@@ -154,27 +154,27 @@ c_priors = checked('Search::card_priors', '''
 void Search::card_priors(const St& s) {
     int copies[NB_CARDS] = {}, cards = 0;             // cards: how many cards can be played now
     // a Joker counts once, whatever it copies
-    for (size_t q = 1; q < values.size(); q++) cards += !copies[values[q] / 256]++;
+    for (size_t i = 1; i < choices.size(); i++) cards += !copies[choices[i] / 256]++;
     const float part = std::clamp(float(cards) / (float(turns_left(s)) + 1), CARD_SHARE, 0.5f);  // 0.15
-    prior.resize(values.size());
-    prior[0] = 1 - part;                              // values[0]: no card
-    for (size_t q = 1; q < values.size(); q++) prior[q] = part / float(cards * copies[values[q] / 256]);
+    prior.resize(choices.size());
+    prior[0] = 1 - part;                              // choices[0]: no card
+    for (size_t i = 1; i < choices.size(); i++) prior[i] = part / float(cards * copies[choices[i] / 256]);
 }''')
 
 c_puct = checked('Search::by_puct', '''
-// values: the possible choices at this node; prior: the share given to each (their sum is 1).
+// choices: what can be chosen at this node; prior: the share given to each (their sum is 1).
 int Search::by_puct(int node, int side) {
     const double mean = mean_of(node, side), rootN = std::sqrt(double(T[node].n) + 1.0);
     double best = -1e18;
     int chosen = 0, ties = 0, x = T[node].first_child;
-    for (size_t q = 0; q < values.size(); q++) {
-        while (x >= 0 && T[x].v < values[q]) x = T[x].next_sib;   // x: its node, if it has one
-        const bool known = x >= 0 && T[x].v == values[q];
+    for (size_t i = 0; i < choices.size(); i++) {
+        while (x >= 0 && T[x].choice < choices[i]) x = T[x].next_sib;   // x: on to the child of choice i
+        const bool known = x >= 0 && T[x].choice == choices[i];
         const double n = known ? double(T[x].n) : 0.0;
-        // Q, or the node's mean for a choice never tried, + the exploration term
-        const double u = (known ? T[x].w / n : mean) + PUCT * prior[q] * rootN / (1.0 + n);   // 0.7
-        if (u > best + 1e-12) { best = u; ties = 1; chosen = int(q); }
-        else if (u >= best - 1e-12 && rng() % uint64_t(++ties) == 0) chosen = int(q);   // a tie: at random
+        const double Q = known ? T[x].w / n : mean;                // never tried: the mean of the node
+        const double score = Q + PUCT * prior[i] * rootN / (1.0 + n);   // 0.7
+        if (score > best + 1e-12) { best = score; ties = 1; chosen = int(i); }
+        else if (score >= best - 1e-12 && rng() % uint64_t(++ties) == 0) chosen = int(i);   // a tie: at random
     }
     return chosen;
 }''')
@@ -183,24 +183,25 @@ c_ucb = checked('Search::by_ucb', '''
 int Search::by_ucb(int node) {
     const Node& me = T[node];
     // how many squares the node may work with after me.n visits: 2 √(n + 1), at least 2
-    const int target = std::min(int(values.size()), std::max(2, int(std::ceil(2.0 * std::sqrt(double(me.n + 1))))));
+    const int target = std::min(int(choices.size()), std::max(2, int(std::ceil(2.0 * std::sqrt(double(me.n + 1))))));
     int known = 0, unknown = 0, fresh = -1, chosen = 0, ties = 0;
     const double lnN = std::log(double(std::max(2, me.n)));
     int x = me.first_child;
-    for (size_t q = 0; q < values.size(); q++) {                       // count those tried, draw one of the others
-        while (x >= 0 && T[x].v < values[q]) x = T[x].next_sib;
-        if (x >= 0 && T[x].v == values[q]) known++;
-        else if (++unknown == 1 || rng() % uint64_t(unknown) == 0) fresh = int(q);
+    for (size_t i = 0; i < choices.size(); i++) {                       // count those tried, draw one of the others
+        while (x >= 0 && T[x].choice < choices[i]) x = T[x].next_sib;
+        if (x >= 0 && T[x].choice == choices[i]) known++;
+        else if (++unknown == 1 || rng() % uint64_t(unknown) == 0) fresh = int(i);
     }
     if (known < target && fresh >= 0) return fresh;                  // room for a new square
     double best = -1e18;
     x = me.first_child;
-    for (size_t q = 0; q < values.size(); q++) {                       // else the best UCB score among those tried
-        while (x >= 0 && T[x].v < values[q]) x = T[x].next_sib;
-        if (x < 0 || T[x].v != values[q]) continue;
-        const double u = T[x].w / T[x].n + EXPLORE * std::sqrt(lnN / T[x].n);   // 0.7
-        if (u > best + 1e-12) { best = u; ties = 1; chosen = int(q); }
-        else if (u >= best - 1e-12 && rng() % uint64_t(++ties) == 0) chosen = int(q);
+    for (size_t i = 0; i < choices.size(); i++) {                       // else the best UCB score among those tried
+        while (x >= 0 && T[x].choice < choices[i]) x = T[x].next_sib;
+        if (x < 0 || T[x].choice != choices[i]) continue;
+        const double Q = T[x].w / T[x].n;
+        const double score = Q + EXPLORE * std::sqrt(lnN / T[x].n);   // 0.7
+        if (score > best + 1e-12) { best = score; ties = 1; chosen = int(i); }
+        else if (score >= best - 1e-12 && rng() % uint64_t(++ties) == 0) chosen = int(i);
     }
     return chosen;
 }''')
@@ -223,14 +224,14 @@ int turns_left(const St& s) { return std::max(1, (free_count(s) - 8) / 2); }   /
 
 c_chance = checked('CounterGames::chance', '''
 double CounterGames::chance(int side, int card) const {
-    double q[2], var = 0;                             // [0]: kept, [1]: played
+    double share[2], var = 0;                         // [0]: kept, [1]: played
     for (int k = 0; k < 2; k++) {
         const Arm& a = arm[side][card][k];            // its games, and the points this side made in them
-        q[k] = (a.points + 1) / (a.games + 2);        // a win and a loss added: never 0 nor 1
-        var += q[k] * (1 - q[k]) / (a.games + 3);     // how uncertain this share still is
+        share[k] = (a.points + 1) / (a.games + 2);    // a win and a loss added: never 0 nor 1
+        var += share[k] * (1 - share[k]) / (a.games + 3);     // how uncertain this share still is
     }
     // the gap against its uncertainty: 1/2 for no gap, 0.84 for one standard deviation
-    return std::clamp(0.5 * std::erfc((q[0] - q[1]) / std::sqrt(2 * var)), 0.1, 0.9);
+    return std::clamp(0.5 * std::erfc((share[0] - share[1]) / std::sqrt(2 * var)), 0.1, 0.9);
 }''')
 
 c_playout = checked('playout', '''
@@ -273,13 +274,13 @@ void Search::iteration() {
         const int side = s.p.current_player(), position = cur;
         const bool root_turn = position == 0 && !decided.empty();   // the last checks of a card square by square (3.2)
 
-        legal_card_keys(s, wb.h, values);             // level 0: no card, or which one?
+        legal_card_keys(s, wb.h, choices);             // level 0: no card, or which one?
         int key = 0;
         if (root_turn) {
             key = decided[0];
-        } else if (values.size() > 1) {
+        } else if (choices.size() > 1) {
             card_priors(s);
-            key = values[size_t(by_puct(cur, side))];
+            key = choices[size_t(by_puct(cur, side))];
         }
         cur = step(cur, key, side, added);            // to its node, created if needed (then added = true)
         path.push_back(cur);
@@ -295,11 +296,11 @@ void Search::iteration() {
                 e = effect_slides(s, cur, e, lo);
                 lo = 0; hi = int(e->acts.size());
             }
-            if (e->acts[lo].v[lv] == -1 && e->acts[hi - 1].v[lv] == -1) continue;   // nothing to decide
+            if (e->acts[lo].choice[lv] == -1 && e->acts[hi - 1].choice[lv] == -1) continue;   // nothing to decide
             ...
-            cur = step(cur, vals[size_t(q)].v, side, added);  // the q-th possible value is chosen
+            cur = step(cur, branches[size_t(pick)].choice, side, added);  // pick: the choice taken, among the branches
             path.push_back(cur);
-            lo = vals[size_t(q)].lo; hi = vals[size_t(q)].hi;
+            lo = branches[size_t(pick)].lo; hi = branches[size_t(pick)].hi;
         }
         assert(hi - lo == 1);                         // every decision taken: one action is left
         T[cur].turn_end = 1;
@@ -474,12 +475,13 @@ n : its visits        N : the visits of all the choices</div>
 <div class="tbl wide"><table>
 <thead><tr><th>Name</th><th>What it is</th></tr></thead>
 <tbody>
-<tr><td><code>values</code></td><td>the possible choices, sorted. Each is a number: 0 for no card, 256 × its number for a card (Meteors is card 10: 2560). For a square: 0 to 63</td></tr>
-<tr><td><code>prior</code></td><td>the <em>p</em> of the formula: <code>prior[q]</code> is the share given to <code>values[q]</code></td></tr>
+<tr><td><code>choices</code></td><td>what can be chosen, sorted, each only once. A choice is written as a number, which is only its name: 0 for no card, 256 × its number for a card (Meteors is card 10: 2560), 0 to 63 for a square</td></tr>
+<tr><td><code>i</code></td><td>a place in this list: 0 for the first choice, 1 for the second…</td></tr>
+<tr><td><code>prior</code></td><td>the <em>p</em> of the formula: <code>prior[i]</code> is the share given to <code>choices[i]</code></td></tr>
 <tr><td><code>T</code></td><td>the tree: a table of nodes, and a node is designated by its place in the table. <code>node</code> is the place where we are</td></tr>
-<tr><td><code>T[x].v</code></td><td>the choice that leads to node <code>x</code>: one of the <code>values</code></td></tr>
-<tr><td><code>T[x].n</code>, <code>T[x].w</code></td><td>its visits, and the games won in them by the side that chose. So Q = w / n</td></tr>
-<tr><td><code>T[node].first_child</code>, <code>T[x].next_sib</code></td><td>the first child of a node, then from each child to the next one (its sibling). −1: there is no other. The children are sorted by <code>v</code>, and a choice never tried has none</td></tr>
+<tr><td><code>T[x].choice</code></td><td>the choice that leads to node <code>x</code></td></tr>
+<tr><td><code>T[x].n</code>, <code>T[x].w</code></td><td>its visits, and the games won in them by the side that chose. So its value is Q = w / n: the only value here in the sense of a “Q value”</td></tr>
+<tr><td><code>T[node].first_child</code>, <code>T[x].next_sib</code></td><td>the first child of a node, then from each child to the next one (its sibling). −1: there is no other. The children are sorted by <code>choice</code>, and a choice never tried has none</td></tr>
 <tr><td><code>mean_of(node, side)</code></td><td>the share of games won at this node by <code>side</code>, the player who chooses now</td></tr>
 <tr><td><code>PUCT</code></td><td>0.7, the constant of the formula</td></tr>
 </tbody></table></div>
@@ -496,12 +498,29 @@ n : its visits        N : the visits of all the choices</div>
   {c_puct}
 </div>
 <div class="col">
-<p>Three details:</p>
-<ul>
-<li><strong>Why <code>x</code> never goes back.</strong> <code>values</code> and the children are sorted the same way. So one walk along both is enough, instead of searching all the children again for each choice.</li>
-<li><strong>Equal scores.</strong> <code>ties</code> counts the choices that share the best score. The second one replaces the first with one chance in 2, a third replaces the winner with one chance in 3: in the end each has the same chance. Always keeping the first would favour the square a1, which comes first in the list.</li>
-<li><strong>Why <code>1e-12</code>.</strong> The computer rounds its results: two scores that should be equal can differ at the 16th digit. Below 0.000000000001 of difference, they count as equal.</li>
-</ul>
+<p><strong>Why <code>x</code> and <code>i</code> do not move together.</strong> <code>i</code> goes through all the choices. <code>x</code> goes through the children that exist, and a choice never tried has none. Both lists are sorted, so <code>x</code> moves on as long as it is before choice <code>i</code>, and never goes back:</p>
+</div>
+<div class="tbl wide as-code"><table>
+<thead><tr><th class="num-r">i</th><th>choices[i]</th><th class="num-r">T[x].choice before</th><th>the while</th><th class="num-r">T[x].choice after</th><th>the same as choices[i]?</th></tr></thead>
+<tbody>
+<tr><td class="num-r">0</td><td>0, no card</td><td class="num-r">0</td><td>0 &lt; 0? no</td><td class="num-r">0</td><td>yes: its child</td></tr>
+<tr><td class="num-r">1</td><td>2560, Meteors</td><td class="num-r">0</td><td>0 &lt; 2560? yes, move on; 2560 &lt; 2560? no</td><td class="num-r">2560</td><td>yes: its child</td></tr>
+<tr><td class="num-r">2</td><td>2816, Cage</td><td class="num-r">2560</td><td>2560 &lt; 2816? yes, move on; 7424 &lt; 2816? no</td><td class="num-r">7424</td><td><strong>no: Cage has no child</strong></td></tr>
+<tr><td class="num-r">3</td><td>7424, Zugzwang</td><td class="num-r">7424</td><td>7424 &lt; 7424? no</td><td class="num-r">7424</td><td>yes: its child</td></tr>
+</tbody></table></div>
+<div class="col">
+<p>At <code>i</code> = 2, <code>x</code> has gone past Cage: that is how the code knows it was never tried. At <code>i</code> = 3, <code>x</code> is already in the right place and does not move.</p>
+<p><strong>Equal scores.</strong> Two cards never tried have the same mean and the same prior, so the same score. <code>ties</code> counts the choices that share the best score, and one of them is drawn. With three choices A, B and C at 0.758:</p>
+</div>
+<div class="tbl wide"><table>
+<thead><tr><th>Choice</th><th class="num-r">ties</th><th>What happens</th><th>Its chance at the end</th></tr></thead>
+<tbody>
+<tr><td>A</td><td class="num-r">1</td><td>it is in front</td><td>1/2 (B does not replace it) × 2/3 (nor does C) = 1/3</td></tr>
+<tr><td>B</td><td class="num-r">2</td><td>it replaces A one time in 2</td><td>1/2 × 2/3 (C does not replace it) = 1/3</td></tr>
+<tr><td>C</td><td class="num-r">3</td><td>it replaces the one in front one time in 3</td><td>1/3</td></tr>
+</tbody></table></div>
+<div class="col">
+<p>Always keeping the first would favour the smallest numbers, such as the square a1. And why <code>1e-12</code>? The computer rounds its results: two scores that should be equal can differ at the 16th digit. Below 0.000000000001 of difference, they count as equal.</p>
 </div>
 <h3 id="s3-tree"><span class="num">3.5</span>Watch the tree grow</h3>
 <div class="col">

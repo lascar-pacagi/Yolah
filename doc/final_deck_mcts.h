@@ -181,7 +181,7 @@
 //    visites. Dès qu'un choix passe devant, il est visité et son score redescend.
 //    Un choix à peine meilleur finit avec bien plus de visites.
 //
-//  LE COUP JOUÉ : à chaque étage, la valeur la plus visitée.
+//  LE COUP JOUÉ : à chaque étage, le choix le plus visité.
 //      carte       Cage    8 814
 //      pièce visée a5      8 814   (le seul choix)
 //      départ      e4      3 430   (d8 3 084, a4 1 894, d5 406)

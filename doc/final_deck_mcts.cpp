@@ -222,7 +222,7 @@ size_t draw_softmax(std::vector<float>& w, std::mt19937_64& rng) {
 // « − » vaut −1 : il n'y a rien à décider, l'étage est sauté. On suit l'ordre
 // du jeu : ce qui se fait en premier se décide en premier.
 constexpr int LEVELS = 5;
-struct Act { int v[LEVELS]; };
+struct Act { int choice[LEVELS]; };
 
 // Les cartes dont la glissade (ou le déplacement qui la remplace) se décide avant
 // le reste. Les autres : un effet avant la glissade (Cage, Météores…), les cases
@@ -342,14 +342,14 @@ void build_entry(const St& s, const std::vector<Child>& ch, bool after_effect, W
     wb.ord.resize(ch.size());
     for (size_t i = 0; i < ch.size(); i++) { wb.act[i] = act_of(ch[i], s); wb.ord[i] = int(i); }
     std::sort(wb.ord.begin(), wb.ord.end(), [&](int x, int y) {
-        return std::lexicographical_compare(wb.act[x].v, wb.act[x].v + LEVELS, wb.act[y].v, wb.act[y].v + LEVELS);
+        return std::lexicographical_compare(wb.act[x].choice, wb.act[x].choice + LEVELS, wb.act[y].choice, wb.act[y].choice + LEVELS);
     });
     e.ch.reserve(ch.size());
     e.acts.reserve(ch.size());
     for (int i : wb.ord) {
         // Une action peut être générée deux fois (Ricochet arrive au même endroit par
         // deux chemins) : un seul exemplaire.
-        if (!e.acts.empty() && std::equal(wb.act[i].v, wb.act[i].v + LEVELS, e.acts.back().v)) continue;
+        if (!e.acts.empty() && std::equal(wb.act[i].choice, wb.act[i].choice + LEVELS, e.acts.back().choice)) continue;
         e.ch.push_back(ch[i]);
         e.acts.push_back(wb.act[i]);
     }
@@ -410,18 +410,18 @@ void build_entry(const St& s, const std::vector<Child>& ch, bool after_effect, W
 
 }  // namespace
 
-// L'écart entre « joué » et « gardé », comparé à son incertitude. Chaque proportion q a une
-// variance d'environ q (1 − q) / nombre de parties ; celles des deux proportions
+// L'écart entre « joué » et « gardé », comparé à son incertitude. Chaque proportion a une
+// variance d'environ share × (1 − share) / nombre de parties ; celles des deux proportions
 // s'ajoutent. erfc en tire une chance, par une courbe en cloche : 1/2 si l'écart est
 // nul, 0,84 s'il vaut un écart type, 0,98 s'il en vaut deux.
 double CounterGames::chance(int side, int card) const {
-    double q[2], var = 0;                             // [0] : gardé, [1] : joué
+    double share[2], var = 0;                         // [0] : gardé, [1] : joué
     for (int k = 0; k < 2; k++) {
         const Arm& a = arm[side][card][k];
-        q[k] = (a.points + 1) / (a.games + 2);        // une victoire et une défaite de plus : jamais 0 ni 1
-        var += q[k] * (1 - q[k]) / (a.games + 3);
+        share[k] = (a.points + 1) / (a.games + 2);    // une victoire et une défaite de plus : jamais 0 ni 1
+        var += share[k] * (1 - share[k]) / (a.games + 3);
     }
-    return std::clamp(0.5 * std::erfc((q[0] - q[1]) / std::sqrt(2 * var)), 0.1, 0.9);
+    return std::clamp(0.5 * std::erfc((share[0] - share[1]) / std::sqrt(2 * var)), 0.1, 0.9);
 }
 bool CounterGames::play(int side, int card, std::mt19937_64& rng) {
     const bool yes = double(rng() >> 11) * 0x1p-53 < chance(side, card);   // un nombre au hasard entre 0 et 1
@@ -582,10 +582,10 @@ double playout(St s, Work& wb, CounterGames& learnt, std::mt19937_64& rng) {
 //      camp, sauf après un contre arrêté par un Blindage : le même camp continue.
 //
 // Tous les nœuds sont dans un seul vecteur ; un enfant pointe vers son frère
-// suivant (next_sib), les frères étant triés par valeur v. Un nœud tient ainsi en
+// suivant (next_sib), les frères étant triés par `choice`. Un nœud tient ainsi en
 // 32 octets, sans allocation séparée.
 struct Node {
-    int v = 0;                // la valeur décidée : une clé de carte ou une case
+    int choice = 0;           // le choix qui mène ici : une clé de carte (Cage : 11 × 256) ou une case
     int n = 0;                // les visites
     int first_child = -1, next_sib = -1;
     double w = 0;             // la somme des résultats (1, 0,5, 0) POUR LE CAMP `side`
@@ -630,14 +630,16 @@ private:
     static constexpr size_t LIMIT = size_t(MEMORY_MB) * 1000000 / sizeof(Child);
     Entry tmp, tmp2;                 // les actions non gardées de l'itération en cours
 
-    // Les valeurs possibles à un étage : v, et l'intervalle [lo, hi[ des actions qui l'ont.
-    struct Value { int v, lo, hi; };
-    std::vector<Value> vals;
-    std::vector<int> values;         // les mêmes v seuls
-    std::vector<float> prior;        // leur a priori
+    // Les choix possibles à un étage, triés, chacun une seule fois. Ce sont des noms de choix
+    // (une clé de carte, une case), pas des valeurs Q : la valeur Q d'un choix est w / n.
+    std::vector<int> choices;
+    std::vector<float> prior;        // prior[i] : l'a priori de choices[i]
+    // Aux étages 1 à 4 : un choix, et l'intervalle [lo, hi[ des actions qui commencent par lui.
+    struct Branch { int choice, lo, hi; };
+    std::vector<Branch> branches;
 
-    int child(int parent, int v) const;
-    int step(int parent, int v, int side, bool& added);
+    int child(int parent, int choice) const;
+    int step(int parent, int choice, int side, bool& added);
     double mean_of(int node, int side) const;
     int by_puct(int node, int side);
     int by_ucb(int node);
@@ -649,24 +651,24 @@ private:
     int most_visited(int parent) const;
 };
 
-// L'enfant de `parent` qui porte la valeur v, −1 s'il n'est pas dans l'arbre.
-int Search::child(int parent, int v) const {
-    for (int x = T[parent].first_child; x >= 0 && T[x].v <= v; x = T[x].next_sib)
-        if (T[x].v == v) return x;
+// L'enfant de `parent` où mène ce choix, −1 s'il n'est pas dans l'arbre.
+int Search::child(int parent, int choice) const {
+    for (int x = T[parent].first_child; x >= 0 && T[x].choice <= choice; x = T[x].next_sib)
+        if (T[x].choice == choice) return x;
     return -1;
 }
 
-// Descend vers l'enfant v, en l'ajoutant (à sa place parmi ses frères triés) s'il
+// Descend vers l'enfant de ce choix, en l'ajoutant (à sa place parmi ses frères triés) s'il
 // n'existe pas ; `added` passe alors à vrai.
-int Search::step(int parent, int v, int side, bool& added) {
-    if (int x = child(parent, v); x >= 0) return x;
+int Search::step(int parent, int choice, int side, bool& added) {
+    if (int x = child(parent, choice); x >= 0) return x;
     added = true;
     const int id = int(T.size());
     T.push_back(Node{});
-    T[id].v = v;
+    T[id].choice = choice;
     T[id].side = uint8_t(side);
     int prev = -1, cur = T[parent].first_child;
-    while (cur >= 0 && T[cur].v < v) { prev = cur; cur = T[cur].next_sib; }
+    while (cur >= 0 && T[cur].choice < choice) { prev = cur; cur = T[cur].next_sib; }
     T[id].next_sib = cur;
     (prev < 0 ? T[parent].first_child : T[prev].next_sib) = id;
     return id;
@@ -674,11 +676,11 @@ int Search::step(int parent, int v, int side, bool& added) {
 
 // ── 4.1 PUCT : choisir avec un a priori ──────────────────────────────────────
 //
-//      score(v) = Q(v) + 0,7 × p(v) × √(N + 1) / (1 + n(v))
+//      score(i) = Q(i) + 0,7 × p(i) × √(N + 1) / (1 + n(i))
 //
-//   Q(v) = w/n de l'enfant v : la proportion de victoires quand on l'a choisi.
-//   p(v) : l'a priori (le guide, ou la part des cartes). Σ p = 1.
-//   N    : les visites du nœud, n(v) celles de l'enfant.
+//   Q(i) = w/n de l'enfant du choix i : la proportion de victoires quand on l'a choisi.
+//   p(i) : l'a priori (le guide, ou la part des cartes). Σ p = 1.
+//   N    : les visites du nœud, n(i) celles de l'enfant.
 //
 // Le deuxième terme est grand pour un choix peu visité et prometteur ; il baisse
 // à chaque visite (1 + n) et remonte doucement quand on visite les autres (√N).
@@ -707,26 +709,36 @@ double Search::mean_of(int node, int side) const {
     // choisir, sa proportion de victoires est le complément.
     return me.side == side ? me.w / me.n : 1.0 - me.w / me.n;
 }
-// Rend l'indice choisi dans `values`, avec les a priori `prior`. Les enfants du
-// nœud et `values` sont triés de la même façon : un seul parcours suffit (x).
+// Rend le rang i du choix dans `choices`, avec les a priori `prior`.
+//
+// i parcourt tous les choix possibles, x les enfants qui existent : un choix jamais essayé
+// n'en a pas. Les deux listes sont triées, donc un seul parcours suffit : x avance tant
+// qu'il est avant le choix i. Exemple, Cage jamais essayée :
+//
+//      i   choices[i]         x avant   le while              x après   known
+//      0      0  aucune          0      0 < 0 ? non              0      oui
+//      1   2560  Météores        0      0 < 2560 ? avance     2560      oui
+//      2   2816  Cage         2560      2560 < 2816 ? avance  7424      non : 7424 ≠ 2816
+//      3   7424  Zugzwang     7424      7424 < 7424 ? non     7424      oui
 int Search::by_puct(int node, int side) {
     const double mean = mean_of(node, side), rootN = std::sqrt(double(T[node].n) + 1.0);
     double best = -1e18;
     int chosen = 0, ties = 0, x = T[node].first_child;
-    for (size_t q = 0; q < values.size(); q++) {
-        while (x >= 0 && T[x].v < values[q]) x = T[x].next_sib;
-        const bool known = x >= 0 && T[x].v == values[q];
+    for (size_t i = 0; i < choices.size(); i++) {
+        while (x >= 0 && T[x].choice < choices[i]) x = T[x].next_sib;
+        const bool known = x >= 0 && T[x].choice == choices[i];
         const double n = known ? double(T[x].n) : 0.0;
-        const double u = (known ? T[x].w / n : mean) + PUCT * prior[q] * rootN / (1.0 + n);
-        if (u > best + 1e-12) { best = u; ties = 1; chosen = int(q); }
-        else if (u >= best - 1e-12 && rng() % uint64_t(++ties) == 0) chosen = int(q);
+        const double Q = known ? T[x].w / n : mean;
+        const double score = Q + PUCT * prior[i] * rootN / (1.0 + n);
+        if (score > best + 1e-12) { best = score; ties = 1; chosen = int(i); }
+        else if (score >= best - 1e-12 && rng() % uint64_t(++ties) == 0) chosen = int(i);
     }
     return chosen;
 }
 
 // ── 4.2 UCB et élargissement progressif : choisir SANS a priori ──────────────
 // La case d'un effet (Météores : 50 possibilités à chacun de ses deux étages), ou une
-// case de Cibles, d'une Zone interdite ou d'Abnégation. Rend un indice de `values`. Le
+// case de Cibles, d'une Zone interdite ou d'Abnégation. Rend un rang dans `choices`. Le
 // joueur n'a pas d'avis dessus : c'est justement ce qu'on veut. Mais essayer les
 // 50 cases une fois chacune, à chaque nœud, gaspillerait tout.
 //
@@ -746,36 +758,37 @@ int Search::by_puct(int node, int side) {
 // Le premier choix chanceux garderait presque toutes les visites.
 int Search::by_ucb(int node) {
     const Node& me = T[node];
-    const int target = std::min(int(values.size()), std::max(2, int(std::ceil(2.0 * std::sqrt(double(me.n + 1))))));
+    const int target = std::min(int(choices.size()), std::max(2, int(std::ceil(2.0 * std::sqrt(double(me.n + 1))))));
     int known = 0, unknown = 0, fresh = -1, chosen = 0, ties = 0;
     const double lnN = std::log(double(std::max(2, me.n)));
     // Premier passage : compter les cases connues, et en tirer une nouvelle
     // (réservoir : la k-ième inconnue remplace la précédente avec la probabilité 1/k).
     int x = me.first_child;
-    for (size_t q = 0; q < values.size(); q++) {
-        while (x >= 0 && T[x].v < values[q]) x = T[x].next_sib;
-        if (x >= 0 && T[x].v == values[q]) known++;
-        else if (++unknown == 1 || rng() % uint64_t(unknown) == 0) fresh = int(q);
+    for (size_t i = 0; i < choices.size(); i++) {
+        while (x >= 0 && T[x].choice < choices[i]) x = T[x].next_sib;
+        if (x >= 0 && T[x].choice == choices[i]) known++;
+        else if (++unknown == 1 || rng() % uint64_t(unknown) == 0) fresh = int(i);
     }
     if (known < target && fresh >= 0) return fresh;
     // Second passage : la meilleure des cases connues.
     double best = -1e18;
     x = me.first_child;
-    for (size_t q = 0; q < values.size(); q++) {
-        while (x >= 0 && T[x].v < values[q]) x = T[x].next_sib;
-        if (x < 0 || T[x].v != values[q]) continue;
-        const double u = T[x].w / T[x].n + EXPLORE * std::sqrt(lnN / T[x].n);
-        if (u > best + 1e-12) { best = u; ties = 1; chosen = int(q); }
-        else if (u >= best - 1e-12 && rng() % uint64_t(++ties) == 0) chosen = int(q);
+    for (size_t i = 0; i < choices.size(); i++) {
+        while (x >= 0 && T[x].choice < choices[i]) x = T[x].next_sib;
+        if (x < 0 || T[x].choice != choices[i]) continue;
+        const double Q = T[x].w / T[x].n;
+        const double score = Q + EXPLORE * std::sqrt(lnN / T[x].n);
+        if (score > best + 1e-12) { best = score; ties = 1; chosen = int(i); }
+        else if (score >= best - 1e-12 && rng() % uint64_t(++ties) == 0) chosen = int(i);
     }
     return chosen;
 }
 
-// L'indice choisi dans `values` sans a priori. Quand un nœud vient d'être ajouté, l'arbre
+// Le rang choisi dans `choices` sans a priori. Quand un nœud vient d'être ajouté, l'arbre
 // ne sait rien de la suite : au hasard.
 int Search::without_prior(int node, bool added) {
-    if (values.size() == 1) return 0;
-    return added ? int(rng() % values.size()) : by_ucb(node);
+    if (choices.size() == 1) return 0;
+    return added ? int(rng() % choices.size()) : by_ucb(node);
 }
 
 // ── 4.3 La part des cartes (étage 0) ─────────────────────────────────────────
@@ -801,11 +814,11 @@ int Search::without_prior(int node, bool added) {
 // l'emportait. Attendre n'a de valeur que si la recherche voit assez loin.
 void Search::card_priors(const St& s) {
     int copies[NB_CARDS] = {}, cards = 0;             // copies[c] : le nombre de clés de la carte c
-    for (size_t q = 1; q < values.size(); q++) cards += !copies[values[q] / 256]++;
+    for (size_t i = 1; i < choices.size(); i++) cards += !copies[choices[i] / 256]++;
     const float part = std::clamp(float(cards) / (float(turns_left(s)) + 1), CARD_SHARE, 0.5f);
-    prior.resize(values.size());
-    prior[0] = 1 - part;                              // values[0] = 0 : aucune carte
-    for (size_t q = 1; q < values.size(); q++) prior[q] = part / float(cards * copies[values[q] / 256]);
+    prior.resize(choices.size());
+    prior[0] = 1 - part;                              // choices[0] = 0 : aucune carte
+    for (size_t i = 1; i < choices.size(); i++) prior[i] = part / float(cards * copies[choices[i] / 256]);
 }
 
 // =============================================================================
@@ -817,12 +830,12 @@ void Search::card_priors(const St& s) {
 // descend d'un nœud. Zone de 2 cases : carte ─► e4 ─► g6, puis la glissade.
 Picks Search::choose_squares(const St& s, int id, int side, int& cur, bool& added, std::vector<int>& path, bool root_turn) {
     Picks squares;
-    for (next_squares(s, id, squares, values); !values.empty(); next_squares(s, id, squares, values)) {
+    for (next_squares(s, id, squares, choices); !choices.empty(); next_squares(s, id, squares, choices)) {
         const size_t made = size_t(squares.n) + 1;    // les choix déjà faits à ce tour : la carte et les cases
-        const int v = root_turn && made < decided.size() ? decided[made] : values[size_t(without_prior(cur, added))];
-        cur = step(cur, v, side, added);
+        const int square = root_turn && made < decided.size() ? decided[made] : choices[size_t(without_prior(cur, added))];
+        cur = step(cur, square, side, added);
         path.push_back(cur);
-        squares.add(v);
+        squares.add(square);
     }
     return squares;
 }
@@ -879,13 +892,13 @@ void Search::iteration() {
         const bool root_turn = position == 0 && !decided.empty();   // best a déjà fixé les premiers choix
 
         // Étage 0 : quelle carte, ou aucune ?
-        legal_card_keys(s, wb.h, values);
+        legal_card_keys(s, wb.h, choices);
         int key = 0;                                  // aucune carte jouable : pas de choix
         if (root_turn) {
             key = decided[0];
-        } else if (values.size() > 1) {
+        } else if (choices.size() > 1) {
             card_priors(s);
-            key = values[size_t(by_puct(cur, side))];
+            key = choices[size_t(by_puct(cur, side))];
         }
         cur = step(cur, key, side, added);
         path.push_back(cur);
@@ -905,52 +918,52 @@ void Search::iteration() {
                 e = effect_slides(s, cur, e, lo);
                 lo = 0; hi = int(e->acts.size());
             }
-            if (e->acts[lo].v[lv] == -1 && e->acts[hi - 1].v[lv] == -1) continue;   // rien à décider ici
+            if (e->acts[lo].choice[lv] == -1 && e->acts[hi - 1].choice[lv] == -1) continue;   // rien à décider ici
 
-            // Les valeurs possibles à cet étage : les actions étant triées, chaque
-            // valeur occupe un intervalle.
-            vals.clear();
+            // Les choix possibles à cet étage : les actions étant triées, chaque choix
+            // occupe un intervalle.
+            branches.clear();
             for (int i = lo, j; i < hi; i = j) {
-                for (j = i + 1; j < hi && e->acts[j].v[lv] == e->acts[i].v[lv]; j++) {}
-                vals.push_back({e->acts[i].v[lv], i, j});
+                for (j = i + 1; j < hi && e->acts[j].choice[lv] == e->acts[i].choice[lv]; j++) {}
+                branches.push_back({e->acts[i].choice[lv], i, j});
             }
 
-            int q = 0;
-            if (vals.size() > 1) {
+            int pick = 0;                             // le rang du choix pris dans `branches`
+            if (branches.size() > 1) {
                 const bool guided = e->slide_lv && (lv == e->slide_lv || lv == e->slide_lv + 1);
                 if (guided) {
-                    // L'a priori d'une valeur : la somme de ses actions (le départ a1 : toutes
+                    // L'a priori d'un choix : la somme de ses actions (le départ a1 : toutes
                     // les glissades de a1), ramenée à une somme de 1 à cet étage.
-                    values.clear();
+                    choices.clear();
                     prior.clear();
                     float sum = 0;
-                    for (const Value& v : vals) {
+                    for (const Branch& b : branches) {
                         float p = 0;
-                        for (int i = v.lo; i < v.hi; i++) p += e->prior[size_t(i)];
-                        values.push_back(v.v);
+                        for (int i = b.lo; i < b.hi; i++) p += e->prior[size_t(i)];
+                        choices.push_back(b.choice);
                         prior.push_back(p);
                         sum += p;
                     }
                     if (sum > 0) for (float& p : prior) p /= sum;
-                    else prior.assign(vals.size(), 1.0f / float(vals.size()));
+                    else prior.assign(branches.size(), 1.0f / float(branches.size()));
                 }
                 // Un nœud vient d'être ajouté : cette action est nouvelle, l'arbre ne sait
                 // rien d'elle. On la termine au hasard, comme dans un playout.
                 if (added && guided) {
                     float x = uniform(rng);
-                    q = int(vals.size()) - 1;
-                    for (size_t i = 0; i + 1 < vals.size(); i++) if ((x -= prior[i]) < 0) { q = int(i); break; }
+                    pick = int(branches.size()) - 1;
+                    for (size_t i = 0; i + 1 < branches.size(); i++) if ((x -= prior[i]) < 0) { pick = int(i); break; }
                 } else if (guided) {
-                    q = by_puct(cur, side);
+                    pick = by_puct(cur, side);
                 } else {
-                    values.clear();
-                    for (const Value& v : vals) values.push_back(v.v);
-                    q = without_prior(cur, added);
+                    choices.clear();
+                    for (const Branch& b : branches) choices.push_back(b.choice);
+                    pick = without_prior(cur, added);
                 }
             }
-            cur = step(cur, vals[size_t(q)].v, side, added);
+            cur = step(cur, branches[size_t(pick)].choice, side, added);
             path.push_back(cur);
-            lo = vals[size_t(q)].lo; hi = vals[size_t(q)].hi;
+            lo = branches[size_t(pick)].lo; hi = branches[size_t(pick)].hi;
         }
         assert(hi - lo == 1);                         // toutes les décisions prises : une seule action
         T[cur].turn_end = 1;
@@ -974,7 +987,7 @@ void Search::iteration() {
 //  6. LE COUP JOUÉ
 // =============================================================================
 //
-// À chaque étage, la valeur la plus VISITÉE, pas celle de la meilleure proportion
+// À chaque étage, le choix le plus VISITÉ, pas celui de la meilleure proportion
 // de victoires : 3 victoires sur 3 parties ne prouvent rien, alors qu'un choix
 // visité 12 000 fois l'a été parce qu'il est resté bon tout du long. À visites
 // égales, la meilleure proportion.
@@ -996,7 +1009,7 @@ int Search::most_visited(int parent) const {
 // reprend donc, tous les choix déjà faits étant imposés (`decided`), jusqu'à ce que le
 // nœud ait reçu un quart des itérations.
 Child Search::best() {
-    const int key = T[most_visited(0)].v, card = key / 256, copy = key & 255, id = copy ? copy : card;
+    const int key = T[most_visited(0)].choice, card = key / 256, copy = key & 255, id = copy ? copy : card;
     std::vector<Child> actions;
     if (by_squares(id)) {
         const int enough = T[0].n / 4, side = real.p.current_player();
@@ -1004,17 +1017,17 @@ Child Search::best() {
         auto decide = [&] {
             while (T[cur].n < enough) iteration();
             cur = most_visited(cur);
-            return T[cur].v;
+            return T[cur].choice;
         };
         Picks squares;
         std::vector<int> next;
         decided = {key};
         for (next_squares(real, id, squares, next); !next.empty(); next_squares(real, id, squares, next)) {
-            const int v = decide();
-            decided.push_back(v);
-            squares.add(v);
+            const int square = decide();
+            decided.push_back(square);
+            squares.add(square);
         }
-        const int a = decide(), b = T[most_visited(cur)].v;            // la glissade
+        const int a = decide(), b = T[most_visited(cur)].choice;       // la glissade
         card_children(real, game, card, false, actions, copy, &squares);
         for (Child c : actions)
             if (c.a == a && c.b == b) {
@@ -1027,7 +1040,7 @@ Child Search::best() {
     int cur = 0;
     do {
         cur = most_visited(cur);
-        path.push_back(T[cur].v);
+        path.push_back(T[cur].choice);
     } while (!T[cur].turn_end && T[cur].first_child >= 0);
     if (card) card_children(real, game, card, false, actions, copy);
     else children(real, game, false, actions);
@@ -1036,8 +1049,8 @@ Child Search::best() {
         size_t pos = 0;
         bool same = true;
         for (int lv = 0; lv < LEVELS && same; lv++) {
-            if (a.v[lv] == -1) continue;              // un étage sauté n'est pas dans l'arbre
-            same = pos < path.size() && a.v[lv] == path[pos];
+            if (a.choice[lv] == -1) continue;         // un étage sauté n'est pas dans l'arbre
+            same = pos < path.size() && a.choice[lv] == path[pos];
             pos++;
         }
         if (same && pos == path.size()) return c;
@@ -1048,7 +1061,7 @@ Child Search::best() {
 
 void Search::root_stats(std::vector<RootStat>& out) const {
     out.clear();
-    for (int x = T[0].first_child; x >= 0; x = T[x].next_sib) out.push_back({T[x].v, T[x].n, T[x].w / T[x].n});
+    for (int x = T[0].first_child; x >= 0; x = T[x].next_sib) out.push_back({T[x].choice, T[x].n, T[x].w / T[x].n});
 }
 
 }  // namespace

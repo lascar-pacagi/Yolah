@@ -46,3 +46,4 @@
 #w-puct pre { position: relative; }
 #w-puct pre code { position: relative; }
 #w-puct pre i { position: absolute; left: 0; right: 0; height: 1.55em; background: rgba(110, 150, 255, .26); border-left: 3px solid var(--accent); }
+.as-code th { text-transform: none; letter-spacing: 0; }

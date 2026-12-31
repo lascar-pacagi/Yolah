@@ -11,8 +11,8 @@
 #include <unordered_map>
 
 namespace final_deck {
-struct Row { int v, n; double q, bonus; };                 // a choice: its value, its visits, the two terms of its score
-struct Decision { std::vector<int> values; std::vector<float> prior; };       // no prior: the squares of an effect (4.2)
+struct Row { int choice, n; double q, bonus; };            // a choice, its visits, the two terms of its score
+struct Decision { std::vector<int> choices; std::vector<float> prior; };       // no prior: the squares of an effect (4.2)
 struct Seen { int node, chosen; bool guided, fresh; std::vector<Row> rows; };  // a choice made on the way down
 
 static bool FILMING = false;                               // while one iteration is followed step by step
@@ -34,18 +34,18 @@ static void see_kind(int node, char kind) {
 template<class S> std::vector<Row> rows_of(S& t, int node, int side) {
     const Decision& d = DECISIONS[node];
     std::vector<Row> r;
-    for (size_t i = 0; i < d.values.size(); i++) {
-        const int x = t.child(node, d.values[i]), n = x < 0 ? 0 : t.T[x].n, N = t.T[node].n;
+    for (size_t i = 0; i < d.choices.size(); i++) {
+        const int x = t.child(node, d.choices[i]), n = x < 0 ? 0 : t.T[x].n, N = t.T[node].n;
         if (d.prior.empty() && !n) continue;               // a square never tried has no score
-        r.push_back({d.values[i], n, n ? t.T[x].w / n : t.mean_of(node, side),
+        r.push_back({d.choices[i], n, n ? t.T[x].w / n : t.mean_of(node, side),
                      d.prior.empty() ? 0.7 * std::sqrt(std::log(double(std::max(2, N))) / n) : 0.7 * d.prior[i] * std::sqrt(N + 1.0) / (1.0 + n)});
     }
     std::stable_sort(r.begin(), r.end(), [](const Row& a, const Row& b) { return a.q + a.bonus > b.q + b.bonus; });
     return r;
 }
 template<class S> int see_choice(S& t, int node, int side, int chosen, bool guided, bool fresh) {
-    DECISIONS[node] = {t.values, guided ? t.prior : std::vector<float>{}};
-    if (FILMING) CHOICES.push_back({node, t.values[size_t(chosen)], guided, fresh, rows_of(t, node, side)});
+    DECISIONS[node] = {t.choices, guided ? t.prior : std::vector<float>{}};
+    if (FILMING) CHOICES.push_back({node, t.choices[size_t(chosen)], guided, fresh, rows_of(t, node, side)});
     return chosen;
 }
 }  // namespace final_deck
@@ -80,7 +80,7 @@ static std::string board_of(const St& s) {
     return "[" + squares(r.pc[0]) + "," + squares(r.pc[1]) + "," + squares(r.hole) + "]";
 }
 static std::string rows_text(const std::vector<Row>& rows) {
-    return array(rows, [](const Row& r) { return "[" + str(r.v) + "," + str(r.n) + "," + num(r.q) + "," + num(r.bonus) + "]"; });
+    return array(rows, [](const Row& r) { return "[" + str(r.choice) + "," + str(r.n) + "," + num(r.q) + "," + num(r.bonus) + "]"; });
 }
 // The parents, found again from the lists of children.
 static std::vector<int> parents() {
@@ -125,7 +125,7 @@ const char* follow() {
 
 // The part of the tree to draw: the last path when `with_path`, then the most visited nodes, until
 // `lines` lines and `depth` columns are full. With `old`, the visits are those before the last
-// iteration. For each node: [node, parent, value, visits, wins, side, kind, children not drawn].
+// iteration. For each node: [node, parent, choice, visits, wins, side, kind, children not drawn].
 const char* tree(int lines, int depth, int with_path, int old) {
     const std::vector<Node>& T = search->T;
     struct Drawn { int parent, column, kids; };
@@ -159,7 +159,7 @@ const char* tree(int lines, int depth, int with_path, int old) {
         for (int c = T[size_t(x)].first_child; c >= 0; c = T[size_t(c)].next_sib) kids++;
         const bool there = !old || x < int(before.size());
         const Node& m = old && there ? before[size_t(x)] : T[size_t(x)];
-        return "[" + str(x) + "," + str(e.second.parent) + "," + str(m.v) + "," + str(there ? m.n : 0) + "," + num(there ? m.w : 0) + "," + str(m.side)
+        return "[" + str(x) + "," + str(e.second.parent) + "," + str(m.choice) + "," + str(there ? m.n : 0) + "," + num(there ? m.w : 0) + "," + str(m.side)
              + ",\"" + KINDS[size_t(x)] + "\"," + str(kids - e.second.kids) + "]";
     }));
 }
@@ -177,16 +177,16 @@ const char* position(int node) {
     const auto up = parents();
     std::string marks;
     for (; !STATES.count(node); node = up[size_t(node)])
-        marks = "[\"" + std::string(1, KINDS[size_t(node)]) + "\"," + str(search->T[size_t(node)].v) + "]" + (marks.empty() ? "" : "," + marks);
+        marks = "[\"" + std::string(1, KINDS[size_t(node)]) + "\"," + str(search->T[size_t(node)].choice) + "]" + (marks.empty() ? "" : "," + marks);
     return say("{\"board\":" + board_of(STATES.at(node)) + ",\"marks\":[" + marks + "]}");
 }
 
-// The action that would be played now, the most visited at each step: [node, value, kind] each time.
+// The action that would be played now, the most visited at each step: [node, choice, kind] each time.
 const char* best() {
     std::vector<int> path;
     int x = 0;
     do path.push_back(x = search->most_visited(x)); while (!search->T[size_t(x)].turn_end && search->T[size_t(x)].first_child >= 0);
-    return say(array(path, [](int i) { return "[" + str(i) + "," + str(search->T[size_t(i)].v) + ",\"" + KINDS[size_t(i)] + "\"]"; }));
+    return say(array(path, [](int i) { return "[" + str(i) + "," + str(search->T[size_t(i)].choice) + ",\"" + KINDS[size_t(i)] + "\"]"; }));
 }
 
 }
