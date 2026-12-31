@@ -84,35 +84,37 @@
 //
 //  À la fin, les meilleures notes des deux tableaux :
 //
-//      A  Tempo            prix 11   72,7 %   10 parties
-//         Cibles           prix  6   60,2 %    2
-//         Eclipse          prix  2   53,9 %    2
-//         Belier (trou)    prix  5   51,9 %    4
-//      B  Territoire       prix  2   72,0 %   16 parties
-//         Ricochet         prix  3   68,9 %    2
-//         Cibles           prix  6   55,4 %    2
+//      A  Territoire (déclaré)  prix  2   69,5 %    2 parties
+//         Cage                  prix 15   67,8 %   10
+//         Refoulement           prix  1   61,6 %    6          ← prise
+//         Teleportation (+2)    prix  7   54,8 %    2
+//      B  Teleportation (+2)    prix  7   69,9 %    2 parties
+//         Rappel                prix  2   66,0 %   10          ← prise
+//         Cage                  prix 15   54,5 %    2
+//         Explosion             prix 20   53,8 %    2
 //
 //  Les parties comptées sont celles de la manche 4 ; la note contient aussi ce qui reste
 //  des manches d'avant. Le tirage (Choices::draw) hésite entre les cartes qui ont au moins
-//  la moitié des parties de la première. Chez A, il en faudrait 5 : seule Tempo les a.
-//  Chez B, il en faudrait 8 : seul Territoire les a. Les deux choix sont donc sûrs.
+//  la moitié des parties de la première. Chez A, il en faut 5 : Cage en a 10, Refoulement
+//  6, et le hasard a pris Refoulement. Territoire a la meilleure note, mais 2 parties
+//  seulement : trop peu pour s'y fier.
 //
 //  LES TOURS SUIVANTS. Tour 2 : 120 parties à la première manche au lieu de 240, tour 3 :
 //  80, etc. Chacun voit ce que l'autre a pris, et ses crédits baissent.
 //
 //      tour   A prend                 reste     B prend                    reste
-//       1     Tempo (11)                19      Territoire (2)                28
-//       2     Alignement (7)            12      Ricochet (3)                  25
-//       3     Bouclier (4)               8      Blindage (trous) (1)          24
-//       4     Eclat (5)                  3      Cage (15)                      9
-//       5     Contre-terrain (3)         0      Blindage (blocage) (1)         8
+//       1     Refoulement (1)          29       Rappel (2)                   28
+//       2     Contre-terrain (3)       26       Blindage (trous) (1)         27
+//       3     Tempo (11)               15       Contre-terrain (3)           24
+//       4     Teleportation (+2) (7)    8       Impact (2)                   22
+//       5     Territoire (2)            6       Eclipse (2)                  20
 //
-//  LES VRAIES PARTIES, à 20 000 itérations par coup : A marque 16 points sur 16.
+//  LES VRAIES PARTIES, à 20 000 itérations par coup : A marque 9,5 points sur 16.
 //
-//  UN DÉFAUT VISIBLE ICI. Au tour 2, A prend Alignement, noté 49,4 %, alors que Belier est
-//  noté 57,3 % : chacun n'avait que 2 parties dans la dernière manche, et `draw` ne regarde
-//  que les parties, pas la note. Avec si peu de parties, un choix de fin de draft tient
-//  surtout du hasard. Avec les réglages complets il y en a dix fois plus.
+//  UN DÉFAUT VISIBLE ICI. Au tour 5, B prend Eclipse, notée 52,9 %, alors qu'Entrave est
+//  notée 74,4 % : Eclipse a 4 parties dans la dernière manche, Entrave 2, et `draw` ne
+//  regarde que les parties, pas la note. Avec si peu de parties, un choix de fin de draft
+//  tient surtout du hasard. Avec les réglages complets il y en a dix fois plus.
 //
 //  ---------------------------------------------------------------------------
 //  LEXIQUE : ce qui vient de doc/final_deck_mcts.h et du moteur

@@ -1,0 +1,74 @@
+Draft 3 : 30 crédits, 24 cartes à vendre
+
+Tour 1 (crédits : A 30, B 30). Manches, itérations:en course A/B : 50:25/25 100:18/18 200:12/12 400:8/8
+  A choisit : Refoulement
+      Territoire (declare) prix  2   note 69.5 %     2 parties
+      Cage                 prix 15   note 67.8 %    10 parties
+      Refoulement          prix  1   note 61.6 %     6 parties
+      Teleportation (+2)   prix  7   note 54.8 %     2 parties
+      Belier (trou)        prix  5   note 51.6 %     0 parties
+  B choisit : Rappel
+      Teleportation (+2)   prix  7   note 69.9 %     2 parties
+      Rappel               prix  2   note 66.0 %    10 parties
+      Cage                 prix 15   note 54.5 %     2 parties
+      Explosion            prix 20   note 53.8 %     2 parties
+      Cibles               prix  6   note 52.3 %     2 parties
+
+Tour 2 (crédits : A 29, B 28). Manches, itérations:en course A/B : 50:24/24 100:17/17 200:12/12 400:8/8
+  A choisit : Contre-terrain
+      Contre-terrain       prix  3   note 85.5 %    12 parties
+      Abnegation (toutes)  prix 12   note 56.7 %     0 parties
+      Blindage (trous)     prix  1   note 54.4 %     0 parties
+      Joker (paquet adverse) prix 11   note 52.9 %     0 parties
+      Alignement (permanent) prix  7   note 52.3 %     0 parties
+  B choisit : Blindage (trous)
+      Abnegation (toutes)  prix 12   note 55.8 %     2 parties
+      Ricochet (2 rebonds) prix  3   note 55.5 %     2 parties
+      Explosion            prix 20   note 52.7 %     0 parties
+      Eclat                prix  5   note 51.6 %     0 parties
+      Refoulement          prix  1   note 50.6 %     0 parties
+
+Tour 3 (crédits : A 26, B 27). Manches, itérations:en course A/B : 50:23/23 100:17/17 200:12/12 400:8/8
+  A choisit : Tempo
+      Tempo                prix 11   note 76.9 %     6 parties
+      Abnegation (toutes)  prix 12   note 71.5 %     2 parties
+      Joker (paquet adverse) prix 11   note 57.6 %     0 parties
+      Territoire (declare) prix  2   note 57.3 %     2 parties
+      Levitation           prix  5   note 53.6 %     0 parties
+  B choisit : Contre-terrain
+      Contre-terrain       prix  3   note 56.0 %     2 parties
+      Levitation           prix  5   note 53.0 %     2 parties
+      Ricochet (2 rebonds) prix  3   note 50.7 %     0 parties
+      Alignement (permanent) prix  7   note 50.6 %     0 parties
+      Teleportation (+2)   prix  7   note 49.4 %     0 parties
+
+Tour 4 (crédits : A 15, B 24). Manches, itérations:en course A/B : 50:20/22 100:15/16 200:11/12 400:8/8
+  A choisit : Teleportation (+2)
+      Teleportation (+2)   prix  7   note 88.1 %     6 parties
+      Territoire (declare) prix  2   note 52.9 %     0 parties
+      Levitation           prix  5   note 52.9 %     0 parties
+      passer               prix  0   note 52.6 %     0 parties
+      Cage                 prix 15   note 52.4 %     0 parties
+  B choisit : Impact
+      Saut libre           prix 20   note 52.9 %     0 parties
+      Explosion            prix 20   note 52.9 %     0 parties
+      Entrave              prix 11   note 52.9 %     0 parties
+      Cibles               prix  6   note 52.9 %     0 parties
+      Joker (paquet adverse) prix 11   note 51.8 %     0 parties
+
+Tour 5 (crédits : A 8, B 22). Manches, itérations:en course A/B : 50:15/21 100:13/16 200:10/12 400:8/8
+  A choisit : Territoire (declare)
+      Belier (trou)        prix  5   note 52.9 %     0 parties
+      Echange (point au joueur) prix  8   note 52.6 %     0 parties
+      Alignement (permanent) prix  7   note 51.3 %     4 parties
+      Levitation           prix  5   note 50.7 %     0 parties
+      Cibles               prix  6   note 50.6 %     0 parties
+  B choisit : Eclipse
+      Entrave              prix 11   note 74.4 %     2 parties
+      Eclipse              prix  2   note 52.9 %     4 parties
+      Belier (trou)        prix  5   note 51.4 %     0 parties
+      Joker (paquet adverse) prix 11   note 51.1 %     0 parties
+      Cibles               prix  6   note 50.4 %     0 parties
+
+Vraies parties : A marque 9.5 points sur 16
+

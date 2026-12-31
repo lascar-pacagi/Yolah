@@ -57,13 +57,40 @@ namespace {
 //         a b c d e f g h      g4-g1, la dernière : note −2,73, probabilité 0,02 %
 //                               (g4 est une bonne case : la quitter coûte 5,78)
 //
-// D'OÙ VIENNENT LES POIDS. D'un calcul, pas d'un choix à la main. L'alpha-bêta avec
-// le réseau NNUE a joué 160 parties sans cartes ; dans 6 103 positions, on a noté
-// les 10 nombres de chaque glissade possible, et celle qu'il a jouée
-// (`deck imitate`). tmp/deck/cluster/fit_guide.py part de poids nuls et les corrige
-// 1 500 fois pour que la glissade jouée reçoive la plus grande probabilité :
+// D'OÙ VIENNENT LES POIDS. D'un calcul, pas d'un choix à la main. Le guide imite un bon
+// joueur, l'alpha-bêta avec le réseau NNUE, trop lent pour choisir chaque glissade des
+// parties au hasard.
+//
+// 1. On le regarde jouer (`deck imitate`) : 160 parties sans cartes. À chacun de ses
+//    coups, 6 103 en tout, on note les 10 nombres de chaque glissade possible, et
+//    laquelle il a jouée. Un coup sur cinq est joué au hasard, pour varier les positions,
+//    et n'est pas noté.
+// 2. Les poids partent de 0 : toutes les notes sont nulles, toutes les glissades ont la
+//    même probabilité.
+// 3. On compare, pour chaque nombre f, celui de la glissade jouée et la moyenne de toutes
+//    les glissades, chacune comptée selon sa probabilité p dans le guide. Sur les
+//    1 913 positions à 40 cases libres ou plus, au départ :
+//
+//                                     jouée     moyenne    écart
+//        f8  cases libres autour      13,96     12,50      +1,46   le poids doit monter
+//        f1  glissades du départ      10,80     11,91      −1,11   le poids doit descendre
+//
+//    Le joueur arrive là où il y a de la place, et quitte les cases d'où l'on glisse peu.
+// 4. On corrige chaque poids dans le sens de son écart, et on recommence, 1 500 fois :
 //
 //      poids += pas × (f de la glissade jouée − moyenne des f selon p)
+//
+//    Les bonnes glissades gagnent en probabilité, donc la moyenne se rapproche de la
+//    glissade jouée, l'écart diminue, et les poids finissent par ne plus bouger :
+//
+//        corrections                     0       1      10     100   1 500
+//        moyenne de f8 (jouée 13,96)   12,50   12,59   13,31   13,95   13,96
+//        probabilité de la jouée       2,2 %   2,4 %   3,8 %   5,1 %   5,1 %
+//
+// 5,1 % semble peu, mais il y a 45 glissades en moyenne : c'est plus de deux fois mieux que
+// le hasard (2,2 %), et les parties restent variées. Le détail (le pas réglé pour chaque
+// poids, un exemple à la main) est dans doc/final_deck_guide.py, la copie commentée de
+// tmp/deck/cluster/fit_guide.py.
 //
 // Vérifié sur une position sur cinq, gardée à part : la glissade jouée est la
 // première du guide 23 % du temps au début, 41 % à la fin.
@@ -371,8 +398,11 @@ void build_entry(const St& s, const std::vector<Child>& ch, bool after_effect, W
 //
 // LES CONTRES n'attendent pas : ils ne servent que juste après la bonne carte.
 // Un contre qui a une cible est joué ou gardé selon ce que les parties d'avant ont
-// montré (CounterGames, dans final_deck_mcts.h) ; si plusieurs en ont une, l'un d'eux est
-// d'abord tiré au hasard. S'il est arrêté par un Blindage, le tour continue : la boucle
+// montré (CounterGames, dans final_deck_mcts.h). Si plusieurs en ont une, on pose la
+// question à chacun, dans un ordre tiré au hasard, jusqu'à ce que l'un soit joué. Chances
+// apprises : Maçon 0,9, Annulation 0,1. Maçon est joué à 0,9 s'il passe en premier, à
+// 0,9 × 0,9 = 0,81 s'il passe après : 0,855 en tout. N'interroger qu'un contre, tiré au
+// hasard, le limiterait à 0,45. S'il est arrêté par un Blindage, le tour continue : la boucle
 // du playout repasse au même camp.
 //
 // SOUS UN EMBARGO, jouer une carte coûte 2 points ou un tour : on garde ses
@@ -382,7 +412,7 @@ void build_entry(const St& s, const std::vector<Child>& ch, bool after_effect, W
 
 // L'écart entre « joué » et « gardé », comparé à son incertitude. Chaque proportion q a une
 // variance d'environ q (1 − q) / nombre de parties ; celles des deux proportions
-// s'ajoutent. erfc donne la probabilité, pour une courbe en cloche : 1/2 si l'écart est
+// s'ajoutent. erfc en tire une chance, par une courbe en cloche : 1/2 si l'écart est
 // nul, 0,84 s'il vaut un écart type, 0,98 s'il en vaut deux.
 double CounterGames::chance(int side, int card) const {
     double q[2], var = 0;                             // [0] : gardé, [1] : joué
@@ -435,9 +465,11 @@ int playout_card(const St& s, const Hist& h, CounterGames& learnt, std::mt19937_
             others[n++] = c;
         }
     }
-    if (nc) {
-        const int c = counters[rng() % uint64_t(nc)];
+    while (nc) {
+        const size_t i = size_t(rng() % uint64_t(nc));
+        const int c = counters[i];
         if (learnt.play(side, c, rng)) return c;
+        counters[i] = counters[--nc];                 // gardé : on passe à un autre
     }
     if (n) {
         const int turns = std::max(1, left - (n - 1));

@@ -214,7 +214,7 @@ Phase `decks2` plays the same games with the corrected AI: `mctsgemini` plays it
     bash cluster/run.sh submit draft   # 24 tasks of 256 games, under an hour each; 3 to 15 hours for the three with Cibles
     python3 cluster/draft.py           # the scores, and the squared errors of the two models compared by opening
 
-**The counters of the random games (phase ai3).** In the random games that end an iteration, a counter with a target was played one time in two: an arbitrary figure. Its chance is now learnt during the search: for each side and each counter, the results of the games where it was played, and of those where it was kept (`CounterGames`, `mcts_gemini.inc`; between 1/10 and 9/10; `ctr=0` for the old rule). In the tree, a counter remains a card like the others. Phase ai3 plays both on 2000 hands that hold one or two counters and their targets, 4000 games:
+**The counters of the random games (phase ai3).** In the random games that end an iteration, a counter with a target was played one time in two: an arbitrary figure. Its chance is now learnt during the search: for each side and each counter, the results of the games where it was played, and of those where it was kept (`CounterGames`, `mcts_gemini.inc`; between 1/10 and 9/10; `ctr=0` for the old rule). When several counters have a target, each is asked in turn, in a random order, until one is played (the old rule asks only one. In the tree, a counter remains a card like the others. Phase ai3 plays both on 2000 hands that hold one or two counters and their targets, 4000 games:
 
     python3 cluster/plan.py ai3        # one match in 16 tasks
     bash cluster/run.sh submit ai3

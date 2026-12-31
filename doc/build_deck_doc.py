@@ -38,12 +38,12 @@ def block(title, body, lang='cpp'):
     return f'<script type="text/x-code" data-lang="{lang}" data-title="{html.escape(title)}">\n{body.strip()}\n</script>'
 
 
-def checked(title, body):
+def checked(title, body, file='doc/final_deck_mcts.cpp'):
     """Code of the player; a line "..." marks what is left out."""
     for part in re.split(r'^\s*\.\.\.\s*$', body, flags=re.M):
-        if bare(part) not in PLAYER:
-            raise SystemExit(f'{title}: not the code of doc/final_deck_mcts.cpp any more:\n{part}')
-    return block('doc/final_deck_mcts.cpp · ' + title, body)
+        if bare(part) not in (PLAYER if file == 'doc/final_deck_mcts.cpp' else bare(open(file).read())):
+            raise SystemExit(f'{title}: not the code of {file} any more:\n{part}')
+    return block(file + ' · ' + title, body)
 
 
 def traced_player():
@@ -67,6 +67,30 @@ def traced_player():
     add('        if (squares.n && !is_abnegation(id)) set_squares(s, side, id, squares);\n', '        if (squares.n && !is_abnegation(id)) set_squares(s, side, id, squares);\n        see_state(cur, s);\n')
     add('    T[0].n++;\n', '    T[0].n++;\n    see_path(path, r);\n')
     return code
+
+
+def draft_example():
+    """The turns of the draft printed by `test/final_deck_draft_check.sh exemple`, kept in doc/src/deck_ai/draft_example.txt."""
+    # the program prints French names: CARD_NAME gives their numbers, cartes.json the English names
+    cards = open('doc/final_deck_cards.cpp').read()
+    cards = cards[cards.index('CARD_NAME[NB_CARDS] = {'):]
+    numbers = {french: i for i, french in enumerate(re.findall(r'"([^"]*)"', cards[:cards.index('};')]))}
+    names = {c['id']: c['en']['nom'] for c in json.load(open('app/assets/cards/cartes.json')).values()}
+    several = [n for n in names.values() if list(names.values()).count(n) > 1]
+    english = {f: names[i] + (f' (no. {i})' if names[i] in several else '') for f, i in numbers.items() if i}
+    english['passer'] = 'pass'
+    turns = []
+    for line in open('doc/src/deck_ai/draft_example.txt'):
+        if m := re.match(r'Tour (\d+) \(crédits : A (\d+), B (\d+)\)', line):
+            turns.append({'credit': {'A': int(m[2]), 'B': int(m[3])}, 'pick': {}, 'rows': {'A': [], 'B': []}})
+        elif m := re.match(r'  ([AB]) choisit : (.*)', line):
+            side = m[1]
+            turns[-1]['pick'][side] = english[m[2].strip()]
+        elif m := re.match(r'      (.*?) +prix +(\d+) +note +([\d.]+) % +(\d+) parties', line):
+            turns[-1]['rows'][side].append([english[m[1]], int(m[2]), float(m[3]), int(m[4])])
+        elif m := re.match(r'Vraies parties : A marque ([\d.]+) points sur (\d+)', line):
+            return {'turns': turns, 'points': float(m[1]), 'games': int(m[2])}
+    raise SystemExit('doc/src/deck_ai/draft_example.txt: no result at the end')
 
 
 def checked_fit(body):
@@ -109,6 +133,22 @@ SEARCH = [
     [15000, "Cage on a5, then e4-f4", [2189, 64], [4553, 67.2], [8173, 67.3], [85, 61.8]],
     [20000, "Cage on a5, then e4-f4", [3587, 64], [7495, 66.3], [8814, 66.3], [104, 61.5]],
 ]
+
+c_turn = checked('Search::turn, one round', '''
+for (int g = 0; g < std::max(1, games / 2); g++) {         // one pair of games at a time
+    int line[2];
+    State x = e;                                           // the draft as it is now
+    for (int s = 0; s < 2; s++) {                          // a card for A, a card for B
+        const bool from_reserve = g % 5 == (s ? 2 : 4) && choices[s].has_reserve();
+        line[s] = choices[s].next(from_reserve, last, EXPLORE_DRAFT, rng);
+        x.choose(rules, s, choices[s].card[line[s]]);
+    }
+    // the rest of the draft, then two whole games: the mean result of A, from 0 to 1
+    const double r = finish(x, iterations, 2 * iterations);
+    choices[0].add(line[0], r, 2);
+    choices[1].add(line[1], 1 - r, 2);
+}
+''', 'doc/final_deck_draft.cpp')
 
 c_priors = checked('Search::card_priors', '''
 void Search::card_priors(const St& s) {
@@ -168,9 +208,11 @@ int Search::by_ucb(int node) {
 c_card = checked('turns_left, playout_card', '''
 int turns_left(const St& s) { return std::max(1, (free_count(s) - 8) / 2); }   // the last 8 are rarely all played
 ...
-    if (nc) {                                                       // counters with a target: one of them, at random
-        const int c = counters[rng() % uint64_t(nc)];
+    while (nc) {                                                    // the counters with a target, in a random order
+        const size_t i = size_t(rng() % uint64_t(nc));
+        const int c = counters[i];
         if (learnt.play(side, c, rng)) return c;                    // played or kept, with the chance learnt
+        counters[i] = counters[--nc];                               // kept: the next one
     }
     if (n) {                                                        // n other cards in hand
         const int turns = std::max(1, left - (n - 1));              // left = turns_left(s), less the rests
@@ -286,29 +328,35 @@ body = f'''<div class="page">
 <header class="hero">
   <div class="eyebrow">Yolah · deck builder · doc/final_deck_mcts.cpp</div>
   <h1>Yolah Deck Builder AI</h1>
-  <p class="lede">In the deck builder, each player buys a hand of cards before the game. A fair price needs the strength of each card, and that strength is measured: one AI plays 200 000 games against itself with random hands. This page follows one move of that AI from the first iteration to the last, then shows how the results of the games become a strength and a price.</p>
+  <p class="lede">In the deck builder, each player buys a hand of cards before the game: the draft. What is each card worth? A first set of values came from 200 000 games between random hands. They are now refined with the real way to play, the draft. The same AI does both, and this page explains it: how it plays a move, how the first values were found, and how it buys its cards.</p>
   <div class="stat-row">
     <div class="stat"><b>115</b><span>cards in the prototype</span></div>
     <div class="stat"><b>20 000</b><span>iterations for one move, about one second</span></div>
     <div class="stat"><b>0</b><span>opinion on the cards: no network, no value given to a card</span></div>
-    <div class="stat"><b>200 000</b><span>games between random hands</span></div>
+    <div class="stat"><b>200 000</b><span>games between random hands, for the first prices</span></div>
   </div>
 </header>
 <details class="mobile-toc"><summary>Contents</summary><ol id="toc-list-m"></ol></details>
 
 <section id="s1">
-<h2><span class="num">1</span>The whole path, from a card to its price</h2>
+<h2><span class="num">1</span>The story: from random hands to the draft</h2>
 <div class="col">
-<p>What is Cage worth? Nobody knows beforehand. So we let games answer:</p>
+<p>What is Cage worth? At the start, nobody knew. And without prices, no draft is possible: the players would all buy the strongest cards. So the work goes in two steps.</p>
 </div>
 <div class="diagram wide" id="d-path"></div>
 <div class="col">
+<p><strong>Step 1, done: a first set of values, with random hands.</strong></p>
 <ol>
-<li>Two hands of 2 to 5 cards are drawn at random. Both players see both hands.</li>
-<li>The <strong>same AI</strong> plays both sides, from a random opening. Then the game is played again from the same opening with the hands exchanged, so neither the opening nor the first move favours a hand.</li>
-<li>After 200 000 games, each card has been in thousands of hands. A calculation finds the strength of each card that best explains who won (section 5).</li>
-<li>The price follows the strength: 1 point for 20 Elo.</li>
+<li>Two hands of 2 to 5 cards are drawn at random. The <strong>same AI</strong> plays both sides, from a random opening. Then the game is played again from the same opening with the hands exchanged, so neither the opening nor the first move favours a hand.</li>
+<li>After 200 000 games, a calculation finds the strength of each card that best explains who won. The price follows: 1 point for 20 Elo (section 5).</li>
 </ol>
+<p>Nothing was assumed about the cards, but nobody plays this way: a real player chooses its cards, for their combinations and against those of the opponent.</p>
+<p><strong>Step 2, under way: refining with the real way to play, the draft.</strong></p>
+<ol>
+<li>With these first prices, two AIs buy their hands turn by turn, each seeing what the other has bought. They choose by playing games, without looking at the strengths of step 1 (section 6).</li>
+<li>Then the two hands play. A card bought often, and winning, is too cheap; one bought often, and losing, is misjudged; one never bought is perhaps too expensive. The prices are corrected, and the drafts start again.</li>
+</ol>
+<p>The draft is programmed and checked. The large campaign of drafts has not been run yet, so the prices are still those of step 1.</p>
 <p>Everything rests on the AI: a card is measured as well as the AI plays it. Sections 2 to 4 explain how it plays.</p>
 </div>
 <div class="tbl wide"><table>
@@ -317,10 +365,11 @@ body = f'''<div class="page">
 <tr><td><code>doc/final_deck_mcts.h</code></td><td>start here (the comments of the <code>doc/final_deck</code> files are in French): the game, the example of section 3, the glossary, the state of a game with cards</td></tr>
 <tr><td><code>doc/final_deck_mcts.cpp</code></td><td>the AI: the guide, the random games, the tree, the choice of the move</td></tr>
 <tr><td><code>doc/final_deck_cards.cpp</code></td><td>the rules of the 115 cards, to look up card by card</td></tr>
-<tr><td><code>doc/final_deck_games.cpp</code></td><td>the games between random hands (steps 1 and 2)</td></tr>
-<tr><td><code>doc/final_deck_strength.py</code></td><td>from the results to the strengths and the prices (steps 3 and 4)</td></tr>
+<tr><td><code>doc/final_deck_games.cpp</code></td><td>the games between random hands (step 1)</td></tr>
+<tr><td><code>doc/final_deck_strength.py</code></td><td>from their results to the strengths and the first prices (step 1)</td></tr>
 <tr><td><code>doc/final_deck_guide.py</code></td><td>where the weights of the guide come from (section 4.3)</td></tr>
-<tr><td><code>tmp/deck/deck.cpp</code>, <code>mcts_gemini.inc</code></td><td>the prototype that runs on the cluster. There, this AI is called <code>mctsgemini2</code>; the older AIs and the experiments are in the same files</td></tr>
+<tr><td><code>doc/final_deck_draft.cpp</code></td><td>the draft: how the AI buys its cards (step 2)</td></tr>
+<tr><td><code>tmp/deck/deck.cpp</code>, <code>mcts_gemini.inc</code>, <code>draft.inc</code></td><td>the prototype that runs on the cluster. There, this AI is called <code>mctsgemini2</code>; the older AIs and the experiments are in the same files</td></tr>
 <tr><td><code>tmp/deck/cluster/</code></td><td>the campaigns (<code>plan.py</code>, <code>run.sh</code>), their tables (<code>bilan.py</code>) and the strength of the cards (<code>strength.py</code>)</td></tr>
 <tr><td><code>app/assets/cards/cartes.json</code></td><td>the cards as the player reads them</td></tr>
 </tbody></table></div>
@@ -531,7 +580,7 @@ turns left         = (free squares − 8) / 2</div>
 <tr><td>kept</td><td class="num-r">3 755</td><td class="num-r">1 206</td><td class="num-r">32.1 %</td></tr>
 </tbody></table></div>
 <div class="col">
-<p>The chance to play it is the probability that playing is really better than keeping, seen these games: here 0.87. The gap is only one point, but thousands of games support it; with ten times fewer, the chance would be 0.63. Without any game it is 1/2, and it stays between 0.1 and 0.9, so that both are always tried. These counts start again from zero at each move.</p>
+<p>The chance to play it compares the gap between the two shares with its uncertainty: here 0.87. The gap is only one point, but thousands of games support it; with ten times fewer, the chance would be 0.63. It is a rule to choose, not the true probability that playing is better: the games of a search are not independent of one another. Without any game it is 1/2, and it stays between 0.1 and 0.9, so that both are always tried. These counts start again from zero at each move. When several counters have a target, each is asked in turn, in a random order, until one is played.</p>
 </div>
 {c_card}
 {c_chance}
@@ -546,7 +595,7 @@ turns left         = (free squares − 8) / 2</div>
 </section>
 
 <section id="s5">
-<h2><span class="num">5</span>From 200 000 results to a price</h2>
+<h2><span class="num">5</span>Step 1: from 200 000 results to the first prices</h2>
 <h3 id="s5-model"><span class="num">5.1</span>The strength of a hand</h3>
 <div class="col">
 <p>Each card <em>c</em> has a strength, a number of Elo points, that we are looking for. The strength of a hand is the <strong>sum</strong> of its cards. The difference between the two hands gives the chance to win:</p>
@@ -591,13 +640,59 @@ turns left         = (free squares − 8) / 2</div>
 <div class="col">
 <p>1 point for 20 Elo, and at least 1. Free jump: 395 / 20 = 19.7, so 20 points. Embargo, 6 turns: 5.</p>
 <p>Is a price that adds up fair? Two checks on <code>decks2</code> say yes on average. The sum of the strengths predicts the score within 0.2 % when one hand has more cards than the other. And hands of nearly equal sums score between 49 and 50 %, whatever their number of cards (13 000 games).</p>
-<p>But a sum does not see which card meets which. Quadrants for the opponent, 5 turns, against a hand that holds Liberation (Libération), a counter: 620 Elo less than the sum says. That is what a draft is for: the player who sees Quadrants can buy Liberation.</p>
+<p>But a sum does not see which card meets which. Quadrants for the opponent, 5 turns, against a hand that holds Liberation (Libération), a counter: 620 Elo less than the sum says. That is what the draft is for (section 6): the player who sees Quadrants can buy Liberation.</p>
 </div>
-<div class="note"><strong>These strengths are provisional.</strong> The rules of the counters, of the Shields, of Forbidden zone and of Abnegation have changed since this campaign (section 7).</div>
+<div class="note"><strong>These strengths are provisional.</strong> The rules of the counters, of the Shields, of Forbidden zone and of Abnegation have changed since this campaign (section 8).</div>
 </section>
 
 <section id="s6">
-<h2><span class="num">6</span>The campaigns</h2>
+<h2><span class="num">6</span>Step 2: the draft, how the AI buys its cards</h2>
+<div class="col">
+<p>In the real game, the hands are not random: each player buys its own. Each has a credit, 30 points for example, and at most 5 cards. At each turn both choose a card <strong>at the same time</strong>, or pass, then see the two choices. To pass is final. Both may take the same card.</p>
+<p>The AI does not use the strengths of section 5 here. They are averages over random hands, and trusting them would be a vicious circle: a badly measured card would be bought badly, for ever. Only the prices come from them. To know what a card is worth <strong>now</strong>, with these two hands and these credits, the AI takes it and plays games.</p>
+</div>
+<h3 id="s6-pair"><span class="num">6.1</span>Trying a card</h3>
+<div class="diagram wide" id="d-draft"></div>
+<div class="col">
+<p>The rest of the draft is imagined by a small tree, with thousands of random games: it only has to give credible hands. The two games are played by the AI of sections 3 and 4, with few iterations a move. Their result counts for the card of A, and the opposite result for the card of B: every pair of games teaches something about both.</p>
+</div>
+{c_turn}
+<h3 id="s6-rounds"><span class="num">6.2</span>Four rounds: fewer cards, better games</h3>
+<div class="col">
+<p>The result of one game says little, and there are 113 cards. So the AI starts with many quick games on all the cards, then puts its time on the best ones. At the first turn:</p>
+</div>
+<div class="tbl wide"><table>
+<thead><tr><th>Round</th><th class="num-r">Iterations a move</th><th class="num-r">Games</th><th class="num-r">Choices in the race</th></tr></thead>
+<tbody>
+<tr><td>1</td><td class="num-r">50</td><td class="num-r">2 400</td><td class="num-r">114 (113 cards, and passing)</td></tr>
+<tr><td>2</td><td class="num-r">100</td><td class="num-r">1 200</td><td class="num-r">48</td></tr>
+<tr><td>3</td><td class="num-r">200</td><td class="num-r">600</td><td class="num-r">20</td></tr>
+<tr><td>4</td><td class="num-r">400</td><td class="num-r">300</td><td class="num-r">8</td></tr>
+</tbody></table></div>
+<div class="col">
+<ul>
+<li><strong>No card is lost.</strong> Those that leave the race go to a reserve. For each player, one pair of games in five tries one of them again: a card that a hurried AI plays badly can come back when the games get better.</li>
+<li><strong>Old games fade.</strong> From one round to the next, the earlier games keep a quarter of their weight: they were played less well.</li>
+<li><strong>The last round</strong> gives its games to the most promising cards. The card bought is drawn among the most played ones, in proportion to their games, without those that have less than half the games of the first. A player who always bought the same card would be easy to answer.</li>
+</ul>
+</div>
+<h3 id="s6-example"><span class="num">6.3</span>A whole draft, turn by turn</h3>
+<div class="col">
+<p>A real draft of the program, with 24 cards for sale and ten times fewer games than the full settings, so that it can be played again in a few minutes. For each player: the best scores at the end of the turn, and in blue the card bought.</p>
+</div>
+<div class="widget" id="w-draft">
+  <div class="widget-head">
+    <div class="widget-title" id="wd-t"></div>
+    <div class="controls"><button id="wd-prev" type="button">◀ back</button><button id="wd-next" type="button">next ▶</button></div>
+  </div>
+  <div class="wd-two"><div id="wd-A"></div><div id="wd-B"></div></div>
+  <div class="log" id="wd-say"></div>
+</div>
+<div class="note"><strong>With so few games, a choice owes much to chance.</strong> The score counts one win and one loss more than the games played, and the games shown are those of the last round only. The full settings play ten times more. The prices are provisional too: a card bought in nearly every draft, and winning, is too cheap. That is what the phase <code>drafts</code> is for.</div>
+</section>
+
+<section id="s7">
+<h2><span class="num">7</span>The campaigns</h2>
 <div class="tbl wide"><table>
 <thead><tr><th>Phase</th><th>Question</th><th>Games</th></tr></thead>
 <tbody>
@@ -605,6 +700,8 @@ turns left         = (free squares − 8) / 2</div>
 <tr><td><code>ai2</code></td><td>is the corrected AI (<code>mctsgemini2</code>) stronger, and with which share? (section 4.1)</td><td>6 matches of 1 000</td></tr>
 <tr><td><strong><code>decks2</code></strong></td><td>the strength of each card, with the corrected AI. The same openings and hands as <code>decks</code>, without the two Kings (Roi) 78 and 79, removed from the game. It gives the figures of section 5</td><td>200 000</td></tr>
 <tr><td><code>ai3</code></td><td>is the AI stronger since it learns when to play a counter in the random games? (section 4.4) Not run yet</td><td>4 000</td></tr>
+<tr><td><code>conv</code></td><td>do the results move when the AI thinks longer, 1 000, 5 000 or 80 000 iterations a move? Not run yet</td><td>72 tasks</td></tr>
+<tr><td><code>drafts</code></td><td>which cards does the AI buy, and do they win? 128 drafts under each of six sets of rules (30 or 40 points, random credit, highest price, cards removed). Not run yet</td><td>768 drafts, 16 games each</td></tr>
 </tbody></table></div>
 {block('on the cluster, in tmp/deck', """
 python3 cluster/plan.py decks2                             # writes the list of the 40 tasks (9 to 15 hours each)
@@ -632,23 +729,24 @@ python3 cluster/strength.py decks2 > cluster/strength2.md  # the strength and th
 </details>
 </section>
 
-<section id="s7">
-<h2><span class="num">7</span>What the measure does not say</h2>
+<section id="s8">
+<h2><span class="num">8</span>What the measure does not say</h2>
 <div class="col">
 <ul>
 <li><strong>It is the strength of a card played by this AI.</strong> A better player could make more of a card, or answer it better.</li>
 <li><strong>The hands are visible.</strong> A card that lives by surprise is not measured as such.</li>
-<li><strong>The hands are random.</strong> A counter is worth what it brings against an average hand. In a real draft, the player who sees the opponent's cards can buy the right counter.</li>
+<li><strong>The strengths of section 5 come from random hands.</strong> There, a counter is worth what it brings against an average hand. In a draft (section 6), the player who sees the opponent's cards can buy the right counter: its price may have to change.</li>
 <li><strong>The squares of Abnegation (Abnégation) are not random in the random games.</strong> There, a count of moves ranks them: with squares at random the card loses, keeping it in hand looks bad, and the AI spends it too early. In the tree, every square is possible.</li>
 <li><strong>The rules have changed since <code>decks2</code>.</strong> On 30 December 2026: counters without rest, a turn that goes on after a counter stopped by a Shield, Liberation playable under the Embargo that forbids cards, and every square possible for Forbidden zone and Abnegation. The strengths of these cards are to be measured again.</li>
 </ul>
 </div>
-<h3 id="s7-checks"><span class="num">7.1</span>Checks</h3>
+<h3 id="s8-checks"><span class="num">8.1</span>Checks</h3>
 <div class="col">
 <ul>
 <li><code>bash test/final_deck_mcts_check.sh</code>: the commented code of this page and the prototype, in one program, on games with random hands. The same actions, the same playable cards, the same move chosen, the same next random number, the same whole games.</li>
 <li><code>bash test/final_deck_mcts_check.sh exemple</code>: the search of section 3, with the numbers of the slider.</li>
 <li><code>node test/deck_ai_tree_check.mjs</code>: the search that runs in section 3.4 against the same code compiled for the computer, up to 20 000 iterations.</li>
+<li><code>bash test/final_deck_draft_check.sh</code>: the commented draft against the prototype, 64 drafts number for number; with <code>exemple</code>, the draft of section 6.3.</li>
 <li><code>bash test/final_deck_measure_check.sh</code>: the commented games, strengths and guide against the prototype. The same games line for line, the same tables, the same weights.</li>
 <li><code>python3 doc/build_deck_doc.py</code> builds this page, and stops if an extract is no longer the code of <code>doc/final_deck_mcts.cpp</code> or <code>doc/final_deck_strength.py</code>.</li>
 </ul>
@@ -684,15 +782,29 @@ board("d-board", ["#..B...#", "........", "........", "W..BW...", "B..WB..W", ".
 board("d-guide", ["#......#", ".....W..", "#.W.#...", "..WB#...", "...##.B.", "..BWB..#", "..#.#...", "##...#.#"], {d7: "var(--accent-soft)"}, ["d5", "d7"],
       "the slide d5-d7");
 
-/* 1 the path */
+/* 1 the two steps */
 (function () {
-  let s = B(10, 24, 150, 62, "two random hands", ["2 to 5 cards each"], "") + A(160, 55, 196, 55)
-        + B(196, 24, 170, 62, "the same AI, twice", ["hands exchanged"], "k-acc") + A(366, 55, 402, 55)
-        + B(402, 24, 150, 62, "200 000 results", ["win, draw, loss"], "") + A(552, 55, 588, 55)
-        + B(588, 24, 140, 62, "a strength", ["in Elo, per card"], "k-w") + A(728, 55, 764, 55)
-        + B(764, 24, 110, 62, "a price", ["1 per 20 Elo"], "k-good");
-  s += T(281, 108, "sections 2 to 4", "dg-lbl", "middle") + T(658, 108, "section 5", "dg-lbl", "middle") + T(819, 108, "section 5.3", "dg-lbl", "middle");
-  svg("d-path", 884, 118, s, "random hands, games, strengths, prices");
+  let s = T(10, 14, "step 1: a first set of values", "dg-lbl") + T(112, 134, "step 2: refining with the draft", "dg-lbl");
+  s += B(10, 24, 180, 62, "two random hands", ["2 to 5 cards each"]) + A(190, 55, 238, 55)
+     + B(238, 24, 180, 62, "the same AI, twice", ["hands exchanged"], "k-acc") + A(418, 55, 466, 55)
+     + B(466, 24, 180, 62, "a strength per card", ["from 200 000 results"], "k-w") + A(646, 55, 694, 55)
+     + B(694, 24, 180, 62, "the first prices", ["1 point for 20 Elo"], "k-good");
+  s += P("M784,86 L784,112 L100,112 L100,142", "acc");
+  s += B(10, 144, 180, 62, "a draft", ["the AI buys its cards"], "k-acc") + A(190, 175, 238, 175)
+     + B(238, 144, 180, 62, "the two hands play", ["whole games"], "k-acc") + A(418, 175, 466, 175)
+     + B(466, 144, 180, 62, "bought? winning?", ["card by card"], "k-w") + A(646, 175, 694, 175)
+     + B(694, 144, 180, 62, "corrected prices", ["to come"], "k-dim");
+  s += P("M784,206 L784,226 L100,226 L100,208", "dash") + T(442, 242, "again, until no card is too cheap", "dg-lbl", "middle");
+  svg("d-path", 884, 250, s, "step 1: random hands, games, strengths, first prices; step 2: drafts, games, corrected prices");
+})();
+
+/* 6.1 trying a card */
+(function () {
+  const t = [["1  take", ["A takes the card to try,", "B takes one too"], "k-acc"], ["2  finish the draft", ["quickly, by a small", "tree of choices"], ""],
+             ["3  play two games", ["the AI, whole games,", "colours exchanged"], "k-b"], ["4  note the result", ["for the card of A, and", "the opposite for B's"], "k-w"]];
+  let s = "";
+  t.forEach(([a, b, k], i) => { const x = 10 + i * 218; s += B(x, 14, 180, 74, a, b, k); if (i < 3) s += A(x + 180, 51, x + 218, 51); });
+  svg("d-draft", 854, 100, s, "trying a card in the draft");
 })();
 
 /* 3.1 one iteration */
@@ -777,10 +889,10 @@ board("d-guide", ["#......#", ".....W..", "#.W.#...", "..WB#...", "...##.B.", ".
   $("wh-c").addEventListener("input", render); $("wh-f").addEventListener("input", render);
   render();
 })();
-''' + open('doc/src/deck_ai/tree.js').read()
+''' + 'const DRAFT = ' + json.dumps(draft_example()) + ';\n' + open('doc/src/deck_ai/draft.js').read() + open('doc/src/deck_ai/tree.js').read()
 body = ''.join(x if k % 2 else re.sub(r'(?<=\d) (?=\d{3}\b|%)', '\u00a0', x)     # 20 000, 66 %: not cut at the end of a line
                for k, x in enumerate(re.split(r'(<script.*?</script>|<svg.*?</svg>)', body, flags=re.S)))
-extra = '<style>' + open('doc/src/deck_ai/tree.css').read() + '.widget svg text { font-family: var(--font-display); } .with-board { grid-template-columns: 340px minmax(0, 1fr); } @media (max-width: 760px) { .with-board { grid-template-columns: minmax(0, 1fr); } }</style>'
+extra = '<style>' + open('doc/src/deck_ai/style.css').read() + '.widget svg text { font-family: var(--font-display); } .with-board { grid-template-columns: 340px minmax(0, 1fr); } @media (max-width: 760px) { .with-board { grid-template-columns: minmax(0, 1fr); } }</style>'
 engine = '<script id="tree-engine">' + compiled('doc/src/deck_ai/engine.cpp', 'SearchEngine', ['doc/final_deck_cards.cpp'],
                                                     {'traced_player.cpp': traced_player()}, memory_mb=64) + '</script>'
 out = head + '\n' + extra + '\n' + body + '\n' + engine + '\n' + tail_a + '\n' + diagrams + '\n' + tail_b + '\n'

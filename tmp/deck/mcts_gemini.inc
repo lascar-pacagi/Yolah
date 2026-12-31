@@ -592,7 +592,8 @@ struct CounterGames {
     struct Decision { int side, card; bool played; };
     std::vector<Decision> now;                        // the decisions of the game being played
 
-    // The chance to play it: the probability that playing is better than keeping, seen the games so far.
+    // The chance to play it, from the gap between the two shares and its uncertainty: the more the games favour
+    // playing, the nearer to 0.9. A rule to choose, not a true probability: the games of a search are not independent.
     // 1/2 without games; between 1/10 and 9/10, so that both are always tried.
     double chance(int side, int card) const {
         double q[2], var = 0;
@@ -816,8 +817,12 @@ double playout_gem(St s, WorkBuf& wb, bool with_cards, float guide, std::mt19937
                 }
             }
             if (nc && wb.learn) {
-                const int c = ctrs[draw(size_t(nc))];
-                if (wb.counters.play(side, c, rng)) pick = c;
+                // in a random order, until one is played: a good counter is not held back by the others
+                while (nc && !pick) {
+                    const size_t i = draw(size_t(nc));
+                    if (wb.counters.play(side, ctrs[i], rng)) pick = ctrs[i];
+                    ctrs[i] = ctrs[--nc];
+                }
             } else if (nc && (rng() & 1)) {
                 pick = ctrs[draw(size_t(nc))];
             }

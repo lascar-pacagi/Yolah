@@ -542,10 +542,13 @@ constexpr int MEMORY_MB = 128;
 //
 // (Ce sont les vraies valeurs de l'exemple de l'en-tête, après 20 000 itérations.)
 //
-// La chance de le jouer est la probabilité que « joué » soit vraiment meilleur que
-// « gardé », vu ces parties. L'écart est ici de 0,010, et son incertitude (l'écart type)
-// de 0,0087 : 87 chances sur 100 que « joué » soit meilleur. Avec 10 fois moins de
-// parties, le même écart ne donnerait que 63 chances sur 100.
+// La chance de le jouer compare l'écart à son incertitude. L'écart est ici de 0,010, et
+// son incertitude (l'écart type) de 0,0087 : on le joue 87 fois sur 100. Avec 10 fois moins
+// de parties, le même écart ne donnerait que 63 fois sur 100.
+//
+// C'est une règle pour choisir, pas la vraie probabilité que « joué » soit meilleur : le
+// calcul suppose des parties indépendantes et toujours jouées de la même façon, alors
+// qu'une partie peut compter plusieurs fois et que l'arbre change pendant la recherche.
 //
 // On la garde entre 1/10 et 9/10 : les deux possibilités restent essayées, au cas où la
 // suite de la recherche changerait l'avis. Sans aucune partie, elle vaut 1/2.

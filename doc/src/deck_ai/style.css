@@ -34,3 +34,11 @@
 #wt-rows p { margin: 8px 0 0; color: var(--ink-2); font-size: 13.5px; }
 @media (max-width: 760px) { .wt-low { grid-template-columns: minmax(0, 1fr); } #wt-rows { overflow-x: auto; } }
 @media (prefers-reduced-motion: reduce) { .wt-link, .wt-node, .wt-node rect.bar { transition: none; } }
+.wd-two { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; min-height: 230px; font: 500 14px var(--font-display); }
+.wd-two p { margin: 6px 0; }
+.wd-two table { border-collapse: collapse; width: 100%; }
+.wd-two th { font-size: 12px; color: var(--ink-3); text-align: right; padding: 3px 8px; }
+.wd-two td { text-align: right; padding: 4px 8px; border-top: 1px solid var(--rule); font-variant-numeric: tabular-nums; }
+.wd-two th:first-child, .wd-two td:first-child { text-align: left; }
+.wd-two tr.on td { background: var(--accent-soft); font-weight: 700; }
+@media (max-width: 760px) { .wd-two { grid-template-columns: 1fr; } }
