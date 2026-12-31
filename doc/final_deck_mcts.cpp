@@ -370,16 +370,49 @@ void build_entry(const St& s, const std::vector<Child>& ch, bool after_effect, W
 // moins 2 = 13 tours ; probabilité 3/14 ≈ 21 % de jouer une carte à ce tour.
 //
 // LES CONTRES n'attendent pas : ils ne servent que juste après la bonne carte.
-// Un contre qui a une cible est joué une fois sur deux. S'il est arrêté par un
-// Blindage, le tour continue : la boucle du playout repasse au même camp.
+// Un contre qui a une cible est joué ou gardé selon ce que les parties d'avant ont
+// montré (CounterGames, dans final_deck_mcts.h) ; si plusieurs en ont une, l'un d'eux est
+// d'abord tiré au hasard. S'il est arrêté par un Blindage, le tour continue : la boucle
+// du playout repasse au même camp.
 //
 // SOUS UN EMBARGO, jouer une carte coûte 2 points ou un tour : on garde ses
 // cartes tant que l'Embargo finira avant la partie, sauf Libération, qui le lève.
 
+}  // namespace
+
+// L'écart entre « joué » et « gardé », comparé à son incertitude. Chaque proportion q a une
+// variance d'environ q (1 − q) / nombre de parties ; celles des deux proportions
+// s'ajoutent. erfc donne la probabilité, pour une courbe en cloche : 1/2 si l'écart est
+// nul, 0,84 s'il vaut un écart type, 0,98 s'il en vaut deux.
+double CounterGames::chance(int side, int card) const {
+    double q[2], var = 0;                             // [0] : gardé, [1] : joué
+    for (int k = 0; k < 2; k++) {
+        const Arm& a = arm[side][card][k];
+        q[k] = (a.points + 1) / (a.games + 2);        // une victoire et une défaite de plus : jamais 0 ni 1
+        var += q[k] * (1 - q[k]) / (a.games + 3);
+    }
+    return std::clamp(0.5 * std::erfc((q[0] - q[1]) / std::sqrt(2 * var)), 0.1, 0.9);
+}
+bool CounterGames::play(int side, int card, std::mt19937_64& rng) {
+    const bool yes = double(rng() >> 11) * 0x1p-53 < chance(side, card);   // un nombre au hasard entre 0 et 1
+    now.push_back({side, card, yes});
+    return yes;
+}
+void CounterGames::end(double black) {
+    for (const Decision& d : now) {
+        Arm& a = arm[d.side][d.card][d.played];
+        a.games++;
+        a.points += d.side == Yolah::BLACK ? black : 1 - black;
+    }
+    now.clear();
+}
+
+namespace {
+
 int turns_left(const St& s) { return std::max(1, (free_count(s) - 8) / 2); }
 
 // La carte que le camp au trait joue à ce tour du playout, NONE le plus souvent.
-int playout_card(const St& s, const Hist& h, std::mt19937_64& rng) {
+int playout_card(const St& s, const Hist& h, CounterGames& learnt, std::mt19937_64& rng) {
     const int side = s.p.current_player(), opp = 1 - side;
     // Les cartes permises : pendant le repos, les contres seulement (allowed).
     const Hand jokers = hbit(JOKER_PAQUET) | hbit(JOKER_MAIN), can = allowed(s, side);
@@ -402,7 +435,10 @@ int playout_card(const St& s, const Hist& h, std::mt19937_64& rng) {
             others[n++] = c;
         }
     }
-    if (nc && (rng() & 1)) return counters[rng() % uint64_t(nc)];
+    if (nc) {
+        const int c = counters[rng() % uint64_t(nc)];
+        if (learnt.play(side, c, rng)) return c;
+    }
     if (n) {
         const int turns = std::max(1, left - (n - 1));
         if (rng() % uint64_t(turns + 1) < uint64_t(n)) return others[rng() % uint64_t(n)];
@@ -469,10 +505,10 @@ double result_black(const St& s) {
 // Joue s jusqu'au bout et rend le résultat. Une partie dure rarement plus de
 // 60 actions ; la limite de 200 protège d'une partie sans fin (Machine rouvre des
 // cases).
-double playout(St s, Work& wb, std::mt19937_64& rng) {
+double playout(St s, Work& wb, CounterGames& learnt, std::mt19937_64& rng) {
     for (int k = 0; !terminal(s) && k < 200; k++) {
         const bool cards_left = s.hand[0] | s.hand[1];        // sinon l'historique ne sert plus à personne
-        const int card = playout_card(s, wb.h, rng);
+        const int card = playout_card(s, wb.h, learnt, rng);
         if (card && play_random_card(s, card, wb, rng)) continue;
         const int side = s.p.current_player();
         const St before = s;
@@ -492,7 +528,9 @@ double playout(St s, Work& wb, std::mt19937_64& rng) {
         }
         if (cards_left) wb.h.push_back(before);
     }
-    return result_black(s);
+    const double black = result_black(s);
+    learnt.end(black);                                        // les contres de cette partie ont leur résultat
+    return black;
 }
 
 // =============================================================================
@@ -549,6 +587,7 @@ private:
     std::mt19937_64& rng;
     std::vector<Node> T;             // l'arbre
     Work wb;
+    CounterGames counters;           // les contres dans les parties de cette recherche
     std::vector<int> decided;        // les premiers choix du tour de la racine, une fois faits (best)
 
     // Les actions déjà générées, pour ne pas les recalculer à chaque passage. Quand
@@ -889,7 +928,7 @@ void Search::iteration() {
     }
 
     // ── FINIR LA PARTIE (sauf si la descente a atteint une vraie fin) ──
-    const double r = terminal(s) ? result_black(s) : playout(s, wb, rng);
+    const double r = terminal(s) ? result_black(s) : playout(s, wb, counters, rng);
 
     // ── REMONTER : chaque nœud compte le résultat pour le camp qui l'a décidé ──
     for (int x : path) {
@@ -992,6 +1031,12 @@ Child choose(const St& s, const Hist& h, std::mt19937_64& rng, int iterations, s
     for (int i = 0; i < iterations; i++) search.iteration();
     if (stats) search.root_stats(*stats);
     return search.best();
+}
+
+double random_game(const St& s, std::mt19937_64& rng, CounterGames& counters) {
+    static thread_local Work wb;                      // gardé d'un appel à l'autre : pas de nouvelle allocation
+    wb.h.clear();                                     // aucune action avant s
+    return playout(s, wb, counters, rng);
 }
 
 }  // namespace final_deck

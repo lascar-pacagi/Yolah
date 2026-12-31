@@ -214,6 +214,12 @@ Phase `decks2` plays the same games with the corrected AI: `mctsgemini` plays it
     bash cluster/run.sh submit draft   # 24 tasks of 256 games, under an hour each; 3 to 15 hours for the three with Cibles
     python3 cluster/draft.py           # the scores, and the squared errors of the two models compared by opening
 
+**The counters of the random games (phase ai3).** In the random games that end an iteration, a counter with a target was played one time in two: an arbitrary figure. Its chance is now learnt during the search: for each side and each counter, the results of the games where it was played, and of those where it was kept (`CounterGames`, `mcts_gemini.inc`; between 1/10 and 9/10; `ctr=0` for the old rule). In the tree, a counter remains a card like the others. Phase ai3 plays both on 2000 hands that hold one or two counters and their targets, 4000 games:
+
+    python3 cluster/plan.py ai3        # one match in 16 tasks
+    bash cluster/run.sh submit ai3
+    python3 cluster/bilan.py           # its last table
+
 **Drafts on simulated games only (phases conv and drafts).** `draft.inc` chooses the cards with no learned strength: whole games at 50 iterations a move between all the affordable cards; the weaker ones go to a reserve, tried again one time in five; then half the games at twice the iterations, and so on up to 400 iterations and 8 finalists. The prices (`cluster/draft_prices.tsv`) are the only numbers that come from decks2: a starting point, which the drafts may show to be wrong. Phase drafts plays 128 drafts, then 16 real games each, under six sets of rules (`SCENARIOS` in `plan.py`): 30 points, 40 points, a random credit, a random highest price, random cards removed, all three. Phase conv asks whether the reference itself is settled: the 24 pairs of hands of phase draft, on the same openings, at 1000, 5000 and 80 000 iterations a move.
 
     ./deck draft --n 1 --threads 1 --draft-games 200 --levels 3 --rounds 0 --tell 1   # one draft, told turn by turn

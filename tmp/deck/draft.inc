@@ -99,7 +99,7 @@ struct Search {
     const Rules& rules; int opening; double c; std::mt19937_64 rng; mcts_gem::WorkBuf wb;
     std::map<std::tuple<Hand, Hand, bool, bool>, std::array<Choices, 2>> tree;
     Search(const Rules& r, int opening_, double c_, uint64_t seed)
-        : rules(r), opening(opening_), c(c_), rng(seed) {}
+        : rules(r), opening(opening_), c(c_), rng(seed) { wb.learn = true; }
 
     // The first visit only records the situation (most are never seen again: memory), the second lists its cards.
     std::array<Choices, 2>& node(const State& e, bool& fresh) {
@@ -153,7 +153,7 @@ struct Search {
     }
     // The cards of a turn. log: for each round, the iterations and the number of cards out of the reserve for A and B.
     std::array<Choices, 2> turn(const State& e, int games, int its, int rounds, std::string& log) {
-        tree.clear();
+        tree.clear(); wb.counters = {};
         std::array<Choices, 2> choices; std::vector<int> o;
         for (int s = 0; s < 2; s++) { e.options(rules, s, o); choices[s].set(o); }
         for (int k = 0; k < rounds; k++, its *= 2, games = std::max(1, games / 2)) {

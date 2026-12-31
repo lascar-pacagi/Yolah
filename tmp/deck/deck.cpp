@@ -291,7 +291,8 @@ Rules RULES;
 //     mctsgemini  the idea of mctsguide written again (mcts_gemini.inc)
 //     mctsgemini2 the same, corrected: mctsgemini plays its cards too early. The cards get a smaller part
 //               of the search early in the game (share=S: the least part, 0.15; 0.5: always half, as
-//               mctsgemini); its random ends keep the cards during an Embargo; it plays the most visited card or none
+//               mctsgemini); its random ends keep the cards during an Embargo; it plays the most visited card or none;
+//               they learn when to play a counter (CounterGames; ctr=0: one time in two, as before)
 //     mctsmix   the MCTS, the mean of the random end (cards=1: with the cards) and the network
 //     ms=M  milliseconds a move    it=N  iterations a move    d=D  depth of ab (without ms)
 //     c=C   exploration            t=T  net_result's temperature, × T  kc=K, ke=K  actions kept (0: all)
@@ -302,6 +303,7 @@ struct Player {
     int cards = 0;        // 1: the random end plays the cards
     int gemini = 0;       // 1: mcts_gemini (mcts_gemini.inc), 2: the same corrected
     double share = 0.5;   // mcts_gemini: the least part of the search for the cards (at most 1/2)
+    int ctr = 0;          // mcts_gemini: 1: the random ends learn how often to play each counter
     double g = 0;         // > 0: its slides are guided
     double puct = 0;      // > 0: in the tree, the actions are ranked first (prior); the exploration constant
     int ms = 0, it = 0, depth = 3;
@@ -322,7 +324,7 @@ Player parse_player(const std::string& spec) {
             else if (tok == "mctscards") p.kind = p.cards = 1;
             else if (tok == "mctsguide") p.kind = p.cards = 1, p.g = 1, p.puct = 0.7;
             else if (tok == "mctsgemini") p.kind = p.cards = p.gemini = 1, p.g = 1, p.puct = 0.7;
-            else if (tok == "mctsgemini2") p.kind = p.cards = 1, p.gemini = 2, p.share = 0.15, p.g = 1, p.puct = 0.7;
+            else if (tok == "mctsgemini2") p.kind = p.cards = 1, p.gemini = 2, p.ctr = 1, p.share = 0.15, p.g = 1, p.puct = 0.7;
             else if (tok == "mctsmix") p.kind = 1, p.leaf = 2;
             else { fprintf(stderr, "unknown AI \"%s\"\n", tok.c_str()); exit(1); }
             if (p.kind == 1) p.kc = p.ke = 0;
@@ -341,6 +343,7 @@ Player parse_player(const std::string& spec) {
                 p.share = v;
             }
             else if (k == "cards") p.cards = int(v);
+            else if (k == "ctr") p.ctr = int(v);
             else if (k == "kc") p.kc = int(v);
             else if (k == "ke") p.ke = int(v);
             else { fprintf(stderr, "unknown option \"%s\"\n", tok.c_str()); exit(1); }
@@ -3668,6 +3671,7 @@ int main(int argc, char** argv) {
         // price of a card) and --out (the number of cards removed), each "x" or "lo-hi".
         // --dump: a line per draft; --games: its real games, as in decks; --tell 1: the choices printed.
         const auto prices = drafting::read_prices(sopt("--prices", "cluster/draft_prices.tsv"));
+        RULES.kc = RULES.ke = 0;                          // the quick playouts, out of any game: every action of a card
         const Player A = parse_player(sopt("--ai", "mctsgemini2,it=20000"));
         const long first = long(opt("--first", 0));
         const int games = int(opt("--draft-games", 2400)), its = int(opt("--it", 50)), levels = int(opt("--levels", 4)), rounds = int(opt("--rounds", 8));

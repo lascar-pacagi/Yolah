@@ -361,18 +361,21 @@ if os.path.exists(os.path.join(plan.MAN, "ai.tsv")):
         for c in dict.fromkeys(plan.ai_hands()):
             print(f"| {' + '.join(nm(int(x)) for x in c.split(',')) if c != '0' else '0 (sans carte)'} | " + " | ".join(f"{per[k][c]:.0f}" if c in per[k] else "" for k in ks) + " |")
 
-if os.path.exists(os.path.join(plan.MAN, "ai2.tsv")):
+for phase, title in (("ai2", "mctsgemini corrigé (mctsgemini2) contre mctsgemini"),
+                     ("ai3", "les contres des parties au hasard : chance apprise, contre une fois sur deux (ctr=0)")):
+    if not os.path.exists(os.path.join(plan.MAN, phase + ".tsv")):
+        continue
     import math
-    print("\n## mctsgemini corrigé (mctsgemini2) contre mctsgemini, 20 000 itérations par coup\n")
+    print(f"\n## {title}, 20 000 itérations par coup\n")
     print("A % : points de A (demi-point par nul), ± IC 95 % (par main, les deux couleurs ensemble). Coup médian : quand A et B jouent leurs cartes. "
           "share : la part minimale de la recherche donnée aux cartes (mctsgemini2 : 0,15 par défaut).\n")
     print("| A | B | parties | A % | Elo de A | 2 cartes | 3 | 4 | 5 | coup médian A / B | ms A / B |")
     print("|---|---|---|---|---|---|---|---|---|---|---|")
     matches = {}                    # match: the games of its finished parts
-    for l in open(os.path.join(plan.MAN, "ai2.tsv")):
+    for l in open(os.path.join(plan.MAN, phase + ".tsv")):
         i, label, _ = l.rstrip("\n").split("\t")
         rows = matches.setdefault(label.split("#")[0], [])
-        t, g = (os.path.join(plan.RES, "ai2", i + e) for e in (".txt", ".games"))
+        t, g = (os.path.join(plan.RES, phase, i + e) for e in (".txt", ".games"))
         if os.path.exists(t) and "# STATUS=OK" in open(t).read():
             rows += [x.rstrip("\n").split("\t") for x in open(g)]
     for label, rows in matches.items():

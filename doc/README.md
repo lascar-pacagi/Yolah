@@ -123,6 +123,9 @@ numbers, the glossary). The measure itself is in `final_deck_games.cpp` (the gam
 random hands), `final_deck_strength.py` (from their results to the strength and the price
 of each card; `exemple` finds again three known strengths) and `final_deck_guide.py`
 (where the weights of the guide come from), checked by `test/final_deck_measure_check.sh`.
+`final_deck_draft.cpp` is the draft: how the AI buys its cards, by rounds of whole games of
+this same AI, without any learned strength of a card (`tmp/deck/draft.inc`), checked by
+`test/final_deck_draft_check.sh` (`exemple`: the draft followed in its header, a few minutes).
 
 ## Rendering
 

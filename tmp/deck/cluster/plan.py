@@ -14,6 +14,7 @@
     python3 cluster/plan.py prices   (after a and b) the prices, cluster/prices.tsv
     python3 cluster/plan.py pilot    the pilot of the duels: each change of the AI alone, against the current AI
     python3 cluster/plan.py ai2      mctsgemini corrected (mctsgemini2) against mctsgemini, 20 000 iterations a move
+    python3 cluster/plan.py ai3      the counters of the random games: played with a learnt chance, against one time in two
     python3 cluster/plan.py decks    the strength of the cards: 200 000 games between random hands, mctsgemini
     python3 cluster/plan.py decks2   the same games with the corrected AI, without the Rois 78 and 79
     python3 cluster/plan.py draft    hands from simulated drafts on which two value models disagree (draft_hands.tsv)
@@ -557,6 +558,31 @@ def phase_ai2():
                   for a, b in AI2_MATCHES for k, hands in enumerate(parts)])
 
 
+# In the random games that end an iteration, a counter was played one time in two (ctr=0). Its chance is now
+# learnt during the search (CounterGames, mcts_gemini.inc). Is it stronger, or at least not weaker? The same
+# hand on both sides: one or two counters, one target of each, and other cards, 2 to 5 in all.
+AI3_NEW, AI3_OLD = "mctsgemini2,it=20000", "mctsgemini2,it=20000,ctr=0"
+AI3_PARTS, AI3_HANDS = 16, 125       # 16 × 125 hands × 2 colours = 4000 games, ± 1.5 %
+AI3_SEED = 980001
+ANSWERS = {**TARGETED, 28: ATTACKERS, 41: ATTACKERS, 42: ATTACKERS, 43: ATTACKERS, 53: [11, 10, 50]}
+
+
+def phase_ai3():
+    rng = random.Random(13)
+    pool = [c for c in sorted(cards()) if c not in (78, 79)]
+
+    def hand():
+        h = set()
+        for c in rng.sample(sorted(ANSWERS), rng.randint(1, 2)):
+            h |= {c, rng.choice([t for t in ANSWERS[c] if t not in (78, 79)])}
+        while len(h) < 5 and rng.random() < 0.5:
+            h.add(rng.choice(pool))
+        return ",".join(map(str, sorted(h)))
+
+    write("ai3", [(f"{AI3_NEW}_vs_{AI3_OLD}#{k}", f"match --ai-a {AI3_NEW} --ai-b {AI3_OLD} --hands {';'.join(hand() for _ in range(AI3_HANDS))} "
+                                                  f"--n 1 --seed {AI3_SEED + 1000 * k} --mcts-mem 128 --split-tie 1") for k in range(AI3_PARTS)])
+
+
 # The strength of the cards: random visible hands of 2 to 5 cards, the same MCTS on both sides
 # (cluster/strength.py fits the strengths). It plays its simulations to the end, cards included, and
 # holds no opinion on the cards: their value shows in the results only. A fixed number of
@@ -630,7 +656,7 @@ if __name__ == "__main__":
             for c in sorted(p):
                 f.write(f"{c}\t{names[c]}\t{p[c]}\n")
         print(open(os.path.join(HERE, "prices.tsv")).read())
-    elif what in ("a", "ar", "tp", "tpb", "b", "b2", "b3", "c", "d", "pilot", "m", "m2", "ai", "ai2", "decks", "decks2", "draft", "conv", "drafts"):
+    elif what in ("a", "ar", "tp", "tpb", "b", "b2", "b3", "c", "d", "pilot", "m", "m2", "ai", "ai2", "ai3", "decks", "decks2", "draft", "conv", "drafts"):
         globals()["phase_" + what]()
     else:
         print(__doc__)
