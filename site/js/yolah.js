@@ -52,7 +52,7 @@ export class Yolah {
   get over() { return !this.moves(BLACK).length && !this.moves(WHITE).length; }
 }
 
-// A small opponent for the page (not one of the application's): it looks at its move and my
+// The opponent of the easy level (not one of the application's): it looks at its move and my
 // best reply, and prefers the positions where its pieces reach more squares than mine.
 export function smallPlayer(y) {
   const me = y.turn;

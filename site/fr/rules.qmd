@@ -35,7 +35,7 @@ Si blanc décide d'effectuer le coup e5:f5, le score est d'un point partout (cha
 
 ## Essayez
 
-Vous jouez les noirs contre un petit programme écrit pour cette page, bien plus faible que les meilleures IA de l'application.
+Vous jouez les noirs contre un programme qui tourne dans votre navigateur, à trois niveaux.
 
 ```{=html}
 <div data-board="play"></div>

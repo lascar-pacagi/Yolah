@@ -8,6 +8,7 @@
 #include "minmax_player.h"
 #include "human_player.h"
 #include "monte_carlo_player.h"
+#include "micro_player.h"
 #include "minmax_nnue_player.h"
 #include "minmax_nnue_quantized_player.h"
 #include "minmax_nnue_baseline_player.h"
@@ -700,6 +701,15 @@ unique_ptr<Player> Player::create(const json& j) {
             [](const json& j) {
                 // The exact endgame solver, with a fallback player (see solver_player.h).
                 return make_unique<SolverPlayer>(j);
+            }
+        },
+        {
+            "MicroPlayer",
+            [](const json& j) {
+                if (!j.contains("microseconds") || !j["microseconds"].is_number()) {
+                    throw invalid_argument("number expected for microseconds");
+                }
+                return make_unique<MicroPlayer>(j["microseconds"].get<uint64_t>());
             }
         },
         {

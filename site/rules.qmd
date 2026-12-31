@@ -35,7 +35,7 @@ If white decides to make the move e5:f5, the score is one point each (each playe
 
 ## Try it
 
-You play black against a small program written for this page, far weaker than the best AIs of the application.
+You play black against a program that runs in your browser, at three levels.
 
 ```{=html}
 <div data-board="play"></div>

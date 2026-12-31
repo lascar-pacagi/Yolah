@@ -102,9 +102,28 @@ function show(host) {
   board.draw(y, selected);
 }
 
-// A game against the small player.
+// The levels: the small player, then the program of micro-worker.js, stopped at a depth (the same
+// strength on every machine) or after a time.
+const LEVELS = [[t('Easy', 'Facile')], [t('Medium', 'Moyen'), { ms: 5000, depth: 3 }], [t('Hard', 'Difficile'), { ms: 200, depth: 56 }]];
+let worker, broken = false, asked = 0;
+const waiting = new Map();   // the answers expected, by number
+// The move of the program, null if this browser cannot run it.
+function think(moves, limits) {
+  if (!worker) {
+    worker = new Worker(new URL('micro-worker.js', import.meta.url), { type: 'module' });
+    worker.onmessage = ({ data: { id, move } }) => { waiting.get(id)(move); waiting.delete(id); };
+    worker.onerror = () => { broken = true; for (const answer of waiting.values()) answer(null); waiting.clear(); };
+  }
+  if (broken) return null;
+  return new Promise(answer => {
+    waiting.set(++asked, answer);
+    worker.postMessage({ id: asked, moves, ...limits });
+  });
+}
+
+// A game against the program.
 function play(host) {
-  let y, selected, passed, busy = false, round = 0;
+  let y, moves, selected, passed, busy = false, round = 0;
   const board = new Board(host, sq => {
     if (busy || y.over) return;
     if (selected >= 0 && y.reach(selected).includes(sq)) return move(selected, sq);
@@ -113,26 +132,35 @@ function play(host) {
   });
   const [d, status] = bar(host);
   button(t('New game', 'Nouvelle partie'), d, start);
+  const level = document.createElement('select');
+  level.setAttribute('aria-label', t('Level', 'Niveau'));
+  LEVELS.forEach(([text], i) => level.add(new Option(text, i, i === 1, i === 1)));
+  d.append(level);
   function start() {
-    y = new Yolah(); selected = -1; passed = false; busy = false; round++;
+    y = new Yolah(); moves = []; selected = -1; passed = false; busy = false; round++;
     refresh();
   }
   function move(from, to) {
     const side = y.turn;
     y.play(from, to);
+    moves.push([from, to]);
     selected = -1;
     passed = !y.over && y.turn === side;
     refresh();
     board.slide(from, to);
-    if (!y.over && y.turn === WHITE) {
-      busy = true;
-      const r = round;
-      setTimeout(() => {
-        if (r !== round) return;   // a new game has started meanwhile
-        busy = false;
-        move(...smallPlayer(y));
-      }, 450);
-    }
+    if (!y.over && y.turn === WHITE) answer();
+  }
+  async function answer() {
+    busy = true;
+    const r = round, limits = LEVELS[level.value][1];
+    await new Promise(ok => setTimeout(ok, 450));   // the slide ends first
+    if (r !== round) return;   // a new game has started meanwhile
+    let choice;
+    if (limits && moves.length > 1)   // the first answer comes from the small player: not always the same game
+      choice = await think(moves, limits);
+    if (r !== round) return;
+    busy = false;
+    move(...(choice ?? smallPlayer(y)));
   }
   function refresh() {
     board.draw(y, selected);
