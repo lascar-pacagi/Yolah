@@ -743,11 +743,35 @@ int main(int argc, char** argv) {
         }
         const Move first = tree.black[std::get<2>(best)];
         if (std::get<0>(best) >= 0) add(start, first, std::get<0>(best));
-        for (auto& [k, r] : records) table.records.push_back({k, r});
+        // Of all these records, those the strategy meets from the start: one move where it plays, every reply
+        // where the opponent does (the other tasks are only there for the values that chose its first moves).
+        std::unordered_set<uint64_t> met;
+        for (const int side : {Yolah::BLACK, Yolah::WHITE}) {
+            std::unordered_set<uint64_t> walked;
+            auto walk = [&](auto&& self, const Yolah& y) -> void {
+                if (Policy::blocked(y, Yolah::BLACK) || Policy::blocked(y, Yolah::WHITE) || std::popcount(y.free_squares()) <= table.cut) return;
+                const baby::Image i = baby::smallest(y);
+                const uint64_t k = baby::key(i, y.current_player());
+                if (!walked.insert(k).second) return;
+                Yolah::MoveList l;
+                y.moves(l);
+                if (int(y.current_player()) == side) {
+                    const auto it = records.find(k);
+                    if (it == records.end()) return;         // no policy yet: --check-table counts these positions
+                    met.insert(k);
+                    const Move m = baby::sym(Move(Square(it->second & 63), Square(it->second >> 6 & 63)), i.k);
+                    Yolah c = y;
+                    c.play(m);
+                    self(self, c);
+                } else for (Move m : l) { Yolah c = y; c.play(m); self(self, c); }
+            };
+            walk(walk, start);
+        }
+        for (uint64_t k : met) table.records.push_back({k, records.at(k)});
         std::sort(table.records.begin(), table.records.end(), [](auto& a, auto& b) { return a.key < b.key; });
         table.save(argv[3]);
-        std::printf("%zu values, %zd policies of %zu (%d that punish), %zu records (more than %d free squares), %.1f MB; Black starts with %s-%s (%+d)%s\n",
-                    table.values.size(), std::count(ready.begin(), ready.end(), true), tree.tasks.size(), tracked, records.size(), table.cut,
+        std::printf("%zu values, %zd policies of %zu (%d that punish), %zu records met from the start of %zu (more than %d free squares), %.1f MB; Black starts with %s-%s (%+d)%s\n",
+                    table.values.size(), std::count(ready.begin(), ready.end(), true), tree.tasks.size(), tracked, table.records.size(), records.size(), table.cut,
                     double(std::filesystem::file_size(argv[3])) / 1e6, name(first.from_sq()).c_str(), name(first.to_sq()).c_str(), std::get<0>(best),
                     unanswered ? "; White's strategy is NOT complete" : "");
         return 0;

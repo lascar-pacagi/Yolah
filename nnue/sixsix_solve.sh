@@ -14,7 +14,7 @@
 #                                          # maintenance); a value left in task_<i>.tmp is kept first
 #     bash nnue/sixsix_solve.sh prioritize # the pending tasks that decide the start's value go first
 #     bash nnue/sixsix_solve.sh restrategy # older strategies converted; the solved tasks with no policy, solved again for it
-#     bash nnue/sixsix_solve.sh table      # the strategy in one file for the application, baby_yolah.bin, checked;
+#     bash nnue/sixsix_solve.sh table      # a job: the strategy in one file for the application, baby_yolah.bin, checked (table.log);
 #                                          # missing tasks are allowed: the first moves do without them
 #     bash nnue/sixsix_solve.sh track [I,J…] # the strategy that punishes, for the tasks the program plays
 #                                          # (sixsix_solve --top): the opponent's mistakes found, and a
@@ -68,7 +68,7 @@ own_build() {   # a build directory per version of the code: building never repl
     BUILD_DIR="/work/build/$(git -C "${YOLAH_DIR}" rev-parse --short HEAD 2>/dev/null || echo new)_${CPU_TAG}"
 }
 
-login_solver() {   # sixsix_solve on the login node (in the container), for the stages that read the results
+login_solver() {   # sixsix_solve in the container, for the stages that read the results (on the login node; table: in its job)
     export WORK_DIR="${OUT_DIR}"
     source "${YOLAH_DIR}/nnue/alphazero_common.sh"
     own_build
@@ -134,7 +134,14 @@ if [[ "${STAGE}" == "combine" ]]; then
 fi
 
 if [[ "${STAGE}" == "table" ]]; then
+    if [[ -z "${SLURM_JOB_ID:-}" ]]; then   # from the login node: a job, its log in OUT_DIR/table.log
+        sbatch -p insa-cpu --exclude="${EXCLUDE}" --cpus-per-task=4 --mem=16G --time=06:00:00 --export=ALL,STAGE=table,OUT_DIR="${OUT_DIR}" \
+            --job-name=sixsix_table --output="${OUT_DIR}/table.log" "${SCRIPT}"
+        exit 0
+    fi
+    echo "[$(date '+%F %T')] building the program"
     login_solver
+    echo "[$(date '+%F %T')] writing the table, then following it against every move"
     run bash -c "${BUILD_DIR}/sixsix_solve --table /work/results /work/baby_yolah.bin && ${BUILD_DIR}/sixsix_solve --check-table /work/baby_yolah.bin 200"
     ls -l "${OUT_DIR}/baby_yolah.bin"
     exit 0
