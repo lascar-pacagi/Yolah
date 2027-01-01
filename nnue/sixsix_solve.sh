@@ -215,7 +215,9 @@ import sys
 rows = [l.split() for l in sys.stdin if l.strip()]
 v = [int(r[1]) for r in rows]; s = sorted(float(r[3]) for r in rows); nodes = sorted(int(r[2]) for r in rows)
 print(f'values for Black to move: +1 {v.count(1)}, 0 {v.count(0)}, -1 {v.count(-1)};'
-      f' time per task median {s[len(s)//2]/3600:.1f} h, max {s[-1]/3600:.1f} h; nodes median {nodes[len(nodes)//2]:.3g}')"
+      f' time per task median {s[len(s)//2]/3600:.1f} h, max {s[-1]/3600:.1f} h; nodes median {nodes[len(nodes)//2]:.3g}')
+# one line per task: the run that gave its value (the runs stopped, or made again for the policy, are not counted)
+print(f'all these tasks: {sum(nodes):.4g} nodes, {sum(s)/3600:.0f} h of one core')"
         [[ -f "${OUT_DIR}/combined.txt" ]] && { echo "--- the tree so far (written by the last task to finish):"; tail -1 "${OUT_DIR}/combined.txt"; echo "    (every Black first move: ${OUT_DIR}/combined.txt)"; }
     fi
     running=$(squeue -u "${USER}" -n sixsix -h -t R 2>/dev/null | wc -l || true)

@@ -10301,9 +10301,10 @@ void anim_lineage(App& a, Box b, float t) {
     }
 }
 
-// ── the lab of Baby Yolah's perfect player: its strategy, unrolled from the start ──
-// What the strategy answers and the result after each move, computed in the background
-// (BabyStrategy, player/baby_strategy.h): at once from the table, up to a few seconds from the solver.
+// ── the lab of Baby Yolah's perfect player: the reader plays against its strategy ──
+// The strategy always plays its own move, so it always has one. Its answers and the results of
+// the reader's moves are computed in the background (BabyStrategy, player/baby_strategy.h): at
+// once from the table, up to a few seconds from the solver.
 struct BabyLab {
     struct Shared {
         std::mutex m;                                      // one computation at a time
@@ -10313,18 +10314,19 @@ struct BabyLab {
         std::shared_ptr<std::atomic<bool>> done = std::make_shared<std::atomic<bool>>(false);
         std::atomic<bool> stop{false};
         std::mutex m;                                      // the results below
-        bool answered = false;
+        bool answered = false;                             // the strategy's turn
         std::optional<BabyStrategy::Answer> answer;
-        std::vector<std::optional<int>> after;             // for the side to move, in the order of `moves`
+        std::vector<std::optional<int>> after;             // the result after each of `moves`, for the side to move (the strategy's: step by step only)
     };
     std::shared_ptr<Shared> shared = std::make_shared<Shared>();
     std::shared_ptr<Job> job;
     std::string error;
     std::vector<Yolah> line;                               // the positions, from the start
     std::vector<Move> played;
-    std::vector<Move> moves;                               // the legal moves of the last one, in the order of their names
-    int side = BLACK;                                      // whose strategy
-    bool replies = true;                                   // it answers by itself
+    std::vector<int> promise;                              // at each position of `line`, what the strategy is sure to get: 0 a draw, 1 the win
+    std::vector<Move> moves;                               // the legal moves of the last position, in the order of their names
+    bool step = false;                                     // step by step: the strategy's move waits for the reader's click
+    int reader = BLACK;                                    // the reader's side
     double since = 0;                                      // when the last position came
 
     void load(App& a) {
@@ -10335,6 +10337,7 @@ struct BabyLab {
         catch (const std::exception& e) { error = e.what(); }
     }
     const Yolah& y() const { return line.back(); }
+    bool reader_turn() const { return y().current_player() == reader; }
     void look(App& a) {                                    // a new position: compute what is shown of it
         if (job) job->stop = true;
         moves.clear();
@@ -10343,15 +10346,15 @@ struct BabyLab {
         job = std::make_shared<Job>();
         job->after.resize(moves.size());
         since = a.time;
-        g_graveyard.bury(job->done, std::thread([sh = shared, j = job, pos = y(), mv = moves] {
+        g_graveyard.bury(job->done, std::thread([sh = shared, j = job, pos = y(), mv = moves, mine = reader_turn(), all = reader_turn() || step] {
             std::lock_guard lock(sh->m);
-            if (!j->stop && !mv.empty()) {
+            if (!mine && !mv.empty() && !j->stop) {
                 const auto r = sh->strategy->answer(pos);
                 std::lock_guard l(j->m);
                 j->answer = r;
                 j->answered = true;
             }
-            for (size_t i = 0; i < mv.size() && !j->stop; i++) {
+            for (size_t i = 0; all && i < mv.size() && !j->stop; i++) {
                 const auto r = sh->strategy->after(pos, mv[i]);
                 std::lock_guard l(j->m);
                 j->after[i] = r;
@@ -10359,20 +10362,23 @@ struct BabyLab {
             j->done->store(true);
         }));
     }
-    void play(App& a, Move m) {
+    void play(App& a, Move m, int sure) {
         Yolah z = y();
         z.play(m);
         line.push_back(z);
         played.push_back(m);
+        promise.push_back(sure);
         look(a);
     }
-    void back(App& a) {                                    // to the reader's move before, when the strategy answers by itself
-        do { line.pop_back(); played.pop_back(); } while (replies && !played.empty() && int(y().current_player()) == side);
+    bool can_undo() const { return played.size() > (reader == BLACK || step ? 0u : 1u); }
+    void undo(App& a) {                                    // one move back step by step, else to before the reader's last move
+        do { line.pop_back(); played.pop_back(); promise.pop_back(); } while (!step && !reader_turn());
         look(a);
     }
     void restart(App& a) {
         line = {shared->strategy->start()};
         played.clear();
+        promise = {0};
         look(a);
     }
 };
@@ -10389,22 +10395,22 @@ void lab_baby(App& a, Box b, float t) {
     if (t == 0 || L.line.empty()) { L.restart(a); from = -1; }
 
     // the controls, on top
-    const float top = b.y + 4 * a.s, bh = 32 * a.s;
-    float bx = b.x + 20 * a.s;
-    label(a, "La strat\xC3\xA9gie des", {bx, top + 7 * a.s}, pal::dim, 15);
-    bx += a.text.width(Font::Regular, 15 * a.s, tr("La strat\xC3\xA9gie des")) + 12 * a.s;
-    const int side = a.ui.segmented("baby_side", {bx, top, 170 * a.s, bh}, {"Noirs", "Blancs"}, L.side, 14);
-    if (side != L.side) { L.side = side; L.restart(a); from = -1; }
-    bx += 186 * a.s;
-    const int replies = a.ui.segmented("baby_auto", {bx, top, 290 * a.s, bh}, {"r\xC3\xA9pond seule", "attend mon accord"}, L.replies ? 0 : 1, 14) == 0;
-    if (replies != int(L.replies)) { L.replies = replies; L.since = a.time; }
-    const float rw = 130 * a.s;
-    if (a.ui.button("baby_back", {b.right() - 20 * a.s - rw, top, rw, bh}, "\xE2\x86\x90 Revenir", Style::Ghost, !L.played.empty(), 14)) { L.back(a); from = -1; }
+    const float top = b.y + 4 * a.s, bh = 34 * a.s, left = b.x + 20 * a.s, right = b.right() - 20 * a.s;
+    label(a, "Tu joues les", {left, top + 8 * a.s}, pal::text, 16);
+    const float sx = left + a.text.width(Font::Regular, 16 * a.s, tr("Tu joues les")) + 12 * a.s;
+    const int reader = a.ui.segmented("baby_side", {sx, top, 170 * a.s, bh}, {"Noirs", "Blancs"}, L.reader, 15);
+    if (reader != L.reader) { L.reader = reader; L.restart(a); from = -1; }
+    const bool step = a.ui.segmented("baby_step", {sx + 186 * a.s, top, 210 * a.s, bh}, {"En continu", "Pas \xC3\xA0 pas"}, L.step, 15) == 1;
+    if (step != L.step) { L.step = step; L.look(a); }
+    const float w1 = 130 * a.s, w2 = 160 * a.s;
+    if (a.ui.button("baby_restart", {right - w1, top, w1, bh}, "Recommencer", Style::Normal, !L.played.empty(), 15)) { L.restart(a); from = -1; }
+    if (a.ui.button("baby_undo", {right - w1 - 10 * a.s - w2, top, w2, bh}, L.step ? "Coup pr\xC3\xA9" "c\xC3\xA9" "dent" : "Annuler mon coup", Style::Normal, L.can_undo(), 15)) { L.undo(a); from = -1; }
 
     // what is known of the position
     const Yolah y = L.y();
     const int turn = y.current_player();
-    const bool mine = turn == L.side;                      // the strategy is to move
+    const bool mine = L.reader_turn(), over_ = L.moves.empty();   // the side to move is blocked: the result is decided
+    const int sure = L.promise.back();
     std::optional<BabyStrategy::Answer> answer;
     std::vector<std::optional<int>> after;
     bool answered;
@@ -10414,10 +10420,16 @@ void lab_baby(App& a, Box b, float t) {
         after = L.job->after;
         answered = L.job->answered;
     }
+    if (mine && sure > 0) for (auto& v : after) v = -1;    // the strategy is sure to win: every move loses
+    if (answer) for (size_t i = 0; i < after.size(); i++) if (L.moves[i] == answer->move && !after[i]) after[i] = answer->promise;
+    auto dot = [&](V2 c, float r, const std::optional<int>& v) {
+        if (v) draw::circle(c, r, *v > 0 ? C_GOOD : *v == 0 ? pal::accent : C_BAD);
+        else { draw::circle(c, r, hex(0x10151d, 200)); draw::ring(c, r, std::max(1.5f, r * 0.25f), hex(0xffffff, 190)); }
+    };
 
     // the board
-    const float side_px = std::min(b.h - 120 * a.s, b.w * 0.40f), q = side_px / 6;
-    const Box six{b.x + 34 * a.s, top + 50 * a.s, side_px, side_px}, bd{six.x - q, six.y - q, 8 * q, 8 * q};
+    const float side_px = std::min(b.h - 120 * a.s, b.w * 0.44f), q = side_px / 6;
+    const Box six{b.x + 34 * a.s, top + 54 * a.s, side_px, side_px}, bd{six.x - q, six.y - q, 8 * q, 8 * q};
     mini_board(bd, y.bitboard(BLACK), y.bitboard(WHITE), y.empty_bitboard(), 1, true);
     for (int i = 0; i < 6; i++) {
         label(a, std::string(1, char('a' + i)), {six.x + (i + 0.5f) * q, six.bottom() + 6 * a.s}, pal::dim, 12, Font::Regular, Align::Center);
@@ -10425,80 +10437,106 @@ void lab_baby(App& a, Box b, float t) {
     }
     if (!L.played.empty()) for (int s : {int(L.played.back().from_sq()), int(L.played.back().to_sq())}) draw::round_frame(mini_sq(bd, s).inset(2), 4 * a.s, 2 * a.s, hex(0xffffff, 110));
 
-    // the panel on the right: whose turn, what the strategy says, then the moves
-    const float x = six.right() + 34 * a.s, w = b.right() - 20 * a.s - x;
-    float yy = six.y - 2 * a.s;
-    Move pointed = Move::none(), chosen = Move::none();
-    if (L.moves.empty()) {
-        // blocked: the result is decided, whatever the other side still plays
-        Yolah::MoveList other;
-        y.moves(uint8_t(1 - turn), other);
-        const bool both = other.size() == 1 && other[0] == Move::none(), draw_ = turn == BLACK && both;
-        label(a, draw_ ? "Partie nulle" : turn == WHITE ? "Les Noirs gagnent" : "Les Blancs gagnent", {x, yy}, draw_ ? pal::accent : turn == WHITE ? C_BLACK : C_WHITE, 22, Font::Bold);
-        a.text.paragraph(Font::Regular, 15 * a.s, draw_ ? "C'est aux Noirs de jouer, et les deux camps sont bloqu\xC3\xA9s : ils ont jou\xC3\xA9 autant de coups l'un que l'autre."
-                                                 : turn == WHITE ? "C'est aux Blancs de jouer, et ils sont bloqu\xC3\xA9s les premiers : les Noirs ont jou\xC3\xA9 un coup de plus."
-                                                 : "C'est aux Noirs de jouer, et ils sont bloqu\xC3\xA9s les premiers : les Blancs joueront au moins un coup de plus.",
-                         {x, yy + 36 * a.s, w, 90 * a.s}, pal::text);
-    } else {
-        label(a, turn == BLACK ? "Aux Noirs de jouer" : "Aux Blancs de jouer", {x, yy}, turn == BLACK ? C_BLACK : C_WHITE, 18, Font::Bold);
-        label(a, strf("%d cases libres", std::popcount(y.free_squares())), {x + w, yy + 3 * a.s}, pal::dim, 14, Font::Regular, Align::Right);
-        yy += 28 * a.s;
-        if (!mine) label(a, "Choisis un coup, ici ou sur le plateau :", {x, yy}, pal::text, 15);
-        else if (!answered) label(a, "Calcul de la r\xC3\xA9ponse...", {x, yy}, pal::dim, 15);
-        else if (!answer) label(a, "La strat\xC3\xA9gie ne passe jamais par cette position", {x, yy}, pal::bad, 15);
-        else {
-            const std::string what = answer->promise > 0 ? "le gain est s\xC3\xBBr" : answer->promise == 0 ? answer->exact ? "la partie est nulle" : "au moins le nul" : "la position est perdue";
-            label(a, strf("La strat\xC3\xA9gie joue %s : %s", move_name(answer->move).c_str(), tr(what).c_str()), {x, yy}, pal::good, 15, Font::Bold);
+    // the reader's turn: a piece, then its square
+    Move chosen = Move::none(), pointed = Move::none();
+    std::optional<int> pointed_result;
+    if (mine && !over_) {
+        int over = -1;
+        for (int s = 0; s < 64; s++) if (!(BABY_RING >> s & 1) && mini_sq(bd, s).contains(a.in.mouse)) over = s;
+        const uint64_t own = y.bitboard(uint8_t(turn));
+        const float beat = 0.5f + 0.5f * std::sin(float(a.time) * 3);
+        for (int s = 0; s < 64; s++) if (own >> s & 1) {
+            if (s == from) draw::ring(mini_c(bd, s), q * 0.43f, 3.5f * a.s, hex(0xffffff));
+            else if (from < 0) draw::ring(mini_c(bd, s), q * 0.43f, 2.5f * a.s, with_alpha(pal::accent, 0.35f + 0.55f * beat));
         }
-        yy += 30 * a.s;
-        // the moves, by columns: a dot for the result, when it is known
-        const int rows = 12, cols = std::max(3, int(L.moves.size() + rows - 1) / rows);
-        const float cw = w / cols, rh = std::min(27 * a.s, (six.bottom() - 34 * a.s - yy) / rows);
         for (size_t i = 0; i < L.moves.size(); i++) {
             const Move m = L.moves[i];
-            const Box r{x + float(i / rows) * cw, yy + float(i % rows) * rh, cw - 6 * a.s, rh - 3 * a.s};
-            const bool best = mine && answer && answer->move == m, h = a.ui.hover(r);
-            if (best || h) draw::round_box(r, 6 * a.s, best ? with_alpha(pal::good, h ? 0.4f : 0.22f) : hex(0xffffff, 26));
-            if (h) { a.ui.hovering = true; pointed = m; if (a.in.released) chosen = m; }
-            const V2 dot{r.x + 11 * a.s, r.center().y};
-            if (after[i]) {
-                const int v = mine ? *after[i] : -*after[i];   // for the strategy's side
-                draw::circle(dot, 5 * a.s, v > 0 ? C_GOOD : v == 0 ? pal::accent : C_BAD);
-            } else draw::ring(dot, 4.5f * a.s, 1.2f * a.s, hex(0xffffff, 70));
-            label(a, move_name(m), {r.x + 22 * a.s, r.y + (r.h - 19 * a.s) / 2}, best ? pal::text : hex(0xd9e0ea), 14, Font::Mono);
+            if (int(m.from_sq()) != from) continue;
+            const bool h = int(m.to_sq()) == over;
+            if (h) { pointed = m; pointed_result = after[i]; move_arrow(bd, m, hex(0xffffff, 150)); }
+            dot(mini_c(bd, m.to_sq()), q * (h ? 0.22f : 0.16f), after[i]);
         }
-        float lx = x;                                      // the legend, under the moves
-        const float ly = six.bottom() - 16 * a.s;
-        for (auto& [c, text] : std::initializer_list<std::pair<Rgba, const char*>>{{C_GOOD, "la strat\xC3\xA9gie gagne"}, {pal::accent, "nul"}, {C_BAD, "elle perd"}, {Rgba{0, 0, 0, 0}, "pas calcul\xC3\xA9"}}) {
-            if (c.a > 0) draw::circle({lx + 5 * a.s, ly + 9 * a.s}, 5 * a.s, c);
-            else draw::ring({lx + 5 * a.s, ly + 9 * a.s}, 4.5f * a.s, 1.2f * a.s, hex(0xffffff, 70));
-            label(a, text, {lx + 15 * a.s, ly}, pal::dim, 13);
-            lx += a.text.width(Font::Regular, 13 * a.s, tr(text)) + 30 * a.s;
+        if (over >= 0 && ((own >> over & 1) || pointed != Move::none())) a.ui.hovering = true;
+        if (over >= 0 && a.in.pressed) {
+            chosen = pointed;
+            from = chosen == Move::none() && (own >> over & 1) ? over : -1;
         }
     }
-    // on the board: a piece, then its square
-    int over = -1;
-    for (int s = 0; s < 64; s++) if (!(BABY_RING >> s & 1) && mini_sq(bd, s).contains(a.in.mouse)) over = s;
-    const uint64_t own = y.bitboard(uint8_t(turn));
-    if (over >= 0 && a.in.pressed && !L.moves.empty()) {
-        for (Move m : L.moves) if (from >= 0 && m.from_sq() == from && m.to_sq() == over) chosen = m;
-        from = chosen == Move::none() && (own >> over & 1) ? over : -1;
+
+    // the panel on the right: whose turn, what the strategy is sure of, what the reader's moves are worth
+    const float x = six.right() + 34 * a.s, w = right - x;
+    float yy = six.y - 2 * a.s;
+    auto para = [&](const std::string& text, Rgba c, float size = 16, Font f = Font::Regular) { yy += a.text.paragraph(f, size * a.s, text, {x, yy, w, six.bottom() - yy}, c) + 10 * a.s; };
+    if (over_) {
+        Yolah::MoveList other;
+        y.moves(uint8_t(1 - turn), other);
+        const bool draw_ = turn == BLACK && other.size() == 1 && other[0] == Move::none();
+        para(draw_ ? "Partie nulle" : "Le joueur parfait gagne", draw_ ? pal::accent : C_BAD, 22, Font::Bold);
+        para(draw_ ? "C'est aux Noirs de jouer, et les deux camps sont bloqu\xC3\xA9s : ils ont jou\xC3\xA9 autant de coups l'un que l'autre."
+                   : turn == WHITE ? "C'est aux Blancs de jouer, et ils sont bloqu\xC3\xA9s les premiers : les Noirs ont jou\xC3\xA9 un coup de plus."
+                   : "C'est aux Noirs de jouer, et ils sont bloqu\xC3\xA9s les premiers : les Blancs joueront au moins un coup de plus.", pal::text);
+        para("Annule ton dernier coup ou recommence, pour essayer autre chose.", pal::dim);
+    } else {
+        label(a, strf("%d cases libres", std::popcount(y.free_squares())), {right, yy + 4 * a.s}, pal::dim, 14, Font::Regular, Align::Right);
+        para(mine ? "\xC3\x80 toi de jouer" : "Le joueur parfait r\xC3\xA9pond", mine ? pal::accent : pal::text, 22, Font::Bold);
+        if (!mine) {
+            if (answer) para(strf(answer->promise > 0 ? "Il joue %s : il est s\xC3\xBBr de gagner" : "Il joue %s : il est s\xC3\xBBr de faire au moins nul", move_name(answer->move).c_str()), pal::good, 16, Font::Bold);
+            else if (!answered) para("Il calcule la partie jusqu'\xC3\xA0 la fin...", pal::dim);
+            else para("Cette table est incompl\xC3\xA8te : elle n'a pas de r\xC3\xA9ponse ici.", pal::bad);
+            if (L.step) {
+                // all its moves and their results, the one it plays framed; then the button that plays it
+                const Box go{x, six.bottom() - 38 * a.s, 190 * a.s, 38 * a.s};
+                if (a.ui.button("baby_go", go, "Jouer son coup", Style::Primary, answer.has_value(), 16)) chosen = answer->move;
+                const std::pair<std::optional<int>, const char*> rows[] = {{1, "Ses coups qui gagnent : %d"}, {0, "Qui gardent le nul : %d"}, {-1, "Qui perdent : %d"}, {std::nullopt, "R\xC3\xA9sultat inconnu : %d"}};
+                int k = 0;
+                for (auto& [v, text] : rows) {
+                    const V2 p{x + (k % 2) * w / 2, yy + (k / 2) * 25 * a.s};
+                    dot({p.x + 8 * a.s, p.y + 10 * a.s}, 6 * a.s, v);
+                    label(a, strf(text, int(std::count(after.begin(), after.end(), v))), {p.x + 22 * a.s, p.y}, pal::text, 15);
+                    k++;
+                }
+                yy += 60 * a.s;
+                const int cols = 4, lines = (int(L.moves.size()) + cols - 1) / cols;
+                const float cw = w / cols, lh = std::min(26 * a.s, (go.y - 10 * a.s - yy) / lines);
+                for (size_t i = 0; i < L.moves.size(); i++) {
+                    const Move m = L.moves[i];
+                    const Box c{x + float(i / lines) * cw, yy + float(i % lines) * lh, cw - 6 * a.s, lh - 2 * a.s};
+                    const bool best = answer && answer->move == m;
+                    if (best) draw::round_box(c, 6 * a.s, with_alpha(pal::good, 0.28f));
+                    if (a.ui.hover(c)) { draw::round_box(c, 6 * a.s, hex(0xffffff, 26)); pointed = m; }
+                    dot({c.x + 10 * a.s, c.center().y}, 5 * a.s, after[i]);
+                    label(a, move_name(m), {c.x + 21 * a.s, c.center().y - 9.5f * a.s}, pal::text, 14, Font::Mono);
+                }
+                if (pointed != Move::none()) move_arrow(bd, pointed, hex(0xffffff, 190));
+            }
+        } else {
+            if (!L.played.empty()) para(strf("Le joueur parfait a jou\xC3\xA9 %s.", move_name(L.played.back()).c_str()), pal::text);
+            para(std::count(after.begin(), after.end(), -1) == int(after.size()) ? "Le joueur parfait est s\xC3\xBBr de gagner, quoi que tu joues." : "Le joueur parfait est s\xC3\xBBr de faire au moins nul, quoi que tu joues.", pal::text);
+            yy += 8 * a.s;
+            const std::pair<std::optional<int>, const char*> rows[] = {{0, "Tes coups qui gardent le nul : %d"}, {-1, "Tes coups qui perdent : %d"}, {std::nullopt, "Tes coups au r\xC3\xA9sultat inconnu : %d"}};
+            for (auto& [v, text] : rows) if (const int n = int(std::count(after.begin(), after.end(), v))) {
+                dot({x + 9 * a.s, yy + 11 * a.s}, 7 * a.s, v);
+                label(a, strf(text, n), {x + 28 * a.s, yy}, pal::text, 16);
+                yy += 30 * a.s;
+            }
+            yy += 8 * a.s;
+            if (from < 0) para("Clique sur une de tes pi\xC3\xA8" "ces : ses coups apparaissent avec ces couleurs.", pal::accent);
+            else if (pointed == Move::none()) para("Clique sur la case o\xC3\xB9 elle doit aller.", pal::accent);
+            else para(strf(!pointed_result ? "%s : r\xC3\xA9sultat inconnu, nul ou perdu" : *pointed_result == 0 ? "%s : garde le nul" : "%s : perd", move_name(pointed).c_str()),
+                      !pointed_result ? pal::text : *pointed_result == 0 ? pal::accent : C_BAD, 17, Font::Bold);
+            if (std::count(after.begin(), after.end(), std::nullopt) && std::popcount(y.free_squares()) > L.shared->strategy->cut() + 1)
+                para("Le joueur parfait a une bonne r\xC3\xA9ponse \xC3\xA0 chacun de ces coups, et cela lui suffit : leur r\xC3\xA9sultat exact n'a pas \xC3\xA9t\xC3\xA9 calcul\xC3\xA9. Il le sera \xC3\xA0 partir de 19 cases libres.", pal::dim, 14);
+        }
     }
-    if (over >= 0 && ((own >> over & 1) || from >= 0)) a.ui.hovering = true;
-    if (from >= 0) {
-        draw::ring(mini_c(bd, from), q * 0.42f, 3 * a.s, pal::accent);
-        for (Move m : L.moves) if (m.from_sq() == from) draw::circle(mini_c(bd, m.to_sq()), q * 0.12f, with_alpha(pal::accent, 0.9f));
-    }
-    if (pointed != Move::none()) move_arrow(bd, pointed, pal::accent);
-    else if (mine && answer && from < 0 && !L.moves.empty()) move_arrow(bd, answer->move, pal::good);
+    if (!mine && answer && !over_) move_arrow(bd, answer->move, pal::good);
 
     // the game so far, under the board
     std::string game;
     for (size_t i = 0; i < L.played.size(); i++) game += (i % 2 ? " " : strf(i ? "   %zu. " : "%zu. ", i / 2 + 1)) + move_name(L.played[i]);
-    a.text.paragraph(Font::Mono, 13 * a.s, game, {b.x + 20 * a.s, six.bottom() + 28 * a.s, b.w - 40 * a.s, 60 * a.s}, pal::dim);
+    a.text.paragraph(Font::Mono, 13 * a.s, game, {left, six.bottom() + 28 * a.s, b.w - 40 * a.s, 60 * a.s}, pal::dim);
 
-    if (chosen == Move::none() && mine && answer && !L.moves.empty() && L.replies && a.time - L.since > 0.9) chosen = answer->move;
-    if (chosen != Move::none()) { L.play(a, chosen); from = -1; }
+    if (!mine && !L.step && answer && !over_ && a.time - L.since > 1.1) chosen = answer->move;
+    if (chosen != Move::none()) { L.play(a, chosen, mine ? sure : answer->promise); from = -1; }
     g_view_lo = view_lo;
 }
 
@@ -10745,7 +10783,8 @@ void draw_course(App& a) {
             const int n_steps = int(st.at.size());
             const bool by_step = !lab && n_steps > 1;   // (an animation without steps: pause only)
             const Box pb = cell(by_step ? 2 : 1);
-            const bool hp = !lab && over(pb), hr = over(rb), hn = by_step && over(nb), hb = by_step && over(bb);
+            const bool restart = b.anim != "baby_lab";   // (it has its own button)
+            const bool hp = !lab && over(pb), hr = restart && over(rb), hn = by_step && over(nb), hb = by_step && over(bb);
             const bool on_anim = !lab && !hp && !hr && !hn && !hb && over(r);
             float& clock = a.course_clock[key];
             if ((hp || on_anim) && a.in.released) {
@@ -10781,7 +10820,7 @@ void draw_course(App& a) {
                 step = find(std::fmod(clock, st.period));
             }
             if (!lab) draw::round_box(pb, 8 * s, hp ? hex(0xffffff, 50) : hex(0xffffff, 22));
-            draw::round_box(rb, 8 * s, hr ? hex(0xffffff, 50) : hex(0xffffff, 22));
+            if (restart) draw::round_box(rb, 8 * s, hr ? hex(0xffffff, 50) : hex(0xffffff, 22));
             for (int side : {-1, 1}) {   // the arrows of the steps: a triangle against a bar
                 if (!by_step) break;
                 const Box c = side > 0 ? nb : bb;
@@ -10794,10 +10833,12 @@ void draw_course(App& a) {
             V2 pc = pb.center(), rc = rb.center();
             if (!lab && paused) draw::poly({pc + V2{-5 * s, -8 * s}, pc + V2{9 * s, 0}, pc + V2{-5 * s, 8 * s}}, pal::accent);
             else if (!lab) { draw::rect({pc.x - 6 * s, pc.y - 7 * s, 4 * s, 14 * s}, pal::text); draw::rect({pc.x + 2 * s, pc.y - 7 * s, 4 * s, 14 * s}, pal::text); }
-            std::vector<V2> arc;
-            for (int k = 0; k <= 16; k++) { float an = 0.6f + k / 16.0f * 4.9f; arc.push_back(rc + V2{std::cos(an), std::sin(an)} * (7 * s)); }
-            draw::polyline(arc, 2 * s, pal::text);
-            draw::poly({arc.back() + V2{-4 * s, -3 * s}, arc.back() + V2{4 * s, -4 * s}, arc.back() + V2{1 * s, 4 * s}}, pal::text);
+            if (restart) {
+                std::vector<V2> arc;
+                for (int k = 0; k <= 16; k++) { float an = 0.6f + k / 16.0f * 4.9f; arc.push_back(rc + V2{std::cos(an), std::sin(an)} * (7 * s)); }
+                draw::polyline(arc, 2 * s, pal::text);
+                draw::poly({arc.back() + V2{-4 * s, -3 * s}, arc.back() + V2{4 * s, -4 * s}, arc.back() + V2{1 * s, 4 * s}}, pal::text);
+            }
             if (by_step) a.text.draw(Font::Bold, 13 * s, strf("%d / %d", step + 1, n_steps), {bb.x - 10 * s, bb.y + 7 * s}, paused ? pal::accent : pal::dim, Align::Right);
             else if (paused) a.text.draw(Font::Bold, 13 * s, "en pause", {pb.x - 10 * s, pb.y + 7 * s}, pal::accent, Align::Right);
             draw::clip(nullptr);
