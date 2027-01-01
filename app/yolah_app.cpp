@@ -5485,10 +5485,10 @@ constexpr double CAMPAIGN_SECONDS = 2.0;    // the campaign's time per move (@@S
 constexpr int NB_CAMP_LEVELS = 6;           // its levels (App::CAMP_LEVELS)
 // The thunder armour (@@THUNDER): a surprise, outside the campaign and never announced.
 // The human's figurine wears it (fig_human_a7) once, in games of "Jouer" without any help
-// or advantage, the player has beaten each of these AIs with Black and held each of
-// them at least to a draw with White (thunder_check). ARMOR_LEVELS: the campaign's six
-// armours and this one.
-const char* const THUNDER_AIS[2] = {"resnet", "dev"};
+// or advantage, the player has beaten MCTS ResNet and Minimax NNUE dev with Black, held them
+// at least to a draw with White, and held Baby Yolah's perfect player to a draw with both
+// (it never loses: thunder_check). ARMOR_LEVELS: the campaign's six armours and this one.
+const char* const THUNDER_AIS[3] = {"resnet", "dev", "baby"};
 constexpr int ARMOR_LEVELS = NB_CAMP_LEVELS + 1;
 // The powers the campaign's levels unlock (@@POWERS), by level.
 const char* const POWERS_NAMES[6] = {"Tremblement de terre", "Saut libre", "M\xC3\xA9t\xC3\xA9ores", "\xC3\x89" "change", "Gel", "Prison"};
@@ -7022,8 +7022,8 @@ struct Settings {
     // advantage): their values and what they were (the AI, the time).
     int best_exploit = 0, best_pure = 0;
     std::string best_exploit_info, best_pure_info;
-    // The thunder trial's results obtained (@@THUNDER): "<AI id>:black" (won), "<AI id>:white"
-    // (won or drawn). Kept when the campaign starts over: it is not the campaign's.
+    // The thunder trial's results obtained (@@THUNDER): "<AI id>:black" and "<AI id>:white".
+    // Kept when the campaign starts over: it is not the campaign's.
     std::vector<std::string> thunder;
     bool thunder_won() const {
         for (const char* id : THUNDER_AIS)
@@ -7360,6 +7360,7 @@ struct App {
         double insight_t0 = 0;
         int hint_moves = 0, eval_moves = 0, human_moves = 0;
         int undos = 0;
+        bool strategy_seen = false;   // the perfect player's course was opened during this game (@@THUNDER)
         int power_free[2] = {0, 0};
         int exploit = 0;
         bool exploit_pure = false;
@@ -7404,6 +7405,7 @@ struct App {
     std::unique_ptr<AiAgent> course_net;       // the network of the ResNet's board (course::lab_resnet), while the course is open
     void open_course(const std::string& id) {
         course = id;
+        if (id == "baby") game.strategy_seen = true;
         course_net.reset();
         course_scroll = course_target = 0;
         course_clock.clear();
@@ -8108,6 +8110,7 @@ struct App {
         g.turn_hint = g.turn_eval = false;
         g.hint_moves = g.eval_moves = g.human_moves = 0;
         g.undos = 0;
+        g.strategy_seen = false;
         g.power_free[0] = g.power_free[1] = 0;
         g.exploit = 0;
         g.exploit_pure = false;
@@ -11584,12 +11587,14 @@ Exploit exploit_score(const App& a, int human) {
 // ─── @@THUNDER ──────────────────────────────────────────────────────────────
 // The thunder trial (THUNDER_AIS), a surprise: nothing announces it. Won, it also unlocks
 // every power (power_unlocked). A game counts when it
-// is a game of "Jouer" from the starting position (no piece shut in, no bonus point), the
-// human against one of these AIs, without hint, evaluation bar, analysis, undo or power,
+// is a game of "Jouer" from the starting position (no piece shut in, no bonus point; Baby
+// Yolah's for its perfect player), the human against one of these AIs, without hint, evaluation bar, analysis, undo or power,
 // and the AI not weakened (its Elo with the player's settings at least its roster's, no
 // extra random moves, at least 2 s per move: eff_seconds >= 2, twice the time its Elo was
 // measured at, as in the campaign). A win
-// with Black, a win or a draw with White: the result is kept (Settings::thunder); the
+// with Black, a win or a draw with White: the result is kept (Settings::thunder). Against the
+// perfect player, a draw with either, and its course, which unrolls its strategy, must not
+// have been opened during the game (GameState::strategy_seen). The
 // last one wins the armour (game.thunder_event: thunder_celebrate, the end card's line).
 void thunder_check(App& a) {
     auto& g = a.game;
@@ -11606,18 +11611,19 @@ void thunder_check(App& a) {
     const Slot& ai = g.slot[1 - human];
     if (std::find_if(std::begin(THUNDER_AIS), std::end(THUNDER_AIS), [&](const char* id) { return ai.who == id; }) == std::end(THUNDER_AIS)) return;
     if (g.hint_moves || g.eval_moves || g.undos || g.power_used[0] || g.power_used[1]) return;
-    const Yolah start;
+    const bool perfect = ai.spec->baby_only;
+    if (perfect && g.strategy_seen) return;
+    const Yolah start = perfect ? baby_position() : Yolah();
     if (g.match.start.bitboard(BLACK) != start.bitboard(BLACK) || g.match.start.bitboard(WHITE) != start.bitboard(WHITE) ||
         g.match.start.empty_bitboard() != start.empty_bitboard() || g.match.start.score() != start.score()) return;
     if (ai.elo < ai.spec->elo || ai.random_moves > 0 || (ai.clocked && ai.eff_seconds < 1.999)) return;
     const int win = g.match.winner();
-    if (!(win == human || (win < 0 && human == WHITE))) return;
+    if (!(win == human || (win < 0 && (human == WHITE || perfect)))) return;
     const std::string key = ai.who + (human == BLACK ? ":black" : ":white");
     auto& st = a.settings.thunder;
     if (std::find(st.begin(), st.end(), key) != st.end()) return;
-    const bool before = a.settings.thunder_won();
     st.push_back(key);
-    g.thunder_event = !before && a.settings.thunder_won();
+    g.thunder_event = a.settings.thunder_won();   // (a new result: it was not won before)
     a.save_settings();
     if (g.thunder_event) a.campaign_look();   // the figurine puts the armour on
 }
