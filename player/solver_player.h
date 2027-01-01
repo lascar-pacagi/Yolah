@@ -11,7 +11,7 @@
 // least N", whatever N: a puzzle's opponent that cannot be beaten by luck.
 // Several moves often keep the best value (always, in a lost position: every move loses
 // against perfect play). The solver then plays the hardest of them for the opponent: the
-// one after which the fewest replies keep the opponent's best value, then a target taken,
+// one after which the largest share of the replies are mistakes, then a target taken,
 // then the most mobility (SolverPlayer::hardest): it keeps fighting when it is lost.
 // Goal "keys", lost: first the moves that put the loss off the longest (loss_delay).
 // When the position has more free squares, or the proof does not finish within

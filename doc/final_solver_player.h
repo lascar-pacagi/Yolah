@@ -85,19 +85,20 @@
 //  ---------------------------------------------------------------------------
 //  Pour chaque coup m qui garde la meilleure valeur, on regarde les réponses du joueur
 //  d'en face. Une réponse est BONNE si elle garde, pour lui, sa meilleure valeur ; les
-//  autres sont des erreurs. Moins il y a de bonnes réponses, plus il risque d'en
-//  manquer une. On classe donc les coups par trois critères, dans cet ordre :
+//  autres sont des erreurs. Plus la PART d'erreurs est grande, plus il risque d'en
+//  commettre une. On classe donc les coups par trois critères, dans cet ordre :
 //
-//    1. le moins de bonnes réponses ;
+//    1. la plus grande part d'erreurs : erreurs / réponses ;
 //    2. à égalité, un coup qui prend une cible maintenant ;
 //    3. à égalité, le plus de mobilité : nos coups possibles − les siens.
 //
 //  Les trois tiennent dans une seule note, la plus grande gagne :
 //
-//      note = −1 000 000 × (bonnes réponses) + 1 000 × (cible prise) + (nos coups − les siens)
+//      note = 10 000 000 × erreurs / réponses + 1 000 × (cible prise) + (nos coups − les siens)
 //
 //  Une position a au plus 75 coups : le troisième terme reste entre −75 et 75, et le
-//  second vaut 0 ou 1 000. Aucun des deux ne peut donc renverser celui d'avant.
+//  second vaut 0 ou 1 000. Deux parts différentes sont distantes d'au moins 1 / (75 × 74),
+//  soit 1 800 dans cette note. Aucun critère ne peut donc renverser celui d'avant.
 //
 //  Un exemple réel. Blanc (B) est le solveur, au trait ; Noir (N) est le joueur, qui mène
 //  25 à 24. « . » est une case libre, « # » un trou.
@@ -112,12 +113,12 @@
 //      1  # # # . # # N #
 //         a b c d e f g h
 //
-//      coup de     bonnes réponses de Noir                  nos coups    note
-//      Blanc       (celles qui gardent +3 pour lui)         − les siens
-//      h4-h5       5 sur 5 : il ne peut pas se tromper      3 − 5 = −2   −5 000 002
-//      h7-h6       4 sur 4 : pareil                         2 − 4 = −2   −4 000 002
-//      h4-h6       1 sur 4 : g7-g8                          2 − 4 = −2   −1 000 002  ◄ joué
-//      h7-g8       1 sur 4 : g7-h6                          2 − 4 = −2   −1 000 002
+//      coup de     erreurs de Noir                          nos coups    note
+//      Blanc       (les réponses qui perdent son +3)        − les siens
+//      h4-h5       0 sur 5 : il ne peut pas se tromper      3 − 5 = −2          −2
+//      h7-h6       0 sur 4 : pareil                         2 − 4 = −2          −2
+//      h4-h6       3 sur 4 : seul g7-g8 est bon             2 − 4 = −2   7 499 998  ◄ joué
+//      h7-g8       3 sur 4 : seul g7-h6 est bon             2 − 4 = −2   7 499 998
 //
 //  Pourquoi cette différence ? Tout se joue dans le coin, entre la pièce noire g7 et la
 //  pièce blanche h7, qui ont besoin des mêmes cases, g8 et h6 :
@@ -146,16 +147,18 @@
 //  valent ; contre un humain, h4-h6 et h7-g8 valent bien mieux. Entre ces deux-là, les
 //  notes sont égales : le premier de la liste des coups est joué.
 //
-//  Une limite de cette note : elle compte les bonnes réponses, pas les erreurs possibles.
-//  Un coup qui ne laisse qu'UNE réponse, forcée (1 bonne sur 1), passe devant un coup qui
-//  en laisse 2 bonnes sur 15, alors que seul le second tend un piège. C'est rare : sur
-//  1 658 positions perdues de 6 à 17 cases libres avec plusieurs coups égaux (parties
-//  jouées au hasard), le coup choisi ne permettait aucune erreur, alors qu'un coup égal en
-//  permettait, 23 fois (1,4 %).
+//  Pourquoi la part d'erreurs, et pas simplement le moins de bonnes réponses ? À cause des
+//  coups forcés. Prenons deux coups égaux :
 //
-//  Un coup qui finit la partie ne laisse aucune réponse : 0 bonne réponse, la meilleure
-//  note. C'est ce qu'on veut quand on gagne. Pour des rois perdus, ce serait une
-//  catastrophe : c'est l'objet de la section 3.
+//                   bonnes réponses     erreurs       part
+//      coup A       1 sur 1             0             0 %      la réponse est forcée
+//      coup B       2 sur 15            13            87 %
+//
+//  A laisse moins de bonnes réponses que B, mais il ne tend aucun piège. C'est B qu'il
+//  faut jouer, et c'est ce que dit la part.
+//
+//  Un coup qui finit la partie ne laisse aucune réponse. S'il gagne (la dernière cible, un
+//  roi enfermé), il est joué tout de suite. Sinon sa part est 0 : plus d'erreur possible.
 //
 //  Ce que coûte ce choix : une preuve par coup, puis une par réponse de chaque coup
 //  gardé, soit souvent plusieurs centaines. Mais elles viennent juste après la grande
@@ -165,9 +168,10 @@
 //  3. LES ROIS, QUAND C'EST PERDU : TENIR LE PLUS LONGTEMPS (loss_delay)
 //  ---------------------------------------------------------------------------
 //  Avec des rois, la valeur n'est que +1, 0 ou −1 : dans une position perdue, tous les
-//  coups valent −1. Et la note ci-dessus se tromperait : le coup qui enferme NOTRE
-//  propre roi finit la partie, il ne laisse aucune réponse, il aurait la meilleure
-//  note. L'adversaire se ferait perdre tout seul.
+//  coups valent −1, même celui qui enferme NOTRE propre roi et finit la partie. La note
+//  ci-dessus ne suffit pas : si aucun coup ne laisse d'erreur possible, toutes les parts
+//  valent 0, et la mobilité pourrait choisir ce coup-là. L'adversaire se ferait perdre
+//  tout seul.
 //
 //  On garde donc d'abord les coups qui font durer la partie le plus longtemps. Le
 //  solveur ne sait pas compter une durée, seulement répondre gagné, nul ou perdu. Mais

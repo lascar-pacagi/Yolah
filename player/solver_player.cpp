@@ -116,16 +116,17 @@ int SolverPlayer::loss_delay(const Yolah& y, Move m, const std::atomic_bool* sto
 }
 
 // Among the moves that keep the best value (when several do, typically all of them in a
-// lost position), the one that is hardest for the opponent: after it, the fewest replies
-// keep the opponent's best value (the most traps); then a target taken now, then the
-// most mobility against the opponent's. The value played stays the exact best one.
+// lost position), the one that is hardest for the opponent: after it, the largest share of its
+// replies are mistakes (they lose some of its best value); then a target taken now, then the
+// most mobility against the opponent's. A share, not the number of good replies: a forced
+// reply is the only good one, and no trap. The value played stays the exact best one.
 Move SolverPlayer::hardest(const Yolah& y, const Yolah::MoveList& moves, int best, Move found, const std::atomic_bool* stop) {
     const uint8_t me = y.current_player(), opp = Yolah::other_player(me);
     std::vector<Move> equal;
     bool ok = true;
     // Goal "keys", lost, with key pieces of its own: every move is worth the loss (−1); first
-    // the moves that put it off the longest (a move that shuts its own key piece in would
-    // otherwise come first: no reply). Out of time: a move that does not end the game.
+    // the moves that put it off the longest (when no move leaves room for a mistake, a move that
+    // shuts its own key piece in could otherwise be chosen). Out of time: a move that does not end the game.
     if (options.goal == EndgameGoal::Keys && best < 0 && state.keys.pieces[me]) {
         Move alive = found;
         for (Move m : moves)
@@ -150,11 +151,13 @@ Move SolverPlayer::hardest(const Yolah& y, const Yolah::MoveList& moves, int bes
     Move pick = equal[0];
     long best_key = std::numeric_limits<long>::min();
     for (Move m : equal) {
+        int end_value = 0;
+        const bool ended = ends(y, state, m, end_value);
+        if (ended && end_value > 0) return m;   // it wins at once
         Yolah c = y;
         c.play(m);
-        int good = 0;
-        int end_value;
-        if (!over(c) && !ends(y, state, m, end_value)) {
+        long share = 0;   // of mistakes among the replies, in ten-millionths (two different shares: 1800 apart at least)
+        if (!ended && !over(c)) {
             Yolah::MoveList replies;
             gen_moves(c, replies);
             int opp_best = std::numeric_limits<int>::min();
@@ -164,13 +167,14 @@ Move SolverPlayer::hardest(const Yolah& y, const Yolah::MoveList& moves, int bes
                 if (!ok) return found;
                 opp_best = std::max(opp_best, vals.back());
             }
-            for (int v : vals) good += v == opp_best;
+            const auto mistakes = std::count_if(vals.begin(), vals.end(), [&](int v) { return v < opp_best; });
+            share = 10000000L * long(mistakes) / long(vals.size());
         }
         Yolah::MoveList a, b;
         gen_moves(c, me, a);
         gen_moves(c, opp, b);
         const bool hit = m != Move::none() && (options.targets >> m.to_sq() & 1);
-        const long key = -1000000L * good + 1000L * (options.goal != EndgameGoal::Points && hit) + (long(a.size()) - long(b.size()));
+        const long key = share + 1000L * (options.goal != EndgameGoal::Points && hit) + (long(a.size()) - long(b.size()));
         if (key > best_key) best_key = key, pick = m;
     }
     return pick;

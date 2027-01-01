@@ -6,8 +6,8 @@
 //     with the proof (the same two players going on for a few plies, their tables kept), and
 //     without it ("max free" 0), with and without a fallback player;
 //   • the move played and a plain negamax that applies the rules of the application: it reaches
-//     the best value, and no other best move has a better note (few good replies, a target,
-//     mobility); goal "kings", lost: no other move holds longer;
+//     the best value, and no other best move has a better note (the share of mistakes among the
+//     replies, a target, mobility); goal "kings", lost: no other move holds longer;
 //   • the stops: a time of 1 µs, and request_stop from another thread on a position out of
 //     reach; both players give a legal move, soon.
 // Built by test/final_solver_player_check.sh. Prints the counts and the mismatches.
@@ -230,17 +230,21 @@ int main(int argc, char* argv[]) {
                     Yolah c;
                     GameState st;
                     int v, good = 0;
-                    if (!step(r, y, s, m, c, st, v) && !r.t.over(c)) {
+                    long share = 0;
+                    const bool ended = step(r, y, s, m, c, st, v);
+                    if (ended && v > 0) return 1000000000L;
+                    if (!ended && !r.t.over(c)) {
                         Yolah::MoveList replies;
                         r.t.moves(c, replies);
                         const int top = brute(r, c, st);
                         for (Move h : replies) good += brute_move(r, c, st, h) == top;
+                        share = 10000000L * (long(replies.size()) - good) / long(replies.size());
                     }
                     Yolah::MoveList mine, theirs;
                     r.t.moves(c, us, mine);
                     r.t.moves(c, 1 - us, theirs);
                     const bool hit = m != Move::none() && (r.t.targets >> m.to_sq() & 1);
-                    return -1000000L * good + 1000L * hit + long(mine.size()) - long(theirs.size());
+                    return share + 1000L * hit + long(mine.size()) - long(theirs.size());
                 };
                 const auto it = std::find(ms.begin(), ms.end(), b);
                 if (it == ms.end() || value[size_t(it - ms.begin())] != best) bad_value++;

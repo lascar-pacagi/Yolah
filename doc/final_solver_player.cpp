@@ -211,15 +211,18 @@ Move SolverPlayer::hardest(const Yolah& y, const Yolah::MoveList& moves, int bes
     Move pick = equal[0];
     long best_note = std::numeric_limits<long>::min();
     for (Move m : equal) {
+        int end_value = 0;
+        const bool ended = ends(y, state, m, end_value);
+        if (ended && end_value > 0) return m;              // il gagne tout de suite : rien de mieux
         Yolah c = y;
         c.play(m);
-        // Les bonnes réponses de l'adversaire : celles qui gardent sa meilleure valeur. On
-        // la calcule ici, comme le maximum sur ses réponses, au lieu de la déduire de
-        // `best` : c'est la même boucle, et elle sert aussi aux rois. Aucune si m a fini la
-        // partie.
-        int good = 0;
-        int unused;
-        if (!config.walls.over(c) && !ends(y, state, m, unused)) {
+        // La part d'erreurs parmi les réponses de l'adversaire, en dix-millionièmes (un
+        // entier). Une erreur : une réponse qui vaut moins que sa meilleure. On calcule
+        // celle-ci ici, comme le maximum sur ses réponses, au lieu de la déduire de
+        // `best` : c'est la même boucle, et elle sert aussi aux rois. Si m a fini la partie
+        // sans la gagner, il n'y a plus de réponse, donc plus d'erreur possible : 0.
+        long share = 0;
+        if (!ended && !config.walls.over(c)) {
             const State s = after(y, state, m);
             Yolah::MoveList replies;
             config.walls.moves(c, c.current_player(), replies);
@@ -228,11 +231,14 @@ Move SolverPlayer::hardest(const Yolah& y, const Yolah::MoveList& moves, int bes
                 values.push_back(move_value(c, s, r, ok));
                 if (!ok) return found;
             }
-            good = int(std::count(values.begin(), values.end(), *std::max_element(values.begin(), values.end())));
+            const int top = *std::max_element(values.begin(), values.end());
+            const auto good = std::count(values.begin(), values.end(), top);
+            const long total = long(values.size());        // jamais 0 : passer compte pour une réponse
+            share = 10'000'000L * (total - long(good)) / total;
         }
         // La note (l'en-tête, section 2). Comparée avec > : à notes égales, le premier coup
         // de la liste reste.
-        const long note = -1'000'000L * good + 1'000L * hits(m) + (mobility(c, us) - mobility(c, 1 - us));
+        const long note = share + 1'000L * hits(m) + (mobility(c, us) - mobility(c, 1 - us));
         if (note > best_note) {
             best_note = note;
             pick = m;

@@ -843,8 +843,8 @@ int puzzle_lead(EndgameSolver& solver, const Yolah& y0, const Puzzle& p, Targets
 </div>
 <h3 id="s11-player"><span class="num">10.3</span>The opponent “Solveur exact”</h3>
 <div class="col">
-<p><code>SolverPlayer</code> computes the exact value and plays a move that keeps it: the best defence against every goal of the form “win by N”. In a lost position every move is worth the same against perfect play, so it chooses the hardest one for the player: the fewest good replies, then a target taken, then the most room. With kings, first the move that delays the end the longest. Above 36 free squares, or when the proof does not end in time (three times the time per move), another player answers, the dev minimax (with targets, a move that takes one comes first); for the kings, a look at the room left around them, two plies deep.</p>
-<p>An example from the commented copy: White, the solver, is to move and loses by 3 against perfect play. Four of its five moves keep −3. After two of them every reply of Black is good, so Black cannot go wrong. After the two others, <strong>one reply out of four</strong> is good, and the three others leave Black +1 instead of +3: White plays one of these.</p>
+<p><code>SolverPlayer</code> computes the exact value and plays a move that keeps it: the best defence against every goal of the form “win by N”. In a lost position every move is worth the same against perfect play, so it chooses the hardest one for the player: the largest share of mistakes among the replies, then a target taken, then the most room. A share, and not the number of good replies: a forced reply is the only good one, yet it is no trap. With kings, first the move that delays the end the longest. Above 36 free squares, or when the proof does not end in time (three times the time per move), another player answers, the dev minimax (with targets, a move that takes one comes first); for the kings, a look at the room left around them, two plies deep.</p>
+<p>An example from the commented copy: White, the solver, is to move and loses by 3 against perfect play. Four of its five moves keep −3. After two of them every reply of Black is good, so Black cannot go wrong. After the two others, <strong>three replies out of four</strong> are mistakes, which leave Black +1 instead of +3: White plays one of these.</p>
 </div>
 <script type="text/x-code" data-lang="cpp" data-title="player/solver_player.cpp · hardest">
 Move SolverPlayer::hardest(const Yolah& y, const Yolah::MoveList& moves, int best, Move found, const std::atomic_bool* stop) {
@@ -852,8 +852,8 @@ Move SolverPlayer::hardest(const Yolah& y, const Yolah::MoveList& moves, int bes
     std::vector<Move> equal;
     bool ok = true;
     // Goal "keys", lost, with key pieces of its own: every move is worth the loss (−1); first
-    // the moves that put it off the longest (a move that shuts its own key piece in would
-    // otherwise come first: no reply). Out of time: a move that does not end the game.
+    // the moves that put it off the longest (when no move leaves room for a mistake, a move that
+    // shuts its own key piece in could otherwise be chosen). Out of time: a move that does not end the game.
     if (options.goal == EndgameGoal::Keys && best < 0 && state.keys.pieces[me]) {
         Move alive = found;
         for (Move m : moves)
@@ -878,11 +878,13 @@ Move SolverPlayer::hardest(const Yolah& y, const Yolah::MoveList& moves, int bes
     Move pick = equal[0];
     long best_key = std::numeric_limits<long>::min();
     for (Move m : equal) {
+        int end_value = 0;
+        const bool ended = ends(y, state, m, end_value);
+        if (ended && end_value > 0) return m;   // it wins at once
         Yolah c = y;
         c.play(m);
-        int good = 0;
-        int end_value;
-        if (!over(c) && !ends(y, state, m, end_value)) {
+        long share = 0;   // of mistakes among the replies, in ten-millionths (two different shares: 1800 apart at least)
+        if (!ended && !over(c)) {
             Yolah::MoveList replies;
             gen_moves(c, replies);
             int opp_best = std::numeric_limits<int>::min();
@@ -892,13 +894,14 @@ Move SolverPlayer::hardest(const Yolah& y, const Yolah::MoveList& moves, int bes
                 if (!ok) return found;
                 opp_best = std::max(opp_best, vals.back());
             }
-            for (int v : vals) good += v == opp_best;
+            const auto mistakes = std::count_if(vals.begin(), vals.end(), [&](int v) { return v < opp_best; });
+            share = 10000000L * long(mistakes) / long(vals.size());
         }
         Yolah::MoveList a, b;
         gen_moves(c, me, a);
         gen_moves(c, opp, b);
         const bool hit = m != Move::none() && (options.targets >> m.to_sq() & 1);
-        const long key = -1000000L * good + 1000L * (options.goal != EndgameGoal::Points && hit) + (long(a.size()) - long(b.size()));
+        const long key = share + 1000L * (options.goal != EndgameGoal::Points && hit) + (long(a.size()) - long(b.size()));
         if (key > best_key) best_key = key, pick = m;
     }
     return pick;
