@@ -63,9 +63,15 @@ queued_tasks() {   # $1: job names; the tasks queued or running under them, one 
     squeue -u "${USER}" -n "$1" -h -r -o "%K"
 }
 
+own_build() {   # a build directory per version of the code: building never replaces the program that a task
+                # started before is running (its file, removed from another node, could stop it)
+    BUILD_DIR="/work/build/$(git -C "${YOLAH_DIR}" rev-parse --short HEAD 2>/dev/null || echo new)_${CPU_TAG}"
+}
+
 login_solver() {   # sixsix_solve on the login node (in the container), for the stages that read the results
     export WORK_DIR="${OUT_DIR}"
     source "${YOLAH_DIR}/nnue/alphazero_common.sh"
+    own_build
     SLURM_CPUS_PER_TASK=4 build_alphazero_learn sixsix_solve > /dev/null
 }
 
@@ -242,6 +248,7 @@ fi
 # ── STAGE=run (one array task): build for this CPU, solve one task ──
 export WORK_DIR="${OUT_DIR}"                     # /work in the container
 source "${YOLAH_DIR}/nnue/alphazero_common.sh"   # SIF, run, build_alphazero_learn, CPU_TAG
+own_build
 i=${SLURM_ARRAY_TASK_ID:-0}
 build_alphazero_learn sixsix_solve
 run bash -c "${BUILD_DIR}/sixsix_solve --list | head -1"
