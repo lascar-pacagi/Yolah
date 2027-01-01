@@ -1,0 +1,11 @@
+# The intuitive player among the AIs of its strength; the two dev link these ratings to those of group top.
+# Written by make_configs.py, played by nnue/v1_tournament.sh.
+intuitive_app.cfg
+intuitive_256.cfg
+intuitive_512.cfg
+minmax.cfg
+features.cfg
+mcts_nnue.cfg
+nnue193.cfg
+dev_app.cfg
+dev_2048.cfg

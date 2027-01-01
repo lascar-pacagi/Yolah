@@ -1,0 +1,7 @@
+# The strongest AIs: which network for MCTS ResNet, which one for Minimax NNUE dev.
+# Written by make_configs.py, played by nnue/v1_tournament.sh.
+resnet_app.cfg
+resnet_256.cfg
+resnet_512.cfg
+dev_app.cfg
+dev_2048.cfg

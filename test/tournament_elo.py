@@ -1,7 +1,7 @@
 """
 tournament_elo.py — Elo ratings from the games of a tournament (Yolah --tournament).
 
-    python3 tournament_elo.py tournament_games.csv [--anchor random_player] [--bootstrap 200]
+    python3 tournament_elo.py tournament_games.csv [--anchor random_player [--anchor-elo 490]] [--bootstrap 200]
                               [--matrix pairs.csv]
     (several files: their games are pooled, e.g. the per-pair files of a search_study
      campaign played as a round robin: tournament_elo.py ~/SearchStudy/search_study/*az20*__t200000.csv)
@@ -13,8 +13,8 @@ a draw counting as half a point. The ratings r maximise the likelihood of all
 the games at once,
         L(r) = Σ_games  s·log E_bw + (1 − s)·log(1 − E_bw),   s ∈ {1, ½, 0},
 so a player's rating uses every opponent — not only the ones it met most. The
-ratings are defined up to a constant: the anchor player is set to 0 (by
-default the mean is 0).
+ratings are defined up to a constant: the anchor player is set to --anchor-elo
+(0 by default); without an anchor the mean is 0.
 
 Prior: every player also has --prior (2) virtual draws against a player rated
 at the mean, as in BayesElo. Without it, a player that lost (or won) all its
@@ -77,6 +77,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("games", nargs="+", help="games CSV file(s), pooled")
     ap.add_argument("--anchor", default=None, help="player rated 0 (default: the mean is 0)")
+    ap.add_argument("--anchor-elo", type=float, default=0.0, help="the anchor's rating (default 0)")
     ap.add_argument("--bootstrap", type=int, default=200)
     ap.add_argument("--matrix", default=None, help="write the pairwise scores to this CSV")
     ap.add_argument("--prior", type=float, default=2.0, help="virtual draws per player against the mean")
@@ -91,7 +92,7 @@ def main():
     n = len(players)
 
     def anchored(r):
-        return r - r[idx[args.anchor]] if args.anchor else r
+        return r - r[idx[args.anchor]] + args.anchor_elo if args.anchor else r
 
     r = anchored(fit(players, gi, prior=args.prior))
     rng = np.random.default_rng(1)
@@ -111,7 +112,7 @@ def main():
         pair[(w, b)][0] += 1 - s; pair[(w, b)][1] += 1
 
     order = np.argsort(-r)
-    print(f"{len(games)} games, {n} players" + (f", {args.anchor} = 0" if args.anchor else ", mean = 0"))
+    print(f"{len(games)} games, {n} players" + (f", {args.anchor} = {args.anchor_elo:g}" if args.anchor else ", mean = 0"))
     print(f"{'rank':>4}  {'player':42s} {'Elo':>6}  {'95% interval':>15}  {'games':>6}  {'score':>6}  {'draws':>6}")
     for k, i in enumerate(order, 1):
         p = players[i]

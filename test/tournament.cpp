@@ -110,9 +110,10 @@ namespace test {
     //
     // Fairness: every player gets the same time per move and the same number
     // of search threads (overridden in its config). Players that use the GPU
-    // (AlphaZeroMCTSPlayer with "backend": "torch") only play in games of the
-    // GPU queue, `gpu_parallel` at a time (1 by default): two instances
-    // sharing the GPU would each get less than their time's worth.
+    // (AlphaZeroMCTSPlayer and PolicyPlayer with "backend": "torch") only play in
+    // games of the GPU queue, `gpu_parallel` at a time (1 by default): two instances
+    // sharing the GPU would each get less than their time's worth. PolicyPlayer does
+    // not search, but its network calls would slow an MCTS down.
     //
     // Results: one CSV line per finished game, appended and flushed at once,
     //   round,pair,game,black,white,black_score,white_score,result,plies,seconds,opening
@@ -136,7 +137,7 @@ namespace test {
         bool uses_gpu(const json& cfg) {
             if (cfg.value("name", std::string()) == "HybridPlayer")   // two players, one after the other
                 return uses_gpu(cfg.at("early")) || uses_gpu(cfg.at("late"));
-            return cfg.value("name", std::string()) == "AlphaZeroMCTSPlayer" &&
+            return (cfg.value("name", std::string()) == "AlphaZeroMCTSPlayer" || cfg.value("name", std::string()) == "PolicyPlayer") &&
                    cfg.value("backend", std::string("cpu")) == "torch" &&
                    cfg.value("device", std::string("cuda")) != "cpu";
         }
