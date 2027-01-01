@@ -119,11 +119,32 @@
 //      h4-h6       1 sur 4 : g7-g8                          2 − 4 = −2   −1 000 002  ◄ joué
 //      h7-g8       1 sur 4 : g7-h6                          2 − 4 = −2   −1 000 002
 //
-//  Après h4-h6, Noir doit trouver g7-g8, qui prend à la pièce blanche h7 la
-//  seule case où elle pouvait aller. Ses trois autres coups ne lui laissent que +1 au
-//  lieu de +3 : si le puzzle demande « gagner de 2 », il est raté. Contre un jeu parfait, les
-//  quatre coups se valent ; contre un humain, h4-h6 et h7-g8 valent bien mieux. Entre ces
-//  deux-là, les notes sont égales : le premier de la liste des coups est joué.
+//  Pourquoi cette différence ? Tout se joue dans le coin, entre la pièce noire g7 et la
+//  pièce blanche h7, qui ont besoin des mêmes cases, g8 et h6 :
+//
+//      avant                après h4-h5            après h4-h6
+//         f g h                f g h                 f g h
+//      8  # . #             8  # . #              8  # . #
+//      7  # N B             7  # N B              7  # N B
+//      6  # # .             6  # # .              6  # # B
+//      5  # # .             5  # # B              5  # # .
+//      4  # # B             4  # # #              4  # # #
+//                           deux cases, g8 et     une seule case, g8 : le
+//                           h6 : si Blanc en      premier qui y va bloque
+//                           prend une, Noir a     l'autre
+//                           l'autre
+//
+//  Après h4-h5, Noir peut jouer ailleurs, il aura toujours sa case : aucune erreur possible.
+//  Après h4-h6, c'est une course, et c'est à Noir de jouer. Comptons les coups qui restent :
+//
+//      Noir joue                     Noir                       Blanc           écart final
+//      g7-g8 tout de suite           g7 1 + b7 1 + d3 2 = 4     h6 1 = 1        29 − 26 = +3
+//      autre chose, puis h7-g8       b7 1 + d3 2 = 3            h6 1 + h7 1 = 2 28 − 27 = +1
+//
+//  (Blanc part de 25 : ses 24 points et le coup h4-h6.) Si le puzzle demande « gagner de
+//  2 », un seul coup de Noir le garde. Contre un jeu parfait, les quatre coups de Blanc se
+//  valent ; contre un humain, h4-h6 et h7-g8 valent bien mieux. Entre ces deux-là, les
+//  notes sont égales : le premier de la liste des coups est joué.
 //
 //  Une limite de cette note : elle compte les bonnes réponses, pas les erreurs possibles.
 //  Un coup qui ne laisse qu'UNE réponse, forcée (1 bonne sur 1), passe devant un coup qui
