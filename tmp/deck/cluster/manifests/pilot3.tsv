@@ -1,0 +1,6 @@
+1	normal	draft --credit 30 --cards 5 --prices @HERE/draft_prices.tsv --draft-games 4800 --it 200 --levels 4 --rounds 8 --ai mctsgemini2,it=100000 --n 8 --first 0 --seed 401 --mcts-mem 512 --split-tie 1
+2	normal_out	draft --credit 30 --cards 5 --out 20-80 --prices @HERE/draft_prices.tsv --draft-games 4800 --it 200 --levels 4 --rounds 8 --ai mctsgemini2,it=100000 --n 8 --first 8 --seed 401 --mcts-mem 512 --split-tie 1
+3	large	draft --credit 50 --cards 8 --prices @HERE/draft_prices.tsv --draft-games 4800 --it 200 --levels 4 --rounds 8 --ai mctsgemini2,it=100000 --n 8 --first 16 --seed 401 --mcts-mem 512 --split-tie 1
+4	large_out	draft --credit 50 --cards 8 --out 20-80 --prices @HERE/draft_prices.tsv --draft-games 4800 --it 200 --levels 4 --rounds 8 --ai mctsgemini2,it=100000 --n 8 --first 24 --seed 401 --mcts-mem 512 --split-tie 1
+5	varied	draft --credit 15-60 --cards 3-8 --prices @HERE/draft_prices.tsv --draft-games 4800 --it 200 --levels 4 --rounds 8 --ai mctsgemini2,it=100000 --n 8 --first 32 --seed 401 --mcts-mem 512 --split-tie 1
+6	varied_out	draft --credit 15-60 --cards 3-8 --out 20-80 --prices @HERE/draft_prices.tsv --draft-games 4800 --it 200 --levels 4 --rounds 8 --ai mctsgemini2,it=100000 --n 8 --first 40 --seed 401 --mcts-mem 512 --split-tie 1

@@ -1,7 +1,7 @@
 // draft.inc — the draft by MCTS, on simulated games only: no learned strength of a card or a hand.
-// Rules: a credit each, 5 cards at most; both players choose at the same time, then see both
+// Rules: a credit each, 5 cards at most (--cards); both players choose at the same time, then see both
 // choices, and so on. Passing is final; a player also stops when he can no longer buy or holds
-// 5 cards. The prices are part of the rules (--prices FILE: "id price" lines); the rest comes from games.
+// that many cards. The prices are part of the rules (--prices FILE: "id price" lines); the rest comes from games.
 // Each turn is one loop on all the choices, cards and pass:
 //   - whole games of mctsgemini2, by pairs (one opening, both colours), few iterations a move at first;
 //   - the weaker cards go to the reserve, down to 8 finalists: one pair in five tries them again,
@@ -10,10 +10,8 @@
 //   The last round plays the promising cards more.
 // After the choice under test, the rest of the draft follows a tree on quick playouts.
 namespace drafting {
-constexpr int MAX_CARDS = 5;
-
 struct Rules {
-    int credit = 30, price[NB_CARDS] = {};
+    int credit = 30, max_cards = 5, price[NB_CARDS] = {};
     std::vector<int> cards;                               // allowed in this game, the same for both players
 };
 
@@ -28,23 +26,33 @@ struct State {
     void choose(const Rules& r, int s, int c) {
         if (over[s]) return;
         if (c) hand[s] |= hbit(c), left[s] -= r.price[c];
-        over[s] = !c || hpop(hand[s]) == MAX_CARDS || left[s] <= 0;
+        over[s] = !c || hpop(hand[s]) == r.max_cards || left[s] <= 0;
     }
     bool done() const { return over[0] && over[1]; }
-    auto key() const { return std::make_tuple(hand[0], hand[1], over[0], over[1]); }
+    // 64 bits for the whole situation: tens of millions are kept, most of them for their key alone.
+    uint64_t key() const {
+        uint64_t k = 0;
+        for (uint64_t part : {uint64_t(over[0] + 2 * over[1]), uint64_t(hand[0]), uint64_t(hand[0] >> 64), uint64_t(hand[1]), uint64_t(hand[1] >> 64)}) {
+            k = (k ^ part) * 0x9E3779B97F4A7C15ull; k ^= k >> 32; k *= 0xD6E8FEB86659FD93ull; k ^= k >> 29;
+        }
+        return k;
+    }
 };
 
 struct Choices {                                          // the choices of one player in one situation
     // The columns of a table, a line per card: line i is card[i], games[i], points[i]...
-    std::vector<int> card, games; std::vector<double> points;   // of this round
+    // Small types: the tree has a table per situation, up to 115 lines each. The points of the tree are
+    // halves, exact in a float.
+    std::vector<uint8_t> card; std::vector<int> games; std::vector<float> points;   // of this round
     std::vector<double> old_games, old_points;            // what is kept of the rounds before
     std::vector<char> set_aside;                          // 1: in the reserve
     int total = 0;
-    void set(std::vector<int> c) {
-        card = std::move(c); total = 0;
-        games.assign(card.size(), 0); points.assign(card.size(), 0); old_games = old_points = points; set_aside.assign(card.size(), 0);
+    void set(const std::vector<int>& c, bool rounds) {    // rounds: the loop's table; the tree has no use for the last three columns
+        card.assign(c.begin(), c.end()); total = 0;
+        games.assign(card.size(), 0); points.assign(card.size(), 0);
+        if (rounds) old_games.assign(card.size(), 0), old_points.assign(card.size(), 0), set_aside.assign(card.size(), 0);
     }
-    void add(int i, double r, int k = 1) { games[i] += k; total += k; points[i] += r * k; }   // k games, r: their mean score
+    void add(int i, double r, int k = 1) { games[i] += k; total += k; points[i] += float(r * k); }   // k games, r: their mean score
 
     int ucb(double c, std::mt19937_64& rng) const {
         const size_t m = card.size(), from = rng() % m;   // among cards never tried, any of them first
@@ -52,7 +60,7 @@ struct Choices {                                          // the choices of one 
         for (size_t k = 0; k < m; k++) {
             const size_t i = (from + k) % m;
             if (!games[i]) return int(i);
-            const double v = points[i] / games[i] + c * std::sqrt(l / games[i]);
+            const double v = double(points[i]) / games[i] + c * std::sqrt(l / games[i]);
             if (v > top) top = v, best = int(i);
         }
         return best;
@@ -97,15 +105,18 @@ struct Choices {                                          // the choices of one 
 
 struct Search {
     const Rules& rules; int opening; double c; std::mt19937_64 rng; mcts_gem::WorkBuf wb;
-    std::map<std::tuple<Hand, Hand, bool, bool>, std::array<Choices, 2>> tree;
+    using Pair = std::array<Choices, 2>;
+    std::unordered_map<uint64_t, std::unique_ptr<Pair>> tree;
     Search(const Rules& r, int opening_, double c_, uint64_t seed)
         : rules(r), opening(opening_), c(c_), rng(seed) {}
 
-    // The first visit only records the situation (most are never seen again: memory), the second lists its cards.
-    std::array<Choices, 2>& node(const State& e, bool& fresh) {
+    // The first visit only records the situation (most are never seen again: memory) and gives nullptr,
+    // the second lists its cards.
+    Pair* node(const State& e) {
         auto [it, inserted] = tree.try_emplace(e.key());
-        if (!(fresh = inserted) && it->second[0].card.empty()) { std::vector<int> o; for (int s = 0; s < 2; s++) { e.options(rules, s, o); it->second[s].set(o); } }
-        return it->second;
+        if (inserted) return nullptr;
+        if (!it->second) { it->second = std::make_unique<Pair>(); std::vector<int> o; for (int s = 0; s < 2; s++) { e.options(rules, s, o); (*it->second)[s].set(o, false); } }
+        return it->second.get();
     }
     double quick(const State& e) {                        // a playout from a random opening: the score of A
         const bool black = rng() & 1; St s; Yolah::MoveList ml; g_eval = 2;
@@ -124,11 +135,11 @@ struct Search {
         return r;
     }
     void iterate(State e) {
-        struct Step { std::array<Choices, 2>* a; int i[2]; } path[2 * MAX_CARDS]; int d = 0; bool fresh = false;
+        struct Step { Pair* a; int i[2]; }; std::vector<Step> path;
         while (!e.done()) {
-            auto& a = node(e, fresh);
-            if (fresh) break;
-            Step& p = path[d++]; p.a = &a;
+            Pair* q = node(e);
+            if (!q) break;
+            auto& a = *q; Step& p = path.emplace_back(); p.a = q;
             for (int s = 0; s < 2; s++) p.i[s] = a[s].ucb(c, rng);
             for (int s = 0; s < 2; s++) e.choose(rules, s, a[s].card[p.i[s]]);
         }
@@ -139,14 +150,14 @@ struct Search {
             for (int s = 0; s < 2; s++) e.choose(rules, s, k[s]);
         }
         const double r = quick(e);
-        while (d--) for (int s = 0; s < 2; s++) (*path[d].a)[s].add(path[d].i[s], s ? 1 - r : r);
+        for (const Step& p : path) for (int s = 0; s < 2; s++) (*p.a)[s].add(p.i[s], s ? 1 - r : r);
     }
-    void grow(const State& e, int its) { bool f; while (node(e, f)[0].total < its) iterate(e); }
+    void grow(const State& e, int its) { for (Pair* q = node(e); !q || (*q)[0].total < its; q = node(e)) iterate(e); }
 
     // The rest of the draft by the tree (need playouts a turn), then two games: the score of A.
     double finish(State x, const Player& player, int need) {
         while (!x.done()) {
-            grow(x, need); bool f; const auto& b = node(x, f); const int k[2] = {b[0].draw(rng), b[1].draw(rng)};
+            grow(x, need); const auto& b = *node(x); const int k[2] = {b[0].draw(rng), b[1].draw(rng)};
             for (int s = 0; s < 2; s++) x.choose(rules, s, k[s]);
         }
         return pair(x, player);
@@ -155,7 +166,7 @@ struct Search {
     std::array<Choices, 2> turn(const State& e, int games, int its, int rounds, std::string& log) {
         tree.clear();
         std::array<Choices, 2> choices; std::vector<int> o;
-        for (int s = 0; s < 2; s++) { e.options(rules, s, o); choices[s].set(o); }
+        for (int s = 0; s < 2; s++) { e.options(rules, s, o); choices[s].set(o, true); }
         for (int k = 0; k < rounds; k++, its *= 2, games = std::max(1, games / 2)) {
             const bool last = k == rounds - 1; const Player player = parse_player("mctsgemini2,it=" + std::to_string(its));
             if (k) for (int s = 0; s < 2; s++) {              // in even steps from all the cards to 8

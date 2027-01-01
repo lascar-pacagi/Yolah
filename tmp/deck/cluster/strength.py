@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """The strength of each card, from the games between random hands (phases decks and decks2).
 
-    python3 cluster/strength.py [phase | files.games ...] > cluster/strength.md      (needs numpy; phase: decks2)
+    python3 cluster/strength.py [phase | files.games ...] [--prices FILE] > cluster/strength.md      (needs numpy; phase: decks2)
+
+--prices: also writes the prices for the drafts, "card price" lines; refused while a task is missing.
 
 The chances of Black: logistic(colour + Σ strengths of its cards − Σ strengths of White's), a draw
 counting as half a win. A card is judged with the other cards of both hands taken into account, and
@@ -20,9 +22,17 @@ import plan  # noqa: E402
 ELO = 400 / math.log(10)
 POINT = 20          # Elo a price point
 names = plan.cards()
-phase = sys.argv[1] if len(sys.argv) == 2 and not sys.argv[1].endswith(".games") else "decks2"
-files = [f for f in sys.argv[1:] if f.endswith(".games")] or [
+args, prices_file = sys.argv[1:], None
+if "--prices" in args:
+    k = args.index("--prices")
+    prices_file, args = args[k + 1], args[:k] + args[k + 2:]
+phase = args[0] if len(args) == 1 and not args[0].endswith(".games") else "decks2"
+files = [f for f in args if f.endswith(".games")] or [
     f for f in glob.glob(os.path.join(plan.RES, phase, "*.games")) if os.path.exists(f[:-6] + ".txt") and "# STATUS=OK" in open(f[:-6] + ".txt").read()]
+if prices_file:
+    want = sum(1 for _ in open(os.path.join(plan.HERE, "manifests", phase + ".tsv")))
+    if len(files) != want:
+        sys.exit(f"{phase}: {len(files)} tasks of {want} done, no prices yet")
 A, B, y, played = [], [], [], {}
 for f in files:
     for l in open(f):
@@ -72,6 +82,11 @@ print(f"Force en Elo (± IC 95 %) : ce que la carte ajoute à une main. Prix : 1
 print("| Carte | force | prix | jouée % |\n|---|---|---|---|")
 for c in sorted((c for c in S if c), key=lambda c: -S[c][0]):
     print(f"| {c} {names.get(c, '?')} | {S[c][0]:+.0f} ± {S[c][1]:.0f} | {max(1, round(S[c][0] / POINT))} | {100 * played[c][0] / played[c][1]:.0f} |")
+
+if prices_file:
+    with open(prices_file, "w") as f:
+        for c in sorted(c for c in S if c):
+            f.write(f"{c}\t{max(1, round(S[c][0] / POINT))}\n")
 
 print("\n## La somme des forces suffit-elle ?\n\nParties groupées par écart du nombre de cartes : points marqués et prévus par la main qui en a le plus.\n")
 print("| Cartes en plus | parties | marqué % | prévu % |\n|---|---|---|---|")

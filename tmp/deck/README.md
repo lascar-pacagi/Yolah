@@ -216,12 +216,22 @@ Phase `decks2` plays the same games with the corrected AI: `mctsgemini` plays it
 
 **The counters of the random games (phase ai3).** In the random games that end an iteration, a counter with a target is played one time in two: an arbitrary figure. Learning its chance during the search, for each side and each counter, from the games where it was played and those where it was kept, makes the AI weaker: 44.4 % ± 1.4 of 4000 games (−39 Elo), on 2000 hands that hold one or two counters and their targets. So the one time in two stays. Both versions are in commit 380644b (`CounterGames`; `ctr=0`: one time in two), the only one that can play this phase again; `python3 cluster/bilan.py` gives the result, in its last table.
 
-**Drafts on simulated games only (phases conv and drafts).** `draft.inc` chooses the cards with no learned strength: whole games at 50 iterations a move between all the affordable cards; the weaker ones go to a reserve, tried again one time in five; then half the games at twice the iterations, and so on up to 400 iterations and 8 finalists. The prices (`cluster/draft_prices.tsv`) are the only numbers that come from decks2: a starting point, which the drafts may show to be wrong. Phase drafts plays 128 drafts, then 16 real games each, under six sets of rules (`SCENARIOS` in `plan.py`): 30 points, 40 points, a random credit, a random highest price, random cards removed, all three. Phase conv asks whether the reference itself is settled: the 24 pairs of hands of phase draft, on the same openings, at 1000, 5000 and 80 000 iterations a move.
+**Longer thinking (phases conv, decks3, pilot3 and drafts).** The real games are now played at 100 000 iterations a move instead of 20 000.
+
+1. **conv**: does it change anything? The 24 pairs of hands of phase draft, on the same openings, at 1000, 5000, 20 000 and 100 000 iterations a move, with the rules of today.
+2. **decks3**: the strength of the cards again. Random hands of 2 to 5 cards, drawn with no look at the prices: the new prices must not depend on the old ones. These are the first 40 000 games of decks2, same hands and openings: what changes comes from the rules (counters, Blindages, Zone interdite, Abnégation) and from the thinking. About ± 13 Elo a card.
+3. **drafts**: `draft.inc` chooses the cards with no learned strength: whole games between all the affordable cards, few iterations a move at first; the weaker cards go to a reserve, tried again one time in five; then half the games at twice the iterations, and so on, down to 8 finalists. Here from 200 to 1600 iterations a move, 4800 games at the first round: eight times the default settings. Then 16 real games. 256 drafts under each of six sets of rules (`SCENARIOS` in `plan.py`): 5 cards and 30 points, 8 cards and 50 points, 3 to 8 cards and 15 to 60 points, each with every card for sale or with 20 to 80 removed at random. The prices are those of decks3.
+
+**pilot3** plays 8 drafts of each set first, at the old prices, to know what a draft costs.
 
     ./deck draft --n 1 --threads 1 --draft-games 200 --levels 3 --rounds 0 --tell 1   # one draft, told turn by turn
-    bash cluster/run.sh submit conv      # 72 tasks: minutes at 1000 and 5000, 1 to 4 hours or so at 80 000
-    bash cluster/run.sh submit drafts    # 24 tasks of 32 drafts, some 3 to 6 hours each
+    bash cluster/run.sh submit conv      # 96 tasks
+    bash cluster/run.sh submit decks3    # 80 tasks
+    bash cluster/run.sh submit pilot3    # 6 tasks
     python3 cluster/conv.py
+    python3 cluster/drafts.py pilot3     # and the lines "s a draft" of cluster/results/pilot3/*.txt
+    python3 cluster/strength.py decks3 --prices cluster/draft_prices3.tsv > cluster/strength3.md
+    bash cluster/run.sh submit drafts    # 96 tasks; refused before the line above
     python3 cluster/drafts.py            # taken often and losing: misjudged; taken often and winning: too cheap
 
 On 200 000 made-up games with known strengths, the fit finds them within 4 Elo (rms), and the planted pair comes first.

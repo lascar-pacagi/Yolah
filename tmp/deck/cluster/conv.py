@@ -14,7 +14,6 @@ import plan  # noqa: E402
 
 rows = [l.rstrip("\n").split("\t") for l in open(os.path.join(plan.HERE, "manifests", "conv.tsv"))]
 files = {(int(l.split("_")[0][2:]), int(l.split("_")[1])): os.path.join(plan.RES, "conv", i) for i, l, _ in rows}
-files.update({(20000, k): os.path.join(plan.RES, "draft", str(k)) for k in range(1, 25)})
 S = {}
 for key, f in files.items():
     if os.path.exists(f + ".txt") and "# STATUS=OK" in open(f + ".txt").read():

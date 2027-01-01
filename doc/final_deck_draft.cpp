@@ -162,11 +162,10 @@ using namespace final_deck;
 // =============================================================================
 //  1. LES RÈGLES ET L'ÉTAT D'UN DRAFT
 // =============================================================================
-constexpr int MAX_CARDS = 5;
-
 // Ce qui ne change pas pendant un draft, le même pour les deux joueurs.
 struct Rules {
     int credit = 30;
+    int max_cards = 5;               // le plus de cartes dans une main
     int price[NB_CARDS] = {};        // price[c] : le prix de la carte c
     std::vector<int> cards;          // les cartes à vendre
 };
@@ -201,7 +200,7 @@ struct State {
             hand[s] |= hbit(c);
             left[s] -= r.price[c];
         }
-        over[s] = c == NONE || size_of(hand[s]) == MAX_CARDS || left[s] <= 0;
+        over[s] = c == NONE || size_of(hand[s]) == r.max_cards || left[s] <= 0;
     }
     bool done() const { return over[0] && over[1]; }
 
@@ -615,9 +614,10 @@ struct Search {
 //   --credit 30                    les crédits, ou « 15-50 » : tirés pour chaque draft
 //   --cap 99                       le prix le plus haut permis, ou un intervalle
 //   --out 0                        le nombre de cartes retirées au hasard, ou un intervalle
+//   --cards 5                      le plus de cartes dans une main, ou un intervalle
 //   --dump FICHIER                 une ligne par draft, pour les programmes de mesure
 //
-// --credit, --cap et --out changent les règles d'un draft à l'autre : on vérifie ainsi que
+// --credit, --cap, --out et --cards changent les règles d'un draft à l'autre : on vérifie ainsi que
 // l'IA ne convient pas seulement à un jeu de prix.
 struct Range { int lo, hi; };
 Range read_range(const std::string& v) {               // "30" ou "15-50"
@@ -631,7 +631,7 @@ struct Settings {
     long n = 1, first = 0, threads = 1;
     uint64_t seed = 300;
     int draft_games = 2400, iterations = 50, levels = 4, rounds = 8, play_iterations = ITERATIONS;
-    Range credit{30, 30}, cap{99, 99}, out{0, 0};
+    Range credit{30, 30}, cap{99, 99}, out{0, 0}, cards{5, 5};
     std::string prices = "tmp/deck/cluster/draft_prices.tsv", dump;
 };
 
@@ -660,6 +660,8 @@ void one_draft(const Settings& o, const std::map<int, int>& prices, long number,
         if (price <= highest) { rules.price[card] = price; rules.cards.push_back(card); }
     for (int x = draw_in(o.out, rng); x > 0 && rules.cards.size() > 10; x--)            // au moins 10 cartes à vendre
         rules.cards.erase(rules.cards.begin() + long(rng() % rules.cards.size()));
+    // (un nombre fixe ne tire rien au hasard : les drafts à 5 cartes restent ceux d'avant)
+    rules.max_cards = o.cards.lo < o.cards.hi ? draw_in(o.cards, rng) : o.cards.lo;
 
     // LE DRAFT. Au tour t, la première manche a t fois moins de parties qu'au tour 1 : il
     // reste moins de crédits, donc moins de cartes à comparer.
@@ -712,7 +714,8 @@ void one_draft(const Settings& o, const std::map<int, int>& prices, long number,
     std::string sold;
     for (int c : rules.cards) sold += (sold.empty() ? "" : ",") + std::to_string(c);
     line = std::to_string(sd) + '\t' + std::to_string(rules.credit) + '\t' + std::to_string(highest) + '\t' + bought[0] + '\t' + bought[1]
-         + '\t' + std::to_string(e.left[0]) + '\t' + std::to_string(e.left[1]) + '\t' + turns + '\t' + sold + '\n';
+         + '\t' + std::to_string(e.left[0]) + '\t' + std::to_string(e.left[1]) + '\t' + turns + '\t' + sold
+         + '\t' + std::to_string(rules.max_cards) + '\n';
 }
 
 int main(int argc, char** argv) {
@@ -732,6 +735,7 @@ int main(int argc, char** argv) {
         else if (name == "--credit") o.credit = read_range(v);
         else if (name == "--cap") o.cap = read_range(v);
         else if (name == "--out") o.out = read_range(v);
+        else if (name == "--cards") o.cards = read_range(v);
         else if (name == "--dump") o.dump = v;
         else { std::fprintf(stderr, "option inconnue : %s\n", name.c_str()); return 1; }
     }

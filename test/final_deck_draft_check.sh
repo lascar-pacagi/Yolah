@@ -42,3 +42,4 @@ compare() {   # name, options of both programs
 }
 compare full     --n 32 --seed 300 --draft-games 40 --it 10 --levels 4 --rounds 2
 compare variants --n 32 --seed 301 --draft-games 30 --it 10 --levels 3 --rounds 2 --credit 15-50 --cap 5-27 --out 20-100
+compare cards    --n 32 --seed 302 --draft-games 30 --it 10 --levels 3 --rounds 2 --credit 15-60 --cards 3-8 --out 20-80

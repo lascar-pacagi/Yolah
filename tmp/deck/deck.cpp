@@ -3665,7 +3665,7 @@ int main(int argc, char** argv) {
         // a thread each. A turn starts with --draft-games whole games at --it iterations a move (divided by t
         // at turn t), then half the games at twice the iterations, --levels times. --rounds: openings of the real
         // games (--ai), both colours. The rules of a draft are drawn in --credit, --cap (the highest
-        // price of a card) and --out (the number of cards removed), each "x" or "lo-hi".
+        // price of a card), --out (the number of cards removed) and --cards (the most cards in a hand), each "x" or "lo-hi".
         // --dump: a line per draft; --games: its real games, as in decks; --tell 1: the choices printed.
         const auto prices = drafting::read_prices(sopt("--prices", "cluster/draft_prices.tsv"));
         RULES.kc = RULES.ke = 0;                          // the quick playouts, out of any game: every action of a card
@@ -3676,7 +3676,7 @@ int main(int argc, char** argv) {
         auto range = [&](const char* name, const char* def) {
             int lo = 0, hi = 0; if (sscanf(sopt(name, def).c_str(), "%d-%d", &lo, &hi) < 2) hi = lo; return std::pair(lo, hi);
         };
-        const auto credit = range("--credit", "30"), cap = range("--cap", "99"), out = range("--out", "0");
+        const auto credit = range("--credit", "30"), cap = range("--cap", "99"), out = range("--out", "0"), cards = range("--cards", "5");
         const auto t0 = std::chrono::steady_clock::now(); double sec[2] = {0, 0};
 #pragma omp parallel for schedule(dynamic) reduction(+ : sec[:2])
         for (int k = 0; k < n; k++) {
@@ -3685,6 +3685,7 @@ int main(int argc, char** argv) {
             drafting::Rules r; r.credit = in(credit); const int highest = in(cap);
             for (auto [c, p] : prices) if (p <= highest) r.price[c] = p, r.cards.push_back(c);
             for (int x = in(out); x > 0 && r.cards.size() > 10; x--) r.cards.erase(r.cards.begin() + long(rng() % r.cards.size()));
+            if (cards.first < cards.second) r.max_cards = in(cards); else r.max_cards = cards.first;   // (no draw: the drafts at 5 cards stay the same)
             const auto t1 = std::chrono::steady_clock::now();
             drafting::Search search(r, opening, 0.35, rng()); drafting::State e(r);
             std::string order[2], turns;                  // turns: "card:visits:score" of each player's choices, turn by turn
@@ -3720,7 +3721,7 @@ int main(int argc, char** argv) {
                 write_games(e.hand[0], e.hand[1], s0, int(rb.size()), rb, rw);
                 if (FILE* f = DUMP.empty() ? nullptr : fopen(DUMP.c_str(), "a")) {
                     std::string allowed; for (int c : r.cards) allowed += (allowed.empty() ? "" : ",") + std::to_string(c);
-                    fprintf(f, "%llu\t%d\t%d\t%s\t%s\t%d\t%d\t%s\t%s\n", (unsigned long long)sd, r.credit, highest, order[0].c_str(), order[1].c_str(), e.left[0], e.left[1], turns.c_str(), allowed.c_str());
+                    fprintf(f, "%llu\t%d\t%d\t%s\t%s\t%d\t%d\t%s\t%s\t%d\n", (unsigned long long)sd, r.credit, highest, order[0].c_str(), order[1].c_str(), e.left[0], e.left[1], turns.c_str(), allowed.c_str(), r.max_cards);
                     fclose(f);
                 }
             }

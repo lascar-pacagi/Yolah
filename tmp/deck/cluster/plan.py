@@ -18,6 +18,10 @@
     python3 cluster/plan.py decks    the strength of the cards: 200 000 games between random hands, mctsgemini
     python3 cluster/plan.py decks2   the same games with the corrected AI, without the Rois 78 and 79
     python3 cluster/plan.py draft    hands from simulated drafts on which two value models disagree (draft_hands.tsv)
+    python3 cluster/plan.py conv     the 24 pairs of hands of phase draft, 1000 to 100 000 iterations a move
+    python3 cluster/plan.py decks3   the first 40 000 games of decks2 again: the rules of today, 100 000 iterations a move
+    python3 cluster/plan.py pilot3   8 drafts of each scenario of phase drafts, to know what they cost
+    python3 cluster/plan.py drafts   (after decks3) the drafts, under six sets of rules
     python3 cluster/plan.py m        duels with the MCTS: every pair of cards, one card each, visible and hidden hands
 
 All use the network of dev, the cards searched in the whole tree (card plies = depth),
@@ -626,25 +630,51 @@ def phase_draft():
 
 
 
-# Does the reference itself move with more search? The hands of phase draft, on the same openings,
-# at 1000, 5000 and 80 000 iterations a move (phase draft: 20 000).
+# From here on, the AI thinks five times longer in the real games. Does it change anything? The hands
+# of phase draft, on the same openings, with the rules of today.
+LONG_IT = 100000
+
+
 def phase_conv():
-    write("conv", [(f"it{it}_{k + 1:02d}", f"decks --ai mctsgemini2,it={it} --hand-a {a} --hand-b {b} --n {DRAFT_N} --first {k * DRAFT_N} --seed {DRAFT_SEED} --mcts-mem 128 --split-tie 1")
-                   for it in (1000, 5000, 80000) for k, (_, a, b, _, _) in enumerate(draft_hands())])
+    write("conv", [(f"it{it}_{k + 1:02d}", f"decks --ai mctsgemini2,it={it} --hand-a {a} --hand-b {b} --n {DRAFT_N} --first {k * DRAFT_N} --seed {DRAFT_SEED} --mcts-mem 512 --split-tie 1")
+                   for it in (1000, 5000, 20000, LONG_IT) for k, (_, a, b, _, _) in enumerate(draft_hands())])
 
 
-# Drafts on simulated games only (draft.inc), then real games between the two hands, under several
-# rules: what is chosen, and what wins once well played.
+# The strength of the cards again (cluster/strength.py decks3), then their prices. The hands are drawn with
+# no look at the prices: new prices must not depend on the old ones. The first openings and hands of
+# decks2: what changes comes from the rules (counters, Blindages, Zone interdite, Abnégation) and the thinking.
+DECKS3_TASKS, DECKS3_N = 80, 250     # 80 × 250 pairs of hands × 2 colours = 40 000 games
+
+
+def phase_decks3():
+    write("decks3", [(f"decks3_{k:03d}", f"decks --ai mctsgemini2,it={LONG_IT} --ban {DECKS2_BAN} --n {DECKS3_N} --first {k * DECKS3_N} --seed 77 --mcts-mem 512 --split-tie 1")
+                     for k in range(DECKS3_TASKS)])
+
+
+# Drafts on simulated games only (draft.inc), then 16 real games between the two hands: what is bought, and
+# what wins. Three formats, each with every card for sale or with 20 to 80 removed at random. To choose a
+# card, eight times the games × iterations of the default settings.
 SCENARIOS = {
-    "c30": "--credit 30", "c40": "--credit 40", "credit": "--credit 15-50",
-    "cap": "--credit 30 --cap 5-27", "out": "--credit 30 --out 20-80", "all": "--credit 15-50 --cap 5-27 --out 20-80",
+    "normal": "--credit 30 --cards 5", "normal_out": "--credit 30 --cards 5 --out 20-80",
+    "large": "--credit 50 --cards 8", "large_out": "--credit 50 --cards 8 --out 20-80",
+    "varied": "--credit 15-60 --cards 3-8", "varied_out": "--credit 15-60 --cards 3-8 --out 20-80",
 }
-DRAFTS_TASKS, DRAFTS_N, DRAFTS_SEED = 4, 32, 300
+DRAFTS_TASKS, DRAFTS_N, DRAFTS_SEED = 16, 16, 400     # 16 × 16 = 256 drafts a scenario
+
+
+def drafts(rules, prices, n, first, seed):
+    return (f"draft {rules} --prices @HERE/{prices} --draft-games 4800 --it 200 --levels 4 --rounds 8 --ai mctsgemini2,it={LONG_IT}"
+            f" --n {n} --first {first} --seed {seed} --mcts-mem 512 --split-tie 1")
+
+
+def phase_pilot3():
+    write("pilot3", [(name, drafts(rules, "draft_prices.tsv", 8, k * 8, DRAFTS_SEED + 1)) for k, (name, rules) in enumerate(SCENARIOS.items())])
 
 
 def phase_drafts():
-    write("drafts", [(f"{name}_{t}", f"draft {rules} --prices @HERE/draft_prices.tsv --draft-games 2400 --it 50 --levels 4 --rounds 8 --ai {DECKS2_AI}"
-                      f" --n {DRAFTS_N} --first {(k * DRAFTS_TASKS + t) * DRAFTS_N} --seed {DRAFTS_SEED} --mcts-mem 128 --split-tie 1")
+    if not os.path.exists(os.path.join(HERE, "draft_prices3.tsv")):
+        sys.exit("drafts: the prices first, python3 cluster/strength.py decks3 --prices cluster/draft_prices3.tsv")
+    write("drafts", [(f"{name}_{t}", drafts(rules, "draft_prices3.tsv", DRAFTS_N, (k * DRAFTS_TASKS + t) * DRAFTS_N, DRAFTS_SEED))
                      for k, (name, rules) in enumerate(SCENARIOS.items()) for t in range(DRAFTS_TASKS)])
 
 
@@ -656,7 +686,7 @@ if __name__ == "__main__":
             for c in sorted(p):
                 f.write(f"{c}\t{names[c]}\t{p[c]}\n")
         print(open(os.path.join(HERE, "prices.tsv")).read())
-    elif what in ("a", "ar", "tp", "tpb", "b", "b2", "b3", "c", "d", "pilot", "m", "m2", "ai", "ai2", "ai3", "decks", "decks2", "draft", "conv", "drafts"):
+    elif what in ("a", "ar", "tp", "tpb", "b", "b2", "b3", "c", "d", "pilot", "m", "m2", "ai", "ai2", "ai3", "decks", "decks2", "draft", "conv", "decks3", "pilot3", "drafts"):
         globals()["phase_" + what]()
     else:
         print(__doc__)

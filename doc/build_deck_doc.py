@@ -726,8 +726,9 @@ turns left         = (free squares − 8) / 2</div>
 <tr><td><code>ai2</code></td><td>is the corrected AI (<code>mctsgemini2</code>) stronger, and with which share? (section 4.1)</td><td>6 matches of 1 000</td></tr>
 <tr><td><strong><code>decks2</code></strong></td><td>the strength of each card, with the corrected AI. The same openings and hands as <code>decks</code>, without the two Kings (Roi) 78 and 79, removed from the game. It gives the figures of section 5</td><td>200 000</td></tr>
 <tr><td><code>ai3</code></td><td>is the AI stronger when it learns how often to play a counter in the random games? No: 44.4 % ± 1.4 (section 4.4)</td><td>4 000</td></tr>
-<tr><td><code>conv</code></td><td>do the results move when the AI thinks longer, 1 000, 5 000 or 80 000 iterations a move? Not run yet</td><td>72 tasks</td></tr>
-<tr><td><code>drafts</code></td><td>which cards does the AI buy, and do they win? 128 drafts under each of six sets of rules (30 or 40 points, random credit, highest price, cards removed). Not run yet</td><td>768 drafts, 16 games each</td></tr>
+<tr><td><code>conv</code></td><td>do the results move when the AI thinks longer: 1 000, 5 000, 20 000 or 100 000 iterations a move? Not run yet</td><td>24 pairs of hands, 256 games each at each level</td></tr>
+<tr><td><code>decks3</code></td><td>the strengths and the prices again: the rules of today, 100 000 iterations a move. Not run yet</td><td>40 000 games</td></tr>
+<tr><td><code>drafts</code></td><td>which cards does the AI buy, and do they win? Six sets of rules: 5 cards and 30 points, 8 cards and 50 points, or both drawn at random; each with every card for sale, or with 20 to 80 removed. Not run yet</td><td>1 536 drafts, 16 games each</td></tr>
 </tbody></table></div>
 {block('on the cluster, in tmp/deck', """
 python3 cluster/plan.py decks2                             # writes the list of the 40 tasks (9 to 15 hours each)
