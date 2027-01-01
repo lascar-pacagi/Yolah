@@ -252,9 +252,15 @@ int Solver::search(Yolah& yolah, uint64_t hash, int alpha, int beta) {
 }
 
 // ── 4. La racine ─────────────────────────────────────────────────────────────
-// La même boucle qu'à l'étape 4, en gardant le meilleur coup, et avec la
-// conversion entre l'écart FINAL (ce que veut l'appelant) et le RESTANT (ce que
-// calcule la recherche) : final = écart actuel + restant.
+// solve() cherche la position de départ : la même boucle sur les coups que celle
+// de search() (section 3, étape 4), avec trois différences :
+//   • elle rend aussi le meilleur coup, pas seulement la valeur ;
+//   • l'appelant veut l'écart FINAL, la recherche calcule le RESTANT :
+//         final = écart actuel + restant.
+//     La fenêtre est donc décalée de l'écart actuel à l'entrée, et la valeur à
+//     la sortie ;
+//   • la table ne sert qu'à choisir le coup essayé en premier : ses bornes ne
+//     coupent pas ici (elles donneraient une valeur, pas toujours un coup).
 Solver::Result Solver::solve(const Yolah& position, bool wld_only, const std::atomic_bool* stop_flag) {
     stop = stop_flag;
     std::memset(hist, 0, sizeof hist);                // l'historique ne vaut que pour ce solve
@@ -308,9 +314,9 @@ Solver::Result Solver::solve(const Yolah& position, bool wld_only, const std::at
 }
 
 // ── 5. Le verdict d'un puzzle ────────────────────────────────────────────────
-// Dans l'app (puzzle_check_start), ce code tourne dans un thread à part, et un
-// second thread (« chien de garde ») met `stop` à vrai au bout de 10 s ; le
-// bouton « Arrêter » fait de même. Le verdict est affiché sous le plateau.
+// Dans l'app (puzzle_check_start), ce code tourne dans un thread à part, sans
+// limite de temps ; le bouton « Arrêter » met `stop` à vrai. Le verdict est
+// affiché sous le plateau.
 Check verify(const Yolah& start, uint8_t human, int margin, const std::atomic_bool* stop) {
     Check c;
     c.free_squares = std::popcount(start.free_squares());

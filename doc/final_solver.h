@@ -149,7 +149,7 @@
 //  seul jusqu'à la fin, et le solveur essayait TOUS les ordres possibles de
 //  ses coups pour en trouver le nombre maximal (sur la « dernière pièce »
 //  avec un bonus de 6 : 4,6 s). D'où les « bornes du joueur seul »
-//  (search(), étape 4), exactes quels que soient les scores, qui ramènent ce
+//  (search(), étape 3), exactes quels que soient les scores, qui ramènent ce
 //  cas à 0,27 s.
 //
 //  ---------------------------------------------------------------------------

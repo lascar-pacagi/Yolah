@@ -225,7 +225,7 @@ int Solver::search(Worker& w, Yolah& yolah, uint64_t hash, int alpha, int beta) 
             }
         }
     } else {
-        // Points : les bornes du joueur seul (doc/final_solver.cpp, étape 4).
+        // Points : les bornes du joueur seul (doc/final_solver.cpp, section 3, étape 3).
         if (moves[0] == Move::none()) {              // bloqués : restant ∈ [−reach(eux), −1]
             if (-1 <= alpha) return -1;
             const int lower = -std::popcount(reach(yolah.bitboard(Yolah::other_player(us)), free));
