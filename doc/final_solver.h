@@ -24,6 +24,9 @@
 //                                    sans limite de temps (« Arrêter » le
 //                                    coupe)
 //
+//  Comment l'adversaire « Solveur exact » choisit son coup avec ce solveur est expliqué
+//  à part, dans doc/final_solver_player.h.
+//
 //  Depuis, le vrai solveur s'est enrichi en trois étapes, chacune avec sa copie
 //  commentée : la recherche partagée entre threads et les objectifs à cibles
 //  (doc/final_ybwc.h), puis les murs, « toutes les cibles » et les rois
