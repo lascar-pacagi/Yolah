@@ -54,7 +54,7 @@
 //  un trou) : avec k cases libres, la partie finit en au plus k coups. La
 //  recherche calcule le RESTANT (ce que le camp au trait gagnera encore, moins
 //  ce que gagnera l'adversaire), qui ne dépend que du plateau : la table peut
-//  le partager entre positions aux scores différents.
+//  le garder sans connaître les scores.
 //
 //      restant(position) = max sur les coups m de  gain(m) − restant(après m)
 //      restant(partie finie) = 0

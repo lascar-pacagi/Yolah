@@ -17,9 +17,11 @@
 // Built and run by test/final_baby_check.sh.
 #include "final_baby.h"
 #include "normal_play_solver.h"
+#include "baby_strategy.h"
 #include "magic.h"
 #include "zobrist.h"
 #include <algorithm>
+#include <atomic>
 #include <bit>
 #include <chrono>
 #include <condition_variable>
@@ -37,6 +39,7 @@
 #include <thread>
 #include <tuple>
 #include <unistd.h>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 

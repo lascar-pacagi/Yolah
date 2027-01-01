@@ -143,6 +143,7 @@
 #endif
 #include "target_rules.h"
 #include "solver_player.h"
+#include "baby_strategy.h"
 #include "endgame_solver.h"
 #include "heuristic.h"
 
@@ -867,7 +868,7 @@ std::vector<AiSpec> load_roster(const fs::path& file) {
             s.config["weights"] = w.string();
             if (!fs::exists(w)) {
                 s.available = false;
-                s.reason = tr("réseau introuvable : ") + w.string() + (e.contains("missing hint") ? "\n" + jstr(e, "missing hint") : "");
+                s.reason = tr(s.baby_only ? "table introuvable : " : "réseau introuvable : ") + w.string() + (e.contains("missing hint") ? "\n" + jstr(e, "missing hint") : "");
             }
         }
         list.push_back(s);
@@ -8298,10 +8299,12 @@ Box mini_sq(Box b, int s) {
 V2 mini_c(Box b, int s) { return mini_sq(b, s).center(); }
 
 // A small board: squares, holes, the pieces (black and white stones).
-void mini_board(Box b, uint64_t black, uint64_t white, uint64_t holes, float alpha = 1) {
+// baby: the 6 × 6 in the middle alone (b stays the box of the whole board).
+void mini_board(Box b, uint64_t black, uint64_t white, uint64_t holes, float alpha = 1, bool baby = false) {
     float q = b.w / 8;
-    draw::round_box(b.inset(-4), 6, with_alpha(hex(0x0b0f16), alpha));
+    draw::round_box(b.inset(baby ? q - 4 : -4), 6, with_alpha(hex(0x0b0f16), alpha));
     for (int s = 0; s < 64; s++) {
+        if (baby && (BABY_RING >> s & 1)) continue;
         Box r = mini_sq(b, s);
         bool dark = (sq_file(s) + sq_rank(s)) % 2 == 0;
         draw::rect(r, with_alpha(dark ? hex(0x2a3445) : hex(0x364257), alpha));
@@ -10295,12 +10298,213 @@ void anim_lineage(App& a, Box b, float t) {
     }
 }
 
+// ── the lab of Baby Yolah's perfect player: its strategy, unrolled from the start ──
+// What the strategy answers and the result after each move, computed in the background
+// (BabyStrategy, player/baby_strategy.h): at once from the table, up to a few seconds from the solver.
+struct BabyLab {
+    struct Shared {
+        std::mutex m;                                      // one computation at a time
+        std::unique_ptr<BabyStrategy> strategy;
+    };
+    struct Job {
+        std::shared_ptr<std::atomic<bool>> done = std::make_shared<std::atomic<bool>>(false);
+        std::atomic<bool> stop{false};
+        std::mutex m;                                      // the results below
+        bool answered = false;
+        std::optional<BabyStrategy::Answer> answer;
+        std::vector<std::optional<int>> after;             // for the side to move, in the order of `moves`
+    };
+    std::shared_ptr<Shared> shared = std::make_shared<Shared>();
+    std::shared_ptr<Job> job;
+    std::string error;
+    std::vector<Yolah> line;                               // the positions, from the start
+    std::vector<Move> played;
+    std::vector<Move> moves;                               // the legal moves of the last one, in the order of their names
+    int side = BLACK;                                      // whose strategy
+    bool replies = true;                                   // it answers by itself
+    double since = 0;                                      // when the last position came
+
+    void load(App& a) {
+        if (shared->strategy || !error.empty()) return;
+        const AiSpec* spec = a.ai("baby");
+        if (!spec || !spec->available) { error = spec ? spec->reason : "baby"; return; }
+        try { shared->strategy = std::make_unique<BabyStrategy>(spec->config.at("weights").get<std::string>()); }
+        catch (const std::exception& e) { error = e.what(); }
+    }
+    const Yolah& y() const { return line.back(); }
+    void look(App& a) {                                    // a new position: compute what is shown of it
+        if (job) job->stop = true;
+        moves.clear();
+        for (Move m : legal(y())) if (m != Move::none()) moves.push_back(m);
+        std::sort(moves.begin(), moves.end(), [](Move u, Move v) { return move_name(u) < move_name(v); });
+        job = std::make_shared<Job>();
+        job->after.resize(moves.size());
+        since = a.time;
+        g_graveyard.bury(job->done, std::thread([sh = shared, j = job, pos = y(), mv = moves] {
+            std::lock_guard lock(sh->m);
+            if (!j->stop && !mv.empty()) {
+                const auto r = sh->strategy->answer(pos);
+                std::lock_guard l(j->m);
+                j->answer = r;
+                j->answered = true;
+            }
+            for (size_t i = 0; i < mv.size() && !j->stop; i++) {
+                const auto r = sh->strategy->after(pos, mv[i]);
+                std::lock_guard l(j->m);
+                j->after[i] = r;
+            }
+            j->done->store(true);
+        }));
+    }
+    void play(App& a, Move m) {
+        Yolah z = y();
+        z.play(m);
+        line.push_back(z);
+        played.push_back(m);
+        look(a);
+    }
+    void back(App& a) {                                    // to the reader's move before, when the strategy answers by itself
+        do { line.pop_back(); played.pop_back(); } while (replies && !played.empty() && int(y().current_player()) == side);
+        look(a);
+    }
+    void restart(App& a) {
+        line = {shared->strategy->start()};
+        played.clear();
+        look(a);
+    }
+};
+
+void lab_baby(App& a, Box b, float t) {
+    static BabyLab L;
+    static int from = -1;                                  // the piece chosen on the board
+    L.load(a);
+    if (!L.error.empty()) {
+        a.text.paragraph(Font::Regular, 15 * a.s, L.error, {b.x + 20 * a.s, b.y + 20 * a.s, b.w - 40 * a.s, b.h}, pal::bad);
+        return;
+    }
+    const int view_lo = std::exchange(g_view_lo, 1);       // the squares named a1-f6, as on Baby Yolah's own board
+    if (t == 0 || L.line.empty()) { L.restart(a); from = -1; }
+
+    // the controls, on top
+    const float top = b.y + 4 * a.s, bh = 32 * a.s;
+    float bx = b.x + 20 * a.s;
+    label(a, "La strat\xC3\xA9gie des", {bx, top + 7 * a.s}, pal::dim, 15);
+    bx += a.text.width(Font::Regular, 15 * a.s, tr("La strat\xC3\xA9gie des")) + 12 * a.s;
+    const int side = a.ui.segmented("baby_side", {bx, top, 170 * a.s, bh}, {"Noirs", "Blancs"}, L.side, 14);
+    if (side != L.side) { L.side = side; L.restart(a); from = -1; }
+    bx += 186 * a.s;
+    const int replies = a.ui.segmented("baby_auto", {bx, top, 290 * a.s, bh}, {"r\xC3\xA9pond seule", "attend mon accord"}, L.replies ? 0 : 1, 14) == 0;
+    if (replies != int(L.replies)) { L.replies = replies; L.since = a.time; }
+    const float rw = 130 * a.s;
+    if (a.ui.button("baby_back", {b.right() - 20 * a.s - rw, top, rw, bh}, "\xE2\x86\x90 Revenir", Style::Ghost, !L.played.empty(), 14)) { L.back(a); from = -1; }
+
+    // what is known of the position
+    const Yolah y = L.y();
+    const int turn = y.current_player();
+    const bool mine = turn == L.side;                      // the strategy is to move
+    std::optional<BabyStrategy::Answer> answer;
+    std::vector<std::optional<int>> after;
+    bool answered;
+    {
+        std::lock_guard l(L.job->m);
+        answer = L.job->answer;
+        after = L.job->after;
+        answered = L.job->answered;
+    }
+
+    // the board
+    const float side_px = std::min(b.h - 120 * a.s, b.w * 0.40f), q = side_px / 6;
+    const Box six{b.x + 34 * a.s, top + 50 * a.s, side_px, side_px}, bd{six.x - q, six.y - q, 8 * q, 8 * q};
+    mini_board(bd, y.bitboard(BLACK), y.bitboard(WHITE), y.empty_bitboard(), 1, true);
+    for (int i = 0; i < 6; i++) {
+        label(a, std::string(1, char('a' + i)), {six.x + (i + 0.5f) * q, six.bottom() + 6 * a.s}, pal::dim, 12, Font::Regular, Align::Center);
+        label(a, std::string(1, char('6' - i)), {six.x - 15 * a.s, six.y + (i + 0.5f) * q - 8 * a.s}, pal::dim, 12, Font::Regular, Align::Center);
+    }
+    if (!L.played.empty()) for (int s : {int(L.played.back().from_sq()), int(L.played.back().to_sq())}) draw::round_frame(mini_sq(bd, s).inset(2), 4 * a.s, 2 * a.s, hex(0xffffff, 110));
+
+    // the panel on the right: whose turn, what the strategy says, then the moves
+    const float x = six.right() + 34 * a.s, w = b.right() - 20 * a.s - x;
+    float yy = six.y - 2 * a.s;
+    Move pointed = Move::none(), chosen = Move::none();
+    if (L.moves.empty()) {
+        // blocked: the result is decided, whatever the other side still plays
+        Yolah::MoveList other;
+        y.moves(uint8_t(1 - turn), other);
+        const bool both = other.size() == 1 && other[0] == Move::none(), draw_ = turn == BLACK && both;
+        label(a, draw_ ? "Partie nulle" : turn == WHITE ? "Les Noirs gagnent" : "Les Blancs gagnent", {x, yy}, draw_ ? pal::accent : turn == WHITE ? C_BLACK : C_WHITE, 22, Font::Bold);
+        a.text.paragraph(Font::Regular, 15 * a.s, draw_ ? "C'est aux Noirs de jouer, et les deux camps sont bloqu\xC3\xA9s : ils ont jou\xC3\xA9 autant de coups l'un que l'autre."
+                                                 : turn == WHITE ? "C'est aux Blancs de jouer, et ils sont bloqu\xC3\xA9s les premiers : les Noirs ont jou\xC3\xA9 un coup de plus."
+                                                 : "C'est aux Noirs de jouer, et ils sont bloqu\xC3\xA9s les premiers : les Blancs joueront au moins un coup de plus.",
+                         {x, yy + 36 * a.s, w, 90 * a.s}, pal::text);
+    } else {
+        label(a, turn == BLACK ? "Aux Noirs de jouer" : "Aux Blancs de jouer", {x, yy}, turn == BLACK ? C_BLACK : C_WHITE, 18, Font::Bold);
+        label(a, strf("%d cases libres", std::popcount(y.free_squares())), {x + w, yy + 3 * a.s}, pal::dim, 14, Font::Regular, Align::Right);
+        yy += 28 * a.s;
+        if (!mine) label(a, "Choisis un coup, ici ou sur le plateau :", {x, yy}, pal::text, 15);
+        else if (!answered) label(a, "Calcul de la r\xC3\xA9ponse...", {x, yy}, pal::dim, 15);
+        else if (!answer) label(a, "La strat\xC3\xA9gie ne passe jamais par cette position", {x, yy}, pal::bad, 15);
+        else {
+            const std::string what = answer->promise > 0 ? "le gain est s\xC3\xBBr" : answer->promise == 0 ? answer->exact ? "la partie est nulle" : "au moins le nul" : "la position est perdue";
+            label(a, strf("La strat\xC3\xA9gie joue %s : %s", move_name(answer->move).c_str(), tr(what).c_str()), {x, yy}, pal::good, 15, Font::Bold);
+        }
+        yy += 30 * a.s;
+        // the moves, by columns: a dot for the result, when it is known
+        const int rows = 12, cols = std::max(3, int(L.moves.size() + rows - 1) / rows);
+        const float cw = w / cols, rh = std::min(27 * a.s, (six.bottom() - 34 * a.s - yy) / rows);
+        for (size_t i = 0; i < L.moves.size(); i++) {
+            const Move m = L.moves[i];
+            const Box r{x + float(i / rows) * cw, yy + float(i % rows) * rh, cw - 6 * a.s, rh - 3 * a.s};
+            const bool best = mine && answer && answer->move == m, h = a.ui.hover(r);
+            if (best || h) draw::round_box(r, 6 * a.s, best ? with_alpha(pal::good, h ? 0.4f : 0.22f) : hex(0xffffff, 26));
+            if (h) { a.ui.hovering = true; pointed = m; if (a.in.released) chosen = m; }
+            const V2 dot{r.x + 11 * a.s, r.center().y};
+            if (after[i]) {
+                const int v = mine ? *after[i] : -*after[i];   // for the strategy's side
+                draw::circle(dot, 5 * a.s, v > 0 ? C_GOOD : v == 0 ? pal::accent : C_BAD);
+            } else draw::ring(dot, 4.5f * a.s, 1.2f * a.s, hex(0xffffff, 70));
+            label(a, move_name(m), {r.x + 22 * a.s, r.y + (r.h - 19 * a.s) / 2}, best ? pal::text : hex(0xd9e0ea), 14, Font::Mono);
+        }
+        float lx = x;                                      // the legend, under the moves
+        const float ly = six.bottom() - 16 * a.s;
+        for (auto& [c, text] : std::initializer_list<std::pair<Rgba, const char*>>{{C_GOOD, "la strat\xC3\xA9gie gagne"}, {pal::accent, "nul"}, {C_BAD, "elle perd"}, {Rgba{0, 0, 0, 0}, "pas calcul\xC3\xA9"}}) {
+            if (c.a > 0) draw::circle({lx + 5 * a.s, ly + 9 * a.s}, 5 * a.s, c);
+            else draw::ring({lx + 5 * a.s, ly + 9 * a.s}, 4.5f * a.s, 1.2f * a.s, hex(0xffffff, 70));
+            label(a, text, {lx + 15 * a.s, ly}, pal::dim, 13);
+            lx += a.text.width(Font::Regular, 13 * a.s, tr(text)) + 30 * a.s;
+        }
+    }
+    // on the board: a piece, then its square
+    int over = -1;
+    for (int s = 0; s < 64; s++) if (!(BABY_RING >> s & 1) && mini_sq(bd, s).contains(a.in.mouse)) over = s;
+    const uint64_t own = y.bitboard(uint8_t(turn));
+    if (over >= 0 && a.in.pressed && !L.moves.empty()) {
+        for (Move m : L.moves) if (from >= 0 && m.from_sq() == from && m.to_sq() == over) chosen = m;
+        from = chosen == Move::none() && (own >> over & 1) ? over : -1;
+    }
+    if (over >= 0 && ((own >> over & 1) || from >= 0)) a.ui.hovering = true;
+    if (from >= 0) {
+        draw::ring(mini_c(bd, from), q * 0.42f, 3 * a.s, pal::accent);
+        for (Move m : L.moves) if (m.from_sq() == from) draw::circle(mini_c(bd, m.to_sq()), q * 0.12f, with_alpha(pal::accent, 0.9f));
+    }
+    if (pointed != Move::none()) move_arrow(bd, pointed, pal::accent);
+    else if (mine && answer && from < 0 && !L.moves.empty()) move_arrow(bd, answer->move, pal::good);
+
+    // the game so far, under the board
+    std::string game;
+    for (size_t i = 0; i < L.played.size(); i++) game += (i % 2 ? " " : strf(i ? "   %zu. " : "%zu. ", i / 2 + 1)) + move_name(L.played[i]);
+    a.text.paragraph(Font::Mono, 13 * a.s, game, {b.x + 20 * a.s, six.bottom() + 28 * a.s, b.w - 40 * a.s, 60 * a.s}, pal::dim);
+
+    if (chosen == Move::none() && mine && answer && !L.moves.empty() && L.replies && a.time - L.since > 0.9) chosen = answer->move;
+    if (chosen != Move::none()) { L.play(a, chosen); from = -1; }
+    g_view_lo = view_lo;
+}
+
 // The registry: anim name → drawing function.
 using AnimFn = void (*)(App&, Box, float);
 const std::map<std::string, AnimFn>& anims() {
     static const std::map<std::string, AnimFn> m = {
         {"random", anim_random}, {"monte_carlo", anim_monte_carlo}, {"minimax", anim_minimax}, {"alphabeta", anim_alphabeta},
-        {"mcts", anim_mcts}, {"heuristic", anim_heuristic}, {"heuristic_lab", lab_heuristic}, {"nnue_lab", lab_nnue_dev}, {"nnue193_lab", lab_nnue_first}, {"resnet_lab", lab_resnet}, {"filters_lab", lab_filters}, {"iterdeep", anim_iterdeep}, {"split", anim_split}, {"nnue193", anim_nnue193},
+        {"mcts", anim_mcts}, {"heuristic", anim_heuristic}, {"heuristic_lab", lab_heuristic}, {"nnue_lab", lab_nnue_dev}, {"nnue193_lab", lab_nnue_first}, {"resnet_lab", lab_resnet}, {"filters_lab", lab_filters}, {"baby_lab", lab_baby}, {"iterdeep", anim_iterdeep}, {"split", anim_split}, {"nnue193", anim_nnue193},
         {"nnue_persp", anim_nnue_persp}, {"features", anim_features}, {"resnet", anim_resnet}, {"batch", anim_batch},
         {"selfplay", anim_selfplay}, {"distill", anim_distill}, {"lmr", anim_lmr}, {"aspiration", anim_aspiration},
         {"cem", anim_cem}, {"lineage", anim_lineage}};
@@ -10731,7 +10935,7 @@ void scene_setup(App& a) {
         Box pb{bx + a.text.width(Font::Regular, 14 * s, "Plateau") + 14 * s, 38 * s, 330 * s, 36 * s};
         a.settings.baby = a.ui.segmented("board", pb, {"Yolah 8 \xC3\x97 8", "B\xC3\xA9" "b\xC3\xA9 Yolah 6 \xC3\x97 6"}, a.settings.baby ? 1 : 0, 14) == 1;
         if (a.ui.hover({bx, pb.y, pb.right() - bx, pb.h}))
-            board_desc = "B\xC3\xA9" "b\xC3\xA9 Yolah : le plateau 6 \xC3\x97 6, un anneau de trous autour du d\xC3\xA9part habituel (28 cases libres). Sans pouvoirs ni handicap. Un joueur parfait est en pr\xC3\xA9paration : c'est lui qui dira qui gagne.";
+            board_desc = "B\xC3\xA9" "b\xC3\xA9 Yolah : le plateau 6 \xC3\x97 6, un anneau de trous autour du d\xC3\xA9part habituel (28 cases libres). Sans pouvoirs ni handicap. Entre deux joueurs parfaits, la partie est nulle : l'ordinateur l'a prouv\xC3\xA9.";
     }
 
     struct Entry { std::string id, name, sub, sprite; bool available; std::string reason, description; };
@@ -11915,11 +12119,9 @@ void tab_ai(App& a, Box b) {
                 hgt = a.text.paragraph(Font::Regular, 14 * s, sl.spec->description, {b.x, y, b.w, 120 * s}, pal::text);
                 y += hgt + 8 * s;
             }
-            if (!sl.spec->baby_only) {   // (Baby Yolah's perfect player: no lesson yet)
-                if (a.ui.button("course" + std::to_string(side), {b.x, y, std::min(b.w, 260 * s), 36 * s}, "Comprendre cette IA  \xE2\x86\x92", Style::Primary, true, 15))
-                    a.open_course(sl.who);
-                y += 46 * s;
-            }
+            if (a.ui.button("course" + std::to_string(side), {b.x, y, std::min(b.w, 260 * s), 36 * s}, "Comprendre cette IA  \xE2\x86\x92", Style::Primary, true, 15))
+                a.open_course(sl.who);
+            y += 46 * s;
         }
         std::string info = sl.agent && !net_panel && !tight ? sl.agent->info() : "";
         if (!info.empty()) {

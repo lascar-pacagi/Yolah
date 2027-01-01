@@ -754,6 +754,8 @@ bool Policy::walk(const Yolah& y, int side, int t) {
     for (Move m : l) {                        // l'adversaire : toutes ses réponses
         Yolah c = y;
         c.play(m);
+        // Déjà développée : rien à écrire, et la question ci-dessous a déjà eu sa réponse.
+        if (!end(c, stop) && seen.count(position_hash(c))) continue;
         int nt = t;
         // Une erreur de l'adversaire ? Seulement si S ne vise pas déjà le gain, et
         // assez près de la fin (track_max) pour que la question soit bon marché.

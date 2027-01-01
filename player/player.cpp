@@ -19,6 +19,7 @@
 #include "hybrid_player.h"
 #include "solver_player.h"
 #include "policy_player.h"
+#include "baby_player.h"
 #ifdef ENABLE_CUDA
 #include "alphazero_player.h"
 #endif
@@ -701,6 +702,13 @@ unique_ptr<Player> Player::create(const json& j) {
             [](const json& j) {
                 // The exact endgame solver, with a fallback player (see solver_player.h).
                 return make_unique<SolverPlayer>(j);
+            }
+        },
+        {
+            "BabyPlayer",
+            [](const json& j) {
+                // The solved strategy of Baby Yolah, with a fallback player (see baby_player.h).
+                return make_unique<BabyPlayer>(j);
             }
         },
         {

@@ -92,12 +92,19 @@
 //  valeur est vue de son côté. C'est le « négamax ».)
 //
 //  Pourquoi le restant et pas l'écart final : le restant ne dépend que du
-//  plateau et du camp au trait, pas des scores déjà acquis. Deux positions au
-//  même plateau mais aux scores différents (atteintes par des ordres de coups
-//  différents, ou parce que le puzzle donne un bonus) ont le même restant :
-//  la table de transposition (indexée par la clé Zobrist, qui ne contient pas
-//  les scores) peut le partager. Les scores n'interviennent qu'à la racine,
-//  pour placer la fenêtre de recherche (voir solve()).
+//  plateau et du camp au trait, pas des scores déjà acquis. La table de
+//  transposition est indexée par la clé Zobrist, qui ne contient pas les scores :
+//  elle peut garder le restant, pas l'écart final. Les scores n'interviennent
+//  qu'à la racine, pour placer la fenêtre de recherche (voir solve()).
+//
+//  Un même plateau, avec le même camp au trait, peut-il avoir des scores
+//  différents ? Tant qu'aucun camp n'a passé, non : les camps jouent à tour de
+//  rôle, chaque coup fait un trou, donc le nombre de trous et le trait donnent
+//  les deux scores. Oui dans deux cas :
+//    - un puzzle qui part avec un bonus ou des scores inégaux ;
+//    - une fin de partie où un camp est bloqué. Deux chemins mènent au même
+//      plateau : dans l'un les deux camps ont joué autant de coups, dans l'autre
+//      l'un s'est bloqué plus tôt, et l'adversaire a fait à sa place un des trous.
 //
 //  Exemple : Noir au trait, 3 points contre 1 (écart actuel +2). Si, avec le
 //  meilleur jeu, Noir joue encore 4 coups et Blanc 5, restant = −1 et

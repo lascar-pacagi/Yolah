@@ -40,7 +40,11 @@ def roster_files():
         weights(ai.get("onnx overrides", {}))
         if str(config.get("weights", "")).endswith(".ts"):   # read by libtorch only
             continue
-        weights(config)
+        table = os.path.normpath(os.path.join("config", str(config.get("weights"))))
+        if ai.get("baby only") and not (ROOT / table).is_file():   # its table, while it is not there yet
+            print(f"without {table}: {ai['name']} will not be offered", file=sys.stderr)
+        else:
+            weights(config)
         if isinstance(config.get("fallback"), str):
             add("config/" + config["fallback"])
             weights(load("config/" + config["fallback"]) | ai.get("fallback overrides", {}))
