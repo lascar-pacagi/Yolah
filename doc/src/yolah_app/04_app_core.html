@@ -465,16 +465,17 @@ a.settings.time_index = a.ui.segmented("time", box, TIME_LABELS, a.settings.time
 <tr><th></th><th>Question</th><th>If yes</th></tr>
 <tr><td>1</td><td>Is the game over?</td><td>once the last piece has arrived, a single time: the winner, the Exploit, the sound, the celebration</td></tr>
 <tr><td>2</td><td>Is a piece still moving?</td><td>nothing: the next frame will ask again</td></tr>
-<tr><td>3</td><td>Is this side frozen by a power?</td><td>it passes after 0.7 s</td></tr>
-<tr><td>4</td><td>Is this side without a legal move?</td><td>it passes: after 0.8 s the first time, to leave the message readable, then at once</td></tr>
-<tr><td>5</td><td>Is it a human's turn, or is the game paused?</td><td>nothing: the human's move comes from the board (18.3)</td></tr>
-<tr><td>6</td><td>Has the AI no search for this position?</td><td>start one; its move will come in a later frame</td></tr>
-<tr><td>7</td><td>Is its move ready?</td><td>check it, then play it; an error or an illegal move pauses the game with a message</td></tr>
+<tr><td>3</td><td>Is the game paused, with no step asked?</td><td>nothing: between two AIs, “Pas à pas” pauses the game, and “Suivant” (<code>step_asked</code>) lets one move or one pass go through</td></tr>
+<tr><td>4</td><td>Is this side frozen by a power?</td><td>it passes after 0.7 s</td></tr>
+<tr><td>5</td><td>Is this side without a legal move?</td><td>it passes: after 0.8 s the first time, to leave the message readable, then at once</td></tr>
+<tr><td>6</td><td>Is it a human's turn?</td><td>nothing: the human's move comes from the board (18.3)</td></tr>
+<tr><td>7</td><td>Has the AI no search for this position?</td><td>start one; its move will come in a later frame</td></tr>
+<tr><td>8</td><td>Is its move ready?</td><td>check it, then play it; an error or an illegal move pauses the game with a message</td></tr>
 </table></div>
-<p>Questions 4 to 7 in the code. The passes:</p>
+<p>Questions 5 to 8 in the code. The passes:</p>
 <pre data-extract="    if (must_pass(g.match.pos, g.match.walls)) {" data-file="app/yolah_app.cpp"></pre>
 <p>The AI's turn (its middle part, about the “intuitive” player, only leaves time to see on the board what its network prefers):</p>
-<pre data-extract="    if (!sl.human() && !g.paused) {" data-file="app/yolah_app.cpp"></pre>
+<pre data-extract="    if (!sl.human()) {" data-file="app/yolah_app.cpp"></pre>
 <p>The rest of the function, much longer, is about the ends of puzzles: before question 1, it checks whether a target, a key piece or a blocked side settles the puzzle (24.11 to 24.13), and the end itself records the medals and the records.</p>
 <details class="more"><summary>The complete function, for a second reading</summary>
 <pre data-extract="void game_logic(App& a) {" data-file="app/yolah_app.cpp"></pre>

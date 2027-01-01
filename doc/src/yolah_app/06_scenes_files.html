@@ -232,7 +232,7 @@ Box panel{a.w - margin - panel_w, margin, panel_w, a.h - 2 * margin};
 <p>While it runs, the button reads “Arrêter” (stop). Playing a move also ends the search: the hint was for the position before. In the code, <code>PuzzleHint</code> holds the job, <code>prove_moves</code> makes the proofs, and <code>PuzzleHint::ai_move</code> is the move without proof.</p>
 
 <h3><span class="n">24.6</span>Levels and medals</h3>
-<p>A level is a list of puzzles. Its first puzzle is open; each next one opens when the one before is solved. A level opens when every puzzle of the level before is solved. The card “Tous les puzzles” (all the puzzles) lists them all, open, in any order. The cards show a small picture of the board, always in the light wooden theme, the easiest to read at that size.</p>
+<p>A level is a list of puzzles. Its first puzzle is open; each next one opens when the one before is solved. A level opens when every puzzle of the level before is solved, and stays open if that one is started over. The card “Tous les puzzles” (all the puzzles) lists them all, open, in any order. The cards show a small picture of the board, always in the light wooden theme, the easiest to read at that size.</p>
 <p>A finished level earns a medal (<code>@@MEDALS</code>, <code>level_medal</code>). It depends only on the number of hints, added over the puzzles of the level:</p>
 <div class="tablewrap"><table>
 <tr><th>Medal</th><th>Hints in the level</th><th>For a level of 42 puzzles</th></tr>
@@ -247,7 +247,9 @@ Box panel{a.w - margin - panel_w, margin, panel_w, a.h - 2 * margin};
 <li>Starting the puzzle again does not erase its hints. They wait in <code>Settings::hints_pending</code> until the puzzle is solved.</li>
 <li>The first success fixes the count, in <code>puzzle_hints</code>. Otherwise one run with hints, then one without, would give the gold.</li>
 </ul>
-<p>A new or better medal is celebrated by <code>App::level_celebrate</code>, with more effects for a better one (section 32). It then stays on the level's card and at the foot of the armour of the Campaign screen. To see them without playing: <code>--medals</code>, and <code>--celebrate-level 3</code> for the gold.</p>
+<p>A new or better medal is celebrated by <code>App::level_celebrate</code>, with more effects for a better one (section 32). It then stays on the level's card and at the foot of the armour of the Campaign screen.</p>
+<p>“Recommencer le niveau”, in the page of a level, starts it over after a confirmation (<code>App::reset_level</code>): its puzzles are to be solved again, its hints and its medal are erased. Finished this time without a hint, it gives the gold, celebrated like a first success.</p>
+<p>To see the medals without playing: <code>--medals</code>, and <code>--celebrate-level 3</code> for the gold.</p>
 
 <h3><span class="n">24.7</span>The editor: one screen, three columns</h3>
 <figure class="diagram">

@@ -300,7 +300,8 @@ struct App {
         uint64_t token = 1;               // le numéro de la position : il change à chaque coup
         uint64_t analysed = 0;            // le numéro de la position analysée (pas la peine de recommencer)
         double pass_at = -1;              // l'heure à laquelle un camp bloqué passera (-1 : personne ne passe)
-        bool paused = false;              // IA contre IA, en pause
+        bool paused = false;              // IA contre IA, pas à pas
+        bool step_asked = false;          // en pause : « Suivant » demande un seul coup (ou une passe)
         bool over = false;                // la fin a été traitée (son, records, carte de fin)
         // Les parties particulières : la même scène, avec ces variantes.
         bool campaign = false;            // un combat de la campagne (05_campagne.cpp)
@@ -769,6 +770,7 @@ void game_logic(App& a) {
         return;
     }
     if (anim) return;                     // on ne joue pas pendant qu'une pièce bouge
+    if (g.paused && !g.step_asked) return;   // pas à pas : on attend « Suivant » (play_move remet step_asked à false)
 
     const int side = g.match.to_move();
     Slot& sl = g.slot[side];              // qui doit jouer : un humain ou une IA
@@ -788,7 +790,7 @@ void game_logic(App& a) {
     }
     // À une IA de jouer : lancer sa réflexion, ou demander si elle a fini. Ce bloc est
     // détaillé à la fin de 03_ia.cpp.
-    if (!sl.human() && !g.paused) {
+    if (!sl.human()) {
         // … think, puis poll à chaque image, puis a.play_move(m)
     }
     // Reste le cas d'un humain : rien à faire ici, c'est board.input (plus bas) qui

@@ -7036,14 +7036,16 @@ struct Settings {
     std::vector<std::string> puzzles_done;    // puzzles solved
     // @@MEDALS: the hints ("Indice") asked for each puzzle until it was first solved (a puzzle
     // solved before they were counted: none): playing it again changes nothing, or a hint
-    // would cost nothing. And the best medal of each level (1 bronze, 2 silver, 3 gold), to
+    // would cost nothing. And the best medal of each level finished (1 bronze, 2 silver, 3 gold), to
     // celebrate a level finished (or a better medal, once its list of puzzles has changed).
+    // 0: finished, then started over (App::reset_level): the level after it stays open.
     std::map<std::string, int> puzzle_hints;
     std::map<std::string, int> level_medals;
     std::map<std::string, int> hints_pending; // the hints asked for a puzzle not solved yet (a retry does not wipe them)
     json ai_options = json::object();         // AI id → {setting: value} (AiParam), games only
     std::string piece_set = "auto";           // "auto": the board's set (Theme::piece_set), else a set's id
     std::string lang = "fr";                  // language of the interface (@@I18N): "fr", "en"
+    bool step_by_step = false;                // the games between two AIs wait for a click before each move
     bool sound = true;                        // the sounds (@@AUDIO), the speaker button next to the language
     json to_json() const {
         return {{"theme", theme}, {"show eval", show_eval}, {"show hint", show_hint}, {"show coordinates", show_coords},
@@ -7054,7 +7056,7 @@ struct Settings {
                 {"best exploit", best_exploit}, {"best exploit info", best_exploit_info},
                 {"best pure exploit", best_pure}, {"best pure exploit info", best_pure_info}, {"thunder", thunder},
                 {"puzzles done", puzzles_done}, {"puzzle hints", puzzle_hints}, {"level medals", level_medals}, {"hints pending", hints_pending}, {"ai options", ai_options},
-                {"piece set", piece_set}, {"language", lang}, {"sound", sound}};
+                {"piece set", piece_set}, {"language", lang}, {"sound", sound}, {"step by step", step_by_step}};
     }
     void from_json(const json& j) {
         if (!j.is_object()) return;
@@ -7096,6 +7098,7 @@ struct Settings {
         lang = j.value("language", lang);
         if (lang != "en") lang = "fr";
         sound = j.value("sound", sound);
+        step_by_step = j.value("step by step", step_by_step);
     }
 };
 
@@ -7297,7 +7300,8 @@ struct App {
         uint64_t token = 1;               // changes with every position
         uint64_t analysed = 0;
         double pass_at = -1;
-        bool paused = false;
+        bool paused = false;              // two AIs: step by step (Settings::step_by_step); also after an AI's error
+        bool step_asked = false;          // while paused: the next move (or pass) is played, then the game waits again
         bool over = false;
         double over_t = 0;
         int tab = 0;
@@ -7525,6 +7529,7 @@ struct App {
         Level edit;                       // the level being edited
         bool editing = false;
         float scroll = 0, scroll2 = 0;
+        bool reset_open = false;          // the open level's "start over?" box
     } puzzles_ui;
     std::vector<Puzzle> puzzles;
     std::vector<Level> levels;
@@ -7969,6 +7974,18 @@ struct App {
         save_settings();
         campaign_look();
     }
+    // A level started over: its puzzles are to solve again, their hints forgotten, its medal to win
+    // again (gold without a hint, as the first time).
+    void reset_level(const Level& l) {
+        for (const auto& id : l.puzzles) {
+            std::erase(settings.puzzles_done, id);
+            settings.puzzle_hints.erase(id);
+            settings.hints_pending.erase(id);
+        }
+        if (const auto it = settings.level_medals.find(l.id); it != settings.level_medals.end()) it->second = 0;
+        save_settings();
+        campaign_look();   // the armour's medal counted the level
+    }
     // The end of a won game, grander with the strength of the beaten AI and smaller
     // with the power used (@@POWERS: none is best; the stronger the power, the smaller
     // the party). Five tiers, each clearly apart from the next:
@@ -8096,7 +8113,7 @@ struct App {
         g.token++;
         g.analysed = 0;
         g.over = false;
-        g.paused = false;
+        g.step_asked = false;
         g.pass_at = -1;
         g.move_scroll = 0;
         g.eval_shown = 0.5f;
@@ -8157,6 +8174,7 @@ struct App {
             else
                 sl.spec = nullptr;   // unknown or unavailable AI: a human plays it
         }
+        g.paused = ai_vs_ai() && settings.step_by_step;
         // A human playing White only: White at the bottom.
         g.board.flipped = g.slot[WHITE].human() && !g.slot[BLACK].human();
         go(Scene::Game);
@@ -8182,6 +8200,7 @@ struct App {
         }
         if (g.slot[side].human()) g.turn_hint = g.turn_eval = false;   // (those seen during the AI's turn stay for the human's move)
         g.match.play(m);
+        g.step_asked = false;
         // How hard the square breaks: the player's strength (Elo 600 → 0, 2250 → 1; the human: 0.6).
         const Slot& sl = g.slot[side];
         float power = sl.human() ? 0.6f : std::clamp((sl.spec->elo - 600) / 3000.0f, 0.0f, 1.0f);
@@ -8198,6 +8217,13 @@ struct App {
         }
         g.token++;
         g.move_scroll = 1e9f;   // scroll the move list to its end
+    }
+    bool ai_vs_ai() const { return !game.slot[BLACK].human() && !game.slot[WHITE].human(); }
+    // A game between two AIs, step by step or continuous: kept for the next ones.
+    void set_step_by_step(bool on) {
+        game.paused = settings.step_by_step = on;
+        game.step_asked = false;
+        save_settings();
     }
     void undo_move() {
         auto& g = game;
@@ -8224,6 +8250,7 @@ struct App {
         g.power_aim = 0;          // a power being aimed: its picked square was of the position undone
         g.power_pick = -1;
         g.pass_at = -1;
+        g.step_asked = false;
         g.exploit = 0;            // undone after the end: that end's Exploit, record and party are gone
         g.exploit_pure = false;
         g.exploit_record = g.exploit_pure_record = false;
@@ -11801,13 +11828,14 @@ void game_logic(App& a) {
                         if (std::find(l.puzzles.begin(), l.puzzles.end(), g.puzzle.id) == l.puzzles.end()) continue;
                         int hints = 0;
                         const int m = level_medal(a, l, &hints);
-                        int& best = a.settings.level_medals[l.id];
+                        const auto known = a.settings.level_medals.find(l.id);
+                        const int best = known == a.settings.level_medals.end() ? 0 : known->second;
                         if (m > best) {
                             g.medal_level = l.name;
                             g.medal_first = best == 0;
                             g.medal_hints = hints;
                             medal_event = m;
-                            best = m;
+                            a.settings.level_medals[l.id] = m;
                         }
                     }
                     a.save_settings();
@@ -11863,6 +11891,7 @@ void game_logic(App& a) {
         return;
     }
     if (anim) return;
+    if (g.paused && !g.step_asked) return;   // the passes wait too: a pass taken back is not played again at once
     const int side = g.match.to_move();
     Slot& sl = g.slot[side];
     if (g.frozen[side] > 0) {   // Gel (@@POWERS): this side passes, though it could move
@@ -11890,7 +11919,7 @@ void game_logic(App& a) {
         }
         return;
     }
-    if (!sl.human() && !g.paused) {
+    if (!sl.human()) {
         if (!sl.agent->thinking(g.token)) {
             if (g.puzzle_mode) {
                 const TargetsTaken t = targets_taken(g.puzzle, g.match);
@@ -11977,7 +12006,7 @@ void draw_player_card(App& a, Box b, int side, bool active) {
     std::string status;
     if (active && !g.match.over()) {
         if (sl.human()) status = "\xC3\x80 toi de jouer";
-        else if (g.paused) status = "en pause";
+        else if (g.paused && !g.step_asked) status = "en pause";
         else {
             int dots = int(a.time * 3) % 4;
             status = strf("r\xC3\xA9" "fl\xC3\xA9" "chit%s  %.1f s", std::string(dots, '.').c_str(), a.time - g.think_t0);
@@ -12642,7 +12671,10 @@ void scene_game(App& a) {
     if (a.in.key(SDLK_E) && help) a.view.eval = !a.view.eval;
     if (a.in.key(SDLK_F)) g.board.flipped = !g.board.flipped;
     if ((a.in.key(SDLK_U) || a.in.key(SDLK_BACKSPACE)) && !g.campaign) a.undo_move();
-    if (a.in.key(SDLK_SPACE) && !g.slot[0].human() && !g.slot[1].human()) g.paused = !g.paused;
+    const bool ai_vs_ai = a.ai_vs_ai();
+    if (ai_vs_ai && a.in.key(SDLK_SPACE)) a.set_step_by_step(!g.paused);
+    if (ai_vs_ai && g.paused && a.in.key(SDLK_LEFT)) a.undo_move();
+    if (ai_vs_ai && g.paused && a.in.key(SDLK_RIGHT) && !g.match.over()) g.step_asked = true;
 
     game_logic(a);
     if (!a.debug_power.empty() && a.frame_no >= 3) {   // --power: a power's effect for screenshots
@@ -12854,15 +12886,21 @@ void scene_game(App& a) {
     if (help) g.tab = a.ui.tabs("gtabs", tabs, {"Coups", "Analyse", "IA"}, g.tab);
     else g.tab = a.ui.tabs("gtabs2", tabs, {"Coups", "IA"}, g.tab == 2 ? 1 : 0) == 1 ? 2 : 0;   // no analysis tab
     Box buttons{panel.x + 16 * s, card_bottom.y - 66 * s, panel.w - 32 * s, 50 * s};
-    Box content{panel.x + 24 * s, tabs.bottom() + 16 * s, panel.w - 48 * s, buttons.y - tabs.bottom() - 30 * s};
+    const Box steps{buttons.x, buttons.y - 48 * s, buttons.w, 40 * s};   // two AIs: how the game goes on, above the buttons
+    Box content{panel.x + 24 * s, tabs.bottom() + 16 * s, panel.w - 48 * s, (ai_vs_ai ? steps.y : buttons.y) - tabs.bottom() - 30 * s};
     if (g.tab == 0) tab_moves(a, content);
     else if (g.tab == 1) tab_analysis(a, content, snap);
     else tab_ai(a, content);
-    bool ai_vs_ai = !g.slot[0].human() && !g.slot[1].human();
-    float bw = (buttons.w - 4 * 6 * s) / 5;
-    auto bbox = [&](int i) { return Box{buttons.x + i * (bw + 6 * s), buttons.y, bw, buttons.h}; };
+    // five buttons; two AIs: three, without the hint, and the move back is in the line above
+    const int first = ai_vs_ai ? 2 : 0;
+    const float bw = (buttons.w - (4 - first) * 6 * s) / (5 - first);
+    auto bbox = [&](int i) { return Box{buttons.x + (i - first) * (bw + 6 * s), buttons.y, bw, buttons.h}; };
     if (ai_vs_ai) {
-        if (a.ui.button("g_pause", bbox(0), g.paused ? "Reprendre" : "Pause", g.paused ? Style::Primary : Style::Normal, true, 16)) g.paused = !g.paused;
+        const float mode_w = 196 * s, sw = (steps.w - mode_w - 12 * s) / 2;
+        const bool step = a.ui.segmented("g_step", {steps.x, steps.y, mode_w, steps.h}, {"En continu", "Pas \xC3\xA0 pas"}, g.paused, 15) == 1;
+        if (step != g.paused) a.set_step_by_step(step);
+        if (a.ui.button("g_prev", {steps.x + mode_w + 6 * s, steps.y, sw, steps.h}, "Pr\xC3\xA9" "c\xC3\xA9" "dent", Style::Normal, g.paused && g.match.history.size() > g.undo_floor, 15)) a.undo_move();
+        if (a.ui.button("g_next", {steps.right() - sw, steps.y, sw, steps.h}, "Suivant", Style::Primary, g.paused && !g.step_asked && !g.match.over(), 15)) g.step_asked = true;
     } else if (g.puzzle_mode) {
         // The puzzle's hint: the exact solver on the position the player has to play.
         // While its search runs, the button says so (a turning wheel, the seconds spent) and a
@@ -12899,7 +12937,7 @@ void scene_game(App& a) {
     } else if (a.ui.button("g_hintb", bbox(0), "Indice", a.view.hint && help ? Style::Primary : Style::Normal, help, 16)) {
         a.view.hint = !a.view.hint;
     }
-    if (a.ui.button("g_undo", bbox(1), "Annuler", Style::Normal, g.match.history.size() > g.undo_floor && !g.campaign, 16)) a.undo_move();
+    if (!ai_vs_ai && a.ui.button("g_undo", bbox(1), "Annuler", Style::Normal, g.match.history.size() > g.undo_floor && !g.campaign, 16)) a.undo_move();
     if (a.ui.button("g_flip", bbox(2), "Retourner", Style::Normal, true, 16)) g.board.flipped = !g.board.flipped;
     if (!g.puzzle_mode && a.ui.button("g_players", bbox(3), g.campaign ? "Campagne" : "Joueurs", Style::Normal, true, 16)) {   // back to the choice of the players
         a.go(g.campaign ? Scene::Campaign : Scene::Setup);
@@ -13794,7 +13832,7 @@ void scene_campaign(App& a) {
                              ? "Toute la progression sera effac\xC3\xA9" "e : ta figurine perd ses \xC3\xA9toiles et la campagne reprend au niveau 1. Tu gardes l'armure du tonnerre."
                              : "Toute la progression sera effac\xC3\xA9" "e : ta figurine perd son armure et ses \xC3\xA9toiles, et la campagne reprend au niveau 1.",
                          {m.x + 36 * s, m.y + 76 * s, m.w - 72 * s, 80 * s}, pal::dim, 1.25f, Align::Center);
-        if (a.ui.button("camp_no", {m.x + 36 * s, m.bottom() - 74 * s, 230 * s, 50 * s}, "Annuler", Style::Ghost, true, 17)) a.camp_reset_open = false;
+        if (a.ui.button("camp_no", {m.x + 36 * s, m.bottom() - 74 * s, 230 * s, 50 * s}, "Retour", Style::Ghost, true, 17)) a.camp_reset_open = false;
         if (a.ui.button("camp_yes", {m.right() - 36 * s - 230 * s, m.bottom() - 74 * s, 230 * s, 50 * s}, "Recommencer", Style::Primary, true, 17)) {
             a.reset_campaign();
             a.camp_reset_open = false;
@@ -13977,7 +14015,8 @@ void scene_puzzles(App& a) {
     auto& st = a.puzzles_ui;
     draw_background(a);
     draw_title(a, "Puzzles", "Des positions \xC3\xA0 r\xC3\xA9soudre, regroup\xC3\xA9" "es en niveaux : chaque puzzle r\xC3\xA9ussi ouvre le suivant.");
-    a.ui.blocked = !a.ui.focus.empty() && false;
+    if (st.reset_open && a.in.key(SDLK_ESCAPE)) { a.in.eat(SDLK_ESCAPE); st.reset_open = false; }
+    a.ui.blocked = st.reset_open;
     if (a.ui.focus.empty() && back_button(a)) {
         if (!st.open_level.empty()) st.open_level.clear();
         else { a.go(Scene::Menu); return; }
@@ -14006,8 +14045,9 @@ void scene_puzzles(App& a) {
         for (size_t i = 0; i < shown.size(); i++) {
             const Level& l = shown[i];
             Box c{area.x + (i % cols) * (cw + gap), area.y + (i / cols) * (ch + gap) - st.scroll, cw, ch};
-            // A level opens when the one before is finished ("Tous les puzzles": always).
-            bool unlocked = l.id == "*" || i == 0;
+            // A level opens when the one before is finished, and stays open if that one is
+            // started over ("Tous les puzzles": always open).
+            bool unlocked = l.id == "*" || i == 0 || a.settings.level_medals.contains(shown[i - 1].id);
             if (!unlocked) {
                 unlocked = true;
                 for (auto& id : shown[i - 1].puzzles) unlocked &= a.solved(id);
@@ -14049,6 +14089,10 @@ void scene_puzzles(App& a) {
         if (any_order) { l.name = "Tous les puzzles"; l.puzzles = all_puzzles_in_order(a); }
         else for (auto& x : a.levels) if (x.id == st.open_level) l = x;
         a.text.draw(Font::Black, 24 * s, l.name, {area.x, area.y - 6 * s}, pal::text);
+        if (!any_order) {
+            const bool begun = std::any_of(l.puzzles.begin(), l.puzzles.end(), [&](const auto& id) { return a.solved(id) || a.settings.hints_pending.contains(id); });
+            if (a.ui.button("pz_reset", {area.right() - 240 * s, area.y - 12 * s, 240 * s, 40 * s}, "Recommencer le niveau", Style::Ghost, begun, 15)) st.reset_open = true;
+        }
         const float cw = 230 * s, ch = 290 * s, gap = 22 * s;
         int cols = std::max(1, int((area.w + gap) / (cw + gap)));
         Box grid{area.x, area.y + 40 * s, area.w, area.h - 40 * s};
@@ -14120,6 +14164,21 @@ void scene_puzzles(App& a) {
         draw::clip(nullptr);
         if (l.puzzles.empty())
             a.text.draw(Font::Regular, 16 * s, "Ce niveau est vide : dans l'\xC3\xA9" "diteur, choisis-le dans \xC2\xAB Niveau \xC2\xBB d'un puzzle, ou glisses-y un puzzle de la liste.", {grid.x, grid.y}, pal::faint);
+        a.ui.blocked = false;
+        if (st.reset_open) {   // the confirmation: the level's progress is lost
+            draw::rect({0, 0, float(a.w), float(a.h)}, hex(0x000000, 160));
+            Box m{a.w * 0.5f - 300 * s, a.h * 0.5f - 120 * s, 600 * s, 240 * s};
+            a.ui.panel(m, 20, hex(0x1a202b));
+            a.text.draw(Font::Black, 24 * s, "Recommencer le niveau ?", {m.center().x, m.y + 28 * s}, pal::text, Align::Center);
+            a.text.paragraph(Font::Regular, 16 * s, "Ses puzzles sont \xC3\xA0 r\xC3\xA9soudre de nouveau, et ses indices et sa m\xC3\xA9" "daille sont effac\xC3\xA9s. Sans aucun indice cette fois, la m\xC3\xA9" "daille sera en or.",
+                             {m.x + 36 * s, m.y + 76 * s, m.w - 72 * s, 80 * s}, pal::dim, 1.25f, Align::Center);
+            if (a.ui.button("pz_no", {m.x + 36 * s, m.bottom() - 74 * s, 230 * s, 50 * s}, "Retour", Style::Ghost, true, 17)) st.reset_open = false;
+            if (a.ui.button("pz_yes", {m.right() - 36 * s - 230 * s, m.bottom() - 74 * s, 230 * s, 50 * s}, "Recommencer", Style::Primary, true, 17)) {
+                a.reset_level(l);
+                st.reset_open = false;
+                st.scroll = 0;
+            }
+        }
     }
 }
 

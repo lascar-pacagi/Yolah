@@ -309,7 +309,7 @@ private:
 // la recherche ; sinon on demande si elle a fini. Le coup reçu est vérifié (une
 // IA défaillante ne doit pas pouvoir casser la partie) avant d'être joué.
 //
-//     if (!sl.human() && !g.paused) {
+//     if (!sl.human()) {
 //         if (!sl.agent->thinking(g.token)) {
 //             sl.agent->think(g.match.pos, g.token);   // (un puzzle donne aussi l'état de ses cibles et de ses rois)
 //             g.think_t0 = a.time;                     // pour afficher « réfléchit… 1,2 s »
