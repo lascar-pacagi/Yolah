@@ -558,8 +558,8 @@ def phase_ai2():
                   for a, b in AI2_MATCHES for k, hands in enumerate(parts)])
 
 
-# In the random games that end an iteration, a counter was played one time in two (ctr=0). Its chance is now
-# learnt during the search (CounterGames, mcts_gemini.inc). Is it stronger, or at least not weaker? The same
+# In the random games that end an iteration, a counter is played one time in two (ctr=0). Is it stronger to learn
+# this chance during the search (CounterGames)? No: 44.4 % ± 1.4. Both are in commit 380644b only. The same
 # hand on both sides: one or two counters, one target of each, and other cards, 2 to 5 in all.
 AI3_NEW, AI3_OLD = "mctsgemini2,it=20000", "mctsgemini2,it=20000,ctr=0"
 AI3_PARTS, AI3_HANDS = 16, 125       # 16 × 125 hands × 2 colours = 4000 games, ± 1.5 %

@@ -84,35 +84,35 @@
 //
 //  À la fin, les meilleures notes des deux tableaux :
 //
-//      A  Territoire (déclaré)  prix  2   69,5 %    2 parties
-//         Cage                  prix 15   67,8 %   10
-//         Refoulement           prix  1   61,6 %    6          ← prise
-//         Teleportation (+2)    prix  7   54,8 %    2
-//      B  Teleportation (+2)    prix  7   69,9 %    2 parties
-//         Rappel                prix  2   66,0 %   10          ← prise
-//         Cage                  prix 15   54,5 %    2
-//         Explosion             prix 20   53,8 %    2
+//      A  Rappel                prix  2   59,8 %    8 parties   ← prise
+//         Contre-terrain        prix  3   53,7 %    4
+//         Joker (paquet)        prix 11   52,8 %    2
+//         Eclipse               prix  2   52,1 %    0
+//      B  Explosion             prix 20   74,8 %   18 parties   ← prise
+//         Joker (paquet)        prix 11   72,0 %    2
+//         Contre-terrain        prix  3   65,5 %    2
+//         Cage                  prix 15   59,9 %    2
 //
 //  Les parties comptées sont celles de la manche 4 ; la note contient aussi ce qui reste
 //  des manches d'avant. Le tirage (Choices::draw) hésite entre les cartes qui ont au moins
-//  la moitié des parties de la première. Chez A, il en faut 5 : Cage en a 10, Refoulement
-//  6, et le hasard a pris Refoulement. Territoire a la meilleure note, mais 2 parties
-//  seulement : trop peu pour s'y fier.
+//  la moitié des parties de la première. Chez B, il en faut 9 : seule Explosion les a. Chez
+//  A, il en faut 4 : Rappel en a 8, Contre-terrain 4, et le hasard a pris Rappel.
 //
 //  LES TOURS SUIVANTS. Tour 2 : 120 parties à la première manche au lieu de 240, tour 3 :
-//  80, etc. Chacun voit ce que l'autre a pris, et ses crédits baissent.
+//  80, etc. Chacun voit ce que l'autre a pris, et ses crédits baissent. Au tour 2, A prend
+//  Explosion à son tour : les deux joueurs peuvent avoir la même carte.
 //
 //      tour   A prend                 reste     B prend                    reste
-//       1     Refoulement (1)          29       Rappel (2)                   28
-//       2     Contre-terrain (3)       26       Blindage (trous) (1)         27
-//       3     Tempo (11)               15       Contre-terrain (3)           24
-//       4     Teleportation (+2) (7)    8       Impact (2)                   22
-//       5     Territoire (2)            6       Eclipse (2)                  20
+//       1     Rappel (2)               28       Explosion (20)               10
+//       2     Explosion (20)            8       Levitation (5)                5
+//       3     Contre-terrain (3)        5       Rappel (2)                    3
+//       4     Levitation (5)            0       Eclipse (2)                   1
+//       5     plus de crédit                    Blindage (blocage) (1)        0
 //
-//  LES VRAIES PARTIES, à 20 000 itérations par coup : A marque 9,5 points sur 16.
+//  LES VRAIES PARTIES, à 20 000 itérations par coup : A marque 7 points sur 16.
 //
-//  UN DÉFAUT VISIBLE ICI. Au tour 5, B prend Eclipse, notée 52,9 %, alors qu'Entrave est
-//  notée 74,4 % : Eclipse a 4 parties dans la dernière manche, Entrave 2, et `draw` ne
+//  UN DÉFAUT VISIBLE ICI. Au tour 5, B prend Blindage (blocage), notée 31,5 %, alors que
+//  passer est noté 45,2 % : les deux ont 2 parties dans la dernière manche, et `draw` ne
 //  regarde que les parties, pas la note. Avec si peu de parties, un choix de fin de draft
 //  tient surtout du hasard. Avec les réglages complets il y en a dix fois plus.
 //
@@ -129,8 +129,7 @@
 //    deal(s, n, b)       donne la main n à Noir et b à Blanc
 //    choose(s, h, g, it) le coup de l'IA, avec it itérations ; rend un Child, dont .s est
 //                        l'état après le coup et .failed dit « contre arrêté, même tour »
-//    random_game(s, g, c) une partie au hasard : 1 si Noir gagne, 0,5 si nulle, 0 sinon ;
-//                        c : les chances apprises de jouer chaque contre (CounterGames)
+//    random_game(s, g)   une partie au hasard : 1 si Noir gagne, 0,5 si nulle, 0 sinon ;
 //    terminal(s)         la partie est-elle finie ?
 //    final_diff(s, c)    à la fin, les points du camp c moins ceux de l'autre
 //    std::mt19937_64     le générateur de hasard ; rng() rend un entier de 64 bits
@@ -431,10 +430,6 @@ struct Search {
     // 100 paires seraient bien trop nombreuses pour apprendre quelque chose.
     std::map<State::Key, std::array<Choices, 2>> tree;
 
-    // Ce que les parties au hasard de l'arbre ont appris sur les contres, depuis le début
-    // du tour (voir final_deck_mcts.h) : les jouer dès que possible, ou les garder ?
-    CounterGames counters;
-
     Search(const Rules& r, uint64_t seed) : rules(r), rng(seed) {}
 
     // Le nœud de la situation e. À la première visite (fresh = vrai), on crée un nœud VIDE ;
@@ -461,7 +456,7 @@ struct Search {
         St s;
         random_opening(s, rng);
         deal(s, e.hand[a_is_black ? 0 : 1], e.hand[a_is_black ? 1 : 0]);
-        const double black = random_game(s, rng, counters);
+        const double black = random_game(s, rng);
         return a_is_black ? black : 1 - black;
     }
 
@@ -561,7 +556,6 @@ struct Search {
     //   log         un résumé : « itérations:en course pour A/pour B » de chaque manche
     std::array<Choices, 2> turn(const State& e, int games, int iterations, int rounds, std::string& log) {
         tree.clear();                                  // les situations du tour précédent ne reviendront plus
-        counters = {};
         std::array<Choices, 2> choices;
         std::vector<int> o;
         for (int s = 0; s < 2; s++) {

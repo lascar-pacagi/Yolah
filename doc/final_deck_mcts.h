@@ -85,13 +85,11 @@
 //    • Les parties sont donc jouées JUSQU'AU BOUT, cartes comprises. Une carte
 //      vaut ce que valent les parties finies après l'avoir jouée.
 //    • Dans ces parties au hasard, les cartes, et les cases où elles
-//      s'appliquent, sont tirées à chances égales. Trois exceptions : les
+//      s'appliquent, sont tirées à chances égales. Deux exceptions : les
 //      GLISSADES, qu'une formule simple (le guide) choisit plutôt bonnes, car des
-//      glissades trop mauvaises feraient des parties sans rapport avec le jeu ;
-//      les CONTRES, joués plus ou moins souvent selon ce qu'ils ont rapporté dans
-//      les parties d'avant (CounterGames) ; et les cases d'Abnégation, celles que la
-//      mobilité préfère. Au hasard, la carte y ferait perdre, et l'IA la jouerait trop
-//      tôt pour s'en débarrasser.
+//      glissades trop mauvaises feraient des parties sans rapport avec le jeu ; et
+//      les cases d'Abnégation, celles que la mobilité préfère. Au hasard, la
+//      carte y ferait perdre, et l'IA la jouerait trop tôt pour s'en débarrasser.
 //      Dans l'ARBRE, en revanche, toutes ses cases sont possibles.
 //
 //  ---------------------------------------------------------------------------
@@ -162,36 +160,36 @@
 //    Étage 1, le départ : d8 0,46 ; a4 0,23 ; e4 0,17 ; d5 0,14. Tiré : d8.
 //    Étage 2, l'arrivée depuis d8 : f6 0,30 ; g5 0,21 ; b6 0,14 ; e7 0,12 ; …
 //    Tiré : e7. Les 3 nœuds sont ajoutés.
-//    La partie est finie au hasard depuis cette position : Blanc gagne. Les 3 nœuds
-//    et la racine reçoivent une visite, et aucune victoire pour Noir.
+//    La partie est finie au hasard depuis cette position : Noir gagne. Les 3 nœuds
+//    et la racine reçoivent une visite, et les 3 nœuds une victoire.
 //
 //  APRÈS 1 000 ITÉRATIONS, à l'étage 0 (Q : la proportion de victoires de Noir) :
-//      aucune carte 947 visites, Q 0,647     Météores 49, Q 0,643
-//      Cage           3 visites, Q 0,333     Zugzwang  1, perdue
-//    Cage a gagné 1 partie sur 3 : elle paraît mauvaise, mais 3 parties ne disent
+//      aucune carte 557 visites, Q 0,641     Météores 437, Q 0,666
+//      Cage           5 visites, Q 0,400     Zugzwang   1, perdue
+//    Cage a gagné 2 parties sur 5 : elle paraît mauvaise, mais 5 parties ne disent
 //    presque rien. Tant qu'elle n'est pas revue, le terme d'exploration de PUCT monte.
 //
-//  APRÈS 20 000 ITÉRATIONS :
+//  APRÈS 20 000 ITÉRATIONS (1,2 s) :
 //                      visites      Q    PUCT = Q + 0,7 × p × √20 001 / (1 + visites)
-//      Cage              8 814   0,663   0,663 + 0,7 × 0,05 × 141,4 /  8 815 = 0,663
-//      Météores          7 495   0,663   0,663 + 0,7 × 0,05 × 141,4 /  7 496 = 0,663
-//      aucune carte      3 587   0,640   0,640 + 0,7 × 0,85 × 141,4 /  3 588 = 0,663
-//      Zugzwang            104   0,615   0,615 + 0,7 × 0,05 × 141,4 /    105 = 0,663
+//      Cage              9 696   0,654   0,654 + 0,7 × 0,05 × 141,4 /  9 697 = 0,654
+//      aucune carte      6 502   0,641   0,641 + 0,7 × 0,85 × 141,4 /  6 503 = 0,654
+//      Météores          3 471   0,653   0,653 + 0,7 × 0,05 × 141,4 /  3 472 = 0,654
+//      Zugzwang            331   0,637   0,637 + 0,7 × 0,05 × 141,4 /    332 = 0,652
 //    Les quatre scores sont presque égaux : c'est ainsi que PUCT répartit les
 //    visites. Dès qu'un choix passe devant, il est visité et son score redescend.
 //    Un choix à peine meilleur finit avec bien plus de visites.
 //
 //  LE COUP JOUÉ : à chaque étage, le choix le plus visité.
-//      carte       Cage    8 814
-//      pièce visée a5      8 814   (le seul choix)
-//      départ      e4      3 430   (d8 3 084, a4 1 894, d5 406)
-//      arrivée     f4      1 643   (c2 655, h7 209, e2 199, …)
-//    Noir joue « Cage : e4-f4 (a5) ». La pièce a5 est enfermée.
+//      carte       Cage    9 696
+//      pièce visée a5      9 696   (le seul choix)
+//      départ      d5      3 976   (e4 3 174, d8 1 592, a4 954)
+//      arrivée     c4      1 479   (a2 703, d7 631, f7 343, …)
+//    Noir joue « Cage : d5-c4 (a5) ». La pièce a5 est enfermée.
 //
-//  L'ARBRE CONTINUE dessous avec le tour de Blanc : aucune carte 891 visites,
-//  Maçon 730 (il rouvre les cases fermées : la réponse directe à Cage), Tempo 21.
-//  Total 1 642, une de moins que f4 : la visite qui a créé f4 s'est arrêtée là.
-//  20 000 itérations ont créé 37 864 nœuds, et gardé en mémoire 221 193 actions.
+//  L'ARBRE CONTINUE dessous avec le tour de Blanc : aucune carte 746 visites,
+//  Maçon 724 (il rouvre les cases fermées : la réponse directe à Cage), Tempo 8.
+//  Total 1 478, une de moins que c4 : la visite qui a créé c4 s'est arrêtée là.
+//  20 000 itérations ont créé 38 393 nœuds, et gardé en mémoire 254 177 actions.
 //
 //  `test/final_deck_mcts_check.sh exemple` refait cette recherche.
 //
@@ -528,44 +526,6 @@ constexpr double PUCT = 0.7, EXPLORE = 0.7;
 constexpr float CARD_SHARE = 0.15f;
 constexpr int MEMORY_MB = 128;
 
-// ── CounterGames : quand jouer un contre, appris pendant la recherche ──
-//
-// Dans les parties finies au hasard, un contre n'est utilisable que juste après la bonne
-// carte. Faut-il alors le jouer, ou le garder pour une meilleure occasion ? Aucun chiffre
-// fixe n'est juste : cela dépend du contre, de la position et des deux mains. On compte
-// donc, pour chaque camp et chaque contre, ce qu'ont donné les parties où il a été JOUÉ
-// quand il pouvait l'être, et celles où il a été GARDÉ :
-//
-//      Maçon, Blanc    parties    points      proportion
-//        joué           13 196     4 370      (4 370 + 1) / 13 198 = 0,331
-//        gardé           3 755     1 206      (1 206 + 1) /  3 757 = 0,321
-//
-// (Ce sont les vraies valeurs de l'exemple de l'en-tête, après 20 000 itérations.)
-//
-// La chance de le jouer compare l'écart à son incertitude. L'écart est ici de 0,010, et
-// son incertitude (l'écart type) de 0,0087 : on le joue 87 fois sur 100. Avec 10 fois moins
-// de parties, le même écart ne donnerait que 63 fois sur 100.
-//
-// C'est une règle pour choisir, pas la vraie probabilité que « joué » soit meilleur : le
-// calcul suppose des parties indépendantes et toujours jouées de la même façon, alors
-// qu'une partie peut compter plusieurs fois et que l'arbre change pendant la recherche.
-//
-// On la garde entre 1/10 et 9/10 : les deux possibilités restent essayées, au cas où la
-// suite de la recherche changerait l'avis. Sans aucune partie, elle vaut 1/2.
-//
-// Une partie où le même contre a eu trois occasions compte trois fois, une par décision.
-// Le tableau repart de zéro à chaque coup de la vraie partie.
-struct CounterGames {
-    struct Arm { double games = 0, points = 0; };     // points : 1 par victoire de ce camp, 0,5 par partie nulle
-    Arm arm[2][NB_CARDS][2];                          // [camp][contre][0 : gardé, 1 : joué]
-    struct Decision { int side, card; bool played; };
-    std::vector<Decision> now;                        // les décisions de la partie en cours, dont le résultat manque encore
-
-    double chance(int side, int card) const;          // la chance de jouer ce contre
-    bool play(int side, int card, std::mt19937_64& rng);   // tire la décision, et la note
-    void end(double black);                           // la partie est finie : son résultat pour Noir (1, 0,5 ou 0)
-};
-
 // Ce que la recherche a pensé d'un choix de la racine (pour l'affichage).
 struct RootStat { int key, visits; double value; };
 
@@ -577,9 +537,8 @@ Child choose(const St& s, const Hist& h, std::mt19937_64& rng, int iterations = 
 
 // Une partie finie au hasard depuis s, cartes comprises : 1 si Noir gagne, 0,5 si elle
 // est nulle, 0 si Blanc gagne. Le draft (final_deck_draft.cpp) s'en sert seule, sans
-// recherche ; `choose` en joue une par itération. counters : ce que les parties d'avant
-// ont appris sur les contres ; la partie y ajoute son résultat.
-double random_game(const St& s, std::mt19937_64& rng, CounterGames& counters);
+// recherche ; `choose` en joue une par itération.
+double random_game(const St& s, std::mt19937_64& rng);
 
 }  // namespace final_deck
 #endif

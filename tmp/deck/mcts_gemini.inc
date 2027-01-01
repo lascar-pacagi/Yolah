@@ -584,41 +584,6 @@ void legal_card_keys(const St& s, const Hist& h, std::vector<int>& keys, std::ve
     }
 }
 
-// The counters in the random games of a search. A counter only serves just after the right card: when one
-// can be played, is it better to play it or to keep it? For each side and each counter, the results of the
-// games where it was played and of those where it was kept (one decision counts one game) say it.
-struct CounterGames {
-    struct Arm { double games = 0, points = 0; } arm[2][NB_CARDS][2];       // [side][counter][0 kept, 1 played]
-    struct Decision { int side, card; bool played; };
-    std::vector<Decision> now;                        // the decisions of the game being played
-
-    // The chance to play it, from the gap between the two shares and its uncertainty: the more the games favour
-    // playing, the nearer to 0.9. A rule to choose, not a true probability: the games of a search are not independent.
-    // 1/2 without games; between 1/10 and 9/10, so that both are always tried.
-    double chance(int side, int card) const {
-        double q[2], var = 0;
-        for (int k = 0; k < 2; k++) {
-            const Arm& a = arm[side][card][k];
-            q[k] = (a.points + 1) / (a.games + 2);    // a win and a loss added
-            var += q[k] * (1 - q[k]) / (a.games + 3);
-        }
-        return std::clamp(0.5 * std::erfc((q[0] - q[1]) / std::sqrt(2 * var)), 0.1, 0.9);
-    }
-    bool play(int side, int card, std::mt19937_64& rng) {
-        const bool yes = double(rng() >> 11) * 0x1p-53 < chance(side, card);
-        now.push_back({side, card, yes});
-        return yes;
-    }
-    void end(double black) {                          // the result of the game: 1, 0.5 or 0 for Black
-        for (const Decision& d : now) {
-            Arm& a = arm[d.side][d.card][d.played];
-            a.games++;
-            a.points += d.side == Yolah::BLACK ? black : 1 - black;
-        }
-        now.clear();
-    }
-};
-
 // Reusable per-search scratch buffers: zero heap allocations during playouts and zero 32 KB memset.
 struct WorkBuf {
     std::vector<Child> ch, ch2, scratch;
@@ -630,8 +595,6 @@ struct WorkBuf {
     std::array<int, 4096> ab_cnt{};
     std::array<float, 4096> ab_val{};
     std::vector<int> ab_touched;
-    bool learn = false;                               // the chances of the counters: learnt, or 1/2
-    CounterGames counters;
     WorkBuf() {
         ch.reserve(256); ch2.reserve(64); scratch.reserve(64);
         act_tmp.reserve(256); ord_tmp.reserve(256);
@@ -816,17 +779,11 @@ double playout_gem(St s, WorkBuf& wb, bool with_cards, float guide, std::mt19937
                     norms[nn++] = c;
                 }
             }
-            if (nc && wb.learn) {
-                // in a random order, until one is played: a good counter is not held back by the others
-                while (nc && !pick) {
-                    const size_t i = draw(size_t(nc));
-                    if (wb.counters.play(side, ctrs[i], rng)) pick = ctrs[i];
-                    ctrs[i] = ctrs[--nc];
-                }
-            } else if (nc && (rng() & 1)) {
+            // a counter that can be played is, one time in two. Learning this chance from the games of the search
+            // (CounterGames, commit 380644b) lost: 44.4 % ± 1.4 of 4000 games, phase ai3
+            if (nc && (rng() & 1)) {
                 pick = ctrs[draw(size_t(nc))];
-            }
-            if (!pick && nn) {
+            } else if (nn) {
                 // every card played is followed by a turn without one: nn cards take nn − 1 moves more
                 int slots = wait ? std::max(1, rem - (nn - 1)) : rem;
                 if (draw(size_t(slots + 1)) < size_t(nn)) pick = norms[draw(size_t(nn))];
@@ -922,9 +879,7 @@ double playout_gem(St s, WorkBuf& wb, bool with_cards, float guide, std::mt19937
             apply_plain_slide(s, side, wb.mv[at].first, wb.mv[at].second);
         }
     }
-    const double black = result_black(s);
-    if (wb.learn) wb.counters.end(black);
-    return black;
+    return result_black(s);
 }
 
 // Flat pool tree node: 32 bytes, zero per-node heap allocations.
@@ -1000,8 +955,6 @@ Child mcts_gemini(const St& real, const St& pub, const Hist& game, std::mt19937_
     std::vector<float> pr;
     pr.reserve(64);
     static thread_local WorkBuf wb;
-    wb.learn = ME && ME->ctr;
-    wb.counters = {};
 
     // Only the last 4 states of `game` are ever read by any card (MACHINE4 needs 4).
     const size_t keep_hist = std::min(game.size(), size_t(4));

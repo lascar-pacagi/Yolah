@@ -55,7 +55,7 @@ def traced_player():
             raise SystemExit('traced_player: not once in doc/final_deck_mcts.cpp:\n' + old)
         code = code.replace(old, new)
     add('k < 200; k++) {\n', 'k < 200; k++) {\n        see_film(s);\n')
-    add('    const double black = result_black(s);\n', '    see_film(s);\n    const double black = result_black(s);\n')
+    add('    return result_black(s);\n', '    see_film(s);\n    return result_black(s);\n')
     head, guided, rest = re.split(r'(?=^int Search::by_puct)|(?=^int Search::by_ucb)', code, flags=re.M)
     guided = guided.replace('    return chosen;\n', '    return see_choice(*this, node, side, chosen, true, false);\n', 1)
     rest = rest.replace('return fresh;\n', 'return see_choice(*this, node, 0, fresh, false, true);\n', 1)
@@ -118,20 +118,20 @@ def fit(X, y, ridge=0.5, show=None):
 # The search of the example after so many iterations: the action it would play, then for no card,
 # Meteors, Cage and Zugzwang the visits and the wins in percent.
 SEARCH = [
-    [1, "d8-e7", [1, 0], [0, 0], [0, 0], [0, 0]],
-    [100, "e4-e2", [90, 67.2], [8, 62.5], [1, 50], [1, 0]],
-    [300, "d5-c4", [250, 64.8], [46, 66.3], [3, 33.3], [1, 0]],
-    [1000, "a4-d1", [947, 64.7], [49, 64.3], [3, 33.3], [1, 0]],
-    [2000, "a4-d1", [1635, 64.5], [359, 70.2], [4, 25], [2, 0]],
-    [3000, "a4-d1", [1635, 64.5], [1359, 68.4], [4, 25], [2, 0]],
-    [5000, "Meteors on f7 and e8, then d8-b6", [1635, 64.5], [2337, 68.4], [962, 74.3], [66, 64.4]],
-    [5500, "Meteors on f7 and e8, then d8-b6", [1635, 64.5], [2337, 68.4], [1462, 74.4], [66, 64.4]],
-    [6000, "Meteors on f7 and e8, then d8-b6", [1635, 64.5], [2337, 68.4], [1962, 73.4], [66, 64.4]],
-    [7000, "Cage on a5, then d8-e7", [1635, 64.5], [2337, 68.4], [2962, 73.3], [66, 64.4]],
-    [8000, "Cage on a5, then d8-d7", [1635, 64.5], [2337, 68.4], [3962, 71.3], [66, 64.4]],
-    [10000, "Cage on a5, then d8-e7", [1790, 64.6], [2882, 68], [5252, 67.8], [76, 63.2]],
-    [15000, "Cage on a5, then e4-f4", [2189, 64], [4553, 67.2], [8173, 67.3], [85, 61.8]],
-    [20000, "Cage on a5, then e4-f4", [3587, 64], [7495, 66.3], [8814, 66.3], [104, 61.5]],
+    [1, "d8-e7", [1, 100], [0, 0], [0, 0], [0, 0]],
+    [100, "d5-c5", [76, 67.1], [21, 73.8], [2, 50], [1, 0]],
+    [300, "d8-b6", [205, 66.1], [92, 72.3], [2, 50], [1, 0]],
+    [1000, "d8-b6", [557, 64.1], [437, 66.6], [5, 40], [1, 0]],
+    [2000, "d8-b6", [1065, 63.2], [662, 65.5], [6, 33.3], [267, 66.1]],
+    [3000, "d8-b6", [1477, 63.4], [1199, 65.3], [6, 33.3], [318, 64.8]],
+    [5000, "Meteors on b1 and a2, then d8-f6", [2175, 63.5], [2493, 66], [9, 38.9], [323, 64.4]],
+    [5500, "Meteors on c7 and e7, then a4-c2", [2175, 63.5], [2993, 65.9], [9, 38.9], [323, 64.4]],
+    [6000, "Meteors on b1 and a2, then d8-f6", [2181, 63.5], [3305, 65.5], [191, 73.3], [323, 64.4]],
+    [7000, "Meteors on b1 and a2, then d8-f6", [2181, 63.5], [3305, 65.5], [1191, 69.1], [323, 64.4]],
+    [8000, "Meteors on b1 and a2, then d8-f6", [2181, 63.5], [3305, 65.5], [2191, 67.7], [323, 64.4]],
+    [10000, "Cage on a5, then e4-d3", [2181, 63.5], [3305, 65.5], [4191, 68.1], [323, 64.4]],
+    [15000, "Cage on a5, then e4-d3", [3964, 64], [3305, 65.5], [7408, 66.2], [323, 64.4]],
+    [20000, "Cage on a5, then d5-c4", [6502, 64.1], [3471, 65.3], [9696, 65.4], [331, 63.7]],
 ]
 
 c_turn = checked('Search::turn, one round', '''
@@ -209,12 +209,7 @@ int Search::by_ucb(int node) {
 c_card = checked('turns_left, playout_card', '''
 int turns_left(const St& s) { return std::max(1, (free_count(s) - 8) / 2); }   // the last 8 are rarely all played
 ...
-    while (nc) {                                                    // the counters with a target, in a random order
-        const size_t i = size_t(rng() % uint64_t(nc));
-        const int c = counters[i];
-        if (learnt.play(side, c, rng)) return c;                    // played or kept, with the chance learnt
-        counters[i] = counters[--nc];                               // kept: the next one
-    }
+    if (nc && (rng() & 1)) return counters[rng() % uint64_t(nc)];   // a counter with a target: one time in two
     if (n) {                                                        // n other cards in hand
         const int turns = std::max(1, left - (n - 1));              // left = turns_left(s), less the rests
         // the chance n / (turns + 1)
@@ -222,23 +217,11 @@ int turns_left(const St& s) { return std::max(1, (free_count(s) - 8) / 2); }   /
     }
     return NONE;''')
 
-c_chance = checked('CounterGames::chance', '''
-double CounterGames::chance(int side, int card) const {
-    double share[2], var = 0;                         // [0]: kept, [1]: played
-    for (int k = 0; k < 2; k++) {
-        const Arm& a = arm[side][card][k];            // its games, and the points this side made in them
-        share[k] = (a.points + 1) / (a.games + 2);    // a win and a loss added: never 0 nor 1
-        var += share[k] * (1 - share[k]) / (a.games + 3);     // how uncertain this share still is
-    }
-    // the gap against its uncertainty: 1/2 for no gap, 0.84 for one standard deviation
-    return std::clamp(0.5 * std::erfc((share[0] - share[1]) / std::sqrt(2 * var)), 0.1, 0.9);
-}''')
-
 c_playout = checked('playout', '''
-double playout(St s, Work& wb, CounterGames& learnt, std::mt19937_64& rng) {
+double playout(St s, Work& wb, std::mt19937_64& rng) {
     for (int k = 0; !terminal(s) && k < 200; k++) {
         const bool cards_left = s.hand[0] | s.hand[1];
-        const int card = playout_card(s, wb.h, learnt, rng);          // a card this turn? which one?
+        const int card = playout_card(s, wb.h, rng);                  // a card this turn? which one?
         if (card && play_random_card(s, card, wb, rng)) continue;     // squares at random, slide with the guide
         const int side = s.p.current_player();
         const St before = s;
@@ -256,9 +239,7 @@ double playout(St s, Work& wb, CounterGames& learnt, std::mt19937_64& rng) {
         }
         if (cards_left) wb.h.push_back(before);                       // the counters look at the state before
     }
-    const double black = result_black(s);                             // 1: Black wins, 0.5: a draw, 0: White wins
-    learnt.end(black);                                                // the counters of this game have their result
-    return black;
+    return result_black(s);                                           // 1: Black wins, 0.5: a draw, 0: White wins
 }''')
 
 c_iter = checked('Search::iteration (the choice at the levels 1 to 4 shortened)', '''
@@ -310,7 +291,7 @@ void Search::iteration() {
     }
 
     // ── 3. FINISH THE GAME at random ──
-    const double r = terminal(s) ? result_black(s) : playout(s, wb, counters, rng);
+    const double r = terminal(s) ? result_black(s) : playout(s, wb, rng);
 
     // ── 4. GO BACK UP: one visit, and the result for the side that took each decision ──
     for (int x : path) {
@@ -421,7 +402,7 @@ body = f'''<div class="page">
 </div>
 <div class="diagram wide" id="d-iter"></div>
 <div class="col">
-<p>The <strong>first</strong> iteration here: the tree is empty, the AI takes “no card”. This node is new: the tree knows nothing of what follows, so the rest of the turn is drawn at random, the slide d8-e7. The game is finished at random from there, and White wins it. “No card”, “from d8” and “to e7” each get 1 visit, and no win.</p>
+<p>The <strong>first</strong> iteration here: the tree is empty, the AI takes “no card”. This node is new: the tree knows nothing of what follows, so the rest of the turn is drawn at random, the slide d8-e7. The game is finished at random from there, and Black wins it. “No card”, “from d8” and “to e7” each get 1 visit and 1 win.</p>
 <p>One random game proves nothing. Thousands of them, always more often through the choices that win, do.</p>
 </div>
 
@@ -431,8 +412,8 @@ body = f'''<div class="page">
 </div>
 <div class="diagram wide" id="d-tree"></div>
 <div class="col">
-<p>Two things are gained. Every game that starts from e4 teaches something about e4, whatever the arrival. And at the first step, Meteors is <strong>one</strong> choice against Cage, not 59 212 against 40: a card with many actions does not weigh more than another.</p>
-<p>The move played is read at the end: at each step, the most visited node. Cage, on a5, from e4, to f4.</p>
+<p>Two things are gained. Every game that starts from d5 teaches something about d5, whatever the arrival. And at the first step, Meteors is <strong>one</strong> choice against Cage, not 59 212 against 40: a card with many actions does not weigh more than another.</p>
+<p>The move played is read at the end: at each step, the most visited node. Cage, on a5, from d5, to c4.</p>
 <p>Three families choose their squares <strong>one by one</strong>, a node for each, because a list would be far too long: Targets (Cibles), Forbidden zone (Zone interdite) and Abnegation (Abnégation). A zone of 3 squares among 40 has 9 880 possibilities; the tree chooses the first square, then the second, then the third. These turns have many steps, and the last ones would get few visits. So when such a card is chosen at the end, the AI searches a little more before each step, with the steps already taken imposed, until the node has a quarter of the visits of the whole search.</p>
 </div>
 
@@ -465,7 +446,7 @@ n : its visits        N : the visits of all the choices</div>
 <li><strong>Q</strong> pulls towards what has won so far.</li>
 <li>The <strong>second term</strong> pulls towards what is little known. It grows while the others are visited, and falls each time the choice is.</li>
 </ul>
-<p>This is what happens to Cage. It loses its first games: at 3 000 iterations it has 4 visits and one win. But its second term keeps growing, so it is tried again from time to time. Before 5 000 its new games are won: it passes in front and takes the visits. White's answers are then searched too, and Q comes down from 74 % to 66 %. It is still better than playing no card (64 %).</p>
+<p>This is what happens to Cage. Its first games are often lost: at 5 000 iterations it has 9 visits and wins 39 %. But its second term keeps growing, so it is tried again from time to time. Shortly before 6 000 its new games are won: it passes in front and takes all the visits. White's answers are then searched too, and Q comes down from 73 % to 65 %. It is still better than playing no card (64 %).</p>
 <p>With 5 000 iterations the AI would have played Meteors and missed Cage. A card needs time to show what it is worth.</p>
 </div>
 <h3 id="s3-puct"><span class="num">3.4</span>The same choice in the code, line by line</h3>
@@ -544,7 +525,7 @@ n : its visits        N : the visits of all the choices</div>
     <div id="wt-rows"></div>
   </div>
 </div>
-<div class="note">The search is the one of the previous sections, up to about 3 000 iterations. Then a browser rounds one operation differently, one random draw changes, and all the games that follow are others. The visits at the end are not the same, but Cage is played in both.</div>
+<div class="note">The search is the one of the previous sections, up to about 8 000 iterations. Then a browser rounds one operation differently, one random draw changes, and all the games that follow are others. At 20 000, the page prefers Meteors (65.5 % of its games won, against 65.2 % for Cage), and the program Cage (65.4 %, against 65.3 % for Meteors): the two cards are worth nearly the same here.</div>
 </section>
 
 <section id="s4">
@@ -625,19 +606,10 @@ turns left         = (free squares − 8) / 2</div>
 <h3 id="s4-playout"><span class="num">4.4</span>The end of the game, at random</h3>
 <div class="col">
 <p>Each iteration finishes a whole game, cards included. When does a card fall in it? With 9 turns left and one card, the chance is 1/10 at this turn, then 1/9, then 1/8… The card falls at each turn with the same chance, and stays in the hand one time in ten.</p>
-<p>A counter serves only just after the right card. When it has a target, should it be played, or kept for a better one? No fixed figure is right, so the search <strong>learns it</strong>. For each side and each counter, it counts the games where it was played when it could be, and those where it was kept. Here is Mason in the search of the example:</p>
-</div>
-<div class="tbl"><table>
-<thead><tr><th>Mason, White</th><th class="num-r">Games</th><th class="num-r">Points</th><th class="num-r">Share</th></tr></thead>
-<tbody>
-<tr><td>played</td><td class="num-r">13 196</td><td class="num-r">4 370</td><td class="num-r">33.1 %</td></tr>
-<tr><td>kept</td><td class="num-r">3 755</td><td class="num-r">1 206</td><td class="num-r">32.1 %</td></tr>
-</tbody></table></div>
-<div class="col">
-<p>The chance to play it compares the gap between the two shares with its uncertainty: here 0.87. The gap is only one point, but thousands of games support it; with ten times fewer, the chance would be 0.63. It is a rule to choose, not the true probability that playing is better: the games of a search are not independent of one another. Without any game it is 1/2, and it stays between 0.1 and 0.9, so that both are always tried. These counts start again from zero at each move. When several counters have a target, each is asked in turn, in a random order, until one is played.</p>
+<p>A counter does not wait: it serves only just after the right card. When it has a target, it is played one time in two.</p>
+<p>This figure is arbitrary. Could the search learn it, by comparing the games where the counter was played with those where it was kept? It was tried (phase <code>ai3</code>, 4 000 games): the AI plays <strong>worse</strong>, 44.4 % ± 1.4, that is −39 Elo. So one time in two stays.</p>
 </div>
 {c_card}
-{c_chance}
 {c_playout}
 <div class="note"><strong>Why no network here?</strong> The network of Yolah has never seen a card. For it, a hand of five cards is worth an empty hand. Finishing the games lets the cards speak for themselves: a card is worth what the games won with it are worth.</div>
 
@@ -753,7 +725,7 @@ turns left         = (free squares − 8) / 2</div>
 <tr><td><code>decks</code></td><td>the strength of each card, with the previous AI (<code>mctsgemini</code>)</td><td>200 000</td></tr>
 <tr><td><code>ai2</code></td><td>is the corrected AI (<code>mctsgemini2</code>) stronger, and with which share? (section 4.1)</td><td>6 matches of 1 000</td></tr>
 <tr><td><strong><code>decks2</code></strong></td><td>the strength of each card, with the corrected AI. The same openings and hands as <code>decks</code>, without the two Kings (Roi) 78 and 79, removed from the game. It gives the figures of section 5</td><td>200 000</td></tr>
-<tr><td><code>ai3</code></td><td>is the AI stronger since it learns when to play a counter in the random games? (section 4.4) Not run yet</td><td>4 000</td></tr>
+<tr><td><code>ai3</code></td><td>is the AI stronger when it learns how often to play a counter in the random games? No: 44.4 % ± 1.4 (section 4.4)</td><td>4 000</td></tr>
 <tr><td><code>conv</code></td><td>do the results move when the AI thinks longer, 1 000, 5 000 or 80 000 iterations a move? Not run yet</td><td>72 tasks</td></tr>
 <tr><td><code>drafts</code></td><td>which cards does the AI buy, and do they win? 128 drafts under each of six sets of rules (30 or 40 points, random credit, highest price, cards removed). Not run yet</td><td>768 drafts, 16 games each</td></tr>
 </tbody></table></div>
@@ -882,10 +854,10 @@ board("d-guide", ["#......#", ".....W..", "#.W.#...", "..WB#...", "...##.B.", ".
   s += L(0, 120, 30) + L(0, 120, 78) + L(0, 120, 126, 1) + L(0, 120, 174) + L(1, 126, 126, 1)
      + L(2, 126, 54) + L(2, 126, 102, 1) + L(2, 126, 150) + L(2, 126, 198) + L(3, 102, 54) + L(3, 102, 102, 1) + L(3, 102, 150) + L(3, 102, 198)
      + L(4, 102, 54) + L(4, 102, 102, 1) + L(4, 102, 150);
-  s += N(0, 120, "position", "20 000", "") + N(1, 30, "no card", "3 587") + N(1, 78, "Meteors", "7 495") + N(1, 126, "Cage", "8 814", "k-acc") + N(1, 174, "Zugzwang", "104")
-     + N(2, 126, "a5", "8 814", "k-acc") + N(3, 54, "d8", "3 084") + N(3, 102, "e4", "3 430", "k-acc") + N(3, 150, "a4", "1 894") + N(3, 198, "d5", "406")
-     + N(4, 54, "c2", "655") + N(4, 102, "f4", "1 643", "k-acc") + N(4, 150, "h7", "209") + N(4, 198, "…", "the others", "k-dim")
-     + N(5, 54, "Mason", "730") + N(5, 102, "no card", "891") + N(5, 150, "Tempo", "21");
+  s += N(0, 120, "position", "20 000", "") + N(1, 30, "no card", "6 502") + N(1, 78, "Meteors", "3 471") + N(1, 126, "Cage", "9 696", "k-acc") + N(1, 174, "Zugzwang", "331")
+     + N(2, 126, "a5", "9 696", "k-acc") + N(3, 54, "e4", "3 174") + N(3, 102, "d5", "3 976", "k-acc") + N(3, 150, "d8", "1 592") + N(3, 198, "a4", "954")
+     + N(4, 54, "a2", "703") + N(4, 102, "c4", "1 479", "k-acc") + N(4, 150, "d7", "631") + N(4, 198, "…", "the others", "k-dim")
+     + N(5, 54, "Mason", "724") + N(5, 102, "no card", "746") + N(5, 150, "Tempo", "8");
   svg("d-tree", 884, 246, s, "the tree of the example, with the visits of each node");
 })();
 
@@ -894,14 +866,15 @@ board("d-guide", ["#......#", ".....W..", "#.W.#...", "..WB#...", "...##.B.", ".
   const NAMES = ["no card", "Meteors", "Cage", "Zugzwang"], PR = [0.85, 0.05, 0.05, 0.05];
   const nf = n => String(n).replace(/\B(?=(\d{3})+$)/g, " ");
   const SAY = {
-    1: "The first iteration: “no card”, the slide d8-e7, a game lost.",
-    100: "Almost all the visits go to “no card”, which starts with 0.85 of the search.",
-    1000: "“No card” still has almost all the visits. Cage has won 1 game of 3.",
-    2000: "Meteors wins its new games, 70 %, and is visited more often.",
-    3000: "All the last iterations went to Meteors.",
-    5000: "Cage was tried again and won: 74 % of 962 games. Meteors still has the most visits: the search would play it.",
-    7000: "All the last iterations went to Cage: it is now the most visited.",
-    10000: "White answers better, and the Q of Cage comes down: the others are visited again.",
+    1: "The first iteration: “no card”, the slide d8-e7, a game won.",
+    100: "Meteors wins its first games and is visited often. Cage has 2 visits, Zugzwang one, lost.",
+    1000: "“No card” and Meteors share the visits. Cage wins 40 % of 5 games.",
+    2000: "Zugzwang was tried again, won, and took a few hundred visits.",
+    5000: "Cage wins 39 % of 9 games. It looks bad, but 9 games say little. The search would play Meteors.",
+    6000: "Cage has won most of its new games: 73 % of 191.",
+    7000: "All the last iterations went to Cage: it wins 69 %.",
+    10000: "Cage is now the most visited.",
+    15000: "White answers better, and the Q of Cage comes down: “no card” is visited again.",
     20000: "The end. The four scores are close: the visits go to whichever is in front, and that brings its score down. Cage has the most visits: it is played."};
   function render() {
     const [N, play, ...c] = SEARCH[Number($("ws-i").value)];
