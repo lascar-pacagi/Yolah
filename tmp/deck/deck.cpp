@@ -3662,17 +3662,25 @@ int main(int argc, char** argv) {
         printf("%d games, %.0f s\n", 2 * n, sec);
     } else if (mode == "draft") {
         // Drafts (draft.inc), then real games between the two hands: the drafts --first k to k + n − 1,
-        // a thread each. A turn starts with --draft-games whole games at --it iterations a move (divided by t
-        // at turn t), then half the games at twice the iterations, --levels times. --rounds: openings of the real
+        // a thread each. A choice starts with --draft-games whole games at --it iterations a move (divided by t
+        // at the t-th choice), then half the games at twice the iterations, --levels times. --rounds: openings of the real
         // games (--ai), both colours. The rules of a draft are drawn in --credit, --cap (the highest
         // price of a card), --out (the number of cards removed) and --cards (the most cards in a hand), each "x" or "lo-hi".
+        // --random-first 1: each player's first card is dealt from a shuffled pack of all the cards, both
+        // are seen, and the choices start at the second card, which gets the --draft-games games.
         // --dump: a line per draft; --games: its real games, as in decks; --tell 1: the choices printed.
         const auto prices = drafting::read_prices(sopt("--prices", "cluster/draft_prices.tsv"));
         RULES.kc = RULES.ke = 0;                          // the quick playouts, out of any game: every action of a card
         const Player A = parse_player(sopt("--ai", "mctsgemini2,it=20000"));
         const long first = long(opt("--first", 0));
         const int games = int(opt("--draft-games", 2400)), its = int(opt("--it", 50)), levels = int(opt("--levels", 4)), rounds = int(opt("--rounds", 8));
-        const bool tell = opt("--tell", 0);
+        const bool tell = opt("--tell", 0), random_first = opt("--random-first", 0);
+        // The i-th card dealt, over all the drafts of this seed: pack after pack, so every card comes as often.
+        auto dealt = [&](const std::vector<int>& cards, uint64_t i) {
+            std::vector<int> pack = cards; std::mt19937_64 rng(seed * 1000003ULL + i / pack.size());
+            std::shuffle(pack.begin(), pack.end(), rng);
+            return pack[i % pack.size()];
+        };
         auto range = [&](const char* name, const char* def) {
             int lo = 0, hi = 0; if (sscanf(sopt(name, def).c_str(), "%d-%d", &lo, &hi) < 2) hi = lo; return std::pair(lo, hi);
         };
@@ -3689,9 +3697,14 @@ int main(int argc, char** argv) {
             const auto t1 = std::chrono::steady_clock::now();
             drafting::Search search(r, opening, 0.35, rng()); drafting::State e(r);
             std::string order[2], turns;                  // turns: "card:visits:score" of each player's choices, turn by turn
+            if (random_first) for (int s = 0; s < 2; s++) {
+                const int c = dealt(r.cards, 2 * uint64_t(first + k) + uint64_t(s));
+                order[s] = std::to_string(c); e.choose(r, s, c);
+                if (tell) printf("%c is dealt %s (%d)\n", 'A' + s, CARD_NAME[c], r.price[c]);
+            }
             for (int t = 1; !e.done(); t++) {
                 std::string log; const auto a = search.turn(e, std::max(1, games / t), its, levels, log);
-                if (tell) printf("\nTurn %d (credit: A %d, B %d), iterations:cards out of the reserve for A/B: %s\n", t, e.left[0], e.left[1], log.c_str());
+                if (tell) printf("\nChoice %d (credit: A %d, B %d), iterations:cards out of the reserve for A/B: %s\n", t, e.left[0], e.left[1], log.c_str());
                 int pick[2] = {a[0].draw(search.rng), a[1].draw(search.rng)};
                 for (int s = 0; s < 2; s++) {
                     if (e.over[s]) continue;

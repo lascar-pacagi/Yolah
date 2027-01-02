@@ -220,19 +220,21 @@ Phase `decks2` plays the same games with the corrected AI: `mctsgemini` plays it
 
 1. **conv**: does it change anything? The 24 pairs of hands of phase draft, on the same openings, at 1000, 5000, 20 000 and 100 000 iterations a move, with the rules of today.
 2. **decks3**: the strength of the cards again. Random hands of 2 to 5 cards, drawn with no look at the prices: the new prices must not depend on the old ones. These are the first 40 000 games of decks2, same hands and openings: what changes comes from the rules (counters, Blindages, Zone interdite, Abnégation) and from the thinking. About ± 13 Elo a card.
-3. **drafts**: `draft.inc` chooses the cards with no learned strength: whole games between all the affordable cards, few iterations a move at first; the weaker cards go to a reserve, tried again one time in five; then half the games at twice the iterations, and so on, down to 8 finalists. Here from 200 to 1600 iterations a move, 4800 games at the first round: eight times the default settings. Then 16 real games. 256 drafts under each of six sets of rules (`SCENARIOS` in `plan.py`): 5 cards and 30 points, 8 cards and 50 points, 3 to 8 cards and 15 to 60 points, each with every card for sale or with 20 to 80 removed at random. The prices are those of decks3.
+3. **drafts**: `draft.inc` chooses the cards with no learned strength: whole games between all the affordable cards, few iterations a move at first; the weaker cards go to a reserve, tried again one time in five; then half the games at twice the iterations, and so on, down to 8 finalists. Here from 200 to 3200 iterations a move, 9600 games at the first round: twenty times the default settings. Then 16 real games, 8 openings with both colours. 30 points and 5 cards at most, at the prices of decks3. 1536 drafts of two kinds (`DRAFTS` in `plan.py`):
+   - **dealt** (1152): the first card of each player is dealt at random, from a shuffled pack, so that each card comes about 20 times (`--random-first 1`). Both are seen, and the choices start at the second card, with the 9600 games. The score of the hands built around a card says whether its price is right: 50 % if it is.
+   - **free** (384): every card is chosen.
 
-**pilot3** plays 8 drafts of each set first, at the old prices, to know what a draft costs.
+**pilot3** plays 8 drafts of each kind first, at the old prices, to know what a draft costs.
 
     ./deck draft --n 1 --threads 1 --draft-games 200 --levels 3 --rounds 0 --tell 1   # one draft, told turn by turn
     bash cluster/run.sh submit conv      # 96 tasks
     bash cluster/run.sh submit decks3    # 80 tasks
-    bash cluster/run.sh submit pilot3    # 6 tasks
+    bash cluster/run.sh submit pilot3    # 2 tasks
     python3 cluster/conv.py
     python3 cluster/drafts.py pilot3     # and the lines "s a draft" of cluster/results/pilot3/*.txt
     python3 cluster/strength.py decks3 --prices cluster/draft_prices3.tsv > cluster/strength3.md
     bash cluster/run.sh submit drafts    # 96 tasks; refused before the line above
-    python3 cluster/drafts.py            # taken often and losing: misjudged; taken often and winning: too cheap
+    python3 cluster/drafts.py            # the cards above 50 % are too cheap, those below too dear
 
 On 200 000 made-up games with known strengths, the fit finds them within 4 Elo (rms), and the planted pair comes first.
 

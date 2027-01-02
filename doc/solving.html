@@ -821,7 +821,7 @@ void write(const Yolah& y, Move m, int t) {
 }
 </script>
 <div class="col">
-<p><strong>Following the opponent's mistakes.</strong> In a drawn task, the side holding the draw plays for the draw all along: after a mistake of the opponent (a reply after which it can win) its stored moves still hold the draw, but nothing makes them win. To punish, after each opponent reply at 22 free squares or fewer, one null-window test (<code>at_least(c, t + 1)</code> in <code>walk</code>) asks whether S now wins; if so, S plays for the win from there (<code>nt = t + 1</code>, the blue reply in the diagram). In a won task it costs nothing (<code>t &lt; 1</code> is false: there is nothing above a win). In a drawn one it is dear: locally, on drawn positions of 20 and 22 free squares, the policy then costs three to six solves of the position (the replies off the proof have never been searched; a quarter to a half of them turn out to be mistakes). Without it, the policy costs far less than the solve: when the table still holds the whole proof, one node per record (400 to 560 nodes on three drawn positions of 20 free squares, after solves of 6 to 55 million); when the proof was partly evicted, as on the cluster, the lost parts are searched again. (Until 25 December the table's move was read back in the wrong image of the board and most hints were lost: a policy then cost up to a fifth of a solve. The policies written before are right, since every move is checked.) So the tasks write their policy without it (<code>track_max = 0</code>), and the mistakes are looked for afterwards, only in the tasks the program plays through (<code>sixsix_solve.sh track</code>, about 50 tasks, below). Nothing of the task is solved again: <code>--track-from</code> walks the policy already written, takes its moves as they are, and searches only the tests, with a table of 16 GB. Each position found is written at once to <code>tracked_i.bin.part</code>, so a run stopped at any time goes on from there: the positions of the file are read back with their promise (a higher promise than the walk's is a mistake already found), and only the missing ones are tested. On a small game the file is the same byte for byte as the one written by solving everything again, also after four brutal stops. Above 22 free squares a mistake is not followed: the side keeps the value it had, and a game that left the draw there may still end in a draw.</p>
+<p><strong>Following the opponent's mistakes.</strong> In a drawn task, the side holding the draw plays for the draw all along: after a mistake of the opponent (a reply after which it can win) its stored moves still hold the draw, but nothing makes them win. To punish, after each opponent reply, one null-window test (<code>at_least(c, t + 1)</code> in <code>walk</code>) asks whether S now wins; if so, S plays for the win from there (<code>nt = t + 1</code>, the blue reply in the diagram). In a won task it costs nothing (<code>t &lt; 1</code> is false: there is nothing above a win). In a drawn one it is dear: locally, on drawn positions of 20 and 22 free squares, the policy then costs three to six solves of the position (the replies off the proof have never been searched; a quarter to a half of them turn out to be mistakes). Without it, the policy costs far less than the solve: when the table still holds the whole proof, one node per record (400 to 560 nodes on three drawn positions of 20 free squares, after solves of 6 to 55 million); when the proof was partly evicted, as on the cluster, the lost parts are searched again. (Until 25 December the table's move was read back in the wrong image of the board and most hints were lost: a policy then cost up to a fifth of a solve. The policies written before are right, since every move is checked.) So the tasks write their policy without it (<code>track_max = 0</code>), and the mistakes are looked for afterwards, only in the tasks the program plays through, each for the side it plays there (<code>sixsix_solve.sh track</code>, about 50 tasks, below). Nothing of the task is solved again: <code>--track-from</code> walks the policy already written, takes its moves as they are, and searches only the tests, with a table of 16 GB. Each position found is written at once to <code>tracked_i_black.bin.part</code> (or <code>_white</code>), so a run stopped at any time goes on from there: the positions of the file are read back with their promise (a higher promise than the walk's is a mistake already found), and only the missing ones are tested. There is no limit on the free squares: every mistake is followed, the first one possible being White's reply at 24 free squares in a task where the program plays Black, Black's own move at 25 in one where it plays White. Measured on six drawn positions of 20 free squares, the tests then cost about one solve for Black's side and two for White's, and the policy grows by 3 to 9 %. <code>test/sixsix_table_check.sh</code> does it all on two small games: runs stopped on the way and taken up again, then every position of the final table compared with the exact value (<code>--check-table FILE LEAVES --exact</code>): none is worth more than its promise, so no mistake is missed; without <code>track</code>, 10 positions of Black's and 2,206 of White's are, in the drawn game.</p>
 <p><strong>Building the optimal strategy, case by case.</strong> At the top, two plies come from the tasks' values alone (<code>sixsix_solve --top</code>); below, the tasks' policies.</p>
 </div>
 <div class="diagram wide" id="d-strategy"></div>
@@ -830,29 +830,31 @@ void write(const Yolah& y, Move m, int t) {
 <li><strong>If the start is a draw.</strong> <em>Black's strategy</em> (left): a first move all of whose White replies are solved with a value of at least a draw for Black (none won by White); then, in each reply's task, Black's policy (Black's drawing policy in a drawn task, its winning policy in a task White's mistake made won). Among such first moves, the one that leaves White the most losing replies. <em>White's strategy</em> (right): for each of the 36 first moves, one reply whose task is a draw or a win for White (the one that leaves Black the fewest moves; the share of Black's mistakes there would need the values three plies deep, which no task computes), then White's policy in that task. Both strategies exist, so the program plays either colour, and never stands worse than a draw.</li>
 <li><strong>If Black wins.</strong> <em>Black's strategy</em>: a first move all of whose replies are won for Black, and Black's winning policy in each reply's task. <em>White has no strategy</em>: every line loses against perfect play. A program playing White can only make the win hard and punish a mistake: it answers each first move with a reply that leaves Black the least (a draw where one exists, after the first moves that do not win), follows White's policy wherever a task holds one (drawn tasks hold both sides', tasks won by White hold White's), and elsewhere plays the dev minimax until the solver can take over (§2.9).</li>
 </ul>
-<p>The tasks the program plays through, either way: the 31 to 35 replies to Black's first move, and White's reply to each of the 36 first moves (18 classes): about 50. <code>--top</code> lists them ("tasks played"), and <code>track</code> looks for the mistakes in them. The other tasks give the values that choose the first move.</p>
+<p>The tasks the program plays through, either way: the 31 to 35 replies to Black's first move, and White's reply to each of the 36 first moves (18 classes): about 50. <code>--top</code> lists them for each side ("tasks Black plays", "tasks White plays"), and <code>track</code> looks for the mistakes of the other side in them; a task on both lists is walked once for each. <code>--table</code> reads <code>policy_i.bin</code> and both <code>tracked_i_black.bin</code> and <code>tracked_i_white.bin</code>, and keeps the larger promise of a position: after a mistake, the win. The other tasks give the values that choose the first move.</p>
 </div>
 <script type="text/x-code" data-lang="cpp" data-title="test/sixsix_solve_main.cpp · --top: the two plies above the tasks (shortened: the printing)">
 // val[t]: task t's value for Black, read from DIR/task_*.txt
 std::vector<int> value(tree.black.size(), 2), mistakes(tree.black.size(), 0);
 std::vector<bool> known(tree.black.size(), true);   // every reply's task solved
-std::set<int> played;                               // the tasks the program's policies go through
+std::set<int> played[2];                            // the tasks Black's, White's policy goes through
 for (size_t b = 0; b < tree.black.size(); b++) {
     for (int t : tree.task[b]) {                    // b's value for Black: White's best reply,
         if (!val.count(t)) { known[b] = false; continue; }
         value[b] = std::min(value[b], val[t]);      //   the one worst for Black
     }
     // White's reply: an optimal one (val[t] == value[b]), the one leaving Black the fewest moves
-    int reply = -1, fewest = 1 << 30;
+    //   (then the first task: the same one after two symmetric first moves)
+    int reply = -1;
+    std::pair<int, int> fewest{1 << 30, 0};
     for (size_t r = 0; r < tree.task[b].size(); r++) {
         const int t = tree.task[b][r];
         if (!val.count(t)) continue;
         if (val[t] > value[b]) { mistakes[b]++; continue; }   // gives Black more: a White mistake
         const int n = tree.tasks[t].moves().size();
-        if (n < fewest) { fewest = n; reply = int(r); }
+        if (std::pair{n, t} < fewest) { fewest = {n, t}; reply = int(r); }
     }
     if (reply >= 0 && value[b] <= 0)                // a draw or a White win: White's policy goes on there
-        played.insert(tree.task[b][reply]);
+        played[WHITE].insert(tree.task[b][reply]);
 }
 // Black's first move: among the known ones, the best value, then the largest share of White's
 // mistakes, then the most mistakes
@@ -861,8 +863,8 @@ auto score = [&](size_t x) { return std::tuple{value[x], double(mistakes[x]) / t
 for (size_t b = 0; b < tree.black.size(); b++)
     if (known[b] && (best < 0 || score(b) > score(best))) best = int(b);
 if (best >= 0 && value[best] >= 0)                  // Black's policy goes on in every reply's task
-    played.insert(tree.task[best].begin(), tree.task[best].end());
-// printed: "tasks played: …", the list whose policies sixsix_solve.sh track walks again
+    played[BLACK].insert(tree.task[best].begin(), tree.task[best].end());
+// printed: "tasks Black plays: …", "tasks White plays: …", the lists whose policies sixsix_solve.sh track walks again
 </script>
 
 <div class="col">
@@ -1615,7 +1617,7 @@ const vtxt = v => v === "?" ? "?" : v > 0 ? "+1" : v < 0 ? "−1" : "0";
   // White to move: every reply
   s += node(300, 104, "W", null);
   s += T(430, 100, "White to move: EVERY reply walked", "dg-lbl");
-  s += T(430, 116, "after each one (--track, ≤ 22 free): at_least(c, t + 1)?", "dg-s");
+  s += T(430, 116, "after each one (stage track): at_least(c, t + 1)?", "dg-s");
   const kids = [[66, "B", 0, "", ["holds the draw:", "walk on"]], [198, "B", 1, "acc", ["a mistake: Black", "now wins, t = 1"]],
                 [330, "B", 0, "", ["holds the draw:", "walk on"]]];
   kids.forEach(([x, sd, t, c, lab]) => {

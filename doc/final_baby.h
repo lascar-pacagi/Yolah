@@ -259,16 +259,16 @@ Combined combine(const Tree& t, const std::vector<int>& values);
 //     les coups gardés dans cette branche sont des coups gagnants.
 // Quand S vise déjà le gain, il n'y a rien à suivre : il ne peut pas avoir mieux.
 //
-// Pourquoi une limite ? La question peut coûter cher. Pour prouver le nul, la
+// Pourquoi pouvoir s'en passer ? La question peut coûter cher. Pour prouver le nul, la
 // résolution a seulement montré que S tient au moins le nul après chaque réponse ;
 // elle n'a pas cherché s'il pouvait gagner. La table ne connaît donc pas la
 // réponse : il faut une nouvelle recherche, d'autant plus longue qu'il reste de
 // cases libres (environ ×3,6 par case). On ne pose donc la question que s'il
-// reste au plus track_max cases libres (22 sur le cluster, pour les tâches que le
-// programme jouera ; 0 : jamais). Au-dessus, S continue de viser le nul, même si
-// l'adversaire vient de se tromper. Ce qu'on perd alors : peut-être un gain,
-// jamais le nul ; et si le gain existe encore quand on passe sous la limite, la
-// question posée après la réponse suivante le retrouve.
+// reste au plus track_max cases libres. Sur le cluster, track_max vaut 0 (jamais)
+// quand la tâche est résolue ; puis un second passage suit toutes les erreurs,
+// sans limite, mais seulement dans les tâches que le programme jouera, et pour
+// le camp qu'il y joue. Sans suivi, S continue de viser le nul, même si
+// l'adversaire vient de se tromper : on y perd peut-être un gain, jamais le nul.
 //
 // Le fichier : un enregistrement de 28 octets par position de S (les bitboards
 // des Noirs, des Blancs et des trous, 3 × 8 octets ; le camp au trait ; les

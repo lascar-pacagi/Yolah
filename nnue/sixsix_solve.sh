@@ -16,9 +16,10 @@
 #     bash nnue/sixsix_solve.sh restrategy # older strategies converted; the solved tasks with no policy, solved again for it
 #     bash nnue/sixsix_solve.sh table      # a job: the strategy in one file for the application, baby_yolah.bin, checked (table.log);
 #                                          # missing tasks are allowed: the first moves do without them
-#     bash nnue/sixsix_solve.sh track [I,J…] # the strategy that punishes, for the tasks the program plays
-#                                          # (sixsix_solve --top): the opponent's mistakes found, and a
-#                                          # drawn line won after one; run again, the stopped tasks go on
+#     bash nnue/sixsix_solve.sh track [12B,7W…] # the strategy that punishes, for the tasks the program plays
+#                                          # (sixsix_solve --top), each for the side it plays there (12B: Black's
+#                                          # in task 12): every mistake of the opponent found, and a drawn
+#                                          # line won after one; run again, the stopped tasks go on
 #
 # Estimate (local measures, 2026-12-03, one thread): median nodes 6 M at 20 free squares,
 # about 230 M at 22 (36 M to 733 M), ×6 per free square → about 10^10 nodes per task at 26,
@@ -29,7 +30,7 @@
 # OUT_DIR/results/policy_<i>.bin (test/sixsix_solve_main.cpp, Policy): the moves of the side
 # that gets the value (the winner, both sides for a draw) down to 16 free squares. After a
 # mistake of the opponent in a drawn line, it plays on for the draw; the stage track finds
-# these mistakes and plays for the win (tracked_<i>.bin).
+# these mistakes and plays for the win (tracked_<i>_black.bin, tracked_<i>_white.bin).
 # The first two plies come from the values alone (sixsix_solve --top). The tasks started
 # before 2026-12-08 wrote an older strategy_<i>.bin or none: restrategy
 # solves them again for their policy.
@@ -148,16 +149,17 @@ if [[ "${STAGE}" == "table" ]]; then
 fi
 
 if [[ "${STAGE}" == "track" ]]; then
-    # The policy that punishes: on the tasks the program plays through (sixsix_solve --top: the
-    # replies to Black's first move, White's reply to each first move), or the list given,
-    # policy_<i>.bin is walked again and each reply of the opponent at 22 free squares and fewer
+    # The policy that punishes: on the tasks the program plays through (sixsix_solve --top: for Black the
+    # replies to its first move, for White its reply to each first move), or the list given,
+    # policy_<i>.bin is walked again for that side and each reply of the opponent
     # tested: a mistake in a drawn line is then played for the win (sixsix_solve --track-from).
-    # The result goes to tracked_<i>.bin, policy_<i>.bin is kept; the stage table takes the
-    # tracked ones first. Everything found is written at once to tracked_<i>.bin.part: a task
+    # The result goes to tracked_<i>_black.bin or _white.bin, policy_<i>.bin is kept; the stage table
+    # takes both. Everything found is written at once to the same name + .part: a task
     # stopped (time limit, node failure) goes on from there when this stage is run again.
+    # One array: index i for Black's side of task i, NB_TASKS + i for White's.
     # Without a list, the 304 values are needed: one more can change the tasks played.
     list="${2:-}"
-    if [[ -n "${list}" && ! "${list}" =~ ^[0-9]+(,[0-9]+)*$ ]]; then echo "track: a list of task numbers, I,J,K"; exit 1; fi
+    if [[ -n "${list}" && ! "${list}" =~ ^[0-9]+[BW](,[0-9]+[BW])*$ ]]; then echo "track: a list of task numbers, each with its side: 12B,7W"; exit 1; fi
     login_solver
     if [[ -z "${list}" ]]; then
         missing=()
@@ -169,16 +171,18 @@ if [[ "${STAGE}" == "track" ]]; then
             exit 1
         fi
         top=$(run bash -c "${BUILD_DIR}/sixsix_solve --top /work/results")
-        tail -2 <<< "${top}"
-        list=$(grep '^tasks played:' <<< "${top}" | cut -d: -f2 | xargs | tr ' ' ',')
+        tail -3 <<< "${top}"
+        list="$(sed -n 's/^tasks Black plays://p' <<< "${top}" | sed -E 's/([0-9]+)/\1B/g') $(sed -n 's/^tasks White plays://p' <<< "${top}" | sed -E 's/([0-9]+)/\1W/g')"
     fi
     queued=$(queued_tasks sixsix_track)
     todo=(); waiting=(); finished=0
-    for i in ${list//,/ }; do
-        if [[ -s "${OUT_DIR}/results/tracked_${i}.bin" ]]; then finished=$((finished + 1))
-        elif grep -qx "${i}" <<< "${queued}"; then continue
-        elif [[ -s "${OUT_DIR}/results/policy_${i}.bin" ]]; then todo+=("${i}")
-        else waiting+=("${i}"); fi
+    for t in ${list//,/ }; do
+        i=${t%?}; side=black; k=${i}
+        if [[ "${t}" == *W ]]; then side=white; k=$((NB_TASKS + i)); fi
+        if [[ -s "${OUT_DIR}/results/tracked_${i}_${side}.bin" ]]; then finished=$((finished + 1))
+        elif grep -qx "${k}" <<< "${queued}"; then continue
+        elif [[ -s "${OUT_DIR}/results/policy_${i}.bin" ]]; then todo+=("${k}")
+        else waiting+=("${t}"); fi
     done
     echo "${finished} done, ${#todo[@]} to submit, ${#waiting[@]} without their policy yet: ${waiting[*]}"
     [[ ${#todo[@]} -gt 0 ]] || exit 0
@@ -232,8 +236,8 @@ print(f'all these tasks: {sum(nodes):.4g} nodes, {sum(s)/3600:.0f} h of one core
     track_q=$(squeue -u "${USER}" -n sixsix_track -h -r 2>/dev/null | wc -l || true)
     echo "policies that punish: ${track_d} done, ${track_q} queued or running"
     for f in "${OUT_DIR}"/logs/run_*.out; do   # the running ones: their latest line (every 30 min)
-        i=$(grep -o "tracked_[0-9]*: started" "${f}" 2>/dev/null | head -1 | grep -o "[0-9]*" || true)
-        [[ -n "${i}" && -s "${OUT_DIR}/results/tracked_${i}.bin.part" ]] && echo "    task ${i}: $(grep '^progress:' "${f}" | tail -1)"
+        t=$(grep -o "tracked_[0-9]*_[a-z]*: started" "${f}" 2>/dev/null | head -1 | cut -d: -f1 || true)
+        [[ -n "${t}" && -s "${OUT_DIR}/results/${t}.bin.part" ]] && echo "    ${t}: $(grep '^progress:' "${f}" | tail -1)"
     done || true
     grep -l "VALUE MISMATCH" "${OUT_DIR}"/logs/run_*.out 2>/dev/null | sed 's/^/    VALUE MISMATCH in /' || true
     last=$(ls -t "${OUT_DIR}"/logs/run_*.out 2>/dev/null | head -1 || true)
@@ -263,9 +267,11 @@ build_alphazero_learn sixsix_solve
 run bash -c "${BUILD_DIR}/sixsix_solve --list | head -1"
 echo "[$(date '+%F %T')] task ${i}: node $(hostname), tt 2^${TT_BITS}"
 if [[ "${REDO:-0}" == "2" ]]; then   # the policy that punishes (stage track)
-    echo "tracked_${i}: started"
-    run bash -c "${BUILD_DIR}/sixsix_solve --track-from /work/results/policy_${i}.bin --out /work/results/tracked_${i}.bin --tt ${TT_BITS}"
-    echo "[$(date '+%F %T')] task ${i}: done"
+    side=black
+    if (( i >= NB_TASKS )); then side=white; i=$((i - NB_TASKS)); fi
+    echo "tracked_${i}_${side}: started"
+    run bash -c "${BUILD_DIR}/sixsix_solve --track-from /work/results/policy_${i}.bin --side ${side} --out /work/results/tracked_${i}_${side}.bin --tt ${TT_BITS}"
+    echo "[$(date '+%F %T')] task ${i}, ${side}: done"
     exit 0
 fi
 if [[ "${REDO:-0}" == "1" ]]; then   # solved again for the policy: the value must not change

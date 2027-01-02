@@ -20,8 +20,8 @@
     python3 cluster/plan.py draft    hands from simulated drafts on which two value models disagree (draft_hands.tsv)
     python3 cluster/plan.py conv     the 24 pairs of hands of phase draft, 1000 to 100 000 iterations a move
     python3 cluster/plan.py decks3   the first 40 000 games of decks2 again: the rules of today, 100 000 iterations a move
-    python3 cluster/plan.py pilot3   8 drafts of each scenario of phase drafts, to know what they cost
-    python3 cluster/plan.py drafts   (after decks3) the drafts, under six sets of rules
+    python3 cluster/plan.py pilot3   8 drafts of each kind of phase drafts, to know what they cost
+    python3 cluster/plan.py drafts   (after decks3) the drafts: first cards dealt at random, or every card chosen
     python3 cluster/plan.py m        duels with the MCTS: every pair of cards, one card each, visible and hidden hands
 
 All use the network of dev, the cards searched in the whole tree (card plies = depth),
@@ -651,31 +651,28 @@ def phase_decks3():
                      for k in range(DECKS3_TASKS)])
 
 
-# Drafts on simulated games only (draft.inc), then 16 real games between the two hands: what is bought, and
-# what wins. Three formats, each with every card for sale or with 20 to 80 removed at random. To choose a
-# card, eight times the games × iterations of the default settings.
-SCENARIOS = {
-    "normal": "--credit 30 --cards 5", "normal_out": "--credit 30 --cards 5 --out 20-80",
-    "large": "--credit 50 --cards 8", "large_out": "--credit 50 --cards 8 --out 20-80",
-    "varied": "--credit 15-60 --cards 3-8", "varied_out": "--credit 15-60 --cards 3-8 --out 20-80",
-}
-DRAFTS_TASKS, DRAFTS_N, DRAFTS_SEED = 16, 16, 400     # 16 × 16 = 256 drafts a scenario
+# Drafts on simulated games only (draft.inc), 30 points and 5 cards at most, then 16 real games between the
+# two hands. In three drafts out of four the first card of each player is dealt at random: the hand built
+# around a card at the right price scores 50 %. In the others every card is chosen. To choose a card, twenty
+# times the games × iterations of the default settings. name: (rules, tasks).
+DRAFTS = {"dealt": ("--credit 30 --cards 5 --random-first 1", 72), "free": ("--credit 30 --cards 5", 24)}
+DRAFTS_N, DRAFTS_SEED = 16, 400     # drafts a task: 1152 dealt (each card about 20 times), 384 free
 
 
 def drafts(rules, prices, n, first, seed):
-    return (f"draft {rules} --prices @HERE/{prices} --draft-games 4800 --it 200 --levels 4 --rounds 8 --ai mctsgemini2,it={LONG_IT}"
+    return (f"draft {rules} --prices @HERE/{prices} --draft-games 9600 --it 200 --levels 5 --rounds 8 --ai mctsgemini2,it={LONG_IT}"
             f" --n {n} --first {first} --seed {seed} --mcts-mem 512 --split-tie 1")
 
 
 def phase_pilot3():
-    write("pilot3", [(name, drafts(rules, "draft_prices.tsv", 8, k * 8, DRAFTS_SEED + 1)) for k, (name, rules) in enumerate(SCENARIOS.items())])
+    write("pilot3", [(name, drafts(rules, "draft_prices.tsv", 8, 0, DRAFTS_SEED + 1 + k)) for k, (name, (rules, _)) in enumerate(DRAFTS.items())])
 
 
 def phase_drafts():
     if not os.path.exists(os.path.join(HERE, "draft_prices3.tsv")):
         sys.exit("drafts: the prices first, python3 cluster/strength.py decks3 --prices cluster/draft_prices3.tsv")
-    write("drafts", [(f"{name}_{t}", drafts(rules, "draft_prices3.tsv", DRAFTS_N, (k * DRAFTS_TASKS + t) * DRAFTS_N, DRAFTS_SEED))
-                     for k, (name, rules) in enumerate(SCENARIOS.items()) for t in range(DRAFTS_TASKS)])
+    write("drafts", [(name, drafts(rules, "draft_prices3.tsv", DRAFTS_N, t * DRAFTS_N, DRAFTS_SEED + 10 * k))
+                     for k, (name, (rules, tasks)) in enumerate(DRAFTS.items()) for t in range(tasks)])
 
 
 if __name__ == "__main__":
