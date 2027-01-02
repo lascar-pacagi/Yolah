@@ -66,6 +66,13 @@ YOLAH_TF_ARCH = transformer (default) | resnet_ft (the ResNet 256x30 with this
 from-to policy head, to separate the head from attention) | resnet (the
 ResNet unchanged, trained with this recipe: the fair baseline). resnet_ft_cont = resnet_ft
 + the opponent's last move in the policy head (a 5th input plane, YOLAH_TF_HEAD_BLOCKS residual blocks, see ResNetFromToCont).
+YOLAH_TF_AUX = 1 (resnet_ft only): two more heads DURING the training, dropped by eval and
+export, so the network played is the same: for each square, who will leave it before the end
+(the side to move, the opponent, nobody), and the distribution of the difference of the points
+still to come, which is the sum of that map (KataGo's heads, alphazero_aux.py). Every move
+leaves a hole and scores a point: the targets are read from the moves of the rest of the game,
+in the cache (an NNUE cache), nothing to prepare. The log gives own_ce, own_acc (the squares
+that are not holes yet) and margin_ce.
 YOLAH_TF_CHANNELS / _BLOCKS (256 / 30): the ResNets' size; YOLAH_TF_TRAIN_POS: cap on the training rows.
 
 Usage (inside the AlphaZero image; see transformer_value_policy.sh):
@@ -97,6 +104,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.append(HERE)
 sys.path.append(os.path.join(HERE, "../server"))
 import cnn_resnet_value_policy_chunked as R          # noqa: E402  (loader, encoder, ResNet)
+import alphazero_aux as A                            # noqa: E402  (the auxiliary heads and their losses)
 
 torch.set_float32_matmul_precision('high')
 
@@ -122,6 +130,10 @@ SOFTCAP    = float(os.environ.get("YOLAH_TF_SOFTCAP", "30"))   # from-to logits:
 ZLOSS      = float(os.environ.get("YOLAH_TF_ZLOSS", "1e-4"))   # × logsumexp(logits)², averaged
 SPIKE      = float(os.environ.get("YOLAH_TF_SPIKE", "5"))      # skip a batch above this × the running loss (0: never)
 NORM       = os.environ.get("YOLAH_TF_NORM", "bn")             # resnet_ft: bn | gn | ln (see set_norm)
+# The auxiliary heads, and the weights of their losses: who leaves each square, then the margin's
+# distribution and its cumulative one (KataGo's values, as in alphazero_learn.py).
+AUX         = os.environ.get("YOLAH_TF_AUX", "0") == "1"
+AUX_WEIGHTS = tuple(float(w) for w in os.environ.get("YOLAH_TF_AUX_WEIGHTS", "1.5/0.02/0.02").split("/"))
 # Against memorising the games (2026-11-20: transformer val value mse 0.31 vs 0.11 in training, the
 # ResNets 0.23 / 0.22): "auto" = on for the transformer, off for the ResNets (their runs unchanged).
 def _auto(name, on, off):
@@ -272,6 +284,18 @@ class ResNetFromTo(R.Net):
         return self.softcap * torch.tanh(s / self.softcap) if self.softcap > 0 else s
 
 
+class ResNetFromToAux(ResNetFromTo):
+    """resnet_ft with the two auxiliary heads, for the training only: load_net gives the plain resnet_ft."""
+    def __init__(self, **kw):
+        super().__init__(**kw)
+        self.config["aux"] = True
+        A.add_aux_heads(self, kw["channels"])
+
+    def forward(self, x):
+        h = self.trunk(x)
+        return *self.heads(h), *A.aux_outputs(self, h)
+
+
 class ResNetFromToCont(ResNetFromTo):
     """
     resnet_ft + the opponent's last move, in the POLICY HEAD only (2026-11-27, the
@@ -379,7 +403,8 @@ def make_net(cfg=None):
     arch = cfg.pop("arch", "transformer")
     if arch == "transformer":
         return TransformerNet(**{"dim": DIM, "heads": HEADS, "layers": LAYERS, **cfg})
-    classes = {"resnet_ft": ResNetFromTo, "resnet_ft_cont": ResNetFromToCont, "resnet": ResNetPlain}
+    classes = {"resnet_ft": ResNetFromToAux if cfg.pop("aux", False) else ResNetFromTo,
+               "resnet_ft_cont": ResNetFromToCont, "resnet": ResNetPlain}
     if arch in classes:                                   # a checkpoint's config wins over the environment
         base = {"channels": RES_CHANNELS, "nb_blocks": RES_BLOCKS}
         if arch == "resnet_ft_cont":
@@ -391,13 +416,14 @@ def make_net(cfg=None):
 
 
 def load_net(path):
+    """The network of a checkpoint, as it plays: without its auxiliary heads."""
     ck = torch.load(path, map_location="cpu")
     sd = ck["model"] if "model" in ck else ck
     cfg = ck.get("config") if "model" in ck else None
     if cfg and cfg.get("arch") in ("resnet_ft", "resnet_ft_cont"):
-        cfg = {"softcap": 0.0, "norm": "bn", **cfg}        # trained before these options existed
+        cfg = {"softcap": 0.0, "norm": "bn", **cfg, "aux": False}   # trained before these options existed
     net = make_net(cfg)
-    net.load_state_dict({(k[7:] if k.startswith("module.") else k): v for k, v in sd.items()})
+    net.load_state_dict({(k[7:] if k.startswith("module.") else k): v for k, v in A.base_state_dict(sd).items()})
     return net
 
 
@@ -436,15 +462,49 @@ class _PlanesOfNNUE:
         return out
 
 
+class _PlanesAndLeavers(_PlanesOfNNUE):
+    """The 4 planes, and a 5th one that is the target of the auxiliary heads, not an input:
+    for each cell, A.OWN_* (who will leave it before the end of the game, or a hole already).
+    Each square is left once at most in a game: a table (game, cell) of the row where it is
+    left, and by whom, answers for all the rows of the game."""
+    REST = 200                                             # rows read after the slice: more than a game holds
+
+    def __init__(self, inputs, policies):
+        super().__init__(inputs)
+        self.moves, self.shape = policies, (inputs.shape[0], 5, 8, 8)
+
+    def __getitem__(self, sl):
+        out = super().__getitem__(sl)
+        lo, hi, _ = sl.indices(self.shape[0])
+        end = min(self.shape[0], hi + self.REST)
+        move = np.asarray(self.moves[lo:end]).astype(np.int64)
+        turn = np.concatenate([out[:, 3, 0, 0], self.inputs[hi:end, 192]])
+        last = move == -1                                  # the last position of a game
+        game = np.cumsum(last) - last
+        rows = np.nonzero(move > 0)[0]                     # neither a pass (0) nor an end
+        cell = 63 - (move[rows] >> 6)                      # the square left
+        left_at, left_by = np.full((game[-1] + 1, 64), -1, np.int32), np.zeros((game[-1] + 1, 64), np.uint8)
+        left_at[game[rows], cell], left_by[game[rows], cell] = rows, turn[rows]
+        for a in range(0, hi - lo, 65536):                 # by blocks: a whole chunk would take gigabytes
+            r = np.arange(a, min(a + 65536, hi - lo))
+            g = game[r]
+            who = np.where(left_by[g] == turn[r, None], A.OWN_MINE, A.OWN_OPP)
+            hole = np.where(out[r, 2].reshape(-1, 64) > 0, A.OWN_PAST, A.OWN_NONE)
+            out[r, 4] = np.where(left_at[g] >= r[:, None], who, hole).reshape(-1, 8, 8)
+        return out
+
+
 class CacheLoader(R.ChunkedShuffleLoader):
     """The ResNet loader, which also reads an NNUE cache (preprocess_nnue.py)
     once policies.i16 has been added to it by policies_from_nnue_cache.py."""
+    leavers = False                                        # True: the targets of the auxiliary heads as a 5th plane
+
     def _open(self):
         with open(os.path.join(self.cache_dir, "meta.json")) as f:
             meta = json.load(f)
         if "positions" in meta:
-            if LAST_MOVE:
-                raise ValueError("resnet_ft_cont needs an NNUE cache (the last move from policies.i16)")
+            if LAST_MOVE or self.leavers:
+                raise ValueError("resnet_ft_cont and the auxiliary heads need an NNUE cache (the moves from policies.i16)")
             return super()._open()
         n = int(meta["n_positions"])
         pol = os.path.join(self.cache_dir, "policies.i16")
@@ -454,7 +514,8 @@ class CacheLoader(R.ChunkedShuffleLoader):
                            shape=tuple(meta["inputs"]["shape"]))
         self.values = np.memmap(os.path.join(self.cache_dir, meta["values"]["path"]), dtype=np.int8, mode='r', shape=(n,))
         self.policies = np.memmap(pol, dtype=np.int16, mode='r', shape=(n,))
-        self.positions = _PlanesOfNNUE(inputs, self.policies if LAST_MOVE else None)
+        self.positions = (_PlanesAndLeavers(inputs, self.policies) if self.leavers
+                          else _PlanesOfNNUE(inputs, self.policies if LAST_MOVE else None))
 
 
 class ResumableLoader(CacheLoader):
@@ -482,6 +543,7 @@ class ResumableLoader(CacheLoader):
 class Meter:
     def __init__(self):
         self.n = self.v = self.p = self.sign = self.pc = self.pt = 0.0
+        self.own = self.own_acc = self.margin = 0.0        # the auxiliary heads
 
     def add(self, v_pred, p_logits, v_t, p_t, v_loss, p_loss):
         bs = len(v_t)
@@ -493,16 +555,27 @@ class Meter:
         self.pc += ((p_logits.argmax(1) == p_t) & mask).sum().item()
         self.pt += mask.sum().item()
 
+    def add_aux(self, bs, l_own, l_margin, acc):
+        self.own += l_own.item() * bs
+        self.margin += l_margin.item() * bs
+        self.own_acc += acc * bs
+
     def text(self):
         n = max(self.n, 1)
+        aux = f" | own_ce: {self.own / n:.4f} own_acc: {self.own_acc / n:.4f} margin_ce: {self.margin / n:.4f}" if self.own else ""
         return (f"value_mse: {self.v / n:.4f} value_sign_acc: {self.sign / n:.4f} "
-                f"policy_ce: {self.p / n:.4f} policy_acc: {self.pc / max(self.pt, 1):.4f}")
+                f"policy_ce: {self.p / n:.4f} policy_acc: {self.pc / max(self.pt, 1):.4f}{aux}")
 
 
 def losses(v_pred, p_logits, v_t, p_t):
     v_loss = F.mse_loss(v_pred.float(), v_t)
     p_loss = F.cross_entropy(p_logits.float(), p_t, ignore_index=R.POLICY_IGNORE_INDEX)
     return v_loss, p_loss
+
+
+def split_leavers(X):
+    """The input planes, and the 5th one as the targets of A.aux_losses, (B, 64)."""
+    return X[:, :4], X[:, 4].flatten(1).long()
 
 
 def z_loss(p_logits, p_t):
@@ -560,14 +633,19 @@ def evaluate(model, loader, device, amp_dtype, max_batches=None):
             if max_batches is not None and i >= max_batches:
                 break
             X, v_t, p_t = X.to(device, non_blocking=True), v_t.to(device), p_t.to(device)
+            if loader.leavers:
+                X, own = split_leavers(X)
             with torch.autocast('cuda', dtype=amp_dtype):
-                v_pred, p_logits = model(X)
+                v_pred, p_logits, *aux = model(X)
             v_loss, p_loss = losses(v_pred, p_logits, v_t, p_t)
             if not torch.isfinite(v_loss + p_loss):
-                v_pred, p_logits = net(X)
+                v_pred, p_logits, *aux = net(X)
                 v_loss, p_loss = losses(v_pred, p_logits, v_t, p_t)
                 redone += 1
             m.add(v_pred.float(), p_logits, v_t, p_t, v_loss, p_loss)
+            if loader.leavers:
+                l_own, l_margin, _, acc = A.aux_losses(*aux, own)
+                m.add_aux(len(v_t), l_own, l_margin, acc)
     if redone:
         print(f"validation: {redone} batches overflowed on {device}, computed again in fp32", flush=True)
     model.train()
@@ -601,6 +679,7 @@ def train_worker(rank, world, args):
     val_start = n_train                                   # the validation set never moves
     if TRAIN_POS:
         n_train = min(n_train, max(1, TRAIN_POS // CHUNK) * CHUNK)
+    CacheLoader.leavers = AUX
     train_loader = ResumableLoader(args.cache, 0, n_train, BATCH, rank, world, chunk_size=CHUNK, shuffle=True)
     val_loader   = CacheLoader(args.cache, val_start, n_total, BATCH, rank, world, chunk_size=CHUNK, shuffle=False)
     per_epoch = len(train_loader)
@@ -609,7 +688,10 @@ def train_worker(rank, world, args):
         print(f"regularisation: augment {AUGMENT} (8 symmetries), dropout {DROPOUT}, drop path {DROP_PATH}, "
               f"weight decay {WEIGHT_DECAY}", flush=True)
 
-    net = make_net().to(device).to(memory_format=torch.channels_last)
+    if AUX and ARCH != "resnet_ft":
+        raise ValueError("YOLAH_TF_AUX: resnet_ft only")
+    net = make_net({"arch": ARCH, "aux": AUX}) if AUX else make_net()
+    net = net.to(device).to(memory_format=torch.channels_last)
     decay    = [p for n, p in net.named_parameters() if p.dim() >= 2 and n != "pos" and not n.endswith(".bias")]
     no_decay = [p for n, p in net.named_parameters() if not (p.dim() >= 2 and n != "pos" and not n.endswith(".bias"))]
     opt = torch.optim.AdamW([{"params": decay, "weight_decay": WEIGHT_DECAY},
@@ -701,13 +783,18 @@ def train_worker(rank, world, args):
             X, v_t, p_t = X.to(device, non_blocking=True), v_t.to(device, non_blocking=True), p_t.to(device, non_blocking=True)
             if AUGMENT:
                 X, p_t = augment(X, p_t)
+            if AUX:
+                X, own = split_leavers(X)
             X = X.contiguous(memory_format=torch.channels_last)
             for g in opt.param_groups:
                 g["lr"] = lr_at(step)
             with torch.autocast('cuda', dtype=amp_dtype):
-                v_pred, p_logits = model(X)
+                v_pred, p_logits, *aux = model(X)
             v_loss, p_loss = losses(v_pred, p_logits, v_t, p_t)
             loss = v_loss + p_loss + (ZLOSS * z_loss(p_logits, p_t) if ZLOSS > 0 else 0)
+            if AUX:
+                l_own, l_margin, l_cdf, own_acc = A.aux_losses(*aux, own)
+                loss = loss + AUX_WEIGHTS[0] * l_own + AUX_WEIGHTS[1] * l_margin + AUX_WEIGHTS[2] * l_cdf
             # The spike guard. In training mode the BatchNorm normalises a position with the others of
             # its batch, and a deep trunk can amplify this until the whole batch collapses (loss ~8.7
             # instead of 1.3). Such a batch is LEARNT, its gradient clipped like any other: it is what
@@ -753,6 +840,8 @@ def train_worker(rank, world, args):
             step += 1
             if step % 200 == 0:
                 meter.add(v_pred.detach().float(), p_logits.detach(), v_t, p_t, v_loss.detach(), p_loss.detach())
+                if AUX:
+                    meter.add_aux(len(v_t), l_own.detach(), l_margin.detach(), own_acc)
                 if buffers_finite(net):
                     snapshot_buffers()
                 elif bn_good is not None:
@@ -775,15 +864,17 @@ def train_worker(rank, world, args):
                 break
         # end of epoch: validation on the whole 5 % (every rank its share), checkpoint
         m = evaluate(model, val_loader, device, amp_dtype)
-        t = torch.tensor([m.n, m.v, m.p, m.sign, m.pc, m.pt], device=device, dtype=torch.float64)
+        t = torch.tensor(list(vars(m).values()), device=device, dtype=torch.float64)
         dist.all_reduce(t)
-        m.n, m.v, m.p, m.sign, m.pc, m.pt = t.tolist()
+        for name, total_ in zip(vars(m), t.tolist()):
+            setattr(m, name, total_)
         if rank == 0 and m.n > 0:
             print(f"epoch {step / per_epoch:.2f} val {m.text()}", flush=True)
             with open(os.path.join(args.out, "val.jsonl"), "a") as f:
                 f.write(json.dumps({"epoch": step / per_epoch, "step": step, "value_mse": m.v / m.n,
                                     "policy_ce": m.p / m.n, "policy_acc": m.pc / m.pt,
-                                    "value_sign_acc": m.sign / m.n}) + "\n")
+                                    "value_sign_acc": m.sign / m.n,
+                                    **({"own_ce": m.own / m.n, "own_acc": m.own_acc / m.n, "margin_ce": m.margin / m.n} if AUX else {})}) + "\n")
         save(tag=f"e{round(step / per_epoch)}")
     if rank == 0:
         torch.save({"model": net.state_dict(), "config": net.config, "step": step},
@@ -982,6 +1073,38 @@ def _check_cont(x):
           f"256x30 {sum(p_.numel() for p_ in ResNetFromToCont().parameters()):,} params")
 
 
+def _check_leavers(x, games=300, seed=2):
+    """The targets of the auxiliary heads, against a direct reading of made-up games (each square left
+    once at most, some passes), by slices that cut the games; and load_net without these heads."""
+    import tempfile
+    rng = np.random.default_rng(seed)
+    inputs, pol, want = [], [], []
+    for _ in range(games):
+        squares = rng.permutation(64)[:rng.integers(1, 57)].tolist()
+        moves = [0 if rng.random() < 0.1 or not squares else squares.pop() * 64 + 63 for _ in range(rng.integers(1, 80))]
+        for i in range(len(moves) + 1):
+            row, w = np.zeros(193, np.uint8), np.full(64, A.OWN_NONE)
+            row[192] = i % 2
+            for j, m in enumerate(moves):
+                if m:
+                    w[63 - m // 64] = A.OWN_PAST if j < i else A.OWN_MINE if (j - i) % 2 == 0 else A.OWN_OPP
+                    row[128 + 63 - m // 64] = j < i
+            inputs.append(row), want.append(w), pol.append(moves[i] if i < len(moves) else -1)
+    inputs, pol, want = np.stack(inputs), np.array(pol, np.int16), np.stack(want)
+    planes = _PlanesAndLeavers(inputs, pol)
+    for a in range(0, len(pol), 501):
+        got = planes[a:a + 501]
+        assert (got[:, 4].reshape(-1, 64) == want[a:a + 501]).all() and (got[:, :4] == _PlanesOfNNUE(inputs)[a:a + 501]).all()
+    net = make_net({"arch": "resnet_ft", "channels": 32, "nb_blocks": 2, "norm": "ln", "aux": True}).eval()
+    with tempfile.NamedTemporaryFile(suffix=".pt") as f, torch.no_grad():
+        torch.save({"model": net.state_dict(), "config": net.config}, f.name)
+        plain = load_net(f.name).eval()
+        v, p, own, margin = net(x)
+        assert own.shape == (3, 3, 64) and margin.shape == (3, A.SCORE_BINS) and type(plain) is ResNetFromTo
+        assert all(torch.equal(a, b) for a, b in zip((v, p), plain(x)))
+    print(f"auxiliary heads: the targets of {len(pol):,} rows checked, and the network without these heads plays the same")
+
+
 def cmd_selftest(args):
     print(f"augmentation: {_check_augment()} random positions, the transformed move legal in each")
     torch.manual_seed(0)
@@ -1018,6 +1141,7 @@ def cmd_selftest(args):
         trf = torch.jit.trace(rf, torch.zeros(1, 4, 8, 8))
         assert torch.allclose(trf(x)[1], pr, atol=1e-4)
     _check_cont(x)
+    _check_leavers(x)
     traced = torch.jit.trace(net, torch.zeros(1, 4, 8, 8))
     vt, pt = traced(x)
     assert torch.allclose(vt, v, atol=1e-5) and torch.allclose(pt, p, atol=1e-4), "trace"

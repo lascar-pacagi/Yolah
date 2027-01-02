@@ -34,6 +34,15 @@
 #     position acts on another one, no running statistics (see set_norm). The 512x30 with BatchNorm
 #     froze at step 579,048 (2026-12-28).
 #
+# Auxiliary heads (AUX=1, resnet_ft): who will leave each square before the end, and the difference of the
+# points still to come, predicted during the training only. The trial, with and without, the rest the same
+# (200 M positions, 2 epochs, one GPU each):
+#     for x in 0 1; do
+#         AUX=$x NORM=ln ARCH=resnet_ft TRAIN_POS=200000000 CACHE_DIR=$HOME/DevData/cache_all BASE_DIR=$HOME/TransformerVP/aux TAG=_aux$x \
+#             sbatch --job-name=aux_$x -p insa-gpu --gres=gpu:1 --exclude=crn22,crn23 nnue/transformer_value_policy.sh
+#     done
+#     tail -n 2 ~/TransformerVP/aux/*/val.jsonl
+#
 # First, once (CPU, ~1 h: writes CACHE_DIR/policies.i16, 2 GB):
 #     STAGE=policies sbatch -p insa-cpu --exclude=crn04,crn05,crn06,crn07,crn13,crn14,crn15 nnue/transformer_value_policy.sh
 #
@@ -76,7 +85,7 @@ fi
 run_py() {
     singularity exec --nv "${WSL_BIND[@]}" --bind "${YOLAH_DIR}:/Yolah" --bind "${WORK_DIR}:/work" --bind "${BASE_DIR}:/base" \
         --bind "${CACHE_DIR}:/cache" \
-        --env "YOLAH_NB_EPOCHS=${YOLAH_NB_EPOCHS:-2},YOLAH_TF_LR=${YOLAH_TF_LR:-5e-4},YOLAH_TF_BATCH=${YOLAH_TF_BATCH:-1024},YOLAH_TF_ARCH=${ARCH},YOLAH_TF_CHANNELS=${CHANNELS:-256},YOLAH_TF_BLOCKS=${BLOCKS:-30},YOLAH_TF_TRAIN_POS=${TRAIN_POS:-0},YOLAH_TF_HEAD_BLOCKS=${HEAD_BLOCKS:-2},YOLAH_TF_SOFTCAP=${SOFTCAP:-30},YOLAH_TF_ZLOSS=${ZLOSS:-1e-4},YOLAH_TF_SPIKE=${SPIKE:-5},YOLAH_TF_NORM=${NORM:-bn}" \
+        --env "YOLAH_NB_EPOCHS=${YOLAH_NB_EPOCHS:-2},YOLAH_TF_LR=${YOLAH_TF_LR:-5e-4},YOLAH_TF_BATCH=${YOLAH_TF_BATCH:-1024},YOLAH_TF_ARCH=${ARCH},YOLAH_TF_CHANNELS=${CHANNELS:-256},YOLAH_TF_BLOCKS=${BLOCKS:-30},YOLAH_TF_TRAIN_POS=${TRAIN_POS:-0},YOLAH_TF_HEAD_BLOCKS=${HEAD_BLOCKS:-2},YOLAH_TF_SOFTCAP=${SOFTCAP:-30},YOLAH_TF_ZLOSS=${ZLOSS:-1e-4},YOLAH_TF_SPIKE=${SPIKE:-5},YOLAH_TF_NORM=${NORM:-bn},YOLAH_TF_AUX=${AUX:-0}" \
         "${SIF}" bash -c "cd /Yolah/nnue && python3 transformer_value_policy.py $*"
 }
 

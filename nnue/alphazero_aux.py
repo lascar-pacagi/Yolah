@@ -1,6 +1,7 @@
 """
-alphazero_aux.py — KataGo's auxiliary heads for the Yolah ResNet (optional:
-used by alphazero_learn.py only with --aux; without it nothing here runs).
+alphazero_aux.py — KataGo's auxiliary heads for the Yolah ResNets (optional:
+used by alphazero_learn.py only with --aux, by transformer_value_policy.py only
+with YOLAH_TF_AUX=1; without them nothing here runs).
 
 Why (see the doc, "KataGo's auxiliary heads"): the value head learns from one
 noisy result per game. Two extra heads, which exist ONLY during training, ask
@@ -55,9 +56,9 @@ def margin_from_ownership(own):
 
 
 # ── the network ─────────────────────────────────────────────────────────────
-class AuxNet(Net):
+def add_aux_heads(net, channels):
     """
-    Net (same trunk, same value and policy heads, same parameter names) plus:
+    Gives a ResNet the two heads, read from its trunk's output by aux_outputs:
 
       own_conv   : 1×1 conv C → 3, one softmax per square over
                    (nobody, the side to move, the opponent) — a per-square
@@ -66,7 +67,21 @@ class AuxNet(Net):
                    squares, 2C numbers) → FC 256 → ReLU → FC 113 logits, one
                    per possible margin. Pooling rather than flattening: the
                    margin is a property of the whole board.
+    """
+    net.own_conv = nn.Conv2d(channels, 3, kernel_size=1)
+    net.score_fc1 = nn.Linear(2 * channels, 256)
+    net.score_fc2 = nn.Linear(256, SCORE_BINS)
 
+
+def aux_outputs(net, h):
+    """h: the trunk's output (B, C, 8, 8) → the ownership logits (B, 3, 64) in cell order, the margin's (B, 113)."""
+    pooled = torch.cat([h.mean(dim=(2, 3)), h.amax(dim=(2, 3))], dim=1)
+    return net.own_conv(h).flatten(2), net.score_fc2(torch.relu(net.score_fc1(pooled)))
+
+
+class AuxNet(Net):
+    """
+    Net (same trunk, same value and policy heads, same parameter names) plus the two heads.
     forward() returns (value, policy) like Net, so an AuxNet can be used
     anywhere a Net is; forward_all() adds the two auxiliary outputs.
     """
@@ -74,17 +89,11 @@ class AuxNet(Net):
                  global_pool=False):
         super().__init__(channels=channels, nb_blocks=nb_blocks, value_fc_size=value_fc_size,
                          num_actions=num_actions, global_pool=global_pool)
-        self.own_conv = nn.Conv2d(channels, 3, kernel_size=1)
-        self.score_fc1 = nn.Linear(2 * channels, 256)
-        self.score_fc2 = nn.Linear(256, SCORE_BINS)
+        add_aux_heads(self, channels)
 
     def forward_all(self, x):
         h = self.trunk(x)
-        v, p = self.heads(h)
-        own = self.own_conv(h).flatten(2)                      # (B, 3, 64), cell order
-        pooled = torch.cat([h.mean(dim=(2, 3)), h.amax(dim=(2, 3))], dim=1)
-        score = self.score_fc2(torch.relu(self.score_fc1(pooled)))   # (B, 113)
-        return v, p, own, score
+        return *self.heads(h), *aux_outputs(self, h)
 
 
 def is_aux_key(k):
