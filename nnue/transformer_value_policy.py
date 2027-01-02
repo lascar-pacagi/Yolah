@@ -654,24 +654,17 @@ def evaluate(model, loader, device, amp_dtype, max_batches=None):
 
 # ── Training (one process per GPU, DDP) ─────────────────────────────────────
 
-def nvml_works():
-    """NCCL needs NVML, CUDA does not: on a node whose driver was updated without a reboot, the GPUs
-    work but NCCL stops with "nvmlInit_v2() failed: Driver/library version mismatch"."""
-    import ctypes
-    try:
-        return ctypes.CDLL("libnvidia-ml.so.1").nvmlInit_v2() == 0
-    except OSError:
-        return False
-
-
 def train_worker(rank, world, args):
     import torch.distributed as dist
     from torch.nn.parallel import DistributedDataParallel as DDP
     os.environ.setdefault("MASTER_ADDR", "localhost")
     # one port per job: two jobs on one node (crn25 has several GPUs) must not share the rendezvous
     os.environ.setdefault("MASTER_PORT", str(20000 + int(os.environ.get("SLURM_JOB_ID", "45439")) % 40000))
-    backend = "nccl" if world > 1 and nvml_works() else "gloo"   # one GPU has nothing to communicate
-    dist.init_process_group(backend, rank=rank, world_size=world)
+    # One GPU: no DDP and no process group, there is nothing to share. NCCL needs NVML, which fails on a
+    # node whose driver was updated without a reboot (crn25, 2027-01-02), and with gloo in its place the
+    # training stayed at chance level there.
+    if world > 1:
+        dist.init_process_group("nccl", rank=rank, world_size=world)
     torch.cuda.set_device(rank)
     device = torch.device("cuda", rank)
     amp_dtype = torch.bfloat16 if torch.cuda.get_device_capability(rank)[0] >= 8 else torch.float16
@@ -682,7 +675,7 @@ def train_worker(rank, world, args):
     # scaler skips a step whose gradients are not finite and lowers its scale.
     scaler = torch.amp.GradScaler("cuda", enabled=amp_dtype == torch.float16)
     if rank == 0:
-        print(f"GPU {torch.cuda.get_device_name(rank)}, autocast {amp_dtype}, loss scaling {scaler.is_enabled()}, {backend}", flush=True)
+        print(f"GPU {torch.cuda.get_device_name(rank)}, autocast {amp_dtype}, loss scaling {scaler.is_enabled()}", flush=True)
 
     with open(os.path.join(args.cache, "meta.json")) as f:
         meta = json.load(f)
@@ -727,7 +720,7 @@ def train_worker(rank, world, args):
               f"{per_epoch:,} steps/epoch, {NB_EPOCHS} epochs; params {sum(p.numel() for p in net.parameters()):,}; "
               f"start at step {step:,}{', new optimizer: warmup again' if rewarm is not None else ''}", flush=True)
 
-    model = torch.compile(DDP(net, device_ids=[rank], gradient_as_bucket_view=True, static_graph=True))
+    model = torch.compile(DDP(net, device_ids=[rank], gradient_as_bucket_view=True, static_graph=True) if world > 1 else net)
 
     def lr_at(s):
         if s < WARMUP:
@@ -789,7 +782,7 @@ def train_worker(rank, world, args):
         assert in_epoch % bpc == 0, "checkpoints are taken at chunk boundaries"
         train_loader.set_epoch(epoch)
         train_loader.skip_chunks = in_epoch // bpc
-        meter, t0 = Meter(), time.time()
+        meter, t0, shown = Meter(), time.time(), step
         for X, v_t, p_t in train_loader:
             X, v_t, p_t = X.to(device, non_blocking=True), v_t.to(device, non_blocking=True), p_t.to(device, non_blocking=True)
             if AUGMENT:
@@ -818,7 +811,8 @@ def train_worker(rank, world, args):
             if SPIKE > 0 and loss_mean is not None and step >= WARMUP:
                 high = (lv > SPIKE * loss_mean).float()
             flags = torch.stack([nan, high])               # the same decision on every GPU
-            dist.all_reduce(flags, op=dist.ReduceOp.MAX)
+            if world > 1:
+                dist.all_reduce(flags, op=dist.ReduceOp.MAX)
             any_nan, any_high = flags.tolist()
             if not any_nan and not high.item():
                 loss_mean = lv.item() if loss_mean is None else 0.99 * loss_mean + 0.01 * lv.item()
@@ -859,9 +853,9 @@ def train_worker(rank, world, args):
                     if rank == 0:
                         print(f"step {step:,}: running statistics not finite ({', '.join(not_finite(net)[:4])}), restored", flush=True)
                     restore_buffers()
-            if step % 5000 == 0 and rank == 0:
-                rate = 5000 * BATCH * world / (time.time() - t0)
-                t0 = time.time()
+            if (step % 5000 == 0 or step == 1000) and rank == 0:      # 1000: does it learn at all?
+                rate = (step - shown) * BATCH * world / (time.time() - t0)
+                shown, t0 = step, time.time()
                 print(f"step {step:,}/{total:,} epoch {step / per_epoch:.3f} lr {lr_at(step):.2e} "
                       f"train(sampled) {meter.text()} | max |logit| {max_logit.item():.1f} max grad norm {max_gnorm.item():.2f}"
                       f" spikes {spikes} skipped {skipped} | {rate:,.0f} pos/s", flush=True)
@@ -876,7 +870,8 @@ def train_worker(rank, world, args):
         # end of epoch: validation on the whole 5 % (every rank its share), checkpoint
         m = evaluate(model, val_loader, device, amp_dtype)
         t = torch.tensor(list(vars(m).values()), device=device, dtype=torch.float64)
-        dist.all_reduce(t)
+        if world > 1:
+            dist.all_reduce(t)
         for name, total_ in zip(vars(m), t.tolist()):
             setattr(m, name, total_)
         if rank == 0 and m.n > 0:
@@ -891,7 +886,8 @@ def train_worker(rank, world, args):
         torch.save({"model": net.state_dict(), "config": net.config, "step": step},
                    os.path.join(args.out, "transformer.pt"))
         print("done", flush=True)
-    dist.destroy_process_group()
+    if world > 1:
+        dist.destroy_process_group()
 
 
 # ── Evaluation of a checkpoint (transformer or ResNet) on the validation set ─
