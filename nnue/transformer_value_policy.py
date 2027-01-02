@@ -654,13 +654,24 @@ def evaluate(model, loader, device, amp_dtype, max_batches=None):
 
 # ── Training (one process per GPU, DDP) ─────────────────────────────────────
 
+def nvml_works():
+    """NCCL needs NVML, CUDA does not: on a node whose driver was updated without a reboot, the GPUs
+    work but NCCL stops with "nvmlInit_v2() failed: Driver/library version mismatch"."""
+    import ctypes
+    try:
+        return ctypes.CDLL("libnvidia-ml.so.1").nvmlInit_v2() == 0
+    except OSError:
+        return False
+
+
 def train_worker(rank, world, args):
     import torch.distributed as dist
     from torch.nn.parallel import DistributedDataParallel as DDP
     os.environ.setdefault("MASTER_ADDR", "localhost")
     # one port per job: two jobs on one node (crn25 has several GPUs) must not share the rendezvous
     os.environ.setdefault("MASTER_PORT", str(20000 + int(os.environ.get("SLURM_JOB_ID", "45439")) % 40000))
-    dist.init_process_group("nccl", rank=rank, world_size=world)
+    backend = "nccl" if world > 1 and nvml_works() else "gloo"   # one GPU has nothing to communicate
+    dist.init_process_group(backend, rank=rank, world_size=world)
     torch.cuda.set_device(rank)
     device = torch.device("cuda", rank)
     amp_dtype = torch.bfloat16 if torch.cuda.get_device_capability(rank)[0] >= 8 else torch.float16
@@ -671,7 +682,7 @@ def train_worker(rank, world, args):
     # scaler skips a step whose gradients are not finite and lowers its scale.
     scaler = torch.amp.GradScaler("cuda", enabled=amp_dtype == torch.float16)
     if rank == 0:
-        print(f"GPU {torch.cuda.get_device_name(rank)}, autocast {amp_dtype}, loss scaling {scaler.is_enabled()}", flush=True)
+        print(f"GPU {torch.cuda.get_device_name(rank)}, autocast {amp_dtype}, loss scaling {scaler.is_enabled()}, {backend}", flush=True)
 
     with open(os.path.join(args.cache, "meta.json")) as f:
         meta = json.load(f)
